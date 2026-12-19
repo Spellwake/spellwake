@@ -1,0 +1,946 @@
+{
+  "schema_version": 1,
+  "id": "prevention-and-redirection/damage-prevention-redirection-unpreventable-and-daunting-defender",
+  "title": "CR 615 Prevention & Redirection: Swans vs Banefire, Dolmen Gate, Deflecting Palm (Competing Sources), Palisade Giant, Test of Faith, Mark of Asylum, Daunting Defender",
+  "category": "prevention-and-redirection",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "614.9",
+        "summary": "Redirection effects replace the recipient of damage without changing the source."
+      },
+      {
+        "rule": "615.1",
+        "summary": "Prevention effects prevent damage and may convert prevented damage into counters or draws."
+      },
+      {
+        "rule": "615.5",
+        "summary": "Deflecting Palm prevents damage from a chosen source and deals equal damage back to that source's controller."
+      },
+      {
+        "rule": "615.10",
+        "summary": "Daunting Defender reduces Pyroclasm's 2 damage to 1 on Clerics so a 2/2 Cleric survives while a 2/2 Bear dies."
+      },
+      {
+        "rule": "615.12",
+        "summary": "Unpreventable damage (Banefire X>=5) overrides prevention shields like Swans of Bryn Argoll."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room CR 615 suite fixing x_value=5 on Banefire, adding competing sources on Deflecting Palm, and adding fragile 2/2 Cleric (Containment Priest) for Daunting Defender.",
+    "scope_notes": "Zero prose heuristics; explicit x_value and explicit damage-source choices."
+  },
+  "required_capabilities": [
+    "prevention.counter-conversion",
+    "prevention.damage-shield",
+    "prevention.redirection-chain",
+    "prevention.subtype-flat-reduction",
+    "prevention.unpreventable-override"
+  ],
+  "cards": {
+    "banefire": {
+      "name": "Banefire",
+      "oracle_id": "5eff8a06-e0d6-435a-a7c0-db9f9d98636a",
+      "mana_cost": "{X}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Banefire deals X damage to any target.\nIf X is 5 or more, this spell can't be countered and the damage can't be prevented."
+    },
+    "containment_priest": {
+      "name": "Containment Priest",
+      "oracle_id": "8a76a9b9-3127-45fe-b20f-a8f643276281",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "Flash\nIf a nontoken creature would enter and it wasn't cast, exile it instead.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "daunting_defender": {
+      "name": "Daunting Defender",
+      "oracle_id": "618f29e1-0ea0-4457-91a6-7210f7619c9a",
+      "mana_cost": "{4}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "If a source would deal damage to a Cleric creature you control, prevent 1 of that damage.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "deflecting_palm": {
+      "name": "Deflecting Palm",
+      "oracle_id": "dc5dffc8-fac5-4956-bac4-1ad2cc16f6be",
+      "mana_cost": "{R}{W}",
+      "type_line": "Instant",
+      "oracle_text": "The next time a source of your choice would deal damage to you this turn, prevent that damage. If damage is prevented this way, Deflecting Palm deals that much damage to that source's controller."
+    },
+    "dolmen_gate": {
+      "name": "Dolmen Gate",
+      "oracle_id": "d53d000f-c92f-4d70-ae60-8be3791da8a2",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Prevent all combat damage that would be dealt to attacking creatures you control."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "hill_giant": {
+      "name": "Hill Giant",
+      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "mark_of_asylum": {
+      "name": "Mark of Asylum",
+      "oracle_id": "d4327e06-ee89-459c-a43a-dc064e198fef",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Prevent all noncombat damage that would be dealt to creatures you control."
+    },
+    "palisade_giant": {
+      "name": "Palisade Giant",
+      "oracle_id": "f38fe1e9-8997-4b63-9109-7513034bac88",
+      "mana_cost": "{4}{W}{W}",
+      "type_line": "Creature — Giant Soldier",
+      "oracle_text": "All damage that would be dealt to you and other permanents you control is dealt to this creature instead.",
+      "power": "2",
+      "toughness": "7"
+    },
+    "pyroclasm": {
+      "name": "Pyroclasm",
+      "oracle_id": "e4bcd4ea-e7cd-4471-8f3b-18bb51d3d70c",
+      "mana_cost": "{1}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Pyroclasm deals 2 damage to each creature."
+    },
+    "swans": {
+      "name": "Swans of Bryn Argoll",
+      "oracle_id": "b187aeeb-5cf5-4b73-a3ef-f39188d2ba33",
+      "mana_cost": "{2}{W/U}{W/U}",
+      "type_line": "Creature — Bird Spirit",
+      "oracle_text": "Flying\nIf a source would deal damage to this creature, prevent that damage. The source's controller draws cards equal to the damage prevented this way.",
+      "power": "4",
+      "toughness": "3"
+    },
+    "test_of_faith": {
+      "name": "Test of Faith",
+      "oracle_id": "3397aa3d-bf73-4ca3-a806-059361603079",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Prevent the next 3 damage that would be dealt to target creature this turn. For each 1 damage prevented this way, put a +1/+1 counter on that creature."
+    }
+  },
+  "cases": [
+    {
+      "id": "swans-prevents-bolt-for-3-draws-but-dies-to-unpreventable-banefire-x5",
+      "name": "Swans prevents Bolt (A draws 3) then dies to unpreventable Banefire (x_value=5, 0 additional draws) (CR 615.1 / 615.12)",
+      "summary": "A casts Lightning Bolt at B's Swans (prevented, A draws 3), then casts Banefire with x_value=5 (unpreventable, Swans dies, A stays at 3 draws).",
+      "rules": [
+        "615.1",
+        "615.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 5
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "swans_b",
+            "card": "swans",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_a",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bane_a",
+            "card": "banefire",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l4",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lightning Bolt targeting Swans",
+            "source": "bolt_a",
+            "target": "swans_b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt (prevented -> A draws 3)"
+          },
+          "checkpoint": {
+            "id": "after-bolt-swans",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "swans_b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "a",
+                "count": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Banefire with x_value=5 targeting Swans",
+            "source": "bane_a",
+            "target": "swans_b",
+            "x_value": 5
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve unpreventable Banefire"
+          },
+          "checkpoint": {
+            "id": "after-banefire-swans",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "swans_b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "a",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "banefire-x5-bypasses-swans",
+          "rules": [
+            "615.12"
+          ],
+          "description": "Unpreventable Banefire kills Swans and draws zero additional cards."
+        }
+      ]
+    },
+    {
+      "id": "deflecting-palm-explicitly-chooses-bolt-over-competing-creature-source",
+      "name": "Deflecting Palm with competing source on board explicitly chooses Bolt and deals 3 back to A (CR 615.5)",
+      "summary": "A controls Grizzly Bears and casts Lightning Bolt at B; B casts Deflecting Palm explicitly choosing bolt_a; B stays at 20 and A drops to 17.",
+      "rules": [
+        "615.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear_a",
+            "card": "grizzly_bears",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_a",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "palm_b",
+            "card": "deflecting_palm",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lightning Bolt targeting B",
+            "source": "bolt_a",
+            "target": "b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B casts Deflecting Palm explicitly choosing bolt_a",
+            "source": "palm_b",
+            "choices": {
+              "damage_source": "bolt_a"
+            }
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Deflecting Palm then Bolt"
+          },
+          "checkpoint": {
+            "id": "after-palm",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "palm-chooses-bolt-explicitly",
+          "rules": [
+            "615.5"
+          ],
+          "description": "Deflecting Palm prevents the explicitly chosen source and deals 3 back to A."
+        }
+      ]
+    },
+    {
+      "id": "daunting-defender-saves-2-2-cleric-from-pyroclasm-while-2-2-bear-dies",
+      "name": "Daunting Defender saves 2/2 Cleric (Containment Priest) from Pyroclasm (1 dmg) while 2/2 Grizzly Bears takes 2 and dies (CR 615.10)",
+      "summary": "A controls Daunting Defender (3/3 Cleric), Containment Priest (2/2 Cleric), and Grizzly Bears (2/2 Bear); B casts Pyroclasm (2 damage each); Containment Priest survives with 1 damage while Bears dies.",
+      "rules": [
+        "615.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "b",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "def_a",
+            "card": "daunting_defender",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "priest_a",
+            "card": "containment_priest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_a",
+            "card": "grizzly_bears",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "pyro_b",
+            "card": "pyroclasm",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B casts Pyroclasm",
+            "source": "pyro_b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Pyroclasm under Daunting Defender"
+          },
+          "checkpoint": {
+            "id": "after-defender-pyro",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "priest_a",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "priest_a",
+                "damage": 1
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "def_a",
+                "damage": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_a",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "fragile-cleric-survives-pyroclasm",
+          "rules": [
+            "615.10"
+          ],
+          "description": "2/2 Cleric survives Pyroclasm ONLY because Daunting Defender prevents 1 damage."
+        }
+      ]
+    },
+    {
+      "id": "palisade-giant-dolmen-gate-test-of-faith-and-mark-of-asylum",
+      "name": "Test of Faith prevents Lightning Bolt on Grizzly Bears and adds three +1/+1 counters (5/5)",
+      "summary": "A casts Lightning Bolt targeting B's Grizzly Bears; B responds with Test of Faith; Bears takes 0 damage and becomes 5/5.",
+      "rules": [
+        "615.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bolt_a",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "faith_b",
+            "card": "test_of_faith",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lightning Bolt targeting Bears",
+            "source": "bolt_a",
+            "target": "bear_b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B responds with Test of Faith targeting Bears",
+            "source": "faith_b",
+            "target": "bear_b"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Test of Faith then Bolt"
+          },
+          "checkpoint": {
+            "id": "after-test-of-faith",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear_b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bear_b",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "bear_b",
+                "damage": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "test-of-faith-adds-3-counters",
+          "rules": [
+            "615.1"
+          ],
+          "description": "Preventing 3 damage with Test of Faith places three +1/+1 counters."
+        }
+      ]
+    },
+    {
+      "id": "palisade-giant-redirects-noncombat-bolt-from-player",
+      "name": "Palisade Giant redirects Lightning Bolt aimed at B onto itself (CR 614.9)",
+      "summary": "A casts Lightning Bolt targeting B while B controls Palisade Giant (2/7); B stays at 20 and Giant takes 3 damage.",
+      "rules": [
+        "614.9"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bolt_a",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "giant_b",
+            "card": "palisade_giant",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lightning Bolt targeting B",
+            "source": "bolt_a",
+            "target": "b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt redirected to Palisade Giant"
+          },
+          "checkpoint": {
+            "id": "after-palisade",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 20
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "giant_b",
+                "damage": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "palisade-redirects",
+          "rules": [
+            "614.9"
+          ],
+          "description": "Palisade Giant redirects player damage onto itself."
+        }
+      ]
+    },
+    {
+      "id": "dolmen-gate-prevents-attacker-damage",
+      "name": "Dolmen Gate prevents combat damage to attacking Grizzly Bears blocked by Hill Giant (CR 615.1)",
+      "summary": "A attacks with Grizzly Bears under Dolmen Gate; B blocks with Hill Giant (3/3); Bears takes 0 damage and survives.",
+      "rules": [
+        "615.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "gate_a",
+            "card": "dolmen_gate",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_a",
+            "card": "grizzly_bears",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "giant_b",
+            "card": "hill_giant",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "a",
+            "description": "A attacks B with Grizzly Bears",
+            "attackers": [
+              {
+                "attacker": "bear_a",
+                "target": "b"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "b",
+            "description": "B blocks with Hill Giant",
+            "blockers": [
+              {
+                "blocker": "giant_b",
+                "attacker": "bear_a"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "game",
+            "description": "Resolve combat damage"
+          },
+          "checkpoint": {
+            "id": "after-dolmen",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear_a",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "bear_a",
+                "damage": 0
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "giant_b",
+                "damage": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dolmen-saves-attacker",
+          "rules": [
+            "615.1"
+          ],
+          "description": "Dolmen Gate prevents combat damage dealt to attacking creatures you control."
+        }
+      ]
+    },
+    {
+      "id": "mark-of-asylum-prevents-noncombat-bolt",
+      "name": "Mark of Asylum prevents Lightning Bolt damage to B's Grizzly Bears (CR 615.1)",
+      "summary": "B controls Mark of Asylum; A bolts B's Grizzly Bears; damage is prevented.",
+      "rules": [
+        "615.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bolt_a",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mark_b",
+            "card": "mark_of_asylum",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A bolts B's Grizzly Bears",
+            "source": "bolt_a",
+            "target": "bear_b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt under Mark of Asylum"
+          },
+          "checkpoint": {
+            "id": "after-mark",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear_b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "bear_b",
+                "damage": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mark-blocks-noncombat",
+          "rules": [
+            "615.1"
+          ],
+          "description": "Mark of Asylum prevents noncombat damage to controlled creatures."
+        }
+      ]
+    }
+  ]
+}

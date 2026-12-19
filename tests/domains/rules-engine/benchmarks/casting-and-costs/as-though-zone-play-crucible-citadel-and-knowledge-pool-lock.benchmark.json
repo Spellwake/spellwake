@@ -1,0 +1,654 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/as-though-zone-play-crucible-citadel-and-knowledge-pool-lock",
+  "title": "As-Though Play Permissions (Crucible of Worlds, Bolas's Citadel) and Knowledge Pool + Rule of Law Lock (With Positive Control)",
+  "category": "casting-and-costs",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "118.9",
+        "summary": "Alternative costs like Bolas's Citadel replace paying a spell's mana cost with paying life equal to its mana value."
+      },
+      {
+        "rule": "305.1",
+        "summary": "Crucible of Worlds allows playing lands from the graveyard using the normal land play limit."
+      },
+      {
+        "rule": "601.3",
+        "summary": "Knowledge Pool + Rule of Law prevents opponents from casting a second spell from the Pool after casting from hand."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Knowledge Pool triggers when a player casts a spell from hand, exiling it and allowing a cast from linked exiled cards."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room casting suite adding linked exiled Bears under Knowledge Pool + paired positive control without Rule of Law.",
+    "scope_notes": "Zero unused cards; explicit Knowledge Pool linked exile and paired control."
+  },
+  "required_capabilities": [
+    "casting.as-though-zone-play",
+    "restrictions.knowledge-pool-lock"
+  ],
+  "cards": {
+    "bolas_citadel": {
+      "name": "Bolas's Citadel",
+      "oracle_id": "2bd111bb-ce02-414c-b5b7-e0e037d8d96b",
+      "mana_cost": "{3}{B}{B}{B}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "You may look at the top card of your library any time.\nYou may play lands and cast spells from the top of your library. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost.\n{T}, Sacrifice ten nonland permanents: Each opponent loses 10 life."
+    },
+    "crucible": {
+      "name": "Crucible of Worlds",
+      "oracle_id": "33c722cf-b4bf-431f-aefd-ee96241a7fbf",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "You may play lands from your graveyard."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "knowledge_pool": {
+      "name": "Knowledge Pool",
+      "oracle_id": "cb53bd72-dee8-46fa-b0f9-1eee3a99379a",
+      "mana_cost": "{6}",
+      "type_line": "Artifact",
+      "oracle_text": "Imprint — When this artifact enters, each player exiles the top three cards of their library.\nWhenever a player casts a spell from their hand, that player exiles it. If the player does, they may cast a spell from among other cards exiled with this artifact without paying its mana cost."
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "rule_of_law": {
+      "name": "Rule of Law",
+      "oracle_id": "53e88e64-6f82-4154-a66e-6aeb0154b368",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Each player can't cast more than one spell each turn."
+    }
+  },
+  "cases": [
+    {
+      "id": "crucible-of-worlds-plays-forest-from-graveyard",
+      "name": "Crucible of Worlds plays a Forest from graveyard (CR 305.1)",
+      "summary": "A controls Crucible of Worlds and plays Forest from graveyard.",
+      "rules": [
+        "305.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "cruc_a",
+            "card": "crucible",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "for_gy",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "a",
+            "description": "A plays Forest from graveyard",
+            "source": "for_gy"
+          },
+          "checkpoint": {
+            "id": "after-crucible",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "for_gy",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "crucible-land-drop",
+          "rules": [
+            "305.1"
+          ],
+          "description": "Crucible permits playing a land from graveyard."
+        }
+      ]
+    },
+    {
+      "id": "bolas-citadel-casts-top-library-bolt-paying-1-life",
+      "name": "Bolas's Citadel casts Lightning Bolt from top of library paying 1 life (CR 118.9 / 601.3)",
+      "summary": "A casts top-of-library Lightning Bolt paying 1 life (A -> 19, B -> 17).",
+      "rules": [
+        "118.9",
+        "601.3"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "citadel_a",
+            "card": "bolas_citadel",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_top",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-from-library",
+            "actor": "a",
+            "description": "A casts Bolt from top of library paying 1 life",
+            "source": "bolt_top",
+            "target": "b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt"
+          },
+          "checkpoint": {
+            "id": "after-citadel",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 19
+              },
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "citadel-pays-life",
+          "rules": [
+            "118.9"
+          ],
+          "description": "Bolas's Citadel pays life equal to mana value."
+        }
+      ]
+    },
+    {
+      "id": "knowledge-pool-plus-rule-of-law-locks-opponent-out-of-linked-bears",
+      "name": "Under Knowledge Pool (with exiled Bears) + Rule of Law, B's cast Bolt is exiled and B cannot cast Bears from the Pool (CR 601.3)",
+      "summary": "A casts Knowledge Pool (exiling top 3 cards from each library, including B's Grizzly Bears) with Rule of Law on board; on B's turn B draws safely from remaining library, taps Mountain, and casts Bolt from hand; Pool exiles Bolt and Rule of Law prevents casting exiled Bears.",
+      "rules": [
+        "601.3",
+        "603.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "C": 6
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "pool_a",
+            "card": "knowledge_pool",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rol_a",
+            "card": "rule_of_law",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mtn_b",
+            "card": "mountain",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_b",
+            "card": "lightning_bolt",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_lib_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib2",
+            "card": "island",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib3",
+            "card": "island",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_draw",
+            "card": "island",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib2",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib3",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_draw",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Knowledge Pool (ETB exiles top 3 cards from each library)",
+            "source": "pool_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Knowledge Pool and ETB imprint"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn (B draws b_draw safely)"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "b",
+            "description": "B taps Mountain for {R} on B's turn",
+            "source": "mtn_b"
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B casts Lightning Bolt from hand under Knowledge Pool + Rule of Law",
+            "source": "bolt_b",
+            "target": "a"
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Knowledge Pool trigger under Rule of Law"
+          },
+          "checkpoint": {
+            "id": "after-pool-lock",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bolt_b",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_lib_b",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "pool-rol-lock",
+          "rules": [
+            "601.3",
+            "603.2"
+          ],
+          "description": "Knowledge Pool exiles Bolt and Rule of Law blocks casting the linked exiled Bears."
+        }
+      ]
+    },
+    {
+      "id": "paired-control-knowledge-pool-without-rule-of-law-casts-linked-bears",
+      "name": "Paired control: without Rule of Law, Knowledge Pool lets B cast linked exiled Grizzly Bears after Bolt is exiled (CR 603.2)",
+      "summary": "Identical Knowledge Pool setup without Rule of Law: on B's turn B draws safely, taps Mountain, and casts Lightning Bolt from hand; Knowledge Pool exiles Bolt and B chooses to cast linked exiled Grizzly Bears onto the battlefield.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "C": 6
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "pool_a",
+            "card": "knowledge_pool",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mtn_b",
+            "card": "mountain",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_b",
+            "card": "lightning_bolt",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_lib_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib2",
+            "card": "island",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib3",
+            "card": "island",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_draw",
+            "card": "island",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib2",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib3",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_draw",
+            "card": "forest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Knowledge Pool (ETB exiles top 3 cards from each library)",
+            "source": "pool_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Knowledge Pool and ETB imprint"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn (B draws b_draw safely)"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "b",
+            "description": "B taps Mountain for {R} on B's turn",
+            "source": "mtn_b"
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B casts Lightning Bolt from hand under Knowledge Pool",
+            "source": "bolt_b",
+            "target": "a"
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Knowledge Pool trigger choosing to cast exiled Grizzly Bears",
+            "choices": {
+              "knowledge_pool_cast": "bear_lib_b"
+            }
+          },
+          "checkpoint": {
+            "id": "after-pool-free-cast",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bolt_b",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_lib_b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "pool-allows-linked-cast-without-rol",
+          "rules": [
+            "603.2"
+          ],
+          "description": "Without Rule of Law, Knowledge Pool allows casting another card exiled with it."
+        }
+      ]
+    }
+  ]
+}

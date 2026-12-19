@@ -15,12 +15,7 @@ pub(super) fn player_matches(
     view: &RulesView<'_>,
 ) -> bool {
     view.window.participants().contains(&player)
-        && crate::variants::seats_within_range_of_influence(
-            view.window.participants(),
-            view.range_of_influence,
-            controller,
-            player,
-        )
+        && view.seats_within_roi(controller, player)
         && match relation {
             PlayerRelation::Controller => player == controller,
             PlayerRelation::Opponent => {
@@ -88,6 +83,9 @@ fn player_scope_matches(
                         .is_some_and(|card| card.owner() == player)
                 })
             }),
+        TriggerPlayerScope::OpponentsTeam => {
+            player_matches(PlayerRelation::Opponent, controller, player, after)
+        }
     }
 }
 
@@ -602,6 +600,462 @@ fn trigger_condition_needs_event_context(cond: &crate::toolbox::ConditionExpr) -
     }
 }
 
+fn is_step_resolving_player(role: crate::program::ResolvingPlayer) -> bool {
+    role == crate::program::ResolvingPlayer::UniqueRelatedPlayer
+}
+
+fn is_step_controller_filter(filter: crate::program::ControllerFilter) -> bool {
+    filter == crate::program::ControllerFilter::RelatedPlayer
+}
+
+fn filter_refers_to_step_player(filter: crate::program::ObjectFilter) -> bool {
+    filter.any_clause(|clause| {
+        is_step_controller_filter(clause.controller) || is_step_controller_filter(clause.owner)
+    })
+}
+
+fn affected_players_refers_to_step_player(players: crate::program::AffectedPlayers) -> bool {
+    use crate::program::AffectedPlayers;
+    match players {
+        AffectedPlayers::One(rp)
+        | AffectedPlayers::OpponentsOf(rp)
+        | AffectedPlayers::EachPlayerExcept(rp) => is_step_resolving_player(rp),
+        _ => false,
+    }
+}
+
+fn player_selector_refers_to_step_player(sel: &crate::toolbox::PlayerSelector) -> bool {
+    use crate::toolbox::PlayerSelector;
+    match sel {
+        PlayerSelector::Resolving(rp) => is_step_resolving_player(*rp),
+        PlayerSelector::Group(group) => affected_players_refers_to_step_player(*group),
+        PlayerSelector::ControllersOf(q) | PlayerSelector::OwnersOf(q) => {
+            object_query_refers_to_step_player(q)
+        }
+        _ => false,
+    }
+}
+
+fn object_query_refers_to_step_player(q: &crate::toolbox::ObjectQuery) -> bool {
+    use crate::toolbox::{ObjectQuery, QueryZone};
+    match q {
+        ObjectQuery::ZoneScan { zone, filter, .. } => {
+            matches!(
+                zone,
+                QueryZone::Hand(p) | QueryZone::Graveyard(p) | QueryZone::Library(p)
+                    if player_selector_refers_to_step_player(p)
+            ) || filter_refers_to_step_player(**filter)
+        }
+        ObjectQuery::Filtered { source, filter } => {
+            object_query_refers_to_step_player(source) || filter_refers_to_step_player(**filter)
+        }
+        ObjectQuery::Union(parts) => parts.iter().any(object_query_refers_to_step_player),
+        _ => false,
+    }
+}
+
+fn value_expr_refers_to_step_player(expr: &crate::program::ValueExpr) -> bool {
+    use crate::program::{CounterSubjectRef, MatchObjectRef, PlayerStatExpr, ValueExpr, ValueZone};
+    let zone_uses_step = |zone: &ValueZone| {
+        matches!(
+            zone,
+            ValueZone::Hand(rp)
+                | ValueZone::Graveyard(rp)
+                | ValueZone::Library(rp)
+                | ValueZone::Exile(Some(rp))
+                | ValueZone::Command(Some(rp))
+                if is_step_resolving_player(*rp)
+        )
+    };
+    match expr {
+        ValueExpr::Count {
+            zone,
+            filter,
+            controller_scope,
+            ..
+        } => {
+            controller_scope.is_some_and(is_step_resolving_player)
+                || zone_uses_step(zone)
+                || filter_refers_to_step_player(**filter)
+        }
+        ValueExpr::ZoneAggregate { zone, filter, .. } => {
+            zone_uses_step(zone) || filter_refers_to_step_player(**filter)
+        }
+        ValueExpr::CommanderStat { player, .. } => is_step_resolving_player(*player),
+        ValueExpr::PlayerStat(stat) => match stat {
+            PlayerStatExpr::PlayerIsActivePlayer(rp)
+            | PlayerStatExpr::LastCoinFlipOutcome(rp)
+            | PlayerStatExpr::DiscardedSharedCardTypeWithController(rp)
+            | PlayerStatExpr::AttackedBySourceLastCombat(rp)
+            | PlayerStatExpr::PlayerLife(rp)
+            | PlayerStatExpr::CrimesCommittedThisTurn(rp)
+            | PlayerStatExpr::LandsCanProduceColor { player: rp, .. }
+            | PlayerStatExpr::StartingLife(rp)
+            | PlayerStatExpr::TrackedStat(rp, _)
+            | PlayerStatExpr::PlayerHandSize(rp)
+            | PlayerStatExpr::PlayerLibrarySize(rp)
+            | PlayerStatExpr::PlayerGraveyardSize(rp)
+            | PlayerStatExpr::LandsEnteredThisTurn(rp)
+            | PlayerStatExpr::ActivatedGraveyardAbilityThisTurn(rp)
+            | PlayerStatExpr::PlayerLifeLostLastTurn(rp)
+            | PlayerStatExpr::CardsDrawnLastTurn(rp)
+            | PlayerStatExpr::CastSpellSinceControllerLastTurnEnded(rp)
+            | PlayerStatExpr::PlaneswalkedToSourceThisTurn(rp)
+            | PlayerStatExpr::ControlledDistinctCreaturePowers(rp)
+            | PlayerStatExpr::PlayerCardsDrawnThisTurn(rp)
+            | PlayerStatExpr::CommanderCastCount(rp)
+            | PlayerStatExpr::PlayerHasMostLife { player: rp, .. }
+            | PlayerStatExpr::EmblemCount(rp)
+            | PlayerStatExpr::HasMaxHandSizeOtherThan { player: rp, .. }
+            | PlayerStatExpr::ControlsAllAlphabetLetters(rp)
+            | PlayerStatExpr::IsStartingPlayer(rp)
+            | PlayerStatExpr::DraftNotedMaxNumber { player: rp, .. }
+            | PlayerStatExpr::DraftRemovedCardCount { player: rp, .. }
+            | PlayerStatExpr::DraftGuessedCorrectly { player: rp, .. }
+            | PlayerStatExpr::DraftRemovedWithKeyword { player: rp, .. }
+            | PlayerStatExpr::AllPoolCardsInLibraryOrCommand(rp)
+            | PlayerStatExpr::StartingLibraryOverMinimum { player: rp, .. }
+            | PlayerStatExpr::HasLostGameThisMatch(rp)
+            | PlayerStatExpr::IsWayBehind(rp)
+            | PlayerStatExpr::CardsRevealedThisTurn(rp)
+            | PlayerStatExpr::TappedPermanentThisTurn { player: rp, .. }
+            | PlayerStatExpr::TabletopPlayerCount { player: rp, .. }
+            | PlayerStatExpr::ControlDistinctCreatureTypesFromList { player: rp, .. } => {
+                is_step_resolving_player(*rp)
+            }
+            PlayerStatExpr::ControlsGreatestStat {
+                player: rp, filter, ..
+            }
+            | PlayerStatExpr::ControlledDistinctNames { player: rp, filter }
+            | PlayerStatExpr::FilteredEnteredThisTurn { player: rp, filter } => {
+                is_step_resolving_player(*rp) || filter_refers_to_step_player(**filter)
+            }
+            PlayerStatExpr::PlayerControlsMost {
+                player: rp,
+                zone,
+                filter,
+                ..
+            } => {
+                is_step_resolving_player(*rp)
+                    || zone_uses_step(zone)
+                    || filter_refers_to_step_player(**filter)
+            }
+            PlayerStatExpr::PlayerSpeed(ap)
+            | PlayerStatExpr::GraveyardDistinctCardTypes(ap)
+            | PlayerStatExpr::TurnsTakenThisGame(ap) => affected_players_refers_to_step_player(*ap),
+            PlayerStatExpr::IsInStep { player, .. } | PlayerStatExpr::IsInPhase { player, .. } => {
+                player.is_some_and(is_step_resolving_player)
+            }
+            PlayerStatExpr::DistinctNonCreatureSubtypesInZone(zone) => zone_uses_step(zone),
+            PlayerStatExpr::DistinctManaValuesMatching { zone, filter }
+            | PlayerStatExpr::DistinctCardTypesMatching { zone, filter } => {
+                zone_uses_step(zone) || filter_refers_to_step_player(**filter)
+            }
+            PlayerStatExpr::FilteredCounterTotal { filter, .. } => {
+                filter_refers_to_step_player(**filter)
+            }
+            PlayerStatExpr::TabletopPlayerFlag { player, .. } => {
+                player.is_some_and(is_step_resolving_player)
+            }
+            PlayerStatExpr::TabletopPlayerHeightComparison { player, other, .. } => {
+                is_step_resolving_player(*player) || other.is_some_and(is_step_resolving_player)
+            }
+            PlayerStatExpr::TabletopCanSeePlayer { viewer, target } => {
+                is_step_resolving_player(*viewer) || is_step_resolving_player(*target)
+            }
+            PlayerStatExpr::IsAfraidOf {
+                player,
+                source_player,
+            } => is_step_resolving_player(*player) || is_step_resolving_player(*source_player),
+            PlayerStatExpr::SpellsCastMatchingThisTurn {
+                players, filter, ..
+            }
+            | PlayerStatExpr::SacrificedMatchingThisTurn { players, filter }
+            | PlayerStatExpr::AttackedMatchingThisTurn { players, filter } => {
+                affected_players_refers_to_step_player(*players)
+                    || filter_refers_to_step_player(**filter)
+            }
+            PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+                controller, filter, ..
+            } => {
+                controller.is_some_and(is_step_resolving_player)
+                    || filter_refers_to_step_player(**filter)
+            }
+            _ => false,
+        },
+        ValueExpr::CounterCount {
+            subject: CounterSubjectRef::PlayerCounter(rp, _),
+            ..
+        }
+        | ValueExpr::ObjectMatches {
+            subject: MatchObjectRef::LibraryTop(rp) | MatchObjectRef::GraveyardTop(rp),
+            ..
+        } => is_step_resolving_player(*rp),
+        ValueExpr::ObjectMatches { filter, .. } => filter_refers_to_step_player(**filter),
+        ValueExpr::Scale { expr, .. } | ValueExpr::UnaryMath { expr, .. } => {
+            value_expr_refers_to_step_player(expr)
+        }
+        ValueExpr::Conditional {
+            left,
+            right,
+            then_value,
+            else_value,
+            ..
+        } => {
+            value_expr_refers_to_step_player(left)
+                || value_expr_refers_to_step_player(right)
+                || value_expr_refers_to_step_player(then_value)
+                || value_expr_refers_to_step_player(else_value)
+        }
+        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) | ValueExpr::Mul(a, b) => {
+            value_expr_refers_to_step_player(a) || value_expr_refers_to_step_player(b)
+        }
+        ValueExpr::BoundCount { filter, .. } | ValueExpr::LastCountersPlaced { filter, .. } => {
+            filter
+                .as_ref()
+                .is_some_and(|f| filter_refers_to_step_player(**f))
+        }
+        ValueExpr::QueryCount(q) | ValueExpr::QueryAggregate { query: q, .. } => {
+            object_query_refers_to_step_player(q)
+        }
+        ValueExpr::StateTrackInt(spec) => match spec.scope.unwrap_inner() {
+            crate::toolbox::StateTrackScope::Global
+            | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => false,
+            crate::toolbox::StateTrackScope::Player(p) => player_selector_refers_to_step_player(p),
+            crate::toolbox::StateTrackScope::Object(q) => object_query_refers_to_step_player(q),
+        },
+        ValueExpr::ChoiceHistoryCount { chooser, .. } => chooser
+            .as_ref()
+            .is_some_and(|c| player_selector_refers_to_step_player(c)),
+        ValueExpr::TurnEvent(q) => affected_players_refers_to_step_player(q.players),
+        _ => false,
+    }
+}
+
+fn condition_expr_refers_to_step_player(cond: &crate::toolbox::ConditionExpr) -> bool {
+    use crate::toolbox::ConditionExpr;
+    match cond {
+        ConditionExpr::Compare { left, right, .. } => {
+            value_expr_refers_to_step_player(left) || value_expr_refers_to_step_player(right)
+        }
+        ConditionExpr::Resolution(rc) => {
+            value_expr_refers_to_step_player(&rc.left)
+                || value_expr_refers_to_step_player(&rc.right)
+        }
+        ConditionExpr::Not(inner) => condition_expr_refers_to_step_player(inner),
+        ConditionExpr::And(parts) | ConditionExpr::Or(parts) => {
+            parts.iter().any(condition_expr_refers_to_step_player)
+        }
+        ConditionExpr::NonEmpty(q) => object_query_refers_to_step_player(q),
+        ConditionExpr::AllMatch { query, filter, .. }
+        | ConditionExpr::AnyMatch { query, filter } => {
+            object_query_refers_to_step_player(query) || filter_refers_to_step_player(**filter)
+        }
+        _ => false,
+    }
+}
+
+fn step_trigger_instruction_refers_to_step_player(inst: &crate::program::Instruction) -> bool {
+    use crate::program::Instruction;
+    match inst {
+        Instruction::AdjustLife(spec) => {
+            player_selector_refers_to_step_player(&spec.players)
+                || match &spec.op {
+                    crate::toolbox::LifeOp::Gain(e)
+                    | crate::toolbox::LifeOp::Lose(e)
+                    | crate::toolbox::LifeOp::GainHalfUnits(e)
+                    | crate::toolbox::LifeOp::LoseHalfUnits(e)
+                    | crate::toolbox::LifeOp::Set(e)
+                    | crate::toolbox::LifeOp::Pay(e) => value_expr_refers_to_step_player(e),
+                    crate::toolbox::LifeOp::Drain {
+                        amount, gain_to, ..
+                    } => {
+                        value_expr_refers_to_step_player(amount)
+                            || player_selector_refers_to_step_player(gain_to)
+                    }
+                    crate::toolbox::LifeOp::ExchangeTotals { other } => {
+                        player_selector_refers_to_step_player(other)
+                    }
+                    crate::toolbox::LifeOp::ExchangeWithStat { object, .. } => {
+                        object_query_refers_to_step_player(object)
+                    }
+                    _ => false,
+                }
+        }
+        Instruction::DrawCards(spec) => {
+            player_selector_refers_to_step_player(&spec.players)
+                || value_expr_refers_to_step_player(&spec.amount)
+                || spec
+                    .library_owner
+                    .as_ref()
+                    .is_some_and(player_selector_refers_to_step_player)
+        }
+        Instruction::DealDamage(spec) => {
+            matches!(
+                &spec.amount,
+                crate::program::DamageAmountSpec::Expr(e)
+                    | crate::program::DamageAmountSpec::HalfUnits(e)
+                    | crate::program::DamageAmountSpec::PiUnits(e)
+                    if value_expr_refers_to_step_player(e)
+            ) || match &spec.recipients {
+                crate::toolbox::DamageTargetQuery::Objects(q) => {
+                    object_query_refers_to_step_player(q)
+                }
+                crate::toolbox::DamageTargetQuery::Players(p) => {
+                    player_selector_refers_to_step_player(p)
+                }
+                crate::toolbox::DamageTargetQuery::Both { objects, players } => {
+                    object_query_refers_to_step_player(objects)
+                        || player_selector_refers_to_step_player(players)
+                }
+                crate::toolbox::DamageTargetQuery::Relative(rel) => match rel.as_ref() {
+                    crate::program::DamageRecipientsRef::Group(
+                        crate::program::DamageGroup::AffectedPlayers(ap),
+                    ) => affected_players_refers_to_step_player(*ap),
+                    crate::program::DamageRecipientsRef::Group(
+                        crate::program::DamageGroup::Filtered(f),
+                    ) => filter_refers_to_step_player(*f),
+                    crate::program::DamageRecipientsRef::Group(
+                        crate::program::DamageGroup::FilteredAndPlayers { filter, players },
+                    ) => {
+                        filter_refers_to_step_player(*filter)
+                            || affected_players_refers_to_step_player(*players)
+                    }
+                    _ => false,
+                },
+                _ => false,
+            }
+        }
+        Instruction::ZoneOp(spec) => {
+            object_query_refers_to_step_player(&spec.source)
+                || match &spec.selection {
+                    crate::toolbox::ZoneSelection::Prompt {
+                        chooser, min, max, ..
+                    } => {
+                        player_selector_refers_to_step_player(chooser)
+                            || value_expr_refers_to_step_player(min)
+                            || value_expr_refers_to_step_player(max)
+                    }
+                    crate::toolbox::ZoneSelection::Random { count, chooser } => {
+                        value_expr_refers_to_step_player(count)
+                            || player_selector_refers_to_step_player(chooser)
+                    }
+                    crate::toolbox::ZoneSelection::All => false,
+                }
+                || match &spec.destination {
+                    crate::toolbox::ZoneDest::Battlefield { controller, .. } => matches!(
+                        controller,
+                        crate::toolbox::ZoneController::Player(p)
+                            if player_selector_refers_to_step_player(p)
+                    ),
+                    crate::toolbox::ZoneDest::Exile { viewer, .. } => viewer
+                        .as_ref()
+                        .is_some_and(player_selector_refers_to_step_player),
+                    crate::toolbox::ZoneDest::LookOnly { viewer } => {
+                        player_selector_refers_to_step_player(viewer)
+                    }
+                    _ => false,
+                }
+        }
+        Instruction::MutateObject(spec) => {
+            object_query_refers_to_step_player(&spec.source)
+                || match &spec.selection {
+                    crate::toolbox::ZoneSelection::Prompt { chooser, .. } => {
+                        player_selector_refers_to_step_player(chooser)
+                    }
+                    _ => false,
+                }
+        }
+        Instruction::MutatePlayer(spec) => player_selector_refers_to_step_player(&spec.players),
+        Instruction::OptionalSequence { chooser, .. } => is_step_resolving_player(*chooser),
+        Instruction::BranchCondition { condition, .. } => {
+            condition_expr_refers_to_step_player(condition)
+        }
+        Instruction::ForEach { query, body, .. } => {
+            object_query_refers_to_step_player(query)
+                || step_trigger_body_refers_to_step_player(body)
+        }
+        Instruction::RepeatLoop(spec) => {
+            step_trigger_body_refers_to_step_player(&spec.body)
+                || spec
+                    .continue_if
+                    .as_ref()
+                    .is_some_and(condition_expr_refers_to_step_player)
+                || spec
+                    .optional_repeat_by
+                    .as_ref()
+                    .is_some_and(player_selector_refers_to_step_player)
+        }
+        Instruction::FixedTargetClause(inner) | Instruction::EmitReflexiveTrigger { body: inner } => {
+            step_trigger_body_refers_to_step_player(inner)
+        }
+        Instruction::PromptChoice(spec) => {
+            player_selector_refers_to_step_player(&spec.chooser)
+                || match &spec.domain {
+                    crate::toolbox::PromptDomain::Objects { query, .. }
+                    | crate::toolbox::PromptDomain::Partition { query, .. }
+                    | crate::toolbox::PromptDomain::CounterKindOn { query } => {
+                        object_query_refers_to_step_player(query)
+                    }
+                    crate::toolbox::PromptDomain::Players { selector, .. } => {
+                        player_selector_refers_to_step_player(selector)
+                    }
+                    _ => false,
+                }
+        }
+        Instruction::SearchLibrary { filter } => is_step_resolving_player(filter.searcher),
+        Instruction::CreateTokens { creations } => creations.iter().any(|c| {
+            matches!(c.recipients, crate::token::TokenRecipients::Player(rp) if is_step_resolving_player(rp))
+                || value_expr_refers_to_step_player(&c.amount)
+        }),
+        Instruction::ApplyContinuous(spec) => {
+            spec.selector
+                .as_ref()
+                .is_some_and(object_query_refers_to_step_player)
+                || spec
+                    .condition
+                    .as_ref()
+                    .is_some_and(condition_expr_refers_to_step_player)
+                || spec
+                    .as_emblem
+                    .as_ref()
+                    .is_some_and(player_selector_refers_to_step_player)
+                || spec
+                    .record_chosen_player
+                    .as_ref()
+                    .is_some_and(player_selector_refers_to_step_player)
+                || match &spec.payload {
+                    crate::toolbox::ContinuousPayload::SkipTurns { player, count } => {
+                        player_selector_refers_to_step_player(player)
+                            || value_expr_refers_to_step_player(count)
+                    }
+                    crate::toolbox::ContinuousPayload::SkipStep { player, .. }
+                    | crate::toolbox::ContinuousPayload::PlayPermission { player, .. } => {
+                        player_selector_refers_to_step_player(player)
+                    }
+                    crate::toolbox::ContinuousPayload::TemporaryRule(rule) => rule
+                        .references_resolving_player(
+                            crate::program::ResolvingPlayer::UniqueRelatedPlayer,
+                        ),
+                    _ => false,
+                }
+        }
+        _ => false,
+    }
+}
+
+fn step_trigger_body_refers_to_step_player(body: &ExecutableBody) -> bool {
+    body.instructions
+        .iter()
+        .any(step_trigger_instruction_refers_to_step_player)
+        || body.triggered_modes.as_ref().is_some_and(|modes| {
+            modes
+                .options
+                .iter()
+                .any(step_trigger_body_refers_to_step_player)
+        })
+}
+
 fn check_intervening_if(
     condition: Option<&crate::toolbox::ConditionExpr>,
     ability: &TriggeredAbility,
@@ -651,19 +1105,31 @@ fn member_event_context(
         | TriggerRelated::CombatDamageToPlayer { source: id, .. } => Some(*id),
         TriggerRelated::SpellCast(cast) => Some(cast.spell().object.id()),
         TriggerRelated::StatusChange(ch) => Some(ch.after.id()),
+        TriggerRelated::AttackGroup { creatures, .. } if creatures.len() == 1 => {
+            creatures.first().copied()
+        }
         _ => None,
     };
     let defending_player = match &member.related {
-        TriggerRelated::AttackGroup { attacked, .. } => match attacked {
-            crate::targets::TargetRef::Player(seat) => Some(*seat),
-            crate::targets::TargetRef::Object(obj) => {
-                after.evaluated.get(*obj).and_then(|p| p.controller)
-            }
-            crate::targets::TargetRef::Stack(_) => None,
-        },
-        TriggerRelated::Combatant(id) | TriggerRelated::AttackedAlone(id) => after
-            .combat
-            .and_then(|c| c.attacker(*id).map(|a| a.defender())),
+        TriggerRelated::AttackGroup {
+            attacked,
+            creatures,
+        } => creatures
+            .iter()
+            .find_map(|id| after.combat.and_then(|c| c.last_known_defender(*id)))
+            .or_else(|| match attacked {
+                crate::targets::TargetRef::Player(seat) => Some(*seat),
+                crate::targets::TargetRef::Object(obj) => after
+                    .characteristics
+                    .battle_protectors
+                    .get(obj)
+                    .copied()
+                    .or_else(|| after.evaluated.get(*obj).and_then(|p| p.controller)),
+                crate::targets::TargetRef::Stack(_) => None,
+            }),
+        TriggerRelated::Combatant(id) | TriggerRelated::AttackedAlone(id) => {
+            after.combat.and_then(|c| c.last_known_defender(*id))
+        }
         _ => None,
     };
     (trigger_subject, member.related_player, defending_player)
@@ -857,15 +1323,9 @@ pub(super) fn matches_evaluated_permanent(
                     player_matches(PlayerRelation::Opponent, controller, seat, after)
                 })
             }
-            crate::program::ControllerFilter::NotYou => candidate.controller.is_some_and(|seat| {
-                seat != controller
-                    && crate::variants::seats_within_range_of_influence(
-                        after.window.participants(),
-                        after.range_of_influence,
-                        controller,
-                        seat,
-                    )
-            }),
+            crate::program::ControllerFilter::NotYou => candidate
+                .controller
+                .is_some_and(|seat| seat != controller && after.seats_within_roi(controller, seat)),
             crate::program::ControllerFilter::OwnerYou => candidate.owner == controller,
             crate::program::ControllerFilter::OwnerOpponent => {
                 player_matches(PlayerRelation::Opponent, controller, candidate.owner, after)
@@ -1486,6 +1946,18 @@ impl AppearanceFilterExt for ObjectFilter {
         after: &RulesView<'_>,
         stat_view: &RulesView<'_>,
     ) -> bool {
+        // CR 801.7a / CR 801.2d: A trigger controlled by `controller` cannot observe an event
+        // involving an object outside `controller`'s range of influence (evaluated on the
+        // pre-event or post-event `stat_view`, including Battle protector exceptions).
+        if !stat_view.characteristics.object_within_roi(
+            stat_view.window.participants(),
+            controller,
+            object.object.id(),
+            object.object.controller(),
+            object.object.owner(),
+        ) {
+            return false;
+        }
         let clause_ok = |mut clause: crate::program::ObjectClause| -> bool {
             let global_stat = clause
                 .flags
@@ -1496,13 +1968,29 @@ impl AppearanceFilterExt for ObjectFilter {
             let cand_zone = object.object.zone();
             let cand_ctrl = object.object.controller();
             let in_stat_scope = |o: &crate::characteristics::ObjectCharacteristics| -> bool {
+                if !stat_view.characteristics.object_within_roi(
+                    stat_view.window.participants(),
+                    controller,
+                    o.object,
+                    o.controller,
+                    o.owner,
+                ) {
+                    return false;
+                }
                 if global_stat {
                     match cand_zone {
                         ObjectZone::Graveyard(_) => matches!(o.zone, ObjectZone::Graveyard(_)),
                         _ => o.zone == cand_zone,
                     }
                 } else if opponents_stat {
-                    o.zone == cand_zone && o.controller.is_some_and(|c| c != controller)
+                    o.zone == cand_zone
+                        && o.controller.is_some_and(|c| {
+                            stat_view.characteristics.is_opponent_of(
+                                stat_view.window.participants(),
+                                controller,
+                                c,
+                            )
+                        })
                 } else {
                     o.zone == cand_zone && o.controller == cand_ctrl
                 }
@@ -2474,6 +2962,8 @@ fn match_single_trigger_event(
                     | EventCause::TurnFaceUp { actor: seat, .. }
                     | EventCause::Foretell { actor: seat, .. }
                     | EventCause::Suspend { actor: seat, .. }
+                    | EventCause::EncounterEnded { actor: seat }
+                    | EventCause::RollPlanarDie { actor: seat }
                     | EventCause::DiscardSpecialAction { actor: seat, .. }
                     | EventCause::Plot { actor: seat, .. } => *seat,
                     EventCause::ManaAbilityCost { source: src_id, .. }
@@ -3180,15 +3670,13 @@ fn match_single_trigger_event(
                     }
                 }
                 AttackTriggerMode::GroupTotalPowerAtLeast(minimum) => {
-                    if after.window.active_player() == controller && !selected.is_empty() {
+                    if after.window.is_active_seat(controller) && !selected.is_empty() {
                         let total = selected
                             .iter()
                             .filter_map(|attack| {
-                                after
-                                    .evaluated
-                                    .get(attack.attacker)?
-                                    .power_toughness
-                                    .as_ref()
+                                let perm = after.evaluated.get(attack.attacker)?;
+                                (perm.controller == Some(controller))
+                                    .then_some(perm.power_toughness.as_ref())?
                             })
                             .fold(RulesInteger::from(0), |total, pt| {
                                 total.plus(&pt.derived.power)
@@ -3207,39 +3695,50 @@ fn match_single_trigger_event(
                     include_planeswalkers,
                 } => {
                     let min = usize::from(minimum);
+                    let matching_attackers: Vec<ObjectId> = selected
+                        .iter()
+                        .filter(|attack| {
+                            attack.defender == controller
+                                && match attack.defending_planeswalker {
+                                    None => true,
+                                    Some(pw) => {
+                                        include_planeswalkers
+                                            && after
+                                                .evaluated
+                                                .get(pw)
+                                                .is_some_and(|p| p.has_type(CardType::Planeswalker))
+                                    }
+                                }
+                        })
+                        .map(|row| row.attacker)
+                        .collect();
                     if player_matches(
                         PlayerRelation::Opponent,
                         controller,
                         after.window.active_player(),
                         after,
-                    ) && selected
-                        .iter()
-                        .filter(|attack| {
-                            attack.defender == controller
-                                && (include_planeswalkers
-                                    || attack.defending_planeswalker.is_none())
-                        })
-                        .take(min)
-                        .count()
-                        == min
+                    ) && matching_attackers.len() >= min
                     {
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(after.window.active_player()),
                             related: TriggerRelated::AttackGroup {
                                 attacked: crate::targets::TargetRef::Player(controller),
-                                creatures: selected.iter().map(|row| row.attacker).collect(),
+                                creatures: matching_attackers,
                             },
                         });
                     }
                 }
                 AttackTriggerMode::EquippedAtPlayer => {
-                    if after.window.active_player() == controller {
+                    if after.window.is_active_seat(controller) {
                         let mut groups = BTreeMap::<SeatId, Vec<ObjectId>>::new();
-                        for attack in selected
-                            .iter()
-                            .filter(|attack| attack.defending_planeswalker.is_none())
-                        {
+                        for attack in selected.iter().filter(|attack| {
+                            attack.defending_planeswalker.is_none()
+                                && after
+                                    .evaluated
+                                    .get(attack.attacker)
+                                    .is_some_and(|p| p.controller == Some(controller))
+                        }) {
                             if after
                                 .evaluated
                                 .equipment_attached_to(attack.attacker)
@@ -3496,6 +3995,18 @@ fn match_single_trigger_event(
                             .iter()
                             .find(|row| row.attacker == source.object.id())
                         {
+                            let related = if capture_defender {
+                                let attacked = attack.defending_planeswalker.map_or(
+                                    crate::targets::TargetRef::Player(attack.defender),
+                                    crate::targets::TargetRef::Object,
+                                );
+                                TriggerRelated::AttackGroup {
+                                    attacked,
+                                    creatures: vec![attack.attacker],
+                                }
+                            } else {
+                                TriggerRelated::Combatant(attack.attacker)
+                            };
                             let player = if capture_defender {
                                 attack.defender
                             } else {
@@ -3504,7 +4015,7 @@ fn match_single_trigger_event(
                             members.push(TriggerCauseMember {
                                 occurrence: occurrence.id,
                                 related_player: Some(player),
-                                related: TriggerRelated::Combatant(attack.attacker),
+                                related,
                             });
                         }
                     } else if *subject == ObjectFilter::any().attached_to_self() {
@@ -3512,10 +4023,22 @@ fn match_single_trigger_event(
                             source.attached_to
                                 == Some(crate::targets::TargetRef::Object(attack.attacker))
                         }) {
+                            let related = if capture_defender {
+                                let attacked = attack.defending_planeswalker.map_or(
+                                    crate::targets::TargetRef::Player(attack.defender),
+                                    crate::targets::TargetRef::Object,
+                                );
+                                TriggerRelated::AttackGroup {
+                                    attacked,
+                                    creatures: vec![attack.attacker],
+                                }
+                            } else {
+                                TriggerRelated::Combatant(attack.attacker)
+                            };
                             members.push(TriggerCauseMember {
                                 occurrence: occurrence.id,
                                 related_player: Some(attack.defender),
-                                related: TriggerRelated::Combatant(attack.attacker),
+                                related,
                             });
                         }
                     } else {
@@ -3653,11 +4176,42 @@ fn match_single_trigger_event(
                             .and_then(|&id| after.evaluated.get(id))
                             .and_then(|o| o.controller)
                             .unwrap_or(controller);
+                        let attacked_refs: Vec<crate::targets::TargetRef> = matching
+                            .iter()
+                            .filter_map(|&id| selected.iter().find(|row| row.attacker == id))
+                            .map(|row| {
+                                row.defending_planeswalker.map_or(
+                                    crate::targets::TargetRef::Player(row.defender),
+                                    crate::targets::TargetRef::Object,
+                                )
+                            })
+                            .collect();
+                        let unique_attacked = attacked_refs
+                            .first()
+                            .copied()
+                            .filter(|first| attacked_refs.iter().all(|other| other == first));
+                        let defender_seats: Vec<SeatId> = matching
+                            .iter()
+                            .filter_map(|&id| selected.iter().find(|row| row.attacker == id))
+                            .map(|row| row.defender)
+                            .collect();
+                        let attacked = unique_attacked.unwrap_or_else(|| {
+                            let seat = after
+                                .window
+                                .apnap_players()
+                                .ok()
+                                .and_then(|apnap| {
+                                    apnap.into_iter().find(|seat| defender_seats.contains(seat))
+                                })
+                                .or_else(|| defender_seats.first().copied())
+                                .unwrap_or(controller);
+                            crate::targets::TargetRef::Player(seat)
+                        });
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(attacking_player),
                             related: TriggerRelated::AttackGroup {
-                                attacked: crate::targets::TargetRef::Player(attacking_player),
+                                attacked,
                                 creatures: matching,
                             },
                         });
@@ -4110,12 +4664,12 @@ fn match_single_trigger_event(
                 let relation = match (keyword, value) {
                     (K::SuspendUpkeep, RulesOccurrence::StepBegan { position, active })
                         if position.step == crate::turn::Step::Upkeep
-                            && *active == controller
+                            && after.characteristics.is_active_seat(*active, controller)
                             && source.time_counters.is_some() =>
                     {
                         Some(TriggerRelated::Step {
                             position: *position,
-                            active: *active,
+                            active: controller,
                         })
                     }
                     (
@@ -4132,13 +4686,13 @@ fn match_single_trigger_event(
                         K::Fading(_) | K::Vanishing(_),
                         RulesOccurrence::StepBegan { position, active },
                     ) if position.step == crate::turn::Step::Upkeep
-                        && *active == controller
+                        && after.characteristics.is_active_seat(*active, controller)
                         && (!matches!(keyword, K::Vanishing(_))
                             || source.time_counters.is_some()) =>
                     {
                         Some(TriggerRelated::Step {
                             position: *position,
-                            active: *active,
+                            active: controller,
                         })
                     }
                     (
@@ -4175,15 +4729,15 @@ fn match_single_trigger_event(
             TriggerKeywordEvent::Upkeep(keyword) => {
                 if let RulesOccurrence::StepBegan { position, active } = value
                     && position.step == crate::turn::Step::Upkeep
-                    && *active == controller
+                    && after.characteristics.is_active_seat(*active, controller)
                     && (keyword != crate::program::UpkeepKeyword::Echo || source.echo_condition())
                 {
                     members.push(TriggerCauseMember {
                         occurrence: occurrence.id,
-                        related_player: Some(*active),
+                        related_player: Some(controller),
                         related: TriggerRelated::Step {
                             position: *position,
-                            active: *active,
+                            active: controller,
                         },
                     });
                 }
@@ -5135,6 +5689,13 @@ fn match_single_trigger_event(
                 }
                 DiesTriggerMode::DamagedBySource => {
                     let ok = change.before.is_creature()
+                        && before.characteristics.object_within_roi(
+                            before.window.participants(),
+                            controller,
+                            change.before.object.id(),
+                            change.before.object.controller(),
+                            change.before.object.owner(),
+                        )
                         && after
                             .characteristics
                             .creature_damage_pairs
@@ -5208,7 +5769,9 @@ fn match_single_trigger_event(
                         _ => None,
                     };
                     let ok = change.reason == ZoneReason::Destroyed
-                        && destroying_controller.is_some_and(|actor| actor != controller)
+                        && destroying_controller.is_some_and(|actor| {
+                            player_matches(PlayerRelation::Opponent, controller, actor, before)
+                        })
                         && subject.matches_appearance_with_views(
                             source,
                             controller,
@@ -5271,7 +5834,7 @@ fn match_single_trigger_event(
             let RulesOccurrence::ZoneChange(change) = value else {
                 return Ok(());
             };
-            if *own_turn_only && after.window.active_player() != controller {
+            if *own_turn_only && !after.window.is_active_seat(controller) {
                 return Ok(());
             }
             let ObjectZone::Graveyard(owner) = change.after.object.zone() else {
@@ -7103,11 +7666,16 @@ fn match_single_trigger_event(
                     });
                 }
             }
-            StatusTriggerKind::Explored => {
+            StatusTriggerKind::Explored | StatusTriggerKind::ExploredCard { .. } => {
                 if let RulesOccurrence::Explored {
                     source: exp_src,
                     controller: exp_ctrl,
+                    revealed_land,
                 } = value
+                    && match kind {
+                        StatusTriggerKind::ExploredCard { land } => *revealed_land == Some(*land),
+                        _ => true,
+                    }
                     && after.evaluated.get(exp_src.id()).is_some_and(|v| {
                         matches_evaluated_permanent(*subject, source, controller, v, after)
                     })
@@ -7714,7 +8282,7 @@ fn match_single_trigger_event(
                             })
                             .count();
                         let is_first_draw_step_card = after.step == Some(crate::turn::Step::Draw)
-                            && after.window.active_player() == player
+                            && after.window.is_active_seat(player)
                             && prior_before_event == 0
                             && prior_in_event == 0;
                         if !is_first_draw_step_card {
@@ -7813,8 +8381,20 @@ fn match_single_trigger_event(
                         });
                     }
                 }
+                PlayerTriggerAction::Discovered => {
+                    if let RulesOccurrence::Discovered { player, value } = value
+                        && player_matches(*relation, controller, *player, after)
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(*player),
+                            related: TriggerRelated::ActionAmount(value.clone()),
+                        });
+                    }
+                }
                 PlayerTriggerAction::Explored => {
                     if let RulesOccurrence::Explored {
+                        revealed_land: _,
                         source: exp_src,
                         controller: actor,
                     } = value
@@ -7883,6 +8463,7 @@ fn match_single_trigger_event(
                 PlayerTriggerAction::SpellCountered => {
                     if let RulesOccurrence::ZoneChange(change) = value
                         && matches!(change.reason, ZoneReason::Countered)
+                        && change.before.object.zone() == ObjectZone::Stack
                         && let Some(actor) = change.before.object.controller()
                         && player_matches(*relation, controller, actor, after)
                     {
@@ -7900,11 +8481,7 @@ fn match_single_trigger_event(
                     if let RulesOccurrence::ZoneChange(change) = value
                         && matches!(change.reason, ZoneReason::Countered)
                         && change.before.object.zone() == ObjectZone::Stack
-                        && let Some(caster) = change
-                            .before
-                            .cast_origin
-                            .map(|(caster, _)| caster)
-                            .or_else(|| change.before.object.controller())
+                        && let Some((caster, _)) = change.before.cast_origin
                         && player_matches(*relation, controller, caster, after)
                     {
                         members.push(TriggerCauseMember {
@@ -8261,7 +8838,6 @@ fn match_single_trigger_event(
                 | PlayerTriggerAction::RingTemptsYou
                 | PlayerTriggerAction::Expend(_)
                 | PlayerTriggerAction::Populated
-                | PlayerTriggerAction::Discovered
                 | PlayerTriggerAction::Ventured
                 | PlayerTriggerAction::CompletedDungeon
                 | PlayerTriggerAction::ManifestedDread
@@ -8292,7 +8868,11 @@ fn match_single_trigger_event(
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(*actor),
-                            related: TriggerRelated::StateTriggerSource(source.object.id()),
+                            related: if *seen == PlayerTriggerAction::ScryToBottom {
+                                TriggerRelated::ActionAmount(1.into())
+                            } else {
+                                TriggerRelated::StateTriggerSource(source.object.id())
+                            },
                         });
                     }
                 }
@@ -8370,19 +8950,67 @@ fn match_single_trigger_event(
             if let RulesOccurrence::StepBegan { position, active } = value
                 && position.step == *step
             {
-                let player_ok = match *player {
-                    TriggerPlayerScope::Relation(PlayerRelation::AnyParticipant) => true,
-                    other => player_scope_matches(other, source, controller, *active, after),
+                let active_seats: Vec<SeatId> = if after.characteristics.uses_shared_team_turns
+                    || after.window.allies.contains(active)
+                {
+                    let mut team: Vec<SeatId> = after
+                        .window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .filter(|seat| {
+                            after.characteristics.is_active_seat(*active, *seat)
+                                || (after.window.allies.contains(active)
+                                    && after.window.allies.contains(seat))
+                        })
+                        .collect();
+                    if team.is_empty() {
+                        team.push(*active);
+                    }
+                    team
+                } else {
+                    vec![*active]
                 };
-                if player_ok {
+                let matching_seats: Vec<SeatId> = active_seats
+                    .into_iter()
+                    .filter(|&seat| match *player {
+                        TriggerPlayerScope::Relation(PlayerRelation::AnyParticipant) => true,
+                        other => player_scope_matches(other, source, controller, seat, after),
+                    })
+                    .collect();
+                if matching_seats.len() == 1 {
+                    let seat = matching_seats[0];
                     members.push(TriggerCauseMember {
                         occurrence: occurrence.id,
-                        related_player: Some(*active),
+                        related_player: Some(seat),
                         related: TriggerRelated::Step {
                             position: *position,
-                            active: *active,
+                            active: seat,
                         },
                     });
+                } else if matching_seats.len() > 1 {
+                    // CR 805.4d: An ability that triggers at the beginning of "each player's" or
+                    // "each opponent's" step triggers once per appropriate active teammate only if
+                    // its intervening "if" clause or effect refers to "that player" / "that
+                    // opponent"; otherwise it triggers only once for the active team.
+                    let per_player = !matches!(*player, TriggerPlayerScope::OpponentsTeam)
+                        && (intervening_if.is_some_and(condition_expr_refers_to_step_player)
+                            || step_trigger_body_refers_to_step_player(&ability.body));
+                    let emit_seats = if per_player {
+                        matching_seats.as_slice()
+                    } else {
+                        &matching_seats[..1]
+                    };
+                    for &seat in emit_seats {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(seat),
+                            related: TriggerRelated::Step {
+                                position: *position,
+                                active: seat,
+                            },
+                        });
+                    }
                 }
             }
         }
@@ -9819,6 +10447,35 @@ fn matches_cast_spell_filter(
                     )
                 })
                 .is_some_and(|(prog, _)| prog.has_exact_generic_mana_cost_in(min, max));
+            if !ok {
+                return false;
+            }
+            c.mana_value = crate::program::ManaValueFilter::Any;
+        }
+        if let crate::program::ManaValueFilter::CompareAnchor { op, anchor } = c.mana_value {
+            let Some(cand) = after.evaluated.get(cast.spell().object.id()) else {
+                return false;
+            };
+            let ctx = crate::characteristics::WorldEvalCtx {
+                active_player: after.window.active_player(),
+                step: after.step,
+                participants: after.window.participants(),
+                life: Some(after.life),
+                combat: after.combat,
+                cards: after.cards,
+                programs: after.programs,
+                state: after.characteristics,
+                objects: &after.evaluated.objects,
+                source: source.object.id(),
+                controller,
+                name_rules: after.name_rules,
+                trigger_subject: Some(cast.spell().object.id()),
+                related_player: Some(cast.controller()),
+                defending_player: None,
+                mana: Some(after.mana),
+            };
+            let ok = crate::characteristics::eval_dynamic_stat_anchor(&ctx, cand, anchor)
+                .is_some_and(|bound| op.evaluate(cast.mana_value(), &bound));
             if !ok {
                 return false;
             }

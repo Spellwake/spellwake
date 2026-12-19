@@ -25,19 +25,6 @@ export const PLAYMAT_EFFECT_CANONICAL_IDS: Readonly<
   scorched: "e0000004-0001-4000-8000-000000000008",
 };
 
-export const PREVIEW_PLAYMAT_EFFECT_IDS: Readonly<
-  Record<PlaymatEffectId, string>
-> = {
-  clean: "preview-playmat_effect-clean",
-  dusty: "preview-playmat_effect-dusty",
-  oil_stained: "preview-playmat_effect-oil_stained",
-  frayed: "preview-playmat_effect-frayed",
-  creased: "preview-playmat_effect-creased",
-  drink_spill: "preview-playmat_effect-drink_spill",
-  lgs_grime: "preview-playmat_effect-lgs_grime",
-  scorched: "preview-playmat_effect-scorched",
-};
-
 /** Resolve any saved playmat effect ID to a PlaymatEffectId, defaulting cleanly to Clean. */
 export function playmatEffectIdOf(
   idOrRef: string | null | undefined,

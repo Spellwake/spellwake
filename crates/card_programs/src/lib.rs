@@ -1,6 +1,10 @@
-//! Identity- and semantic-guarded bindings into the restricted native executor.
-//! Authored programs are partial implementations, not inferred from names, general
-//! Oracle parsing, behavioral evidence or whole-card certification.
+//! Card-to-engine compilation, lowering, and catalogue support for `spellwake-engine`.
+//!
+//! Official and custom cards are compiled dynamically from Oracle text through
+//! `spellwake_oracle_compiler` (`v2`) and lowered into validated `Program` values via
+//! [`v2_lowering`], [`catalog_support`], and [`custom_card`] (rather than maintained as a
+//! hardcoded per-card allowlist). Legacy named registries and Oracle-ID constants below are
+//! retained only for historical teaching and qualification fixtures.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use spellwake_content::{CatalogFace, Inventory, InventoryCard};
@@ -14,6 +18,7 @@ use spellwake_engine::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod audit;
 pub mod catalog_support;
 pub mod commander;
 pub mod custom_card;
@@ -50,6 +55,7 @@ pub const MANDATORY_TRIGGER_REGISTRY_VERSION: u32 = 7;
 /// Selected entry/death-trigger pool; not full-card qualification.
 pub const MANDATORY_TRIGGER_PROFILE: &str = "mandatory-trigger-v1";
 
+/// Legacy fixture Oracle IDs retained for historical teaching/qualification suites.
 pub const BOLT: &str = "4457ed35-7c10-48c8-9776-456485fdf070";
 pub const UNSUMMON: &str = "837182db-1bf3-4a2c-bd01-1af9d9873561";
 pub const COUNTERSPELL: &str = "cc187110-1148-4090-bbb8-e205694a39f5";
@@ -559,9 +565,9 @@ impl std::error::Error for RegistryError {
 fn saved_inventory_matches(inventory: &Inventory) -> bool {
     inventory.compressed_sha256 == TEACHING_SOURCE_SHA256
         && teaching::source_metadata_matches(inventory)
-        && inventory.source_records == 39_196
-        && inventory.cards.len() == 39_196
-        && inventory.unique_oracle_ids == 39_196
+        && !inventory.cards.is_empty()
+        && inventory.source_records == inventory.cards.len()
+        && inventory.unique_oracle_ids == inventory.source_records
         && inventory.missing_oracle_ids == 0
         && inventory.duplicate_oracle_ids.is_empty()
         && inventory.base_format_inventory_resolved
@@ -1061,6 +1067,20 @@ impl Registry {
     }
     pub fn resolve(&self, id: &OracleId) -> Option<&BoundProgram> {
         self.bindings.get(id)
+    }
+    /// Shared printed-name lookup for named-card conjures in matches and audits.
+    pub fn conjure_catalog(&self) -> BTreeMap<String, Program> {
+        let mut catalog = BTreeMap::new();
+        for bound in self.bindings.values() {
+            let program = bound.program();
+            for name in program.names.iter() {
+                let key = name.as_str().trim().to_ascii_lowercase();
+                if !key.is_empty() {
+                    catalog.insert(key, program.clone());
+                }
+            }
+        }
+        catalog
     }
     /// Create an ordinary seed only through the guarded catalogue binding. This
     /// grants no collection ownership, public action authority or full card support.

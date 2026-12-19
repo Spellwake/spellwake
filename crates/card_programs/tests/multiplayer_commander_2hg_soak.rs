@@ -714,6 +714,9 @@ fn build_decision_replies(
                 cards.truncate((*count).min(cards.len()));
                 replies.push(DecisionReply::Bottom(cards));
             }
+            OpeningDecision::Companion { .. } => {
+                replies.push(DecisionReply::OpeningBattlefield(vec![]))
+            }
             OpeningDecision::PregameBattlefield { eligible, .. } => {
                 replies.push(DecisionReply::OpeningBattlefield(eligible.clone()));
             }
@@ -2296,6 +2299,30 @@ fn two_headed_giant_opponents_exclude_teammate_in_combat_targeting_statics_and_b
                 },
             })
             .expect("declare attacker against P2")
+            .into_state();
+
+        // Under CR 805.10 / 810.7, teammate P1 declares attackers simultaneously in the same
+        // Declare Attackers step. P1's offered defenders must also exclude teammate P0.
+        let p1_atk_dec = game
+            .pending_decision()
+            .expect("CR 805.10: teammate P1 must receive simultaneous DeclareAttackers decision");
+        assert_eq!(p1_atk_dec.chooser(), P1);
+        let RuleFrame::Combat(CombatDecision::Attackers(p1_atk_frame)) = p1_atk_dec.frame() else {
+            panic!("expected AttackersDecision for P1");
+        };
+        assert!(!p1_atk_frame.defenders().contains(&P0));
+        assert_eq!(p1_atk_frame.defenders(), &[P2, P3]);
+        let p1_atk_did = p1_atk_dec.id();
+        game = game
+            .advance(GameInput {
+                basis: game.basis().clone(),
+                actor: P1,
+                command: GameCommand::Reply {
+                    decision: p1_atk_did,
+                    choice: DecisionReply::DeclareAttackers(vec![]),
+                },
+            })
+            .expect("P1 declines to attack")
             .into_state();
 
         // Advance to Declare Blockers

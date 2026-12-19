@@ -84,6 +84,7 @@ impl EffectWindow {
         let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry_id) else {
             return Err(EffectError::InconsistentProgram);
         };
+        payload.snapshot_body_before_splice();
         let delta = isize::try_from(inserted).map_err(|_| EffectError::InconsistentProgram)? - 1;
         for op in &mut payload.body.instructions {
             op.shift_jumps(delta, index + 1);
@@ -115,6 +116,7 @@ impl EffectWindow {
         let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry_id) else {
             return Err(EffectError::InconsistentProgram);
         };
+        payload.snapshot_body_before_splice();
         let delta = isize::try_from(inserted).map_err(|_| EffectError::InconsistentProgram)?;
         for op in &mut payload.body.instructions {
             op.shift_jumps(delta, index);
@@ -243,8 +245,10 @@ impl EffectWindow {
         let count = u8::try_from(labels.len()).map_err(|_| EffectError::InconsistentProgram)?;
         Ok(EffectDecision::OptionIndex(OptionIndexFrame {
             revision: self.revision,
-            entry: entry_id,
-            instruction: index,
+            origin: OptionOrigin::Resolution {
+                entry: entry_id,
+                instruction: index,
+            },
             chooser,
             count,
             labels,
@@ -1052,6 +1056,26 @@ impl EffectWindow {
                                     cur.results.voters_initialized = false;
                                 }
                             }
+                        }
+                        let vote_cast_order = self
+                            .resolution_cursor()
+                            .map(|cur| cur.results.vote_cast_order.clone())
+                            .unwrap_or_default();
+                        let vote_source = self.entry_source_object(Some(entry));
+                        let mut votes_by_voter: BTreeMap<SeatId, Vec<u8>> = BTreeMap::new();
+                        for (choice_idx, voter) in vote_cast_order {
+                            votes_by_voter.entry(voter).or_default().push(choice_idx);
+                        }
+                        for (voter, option_indices) in votes_by_voter {
+                            let chosen_count = option_indices.len();
+                            self.choice_history.push(crate::toolbox::ChoiceRecord {
+                                turn: self.current_turn_number,
+                                chooser: voter,
+                                source: vote_source,
+                                category: crate::toolbox::ChoiceCategory::Vote,
+                                option_indices,
+                                chosen_count,
+                            });
                         }
                         let before = self.rules_snapshot(None)?;
                         self.emit_from(
@@ -4885,12 +4909,21 @@ impl EffectWindow {
                                 bottom_order: None,
                             });
                         }
-                        self.emit_keyword_action_event(
-                            entry.id(),
-                            index,
-                            discoverer,
-                            PlayerTriggerAction::Discovered,
+                        let before = self.rules_snapshot(None)?;
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
                             ctx.append,
+                            |_, _, _| {
+                                Ok(vec![crate::occurrence::RulesOccurrence::Discovered {
+                                    player: discoverer,
+                                    value: limit.clone(),
+                                }])
+                            },
                         )?;
                         return Ok(StepOutcome::Continue);
                     }

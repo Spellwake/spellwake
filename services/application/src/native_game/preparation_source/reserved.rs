@@ -15,6 +15,8 @@ pub struct NativeReservedSeat {
     pub sponsor_id: Option<Uuid>,
     #[serde(default, deserialize_with = "Option::deserialize")]
     pub team_ref: Option<SourceProof>,
+    #[serde(default)]
+    pub is_emperor: bool,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub original_revision_id: Uuid,
     pub original_snapshot_ref: SourceProof,
@@ -68,6 +70,26 @@ pub struct NativeReservedGameMetadata {
     pub range_of_influence: Option<u8>,
 }
 impl NativeReservedGameMetadata {
+    /// Reserve the role shuffle independently of library shuffles and allow two
+    /// draws per shared deck slot, plus room for subsequent paid and free rolls.
+    pub(in crate::native_game) fn variant_entropy_words(&self) -> usize {
+        usize::from(self.profile.key == "kingdoms")
+            + usize::from(self.profile.key == "archenemy") * 20
+            + if self.planechase_enabled {
+                2 * 60 + 512
+            } else {
+                0
+            }
+    }
+
+    pub(in crate::native_game) fn entropy_bound(&self, library: u64) -> u64 {
+        if self.planechase_enabled || self.profile.key == "archenemy" {
+            library.max(u64::from(u32::MAX))
+        } else {
+            library
+        }
+    }
+
     fn valid(&self, game: Uuid) -> bool {
         let allow_custom =
             self.allow_custom_cards && self.mode == PlayMode::Open && !self.competitive;

@@ -521,7 +521,7 @@ export const emptyMedallion = style({
 
 export const emptyTitle = style({
   margin: 0,
-  font: `500 17px/1.25 ${shellTokens.serif}`,
+  font: `500 17px/1.25 ${t.font.face}`,
   color: shellTokens.ink,
 });
 
@@ -550,6 +550,6 @@ export const unavailable = style({
   margin: 0,
   padding: "40px 28px",
   textAlign: "center",
-  font: `500 22px/1.3 ${shellTokens.serif}`,
+  font: `500 20px/1.3 ${t.font.face}`,
   color: shellTokens.ink,
 });

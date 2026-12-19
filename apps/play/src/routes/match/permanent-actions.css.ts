@@ -27,6 +27,7 @@ export const hub = style({
   background: t.glass.elevated,
   border: `1px solid ${glassEdge}`,
   boxShadow: t.shadow.card,
+  pointerEvents: "none",
 });
 globalStyle(`${hub} img`, {
   width: "75%",

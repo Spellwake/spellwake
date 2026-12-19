@@ -47,7 +47,13 @@ impl RecoveredNativeGame {
         &self,
         next: &NativeCheckpoint,
     ) -> Result<HostCandidate, NativeSourceError> {
-        self.prepare_candidate_schema(next, NativeEventSchema::TransitionV1)
+        self.prepare_candidate_schema(
+            self.checkpoint(),
+            next,
+            NativeEventSchema::TransitionV1,
+            None,
+        )
+        .map(|(candidate, _)| candidate)
     }
     /// Prepare the additive physical-cast activity frame from actual native operands.
     /// Human facts use the selected immutable roster; AI casts never credit sponsors.
@@ -57,16 +63,36 @@ impl RecoveredNativeGame {
         &self,
         next: &NativeCheckpoint,
     ) -> Result<HostCandidate, NativeSourceError> {
-        self.prepare_candidate_schema(next, NativeEventSchema::ActivityV1)
+        self.prepare_candidate_schema(self.checkpoint(), next, NativeEventSchema::ActivityV1, None)
+            .map(|(candidate, _)| candidate)
+    }
+    /// Prepare one chained step's activity candidate inside an atomic cast batch,
+    /// returning both the `HostCandidate` and the updated per-seat clock paused flags.
+    pub(crate) fn prepare_activity_candidate_between(
+        &self,
+        prior: &NativeCheckpoint,
+        next: &NativeCheckpoint,
+        prior_paused: Option<&std::collections::BTreeMap<Uuid, bool>>,
+    ) -> Result<(HostCandidate, std::collections::BTreeMap<Uuid, bool>), NativeSourceError> {
+        self.prepare_candidate_schema(prior, next, NativeEventSchema::ActivityV1, prior_paused)
     }
     fn prepare_candidate_schema(
         &self,
+        prior: &NativeCheckpoint,
         next: &NativeCheckpoint,
         schema: NativeEventSchema,
-    ) -> Result<HostCandidate, NativeSourceError> {
+        prior_paused: Option<&std::collections::BTreeMap<Uuid, bool>>,
+    ) -> Result<(HostCandidate, std::collections::BTreeMap<Uuid, bool>), NativeSourceError> {
         let checkpoint_error = |error| NativeSourceError(Failure::Checkpoint(error));
         // Existing clock producer owns exact source/parent/basis validation.
-        let clocks = self.clock_intent(next).map_err(checkpoint_error)?;
+        let clocks = self
+            .clock_intent_between(prior, next, prior_paused)
+            .map_err(checkpoint_error)?;
+        let next_paused: std::collections::BTreeMap<Uuid, bool> = clocks
+            .rows()
+            .iter()
+            .map(|row| (row.seat_id, row.paused))
+            .collect();
         let event = next
             .prepare_event_schema(schema)
             .map_err(checkpoint_error)?;
@@ -118,11 +144,13 @@ impl RecoveredNativeGame {
                 error,
             )))
         })?;
-        HostCandidate::from_bytes(&bytes).map_err(|error| {
-            NativeSourceError(Failure::Backend(BackendError::caused(
-                "native frame",
-                error,
-            )))
-        })
+        HostCandidate::from_bytes(&bytes)
+            .map(|candidate| (candidate, next_paused))
+            .map_err(|error| {
+                NativeSourceError(Failure::Backend(BackendError::caused(
+                    "native frame",
+                    error,
+                )))
+            })
     }
 }

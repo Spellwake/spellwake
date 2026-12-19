@@ -84,10 +84,6 @@ async fn all_public_uuid_query_fields_keep_omission_and_reject_aliases_before_au
         ("/v1/ranks".to_owned(), "after"),
         ("/v1/ranks".to_owned(), "formatId"),
         ("/v1/ranks".to_owned(), "seasonId"),
-        ("/v1/rooms".to_owned(), "after"),
-        (format!("/v1/rooms/{id}"), "afterSlot"),
-        ("/v1/invitations".to_owned(), "roomId"),
-        ("/v1/invitations".to_owned(), "after"),
         ("/v1/table-profiles".to_owned(), "after"),
         ("/v1/queue".to_owned(), "intentId"),
         ("/v1/queue".to_owned(), "after"),
@@ -97,7 +93,7 @@ async fn all_public_uuid_query_fields_keep_omission_and_reject_aliases_before_au
         ),
         ("/v1/notifications".to_owned(), "after"),
     ];
-    assert_eq!(bases.len(), 25);
+    assert_eq!(bases.len(), 21);
     for (base, key) in bases {
         for bad in [
             "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",

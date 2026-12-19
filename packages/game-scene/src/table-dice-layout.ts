@@ -2,6 +2,7 @@ import type { SeatPlaymatWorldPose } from "./seat-seals-3d";
 
 // Distances in table units. Reserve the rotating envelope, not just the
 // footprint of the face that happens to be down.
+export const d6HalfSize = 0.34;
 export const d20Radius = 0.56;
 export const dieRadii = { d20: d20Radius, d12: 0.47, d10: 0.45, d8: 0.45, d6: 0.56, d4: 0.42, coin: 0.405 };
 export type TablePiece = keyof typeof dieRadii;

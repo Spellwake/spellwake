@@ -6,7 +6,7 @@
   "execution_status": "passing",
   "execution_receipt": {
     "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
-    "verified_at": "2026-12-16T02:49:48Z",
+    "verified_at": "2026-12-18T08:15:37Z",
     "engine_target": "spellwake-engine"
   },
   "review_status": "reviewed",
@@ -60,7 +60,7 @@
       },
       {
         "rule": "615.12",
-        "summary": "Effects stating damage can't be prevented disable prevention effects such as Anti-Venom's without stopping CR 614.9 damage redirection."
+        "summary": "Effects stating damage can't be prevented stop prevention effects from preventing damage (without stopping CR 614.9 redirection), while any additional effects such as Anti-Venom's 'put that many +1/+1 counters on him' still take place."
       },
       {
         "rule": "702.15a",
@@ -93,7 +93,7 @@
     ]
   },
   "provenance": {
-    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (Zu4FBpdI3KI-01, tJqtxMRQjcI-01, G5vCdfVfGco-01, 9ayydcekJdY-01, tmfYYkIznG0-01) verified independently against 2026-09-25 CR (including CR 119.7 / 608.2d override on Reverse the Sands + Erebos).",
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (Zu4FBpdI3KI-01, tJqtxMRQjcI-01, G5vCdfVfGco-01, 9ayydcekJdY-01, tmfYYkIznG0-01) verified independently against 2026-09-25 CR (including CR 615.12 override on Anti-Venom's 'put that many +1/+1 counters' additional effect and CR 119.7 / 608.2d override on Reverse the Sands + Erebos).",
     "scope_notes": "Declarative rules benchmark covering CR 614.9 redirection vs CR 615.12 unpreventable damage and lifelink (Spider-Punk + With Great Power + Anti-Venom + Morlun), non-targeted Aura entry followed by protection detaching the Aura while preserving a block, Octavia shrinking an opposing attacker in Layer 7b, Platinum Angel blocking wins and simultaneous 0-life draw SBAs, and Reverse the Sands + Erebos illegal higher life-total assignment."
   },
   "required_capabilities": [
@@ -254,8 +254,8 @@
   "cases": [
     {
       "id": "spider-punk-allows-with-great-power-redirection-blocks-anti-venom-prevention",
-      "name": "Spider-Punk lets With Great Power redirect Morlun's 10 damage to Anti-Venom, disables Anti-Venom's prevention killing it, and Morlun's lifelink still gains 10",
-      "summary": "With Great Power . . . is a CR 614.9 damage redirection replacement effect rather than a prevention effect, so Spider-Punk's 'Damage can't be prevented' (CR 615.12) does not stop it from redirecting Morlun's 10 ETB damage from Player B to Anti-Venom. Spider-Punk does disable Anti-Venom's CR 615.1 prevention ability, so Anti-Venom gets no +1/+1 counters and dies at 7/7 to 10 lethal damage while Morlun's lifelink (CR 702.15a) gains Player A 10 life.",
+      "name": "Spider-Punk lets With Great Power redirect Morlun's 10 unpreventable damage to Anti-Venom (lifelink gains 10) while CR 615.12 still grants 10 +1/+1 counters so Anti-Venom survives at 17/17",
+      "summary": "With Great Power . . . is a CR 614.9 damage redirection replacement effect rather than a prevention effect, so Spider-Punk's 'Damage can't be prevented' (CR 615.12) does not stop it from redirecting Morlun's 10 ETB damage from Player B to Anti-Venom. Under CR 615.12, Anti-Venom's prevention effect still applies without preventing the 10 damage (so 10 damage is marked on Anti-Venom and Morlun's lifelink under CR 702.15a gains Player A 10 life), while its additional effect ('and put that many +1/+1 counters on him', distinct from 'prevented this way' wording like Vigor/Stormwild Capridor) still places 10 +1/+1 counters on Anti-Venom, making it a 17/17 that survives SBA.",
       "rules": [
         "614.9",
         "615.1",
@@ -331,7 +331,7 @@
             "kind": "resolve-all",
             "actor": "game",
             "target": "B",
-            "description": "Morlun enters with ten +1/+1 counters and its ETB targets Player B for 10 damage; With Great Power redirects all 10 to Anti-Venom (CR 614.9), Spider-Punk disables Anti-Venom's prevention (CR 615.12), Anti-Venom dies as a 7/7 with 10 damage, and Morlun's lifelink gains Player A 10 life."
+            "description": "Morlun enters with ten +1/+1 counters and its ETB targets Player B for 10 damage; With Great Power redirects all 10 to Anti-Venom (CR 614.9), Spider-Punk keeps the 10 damage unprevented so Morlun's lifelink gains Player A 10 life, and CR 615.12 still applies Anti-Venom's additional effect ('put that many +1/+1 counters on him') so Anti-Venom becomes 17/17 with 10 marked damage and survives."
           },
           "checkpoint": {
             "id": "redirection-kills-anti-venom-and-gains-lifelink",
@@ -349,12 +349,30 @@
               {
                 "kind": "object-zone",
                 "object": "anti_venom",
-                "zone": "GRAVEYARD"
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "anti_venom",
+                "counters": {
+                  "+1/+1": 10
+                }
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "anti_venom",
+                "damage": 10
+              },
+              {
+                "kind": "object-stats",
+                "object": "anti_venom",
+                "power": 17,
+                "toughness": 17
               },
               {
                 "kind": "object-zone",
                 "object": "with_great_power",
-                "zone": "GRAVEYARD"
+                "zone": "BATTLEFIELD"
               },
               {
                 "kind": "object-zone",
@@ -380,7 +398,7 @@
             "615.12",
             "702.15a"
           ],
-          "description": "Damage redirection replacement effects still apply when damage can't be prevented, while prevention effects do nothing and lifelink still gains life for the dealt damage."
+          "description": "Damage redirection replacement effects still apply when damage can't be prevented; prevention effects prevent 0 damage (so lifelink still gains life for the dealt damage) while non-'prevented this way' additional effects still execute under CR 615.12."
         }
       ]
     },

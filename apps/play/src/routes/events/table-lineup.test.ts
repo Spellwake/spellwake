@@ -5,19 +5,54 @@ import {
   hasIncomingMessage,
   seatPages,
   seatReady,
+  teamIssue,
 } from "./table-lineup";
 import {
+  gameModeErrorMessage,
   parseParticipant,
   parseTableSummary,
   parseChatMessage,
 } from "./tables-types";
 import { ApplicationApi } from "../../data/application-api";
 
+test("table creation uses game mode terminology and preserves unrelated errors", () => {
+  expect(gameModeErrorMessage("table profile unavailable")).toBe("This game mode is unavailable.");
+  expect(gameModeErrorMessage("table profile does not support planechase")).toContain("game mode");
+  expect(gameModeErrorMessage("targetSeats outside profile seat bounds")).toContain("game mode");
+  expect(gameModeErrorMessage("Invalid deck")).toBe("Invalid deck");
+});
+
+test("teams support mixed human and bot seats, a third side and uneven groups", () => {
+  const lineup = ["a", "a", "b", "b", "c", "c"].map((team, i) => ({
+    teamRef: "team_" + team,
+    controllerKind: i % 2 ? "ai" : "human",
+  }));
+  expect(teamIssue("alternating_teams", lineup)).toBeNull();
+  expect(teamIssue("teams", lineup.slice(0, 5))).toBeNull();
+  expect(teamIssue("alternating_teams", lineup.slice(0, 5))).toContain("equal");
+  expect(teamIssue("teams", lineup.slice(0, 2))).toContain("two teams");
+  expect(teamIssue("teams", [...lineup, { teamRef: null }])).toContain("every seat");
+  expect(teamIssue("emperor", lineup)).toBeNull();
+});
+
 const accountId = "11111111-1111-4111-8111-111111111111";
 const eventId = "22222222-2222-4222-8222-222222222222";
 const participantId = "33333333-3333-4333-8333-333333333333";
 
 describe("table lineup", () => {
+  test("the host names an Emperor by participant without moving the player", async () => {
+    const player = parseParticipant({
+      id: participantId, team_ref: "team_b", seat_index: 4, is_emperor: true,
+    });
+    expect(player.isEmperor).toBe(true);
+    const api = ApplicationApi.create("https://example.com", async (url, init) => {
+      expect(String(url)).toBe(`https://example.com/v1/events/${eventId}/emperor`);
+      expect(init?.method).toBe("POST");
+      expect(JSON.parse(String(init?.body))).toEqual({ participantId });
+      return Response.json({ status: "success", data: { eventId, participantId } });
+    });
+    expect((await api!.designateEventEmperor("test", eventId, player.id)).status).toBe("success");
+  });
   test("only checked Open Play bot seats and submitted human decks are ready", () => {
     const table = parseTableSummary({ play_mode: "open", card_source: "constructed" });
     const bot = parseParticipant({ controller_kind: "ai" });

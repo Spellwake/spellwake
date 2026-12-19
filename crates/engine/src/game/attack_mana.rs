@@ -364,27 +364,22 @@ impl GameState {
         mut input: GameInput,
         requested: &[AttackManaId],
     ) -> Result<NativeCandidate, GameError> {
+        let requesting_actor = input.actor;
         let GameCommand::Reply { choice, .. } = &mut input.command else {
             return Err(GameError::WrongDecision);
         };
-        // Validate the original actor, basis, and advertised decision before reconstructing anything.
-        *choice = DecisionReply::RedeclareKeepingMana;
-        let mut validated = self.advance_with_counter_replacement(input.clone())?;
         let Some(history) = &self.attack_mana else {
             if !requested.is_empty() {
                 return Err(EffectError::InvalidCastResource.into());
             }
-            for row in &mut validated.facts.rules_journal.records {
-                if let RulesRecord::AttackDeclarationReversed {
-                    kept_mana_abilities,
-                    ..
-                } = row
-                {
-                    *kept_mana_abilities = false;
-                }
-            }
-            return Ok(validated);
+            // No mana abilities were activated during payment: execute full `RedeclareAttackers`
+            // so `work.before` is restored cleanly (CR 734.1), cancelling any taps or payments.
+            *choice = DecisionReply::RedeclareAttackers;
+            return self.advance_with_counter_replacement(input);
         };
+        // Validate the original actor, basis, and advertised decision before reconstructing anything.
+        *choice = DecisionReply::RedeclareKeepingMana;
+        let validated = self.advance_with_counter_replacement(input.clone())?;
         let reversed = history.allowed(requested)?;
         let mut result = if reversed.is_empty() {
             validated
@@ -400,11 +395,13 @@ impl GameState {
         result.next.attack_mana = None;
         for row in &mut result.facts.rules_journal.records {
             if let RulesRecord::AttackDeclarationReversed {
+                player,
                 kept_mana_abilities,
                 reversed_mana,
                 ..
             } = row
             {
+                *player = requesting_actor;
                 *kept_mana_abilities = history.activations.len() != reversed.len();
                 *reversed_mana = reversed.clone();
             }
@@ -455,6 +452,7 @@ impl GameState {
             .ok_or(GameError::NoDecision)?
             .into();
         pending.basis = state.basis.clone();
+        input.actor = pending.frame.chooser();
         input.command = GameCommand::Reply {
             decision: pending.id,
             choice: DecisionReply::RedeclareKeepingMana,

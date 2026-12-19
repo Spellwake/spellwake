@@ -147,6 +147,13 @@
     ]
   },
   {
+    "name": "available_archenemy_side",
+    "arguments": "event_key uuid, requested text, moving uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "begin_catalogue_publication",
     "arguments": "p_terms jsonb",
     "roles": [
@@ -648,6 +655,13 @@
     ]
   },
   {
+    "name": "designate_event_emperor",
+    "arguments": "p_event_id uuid, p_participant_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "dispatch_due_crucible_release_notifications",
     "arguments": "",
     "roles": [
@@ -995,6 +1009,13 @@
   {
     "name": "is_limited_event_participant",
     "arguments": "p_event uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "is_my_history_match",
+    "arguments": "p_match uuid",
     "roles": [
       "authenticated"
     ]
@@ -1540,6 +1561,13 @@
     ]
   },
   {
+    "name": "quest_fact_revision_matches",
+    "arguments": "p_fact_kind text, p_expected_revision text, p_actual_revision text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "quote_packs",
     "arguments": "p_recipe uuid, p_quantity integer",
     "roles": [
@@ -1720,6 +1748,13 @@
     "arguments": "p_actor uuid, p_revision_id uuid, p_face_index smallint",
     "roles": [
       "service_role"
+    ]
+  },
+  {
+    "name": "read_custom_card_decks",
+    "arguments": "p_card_id uuid",
+    "roles": [
+      "authenticated"
     ]
   },
   {
@@ -1978,7 +2013,8 @@
     "name": "read_my_active_session",
     "arguments": "",
     "roles": [
-      "authenticated"
+      "authenticated",
+      "service_role"
     ]
   },
   {
@@ -3103,6 +3139,13 @@
     ]
   },
   {
+    "name": "register_dynamic_constructed_release",
+    "arguments": "p_parent uuid, p_evidence text, p_kernel text, p_rules text, p_source text, p_manifest text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "register_swiss_tournament",
     "arguments": "p_actor uuid, p_tournament uuid, p_deck_revision uuid, p_request uuid",
     "roles": [
@@ -3163,6 +3206,13 @@
     "arguments": "p_event_id uuid, p_pack_count integer",
     "roles": [
       "service_role"
+    ]
+  },
+  {
+    "name": "resolve_my_card_names",
+    "arguments": "p_names text[]",
+    "roles": [
+      "authenticated"
     ]
   },
   {
@@ -3304,6 +3354,27 @@
     "arguments": "p_search text, p_state text, p_sort text, p_offset integer, p_limit integer",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "seed_commander_archenemy",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "seed_commander_teams",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "seed_commander_variants",
+    "arguments": "",
+    "roles": [
+      "service_role"
     ]
   },
   {
@@ -3483,8 +3554,22 @@
     ]
   },
   {
+    "name": "submit_native_controller_cast_batch",
+    "arguments": "p_grant uuid, p_epoch numeric, p_secret_ref text, p_steps jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "submit_native_controller_command",
     "arguments": "p_grant uuid, p_epoch numeric, p_secret_ref text, p_original jsonb, p_prepared jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "submit_native_human_cast_batch",
+    "arguments": "p_subject uuid, p_session uuid, p_steps jsonb",
     "roles": [
       "service_role"
     ]

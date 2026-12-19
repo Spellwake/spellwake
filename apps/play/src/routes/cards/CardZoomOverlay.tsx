@@ -1,15 +1,31 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useLayoutEffect, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { useAllowsControlMotion } from "@spellwake/ui";
-import type {
-  CardBorderColor,
-  NeonInkColor,
-  PatternFoilKind,
+import { RefreshCw, RotateCcw, RotateCw } from "@spellwake/ui/icons";
+import {
+  inspectionLayout,
+  zoomRotationStep,
+  resolveBackFaceUrl,
+  splitFaceNames,
+  zoomAutoRotation,
+  type CardBorderColor,
+  type NeonInkColor,
+  type PatternFoilKind,
 } from "../../cosmetics/card-foils";
 import { motionLanguage as m } from "../../lib/motion";
 import { CardFace } from "./CardFace";
 import * as s from "./card-zoom-overlay.css";
+
+/** The CSS angle 270° is a counterclockwise quarter turn. Reverse the arrow on reset. */
+export function rotationControl(step: 90 | 180 | 270 | null, current: number) {
+  const reset = current === step;
+  const counterclockwise = reset ? step === 90 : step === 270;
+  return {
+    RotateIcon: counterclockwise ? RotateCcw : RotateCw,
+    rotationLabel: reset ? "Upright" : `Rotate ${step === 270 ? 90 : step}°`,
+  };
+}
 
 export type CardZoomOrigin = {
   /** Horizontal offset from viewport center to source element center (px). */
@@ -23,11 +39,19 @@ export type CardZoomOrigin = {
 };
 
 export type CardZoomCard = {
+  /** Front face URL (or active face URL when `backUrl` is not provided). */
   url: string | null;
+  /** Back face URL for double-faced cards (Transform, MDFC, Battle, Reversible). */
+  backUrl?: string | null | undefined;
   name: string;
+  rulesText?: string | null | undefined;
+  /** Optional explicit back face display name; derived from `"Front // Back"` when omitted. */
+  backName?: string | null | undefined;
   finish?: string | null | undefined;
   setCode?: string | null | undefined;
   layout?: string | null | undefined;
+  typeLine?: string | null | undefined;
+  flipped?: boolean | undefined;
   collectorNumber?: string | null | undefined;
   promoTypes?: readonly string[] | null | undefined;
   neonColor?: NeonInkColor | undefined;
@@ -35,8 +59,57 @@ export type CardZoomCard = {
   serialNumber?: string | null | undefined;
   borderColor?: CardBorderColor | null | undefined;
   squareCorners?: boolean | undefined;
-  rotation?: 0 | 90 | 180 | 270;
+  rotation?: 0 | 90 | 180 | 270 | undefined;
 };
+
+/** Resolve the effective zoom rotation for a card, auto-rotating sideways layouts to 90°. */
+export function resolveZoomCardRotation(
+  card: Pick<CardZoomCard, "rotation" | "layout" | "typeLine" | "flipped">,
+): 0 | 90 | 180 | 270 {
+  if (card.rotation !== undefined) return card.rotation;
+  return zoomAutoRotation({
+    layout: card.layout,
+    typeLine: card.typeLine,
+    flipped: card.flipped,
+  });
+}
+
+function maxRotatedStageWidth(
+  aspectRatio: number,
+  maxWidth: number,
+  verticalClearance: number,
+): number {
+  const visualMaxWidth = Math.min(680, window.innerWidth * 0.86);
+  const visualMaxHeight = Math.max(1, window.innerHeight - verticalClearance);
+  return Math.round(
+    Math.min(maxWidth, visualMaxWidth * aspectRatio, visualMaxHeight),
+  );
+}
+
+function maxPortraitStageWidth(
+  aspectRatio: number,
+  maxWidth: number,
+  verticalClearance: number,
+): number {
+  return Math.round(
+    Math.min(
+      maxWidth,
+      window.innerWidth * 0.84,
+      Math.max(1, window.innerHeight - verticalClearance) * aspectRatio,
+    ),
+  );
+}
+
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    target.isContentEditable
+  );
+}
 
 /**
  * Computes the FLIP transform delta from a source bounding rect to the
@@ -48,36 +121,55 @@ export function computeZoomOrigin(
   options?: {
     /** Width-to-height ratio of the zoomed subject (default 0.717 for MTG cards). */
     aspectRatio?: number;
-    /** Maximum zoomed width in CSS pixels (default 440). */
+    /** Maximum zoomed width in CSS pixels (default 440, or 480 when rotated 90°). */
     maxWidth?: number;
     /** Extra room below the tilted card for match controls. */
     verticalClearance?: number;
+    /** True when the zoomed card is rotated 90°/270° into landscape orientation. */
+    rotated?: boolean;
+    /** True when the source element itself is already rotated 90°/270° in layout. */
+    sourceRotated?: boolean;
   },
 ): CardZoomOrigin {
   const aspectRatio = options?.aspectRatio ?? 0.717;
-  const maxWidth = options?.maxWidth ?? 440;
+  const maxWidth = options?.maxWidth ?? (options?.rotated ? 480 : 440);
+  const clearance = options?.verticalClearance ?? 100;
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
   const vx = window.innerWidth / 2;
   const vy = window.innerHeight / 2;
-  const targetWidth = Math.round(
-    Math.min(
-      maxWidth,
-      window.innerWidth * 0.84,
-      Math.max(1, window.innerHeight - (options?.verticalClearance ?? 100)) * aspectRatio,
-    ),
-  );
+  const targetWidth = options?.rotated
+    ? maxRotatedStageWidth(aspectRatio, maxWidth, clearance)
+    : maxPortraitStageWidth(aspectRatio, maxWidth, clearance);
+  // When the source slot is already rotated 90°/270°, its bounding rect's height
+  // corresponds to the card's unrotated CSS width.
+  const sourceUnrotatedWidth = options?.sourceRotated ? rect.height : rect.width;
   return {
     dx: cx - vx,
     dy: cy - vy,
-    scale: rect.width / Math.max(1, targetWidth),
+    scale: sourceUnrotatedWidth / Math.max(1, targetWidth),
     width: targetWidth,
   };
 }
 
 /** Card-proportioned alias for `computeZoomOrigin`. */
-export function computeCardZoomOrigin(rect: DOMRect): CardZoomOrigin {
-  return computeZoomOrigin(rect, { aspectRatio: 0.717, maxWidth: 440 });
+export function computeCardZoomOrigin(
+  rect: DOMRect,
+  options?: {
+    rotated?: boolean;
+    sourceRotated?: boolean;
+    verticalClearance?: number;
+  },
+): CardZoomOrigin {
+  return computeZoomOrigin(rect, {
+    aspectRatio: 0.717,
+    maxWidth: options?.rotated ? 480 : 440,
+    ...(options?.rotated ? { rotated: true } : {}),
+    ...(options?.sourceRotated ? { sourceRotated: true } : {}),
+    ...(options?.verticalClearance !== undefined
+      ? { verticalClearance: options.verticalClearance }
+      : {}),
+  });
 }
 
 /**
@@ -101,6 +193,8 @@ export function StageZoomOverlay({
   portal = true,
   portalTarget,
   belowCard,
+  initialRotateOffset = 0,
+  sideways = false,
   children,
 }: {
   isOpen: boolean;
@@ -116,6 +210,10 @@ export function StageZoomOverlay({
   portalTarget?: Element | null | undefined;
   /** Additional controls in the same scrollable column as the face. */
   belowCard?: ReactNode;
+  /** Starting/ending rotation delta (deg) so FLIP smoothly turns sideways cards on zoom. */
+  initialRotateOffset?: number;
+  /** Account for the visual height of a rotated face in the scrollable stage. */
+  sideways?: boolean;
   children: ReactNode;
 }): ReactElement | null {
   const reduce = !useAllowsControlMotion();
@@ -155,8 +253,18 @@ export function StageZoomOverlay({
     if (!useTopLayer) return;
     if (isOpen) {
       setTopLayerActive(true);
+      return;
     }
-  }, [useTopLayer, isOpen]);
+    if (!topLayerActive) return;
+    const timer = window.setTimeout(() => {
+      if (topLayerRef.current?.open) {
+        topLayerRef.current.close();
+      }
+      setTopLayerActive(false);
+      onExitComplete?.();
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [useTopLayer, isOpen, topLayerActive, onExitComplete]);
 
   useEffect(() => {
     if (!useTopLayer || !topLayerActive) return;
@@ -182,6 +290,11 @@ export function StageZoomOverlay({
     onExitComplete?.();
   };
 
+  const stageWidth = origin?.width ?? 420;
+  // Rotation changes the visible height, but leaves the portrait layout box in place.
+  const stageMarginBlock = sideways
+    ? -Math.round((stageWidth / 0.717 - stageWidth) / 2)
+    : 0;
   const content = (
     <AnimatePresence onExitComplete={handleExitComplete}>
       {isOpen && (
@@ -204,7 +317,10 @@ export function StageZoomOverlay({
           <motion.div
             className={s.cardStage}
             onAnimationComplete={() => onArrive?.()}
-            style={{ width: origin?.width ?? 420 }}
+            style={{
+              width: stageWidth,
+              marginBlock: stageMarginBlock ? `${stageMarginBlock}px` : undefined,
+            }}
             initial={
               reduce
                 ? false
@@ -212,9 +328,10 @@ export function StageZoomOverlay({
                     x: origin?.dx ?? 0,
                     y: origin?.dy ?? 0,
                     scale: origin?.scale ?? 0.5,
+                    rotate: initialRotateOffset,
                   }
             }
-            animate={{ x: 0, y: 0, scale: 1 }}
+            animate={{ x: 0, y: 0, scale: 1, rotate: 0 }}
             exit={
               reduce
                 ? { opacity: 0, transition: { duration: 0 } }
@@ -222,6 +339,7 @@ export function StageZoomOverlay({
                     x: origin?.dx ?? 0,
                     y: origin?.dy ?? 0,
                     scale: origin?.scale ?? 0.5,
+                    rotate: initialRotateOffset,
                     transition: {
                       duration: 0.24,
                       ease: [0.22, 1, 0.36, 1],
@@ -279,67 +397,407 @@ export function StageZoomOverlay({
 
 /**
  * Shared full-viewport card zoom overlay backed by `StageZoomOverlay`.
+ *
+ * Includes interactive Flip (`F`) and Rotate (`R`) controls whenever the zoomed
+ * card has a back face or rotatable layout, smoothly re-orienting Battles and
+ * other orientation-changing DFCs while flipping.
  */
 export function CardZoomOverlay({
-  card,
+  card: input,
+  fallback,
+  sourceRect,
+  panel,
+  hasDetails = false,
+  hasActions = false,
+  closing = false,
+  onArrive,
   origin,
+  sourceRotation = 0,
   onClose,
   onExitComplete,
   onStep,
+  onFlippedChange,
+  onRotationChange,
   portal = true,
   portalTarget,
 }: {
   card: CardZoomCard | null;
+  fallback?: ReactNode;
+  sourceRect?: DOMRect | null | undefined;
+  closing?: boolean;
+  onArrive?: () => void;
+  hasDetails?: boolean;
+  hasActions?: boolean;
+  panel?: (state: {
+    width: number;
+    top: number;
+    stacked: boolean;
+    tools: ReactNode;
+  }) => ReactNode;
   origin: CardZoomOrigin | null;
+  /** Rotation (deg) of the source slot before zooming so FLIP smoothly turns into place. */
+  sourceRotation?: number;
   onClose: () => void;
   onExitComplete?: () => void;
   /** Optional Left/Right arrow navigation while zoomed (used by PackOpening). */
   onStep?: (delta: -1 | 1) => void;
+  /** Optional sync callback invoked when the user flips the card while zoomed. */
+  onFlippedChange?: ((next: boolean) => void) | undefined;
+  /** Optional sync callback invoked when the user rotates the card while zoomed. */
+  onRotationChange?: ((next: 0 | 90 | 180 | 270) => void) | undefined;
   portal?: boolean;
   portalTarget?: Element | null | undefined;
 }): ReactElement | null {
+  const card = input && {
+    ...input,
+    layout: inspectionLayout(input.layout, input.rulesText, input.name),
+  };
+  const cardIdentity = card ? `${card.url ?? ""}|${card.backUrl ?? ""}|${card.name}` : null;
+  const [zoomState, setZoomState] = useState<{
+    identity: string | null;
+    flipped: boolean;
+    manualRotation: 0 | 90 | 180 | 270 | undefined;
+  }>({
+    identity: cardIdentity,
+    flipped: Boolean(card?.flipped),
+    manualRotation: card?.rotation,
+  });
+  const stateMatches = zoomState.identity === cardIdentity;
+  if (!stateMatches) {
+    setZoomState({ identity: cardIdentity, flipped: Boolean(card?.flipped), manualRotation: card?.rotation });
+  }
+  const zoomFlipped = stateMatches ? zoomState.flipped : Boolean(card?.flipped);
+  const manualRotation = stateMatches ? zoomState.manualRotation : card?.rotation;
+
+  const resolvedBackUrl = card
+    ? (card.backUrl ??
+        resolveBackFaceUrl({
+          layout: card.layout,
+          imageUrl: card.url,
+        }))
+    : null;
+  const hasBackFace = Boolean(resolvedBackUrl && resolvedBackUrl !== card?.url);
+  const effectiveFlipped = hasBackFace && zoomFlipped;
+  const rotationStep = card
+    ? zoomRotationStep(card.layout, card.typeLine, effectiveFlipped)
+    : null;
+  const effectiveRotation: 0 | 90 | 180 | 270 = card
+    ? resolveZoomCardRotation({
+        rotation: manualRotation,
+        layout: card.layout,
+        typeLine: card.typeLine,
+        flipped: effectiveFlipped,
+      })
+    : 0;
+  const hasControls = hasBackFace || rotationStep !== null;
+  const { RotateIcon, rotationLabel } = rotationControl(rotationStep, effectiveRotation);
+
+  const toggleFlip = (): void => {
+    if (!card || !hasBackFace) return;
+    const nextFlipped = !effectiveFlipped;
+    setZoomState({
+      identity: cardIdentity,
+      flipped: nextFlipped,
+      manualRotation: undefined,
+    });
+    // Clear manual rotation when the target face changes orientation (e.g. a
+    // landscape Battle front flipping to its portrait Creature/Enchantment back).
+    const nextAuto = zoomAutoRotation({
+      layout: card.layout,
+      typeLine: card.typeLine,
+      flipped: nextFlipped,
+    });
+    onFlippedChange?.(nextFlipped);
+    if (onRotationChange && nextAuto === 0) {
+      onRotationChange(0);
+    }
+  };
+
+  const toggleRotate = (): void => {
+    if (!card || rotationStep === null) return;
+    const nextRotation: 0 | 90 | 180 | 270 =
+      effectiveRotation === rotationStep ? 0 : rotationStep;
+    setZoomState({
+      identity: cardIdentity,
+      flipped: effectiveFlipped,
+      manualRotation: nextRotation,
+    });
+    onRotationChange?.(nextRotation);
+  };
+
+  useEffect(() => {
+    if (!card || closing || !hasControls) return;
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isEditableEventTarget(event.target)) return;
+      const key = event.key.toLowerCase();
+      if (key === "f" && hasBackFace) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) toggleFlip();
+      } else if (key === "r" && rotationStep !== null) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) toggleRotate();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, true);
+    };
+  });
+
+  const isSideways = effectiveRotation === 90 || effectiveRotation === 270;
+  const bottom = hasControls || hasActions;
+  const [viewport, setViewport] = useState(() => ({
+    width: window.innerWidth, height: window.innerHeight,
+  }));
+  const open = !!card;
+  useLayoutEffect(() => {
+    if (!open) return;
+    const resize = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [open]);
+  const stacked = (hasDetails || bottom) && (viewport.width <= 699 ||
+    (viewport.width <= 960 && viewport.height <= 520));
+  const below = useRef<HTMLDivElement>(null);
+  const [panelHeight, setPanelHeight] = useState(0);
+  useLayoutEffect(() => {
+    const node = below.current;
+    if (!open || !stacked || !node) return;
+    const measure = () => setPanelHeight(node.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [open, stacked, cardIdentity]);
+  const clearance = bottom ? Math.min(184, 124 + viewport.height * 0.085) : 100;
+  const options = {
+    maxWidth: hasDetails && !stacked
+      ? isSideways
+        ? Math.min(480, Math.round((viewport.width - 478) * 0.717))
+        : Math.min(440, viewport.width - 478)
+      : isSideways ? 480 : 440,
+    verticalClearance: stacked && panelHeight > 0
+      ? Math.min(panelHeight * 2 + 36, viewport.height * 0.6)
+      : clearance,
+    rotated: isSideways,
+    sourceRotated: sourceRotation % 180 !== 0,
+  };
+  const measured = computeZoomOrigin(sourceRect ?? new DOMRect(
+    viewport.width / 2 - 40, viewport.height / 2 - 56, 80, 112,
+  ), options);
+  const effectiveOrigin = origin && !sourceRect
+    ? { ...origin, width: measured.width, scale: origin.width * origin.scale / measured.width }
+    : measured;
+  const top = Math.round(measured.width * (isSideways ? 0.56 : 0.775));
+  const initialRotateOffset = card
+    ? sourceRotation - (effectiveRotation === 270 ? -90 : effectiveRotation)
+    : 0;
+
+  const tools = card && hasControls ? (
+      <>
+        {hasBackFace && (
+          <button
+            type="button"
+            className={s.controlButton}
+            aria-pressed={effectiveFlipped}
+            onClick={toggleFlip}
+          >
+            <RefreshCw className={s.controlIcon} aria-hidden="true" />
+            <span>{effectiveFlipped ? "Show front" : "Flip card"}</span>
+            <kbd className={s.keyHint} aria-hidden="true">
+              F
+            </kbd>
+          </button>
+        )}
+        {rotationStep !== null && (
+          <button
+            type="button"
+            className={s.controlButton}
+            aria-pressed={effectiveRotation === rotationStep}
+            onClick={toggleRotate}
+          >
+            <RotateIcon className={s.controlIcon} aria-hidden="true" />
+            <span>{rotationLabel}</span>
+            <kbd className={s.keyHint} aria-hidden="true">
+              R
+            </kbd>
+          </button>
+        )}
+      </>
+    ) : undefined;
+  // Use the same controls and clearance on every surface unless the match
+  // actually contributes extra details or actions.
+  const contextualPanel = (hasActions || hasDetails) && panel;
+  const panelContent = contextualPanel
+    ? contextualPanel({ width: isSideways ? Math.round(measured.width / 0.717) : measured.width, top, stacked, tools })
+    : tools && <div className={s.controlsBar}>{tools}</div>;
+  const belowCard = (hasDetails || bottom) && (
+    <div
+      ref={below}
+      className={contextualPanel && !stacked ? s.sidePanel : s.panel}
+      style={{ top: contextualPanel && !stacked ? undefined : `calc(50% + ${top}px)` }}
+      onClick={event => event.stopPropagation()}
+    >
+      {panelContent}
+    </div>
+  );
+
   return (
     <StageZoomOverlay
-      isOpen={card !== null}
+      isOpen={card !== null && !closing}
+      {...(onArrive ? {onArrive} : {})}
       ariaLabel={card?.name ?? ""}
-      origin={origin}
+      origin={effectiveOrigin}
+      initialRotateOffset={initialRotateOffset}
+      sideways={isSideways}
       onClose={onClose}
       {...(onExitComplete ? { onExitComplete } : {})}
       {...(onStep ? { onStep } : {})}
+      belowCard={belowCard}
       portal={portal}
       portalTarget={portalTarget}
     >
-      {card && <ZoomCardFace card={card} />}
+      {card && !card.url && fallback ? fallback : card && (
+        <ZoomCardFace
+          card={{
+            ...card,
+            backUrl: resolvedBackUrl,
+            flipped: effectiveFlipped,
+            rotation: effectiveRotation,
+          }}
+        />
+      )}
     </StageZoomOverlay>
   );
 }
 
 /** The interactive printing shared by menu zoom and the table inspector. */
 export function ZoomCardFace({ card }: { card: CardZoomCard }): ReactElement {
+  const effectiveRotation = resolveZoomCardRotation(card);
+  const resolvedBackUrl =
+    card.backUrl ??
+    resolveBackFaceUrl({
+      layout: card.layout,
+      imageUrl: card.url,
+    });
+  const isFlipped = Boolean(card.flipped && resolvedBackUrl);
+  const faceNames = splitFaceNames(card.name);
+  const activeUrl = isFlipped ? resolvedBackUrl : card.url;
+  const activeName = isFlipped
+    ? (card.backName ?? faceNames.back ?? card.name)
+    : faceNames.front;
+
+  const [displayedUrl, setDisplayedUrl] = useState(activeUrl);
+  const [displayedName, setDisplayedName] = useState(activeName);
+  const [flipPhase, setFlipPhase] = useState<"idle" | "out" | "prep" | "in">(
+    "idle",
+  );
+  const prevFlippedRef = useRef(isFlipped);
+  const prevCardKeyRef = useRef(`${card.url ?? ""}|${resolvedBackUrl ?? ""}`);
+  const flippingRef = useRef(false);
+  const latestRef = useRef({ activeUrl, activeName });
+  latestRef.current = { activeUrl, activeName };
+
+  useEffect(() => {
+    if (!flippingRef.current && prevFlippedRef.current === isFlipped) {
+      setDisplayedUrl(activeUrl);
+      setDisplayedName(activeName);
+    }
+  }, [activeUrl, activeName]);
+
+  useEffect(() => {
+    const nextCardKey = `${card.url ?? ""}|${resolvedBackUrl ?? ""}`;
+    const cardSwitched = prevCardKeyRef.current !== nextCardKey;
+    prevCardKeyRef.current = nextCardKey;
+    if (prevFlippedRef.current === isFlipped) return;
+    prevFlippedRef.current = isFlipped;
+
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced || cardSwitched) {
+      setDisplayedUrl(latestRef.current.activeUrl);
+      setDisplayedName(latestRef.current.activeName);
+      setFlipPhase("idle");
+      return;
+    }
+
+    flippingRef.current = true;
+    setFlipPhase("out");
+    let rafId: number | null = null;
+    const midTimer = window.setTimeout(() => {
+      setDisplayedUrl(latestRef.current.activeUrl);
+      setDisplayedName(latestRef.current.activeName);
+      setFlipPhase("prep");
+      rafId = window.requestAnimationFrame(() => {
+        rafId = window.requestAnimationFrame(() => {
+          setFlipPhase("in");
+        });
+      });
+    }, 155);
+    const endTimer = window.setTimeout(() => {
+      flippingRef.current = false;
+      setFlipPhase("idle");
+      setDisplayedUrl(latestRef.current.activeUrl);
+      setDisplayedName(latestRef.current.activeName);
+    }, 390);
+    return () => {
+      window.clearTimeout(midTimer);
+      window.clearTimeout(endTimer);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      flippingRef.current = false;
+      setFlipPhase("idle");
+    };
+  }, [isFlipped, card.url, resolvedBackUrl]);
+
+  const flipStyle =
+    flipPhase === "out"
+      ? {
+          transform: "perspective(1200px) rotateY(90deg) scale(1.03)",
+          transition: "transform 150ms cubic-bezier(0.4, 0, 1, 1)",
+        }
+      : flipPhase === "prep"
+        ? {
+            transform: "perspective(1200px) rotateY(-90deg) scale(1.03)",
+            transition: "none",
+          }
+        : flipPhase === "in"
+          ? {
+              transform: "perspective(1200px) rotateY(0deg) scale(1)",
+              transition: "transform 190ms cubic-bezier(0, 0, 0.2, 1)",
+            }
+          : undefined;
+
   return (
     <div
       className={s.cardFrame}
       data-zoom-card=""
       style={{ touchAction: "none" }}
-      data-rotation={card.rotation || undefined}
+      data-rotation={effectiveRotation || undefined}
     >
-      <CardFace
-        url={card.url}
-        name={card.name}
-        finish={card.finish}
-        setCode={card.setCode}
-        collectorNumber={card.collectorNumber}
-        layout={card.layout}
-        promoTypes={card.promoTypes}
-        neonColor={card.neonColor}
-        patternKind={card.patternKind}
-        serialNumber={card.serialNumber}
-        borderColor={card.borderColor}
-        squareCorners={card.squareCorners}
-        interactiveFoil
-        hideFinishTag
-        loading="eager"
-      />
+      <div className={s.cardFlipper} style={flipStyle}>
+        <CardFace
+          url={displayedUrl}
+          name={displayedName}
+          finish={card.finish}
+          setCode={card.setCode}
+          collectorNumber={card.collectorNumber}
+          layout={card.layout}
+          promoTypes={card.promoTypes}
+          neonColor={card.neonColor}
+          patternKind={card.patternKind}
+          serialNumber={card.serialNumber}
+          borderColor={card.borderColor}
+          squareCorners={card.squareCorners}
+          interactiveFoil
+          hideFinishTag
+          loading="eager"
+        />
+      </div>
     </div>
   );
 }

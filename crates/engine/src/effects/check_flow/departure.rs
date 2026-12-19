@@ -47,7 +47,9 @@ impl EffectWindow {
         }
         match &original.phase {
             CheckPhase::Discard { .. } | CheckPhase::DiscardSelection { .. } => {
-                if let Some(phase) = self.cleanup_discard_phase()? {
+                let (seat, phase) = self.cleanup_discard_phase(None)?;
+                self.check_process_mut()?.cleanup_seat = seat;
+                if let Some(phase) = phase {
                     self.check_process_mut()?.phase = phase;
                 } else {
                     self.cleanup_characteristics(turn.ok_or(EffectError::WrongPhase)?, append)?;

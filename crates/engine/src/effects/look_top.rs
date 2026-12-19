@@ -153,6 +153,7 @@ impl EffectWindow {
     }
     fn explored(
         &mut self,
+        revealed_land: Option<bool>,
         source: GameObject,
         controller: SeatId,
         cursor: &ResolutionCursor,
@@ -169,6 +170,7 @@ impl EffectWindow {
             journal,
             |_, _, _| {
                 Ok(vec![crate::occurrence::RulesOccurrence::Explored {
+                    revealed_land,
                     source,
                     controller,
                 }])
@@ -389,7 +391,7 @@ impl EffectWindow {
                     .clone();
                 for _ in 0..=extra_explores {
                     self.explore_counter(source, &cursor, append)?;
-                    self.explored(source.clone(), player, &cursor, append)?;
+                    self.explored(None, source.clone(), player, &cursor, append)?;
                 }
             } else if let Some(cursor) = self.resolution_cursor_mut() {
                 cursor.results.last_action_succeeded = false;
@@ -808,7 +810,13 @@ impl EffectWindow {
             )?;
         }
         if let Some(source) = work.exploring {
-            self.explored(source.clone(), work.player, &work.cursor, &mut append)?;
+            self.explored(
+                Some(!work.explore_nonland),
+                source.clone(),
+                work.player,
+                &work.cursor,
+                &mut append,
+            )?;
             if work.remaining_explores > 0
                 && self
                     .window
@@ -855,7 +863,7 @@ impl EffectWindow {
                 }
                 for _ in 0..=remaining {
                     self.explore_counter(&source, &work.cursor, &mut append)?;
-                    self.explored(source.clone(), work.player, &work.cursor, &mut append)?;
+                    self.explored(None, source.clone(), work.player, &work.cursor, &mut append)?;
                 }
             }
         }

@@ -1,4 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { dividerTokens } from "@spellwake/ui/dividers";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion, feedbackTransition } from "@spellwake/ui/motion";
 import { navigationGlass, glassEdge } from "../../components/shell/glass.css";
@@ -285,6 +286,24 @@ export const seatName = style({
   },
 });
 
+export const seatIdentity = style({
+  display: "grid",
+  minWidth: 0,
+  lineHeight: 1.15,
+});
+export const seatRole = style({
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  color: t.ink.gold,
+  textTransform: "capitalize",
+  whiteSpace: "nowrap",
+});
+export const roleName = style({
+  font: `500 ${t.type.md}/1.15 ${t.font.display}`,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
+
 export const seatLife = style({
   font: `600 ${t.type.display}/1.05 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
@@ -329,19 +348,45 @@ export const resourceGlass = style({
   ...navigationGlass,
 });
 
-const horizontalRule = { height: "1px", width: "100%" };
+const horizontalRule = {
+  height: "1px",
+  width: "100%",
+  minHeight: "1px",
+  marginBlock: "1px",
+  marginInline: 0,
+  background: dividerTokens.cutAccentX,
+};
 
 export const resourceDivider = style({
   alignSelf: "stretch",
   width: "1px",
+  minHeight: "22px",
+  marginInline: "1px",
   flexShrink: 0,
-  background: t.chrome.selectedBorder,
+  background: dividerTokens.cutAccentY,
   selectors: {
     [`${seatResources}[data-dense] &`]: horizontalRule,
   },
   "@container": {
     [narrowSeat]: horizontalRule,
   },
+});
+
+export const resourceRow = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "5px 9px",
+  maxWidth: "100%",
+});
+
+export const resourceSlitDivider = style({
+  alignSelf: "stretch",
+  width: "1px",
+  minHeight: "22px",
+  marginInline: "1px",
+  flexShrink: 0,
+  background: dividerTokens.cutAccentY,
 });
 
 export const resourceGroup = style({
@@ -394,6 +439,12 @@ export const seatMicroIcon = style({
     },
     '&[data-tone="rad"]': {
       color: "#a3e635" /* token-allow: MTG semantic rad counter lime */,
+    },
+    '&[data-tone="commander"]': {
+      color: t.ink.goldBright,
+    },
+    '&[data-tone="commander-danger"]': {
+      color: t.status.dangerInk,
     },
     '&[data-tone="neutral"]': {
       color: t.ink.gold,
@@ -666,6 +717,9 @@ export const primaryActionBtn = style({
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "2px",
     },
+    "&:only-child": {
+      gridColumn: "1 / -1",
+    },
   },
 });
 
@@ -685,6 +739,11 @@ export const waitActionLabel = style({
   textAlign: "center",
   textWrap: "balance",
   overflowWrap: "anywhere",
+  selectors: {
+    "&:only-child": {
+      gridColumn: "1 / -1",
+    },
+  },
 });
 
 export const skipBtn = style({

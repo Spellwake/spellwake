@@ -46,6 +46,8 @@ type ResolvedPrintingMeta = {
   setCode: string | null;
   setName: string;
   finish: string;
+  layout: string | null;
+  typeLine: string | null;
   externalPrintingRef: string;
 };
 
@@ -72,33 +74,42 @@ function assetFromSessionItem(
       faceUrl: existing.faceUrl ?? null,
       setCode: existing.setCode ?? null,
       finish: existing.finish ?? null,
+      layout: existing.layout ?? null,
+      typeLine: existing.typeLine ?? null,
       setName: existing.setName,
       quantity: Number(item.quantity) || 0,
     };
   }
   const raw = item.asset;
   const kindRaw = typeof raw["kind"] === "string" ? raw["kind"] : "card";
-  const kind = kindRaw === "pack" ? "pack" : "card";
+  const kind =
+    kindRaw === "pack" || kindRaw === "sealed_product" ? "pack" : "card";
   if (kind === "pack") {
     const recipeId =
       typeof raw["recipeId"] === "string" ? raw["recipeId"] : null;
     const product = recipeId ? packNames.get(recipeId) : undefined;
+    const sealedTitle =
+      typeof raw["title"] === "string" && raw["title"].trim()
+        ? raw["title"].trim()
+        : null;
+    const setCode =
+      product?.setCode ??
+      (typeof raw["setCode"] === "string" ? raw["setCode"] : null);
     return {
       id: item.assetId,
       kind: "pack",
       name:
+        sealedTitle ??
         product?.name ??
         (typeof raw["name"] === "string" && raw["name"].trim()
           ? raw["name"]
           : "Booster pack"),
-      detail: product?.setName ?? null,
+      detail: product?.setName ?? setCode ?? null,
       artUrl: null,
-      setCode:
-        product?.setCode ??
-        (typeof raw["setCode"] === "string" ? raw["setCode"] : null),
+      setCode,
       setName:
         product?.setName ??
-        (typeof raw["setName"] === "string" ? raw["setName"] : null),
+        (typeof raw["setName"] === "string" ? raw["setName"] : setCode),
       quantity: Number(item.quantity) || 0,
     };
   }
@@ -133,6 +144,8 @@ function assetFromSessionItem(
     faceUrl: extRef ? scryfallImage(extRef, "normal") : null,
     setCode,
     finish: resolved?.finish ?? (typeof raw["finish"] === "string" ? raw["finish"] : "nonfoil"),
+    layout: resolved?.layout ?? (typeof raw["layout"] === "string" ? raw["layout"] : null),
+    typeLine: resolved?.typeLine ?? (typeof raw["typeLine"] === "string" ? raw["typeLine"] : null),
     setName:
       resolved?.setName ??
       (typeof raw["setName"] === "string" ? raw["setName"] : null),
@@ -318,6 +331,7 @@ export function useConnectedTrade(partnerId: string): TradeSource {
 
   const { holdings, resolvedPrintings } = useMemo(() => {
     const cardNames = new Map<string, string>();
+    const cardTypeLines = new Map<string, string>();
     const printings = new Map<
       string,
       {
@@ -325,11 +339,15 @@ export function useConnectedTrade(partnerId: string): TradeSource {
         setCode: string | null;
         setName: string;
         finish: string;
+        layout: string | null;
         externalPrintingRef: string;
       }
     >();
     for (const page of labels.pages) {
-      for (const card of page?.cards ?? []) cardNames.set(card.id, card.name);
+      for (const card of page?.cards ?? []) {
+        cardNames.set(card.id, card.name);
+        if (card.typeLine) cardTypeLines.set(card.id, card.typeLine);
+      }
       for (const p of page?.printings ?? []) {
         printings.set(p.id, {
           definitionId: p.definitionId,
@@ -341,6 +359,7 @@ export function useConnectedTrade(partnerId: string): TradeSource {
             frameEffects: p.frameEffects ?? null,
             borderColor: p.borderColor ?? null,
           }),
+          layout: p.layout ?? null,
           externalPrintingRef: p.externalPrintingRef,
         });
       }
@@ -354,6 +373,8 @@ export function useConnectedTrade(partnerId: string): TradeSource {
           setCode: p.setCode,
           setName: p.setName,
           finish: p.finish,
+          layout: p.layout,
+          typeLine: cardTypeLines.get(p.definitionId) ?? null,
           externalPrintingRef: p.externalPrintingRef,
         });
       }
@@ -378,6 +399,8 @@ export function useConnectedTrade(partnerId: string): TradeSource {
             faceUrl: scryfallImage(p.externalPrintingRef, "normal"),
             setCode: p.setCode,
             finish: p.finish,
+            layout: p.layout,
+            typeLine: p.typeLine,
             setName: p.setName,
             owned,
           });
@@ -393,6 +416,20 @@ export function useConnectedTrade(partnerId: string): TradeSource {
             setCode: product?.setCode ?? null,
             finish: null,
             setName: product?.setName ?? null,
+            owned,
+          });
+        } else if (item.asset.kind === "sealed_product") {
+          const code = item.asset.setCode?.toUpperCase() ?? null;
+          list.push({
+            id: item.assetId,
+            kind: "pack",
+            name: item.asset.title ?? "Sealed product",
+            detail: code,
+            artUrl: null,
+            faceUrl: null,
+            setCode: code,
+            finish: null,
+            setName: code,
             owned,
           });
         }
@@ -654,6 +691,7 @@ export function useConnectedTrade(partnerId: string): TradeSource {
   );
 
   const settleInFlightRef = useRef(false);
+  const [countdownRetryAt, setCountdownRetryAt] = useState<number | null>(null);
   const trade = useCallback(async () => {
     if (!owner || !services || !session || settleInFlightRef.current) return;
     settleInFlightRef.current = true;
@@ -666,6 +704,7 @@ export function useConnectedTrade(partnerId: string): TradeSource {
         Number(session.revision),
       );
       if (res.status === "success") {
+        setCountdownRetryAt(null);
         setSession(res.data.session);
         setNotice(null);
         if (res.data.session.state === "completed") {
@@ -684,7 +723,11 @@ export function useConnectedTrade(partnerId: string): TradeSource {
           res.data !== null &&
           "countdown" in res.data &&
           res.data.countdown === "in_progress";
-        if (!stillCounting) {
+        if (stillCounting) {
+          // Wait cleanly before retrying so minor client/server clock skew does not spam 409s.
+          setCountdownRetryAt(Date.now() + 750);
+        } else {
+          setCountdownRetryAt(null);
           setNotice("Trade terms changed. Review and try again.");
         }
         void detailQuery.refetch();
@@ -700,21 +743,27 @@ export function useConnectedTrade(partnerId: string): TradeSource {
   }, [owner, services, session, queries, detailQuery]);
 
   // Automatically settle when the 5-second server countdown reaches zero.
+  const tradeRef = useRef(trade);
+  tradeRef.current = trade;
   const countdownEndsAt = session?.countdownEndsAt ?? null;
   const bothReady =
     session?.state === "active" &&
     session.initiatorReady &&
     session.counterpartyReady;
   useEffect(() => {
-    if (!bothReady || !countdownEndsAt || unconfirmed) return;
+    if (!bothReady || !countdownEndsAt || unconfirmed) {
+      setCountdownRetryAt(null);
+      return;
+    }
     const endMs = Date.parse(countdownEndsAt);
     if (!Number.isFinite(endMs)) return;
-    const delayMs = Math.max(0, endMs - Date.now() + 120);
+    const targetMs = Math.max(endMs + 250, countdownRetryAt ?? 0);
+    const delayMs = Math.max(0, targetMs - Date.now());
     const timer = window.setTimeout(() => {
-      void trade();
+      void tradeRef.current();
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [bothReady, countdownEndsAt, unconfirmed, session?.revision, trade]);
+  }, [bothReady, countdownEndsAt, unconfirmed, session?.revision, countdownRetryAt]);
 
   const cancel = useCallback(async () => {
     if (!owner || !services || !session || pending) return;
@@ -788,6 +837,19 @@ export function useConnectedTrade(partnerId: string): TradeSource {
     countdownEndsAt: session.countdownEndsAt ?? null,
     expiresAt: session.expiresAt ?? null,
     unevenTrade: session.unevenTrade ?? false,
+    unevenDirection: !session.unevenTrade
+      ? null
+      : session.unevenSide === "initiator"
+        ? isInitiator
+          ? "own_short"
+          : "partner_short"
+        : session.unevenSide === "counterparty"
+          ? isInitiator
+            ? "partner_short"
+            : "own_short"
+          : session.unevenSide === "both"
+            ? "both"
+            : null,
     holdings,
     holdingsState:
       inventory.isPending || labels.isPending

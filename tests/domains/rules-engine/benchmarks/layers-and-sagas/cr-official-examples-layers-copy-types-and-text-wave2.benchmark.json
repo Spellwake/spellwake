@@ -1,0 +1,5647 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/cr-official-examples-layers-copy-types-and-text-wave2",
+  "title": "Wave 2 CR Official Examples & Core Rules: Layers 1-7d, Copyable Values, Timestamps, Dependencies & CDAs",
+  "category": "layers-and-sagas",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "707.2",
+        "summary": "When copying an object, the copy acquires the copiable values of the original object’s characteristics and, for an object on the stack, choices made..."
+      },
+      {
+        "rule": "613.1a",
+        "summary": "Layer 1: Rules and effects that modify copiable values are applied."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c: Effects and counters that modify power and/or toughness (but don’t set power and/or toughness to a specific number or value) are applied."
+      },
+      {
+        "rule": "707.3",
+        "summary": "The copy’s copiable values become the copied information, as modified by the copy’s status (see rule 110.5). Objects that copy the object will use the..."
+      },
+      {
+        "rule": "613.1b",
+        "summary": "Layer 2: Control-changing effects are applied."
+      },
+      {
+        "rule": "613.7",
+        "summary": "Within a layer or sublayer, determining which order effects are applied in is usually done using a timestamp system. An effect with an earlier..."
+      },
+      {
+        "rule": "514.2",
+        "summary": "Second, the following actions happen simultaneously: all damage marked on permanents (including phased-out permanents) is removed and all “until end of..."
+      },
+      {
+        "rule": "305.7",
+        "summary": "If an effect sets a land’s subtype to one or more of the basic land types, the land no longer has its old land type. It loses all abilities generated..."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4: Type-changing effects are applied. These include effects that change an object’s card type, subtype, and/or supertype."
+      },
+      {
+        "rule": "613.1e",
+        "summary": "Layer 5: Color-changing effects are applied."
+      },
+      {
+        "rule": "205.3m",
+        "summary": "Creatures and kindreds share their lists of subtypes; these subtypes are called creature types. One creature type is two words long: Time Lord. All..."
+      },
+      {
+        "rule": "202.2",
+        "summary": "An object is the color or colors of the mana symbols in its mana cost, regardless of the color of its frame."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "The player announces their choice of an appropriate object or player for each target the spell requires. A spell may require some targets only if an..."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "113.11",
+        "summary": "Effects can stop an object from having a specified ability. These effects say that the object “can’t have” that ability. If the object has that..."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b: Effects that set power and/or toughness to a specific number or value are applied. Effects that refer to the base power and/or toughness of a..."
+      },
+      {
+        "rule": "613.4a",
+        "summary": "Layer 7a: Effects from characteristic-defining abilities that define power and/or toughness are applied. See rule 604.3."
+      },
+      {
+        "rule": "604.3",
+        "summary": "Some static abilities are characteristic-defining abilities. A characteristic-defining ability conveys information about an object’s characteristics..."
+      },
+      {
+        "rule": "613.4d",
+        "summary": "Layer 7d: Effects that switch a creature’s power and toughness are applied. Such effects take the value of power and apply it to the creature’s..."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "If a creature has toughness 0 or less, it’s put into its owner’s graveyard. Regeneration can’t replace this event."
+      },
+      {
+        "rule": "613.8",
+        "summary": "Within a layer or sublayer, determining which order effects are applied in is sometimes done using a dependency system. If a dependency exists, it will..."
+      },
+      {
+        "rule": "208.2a",
+        "summary": "The card may have a characteristic-defining ability that sets its power and/or toughness according to some stated condition. (See rule 604.3.) Such an..."
+      },
+      {
+        "rule": "707.9a",
+        "summary": "Some copy effects cause the copy to gain an ability as part of the copying process. This ability becomes part of the copiable values for the copy,..."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If the spell or ability specifies targets, it checks whether the targets are still legal. A target that’s no longer in the zone it was in when it was..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 strict expansion covering CR 202, 205, 305.7, 613.1a-f, 613.4a-d, 613.7-8, and 707.2-9 layer interactions with paired timestamp and negative controls.",
+    "scope_notes": "Wave 2 Batch A Pack 2 (52 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "copy.layer1-and-exceptions",
+    "layers.pt-sublayers-7a-to-7d",
+    "layers.timestamps-and-dependencies"
+  ],
+  "cards": {
+    "about_face": {
+      "name": "About Face",
+      "oracle_id": "8a810017-06ac-4824-bc2f-a7d303d58ad7",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Switch target creature's power and toughness until end of turn."
+    },
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "anthem": {
+      "name": "Glorious Anthem",
+      "oracle_id": "e3886fe8-9b76-4613-8891-4ec74657c087",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures you control get +1/+1."
+    },
+    "arch_cou": {
+      "name": "Archetype of Courage",
+      "oracle_id": "79b48704-480d-4905-b87a-40b127894670",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Enchantment Creature — Human Soldier",
+      "oracle_text": "Creatures you control have first strike.\nCreatures your opponents control lose first strike and can't have or gain first strike.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "arch_img": {
+      "name": "Archetype of Imagination",
+      "oracle_id": "a5458de0-0f61-49a3-a013-d90f92559809",
+      "mana_cost": "{4}{U}{U}",
+      "type_line": "Enchantment Creature — Human Wizard",
+      "oracle_text": "Creatures you control have flying.\nCreatures your opponents control lose flying and can't have or gain flying.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "bad_moon": {
+      "name": "Bad Moon",
+      "oracle_id": "fc5d3341-cbce-49e5-93cc-8add92479dca",
+      "mana_cost": "{1}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Black creatures get +1/+1."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "blood_moon": {
+      "name": "Blood Moon",
+      "oracle_id": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Nonbasic lands are Mountains."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "crusade": {
+      "name": "Honor of the Pure",
+      "oracle_id": "eb4188bb-62df-4309-bde1-f66318fe2f05",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "White creatures you control get +1/+1."
+    },
+    "ctrl_magic": {
+      "name": "Control Magic",
+      "oracle_id": "cd0d7141-46d2-4aa3-bc77-6b3b4513803e",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nYou control enchanted creature."
+    },
+    "darkest": {
+      "name": "Darkest Hour",
+      "oracle_id": "5667376e-e59c-4b17-b096-5d92cdfe3db1",
+      "mana_cost": "{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "All creatures are black."
+    },
+    "darksteel_mut": {
+      "name": "Darksteel Mutation",
+      "oracle_id": "05a4f8ff-49da-42af-add5-6248c4b0644b",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature is an Insect artifact creature with base power and toughness 0/1 and has indestructible, and it loses all other abilities, card types, and creature types."
+    },
+    "disenchant": {
+      "name": "Disenchant",
+      "oracle_id": "a7e97fa9-4b72-4548-b854-5be5f18a6f1a",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "doom": {
+      "name": "Doom Blade",
+      "oracle_id": "59e7f2ae-4535-4191-98be-3e65b6b2befa",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target nonblack creature."
+    },
+    "dress_down": {
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "dryad": {
+      "name": "Dryad of the Ilysian Grove",
+      "oracle_id": "bdbde5d0-f5e4-44da-b27c-b4ad6f374cc9",
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment Creature — Nymph Dryad",
+      "oracle_text": "You may play an additional land on each of your turns.\nLands you control are every basic land type in addition to their other types.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "evening": {
+      "name": "Enchanted Evening",
+      "oracle_id": "c56ea5ce-c8de-46c2-a8dd-bdd41467a28c",
+      "mana_cost": "{3}{W/U}{W/U}",
+      "type_line": "Enchantment",
+      "oracle_text": "All permanents are enchantments in addition to their other types."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "frogify": {
+      "name": "Frogify",
+      "oracle_id": "32249228-e300-4865-b977-5e1f285d02f2",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature loses all abilities and is a blue Frog creature with base power and toughness 1/1. (It loses all other card types and creature types.)"
+    },
+    "godhead": {
+      "name": "Godhead of Awe",
+      "oracle_id": "1ed5751a-4b45-4cd2-b19c-ac84508de4f8",
+      "mana_cost": "{W/U}{W/U}{W/U}{W/U}{W/U}",
+      "type_line": "Creature — Spirit Avatar",
+      "oracle_text": "Flying\nOther creatures have base power and toughness 1/1.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "homeward": {
+      "name": "Homeward Path",
+      "oracle_id": "cb8ec2e4-8223-4172-8f2c-37c918a573fa",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{T}: Each player gains control of all creatures they own."
+    },
+    "humility": {
+      "name": "Humility",
+      "oracle_id": "ed7bdb3e-5c51-4547-9266-76a791e0b2b0",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "All creatures lose all abilities and have base power and toughness 1/1."
+    },
+    "imprison": {
+      "name": "Imprisoned in the Moon",
+      "oracle_id": "339a7418-9a29-4eae-a3c2-ea590d175936",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature, land, or planeswalker\nEnchanted permanent is a colorless land with \"{T}: Add {C}\" and loses all other card types and abilities."
+    },
+    "inside_out": {
+      "name": "Inside Out",
+      "oracle_id": "623d9db1-a3af-4a1c-9643-975de364e073",
+      "mana_cost": "{1}{U/R}",
+      "type_line": "Instant",
+      "oracle_text": "Switch target creature's power and toughness until end of turn.\nDraw a card."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "kenrith_tf": {
+      "name": "Kenrith's Transformation",
+      "oracle_id": "a492a323-df8a-40fd-bff0-50091baa7700",
+      "mana_cost": "{1}{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nWhen this Aura enters, draw a card.\nEnchanted creature loses all abilities and is a green Elk creature with base power and toughness 3/3. (It loses all other card types and creature types.)"
+    },
+    "knight": {
+      "name": "White Knight",
+      "oracle_id": "ddb021df-ae4a-4ac1-8353-d0b375761714",
+      "mana_cost": "{W}{W}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "First strike (This creature deals combat damage before creatures without first strike.)\nProtection from black (This creature can't be blocked, targeted, dealt damage, or enchanted by anything black.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "kudo": {
+      "name": "Kudo, King Among Bears",
+      "oracle_id": "070d22cf-2eed-4d04-b932-4b8339ea9b7a",
+      "mana_cost": "{G}{W}",
+      "type_line": "Legendary Creature — Bear",
+      "oracle_text": "Other creatures have base power and toughness 2/2 and are Bears in addition to their other types.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "lattice": {
+      "name": "Mycosynth Lattice",
+      "oracle_id": "ae1f2ab5-c6a5-4d49-a746-3cb4668bf805",
+      "mana_cost": "{6}",
+      "type_line": "Artifact",
+      "oracle_text": "All permanents are artifacts in addition to their other types.\nAll cards that aren't on the battlefield, spells, and permanents are colorless.\nPlayers may spend mana as though it were mana of any color."
+    },
+    "lignify": {
+      "name": "Lignify",
+      "oracle_id": "63625b26-3a19-4c3c-b18a-91247bb2a40c",
+      "mana_cost": "{1}{G}",
+      "type_line": "Kindred Enchantment — Treefolk Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature is a Treefolk with base power and toughness 0/4 and loses all abilities."
+    },
+    "maro": {
+      "name": "Maro",
+      "oracle_id": "ef32258a-d567-4fbc-ab85-8c00080f5b36",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Creature — Elemental",
+      "oracle_text": "Maro's power and toughness are each equal to the number of cards in your hand.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "maskwood": {
+      "name": "Maskwood Nexus",
+      "oracle_id": "9b2cdbed-c733-409b-b0e4-2c8960c25111",
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "oracle_text": "Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield.\n{3}, {T}: Create a 2/2 blue Shapeshifter creature token with changeling. (It is every creature type.)"
+    },
+    "mirror_ent": {
+      "name": "Mirror Entity",
+      "oracle_id": "17e905ca-c0bd-473d-95a7-e180ba5fea43",
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "Changeling (This card is every creature type.)\n{X}: Until end of turn, creatures you control have base power and toughness X/X and gain all creature types.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "nightmare": {
+      "name": "Nightmare",
+      "oracle_id": "375932e6-1b3e-48dc-8154-9b664c3add34",
+      "mana_cost": "{5}{B}",
+      "type_line": "Creature — Nightmare Horse",
+      "oracle_text": "Flying (This creature can't be blocked except by creatures with flying or reach.)\nNightmare's power and toughness are each equal to the number of Swamps you control.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "nonbasic": {
+      "name": "Temple Garden",
+      "oracle_id": "f413a83d-a40d-434c-b20a-4c707c0527fa",
+      "mana_cost": "",
+      "type_line": "Land — Forest Plains",
+      "oracle_text": "({T}: Add {G} or {W}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped."
+    },
+    "ovinize": {
+      "name": "Ovinize",
+      "oracle_id": "98799336-a61e-4e35-ac30-51edb81301f6",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Until end of turn, target creature loses all abilities and has base power and toughness 0/1."
+    },
+    "ph_image": {
+      "name": "Phantasmal Image",
+      "oracle_id": "bde94af8-faea-41ff-8eed-ba642eac9968",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Illusion",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield, except it's an Illusion in addition to its other types and it has \"When this creature becomes the target of a spell or ability, sacrifice it.\"",
+      "power": "0",
+      "toughness": "0"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "scale_up": {
+      "name": "Scale Up",
+      "oracle_id": "2fd025ef-14f5-4621-831d-dd12b7c604dd",
+      "mana_cost": "{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Until end of turn, target creature you control becomes a green Wurm with base power and toughness 6/4.\nOverload {4}{G}{G} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")"
+    },
+    "spider": {
+      "name": "Giant Spider",
+      "oracle_id": "e740ce2f-2134-473c-afa1-1b6d2d1e38ef",
+      "mana_cost": "{3}{G}",
+      "type_line": "Creature — Spider",
+      "oracle_text": "Reach (This creature can block creatures with flying.)",
+      "power": "2",
+      "toughness": "4"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "tarmogoyf": {
+      "name": "Tarmogoyf",
+      "oracle_id": "45900b2f-f6a9-4c42-9642-008f3c1cf6dd",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Lhurgoyf",
+      "oracle_text": "Tarmogoyf's power is equal to the number of card types among cards in all graveyards and its toughness is equal to that number plus 1.",
+      "power": "*",
+      "toughness": "1+*"
+    },
+    "treason": {
+      "name": "Act of Treason",
+      "oracle_id": "9d08af23-9f4a-4097-9abc-3b17475ab744",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn. (It can attack and {T} this turn.)"
+    },
+    "turn_frog": {
+      "name": "Turn to Frog",
+      "oracle_id": "74c4c1e2-c50d-4c8f-889a-0d5674dc6d67",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Until end of turn, target creature loses all abilities and becomes a blue Frog with base power and toughness 1/1."
+    },
+    "twisted": {
+      "name": "Twisted Image",
+      "oracle_id": "4a40cee1-fc09-4f97-aef8-440778d8c0ca",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Switch target creature's power and toughness until end of turn.\nDraw a card."
+    },
+    "urborg": {
+      "name": "Urborg, Tomb of Yawgmoth",
+      "oracle_id": "db6174d7-211d-4817-b8e4-8384594c83f9",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "Each land is a Swamp in addition to its other land types."
+    },
+    "wall": {
+      "name": "Wall of Omens",
+      "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Wall",
+      "oracle_text": "Defender\nWhen this creature enters, draw a card.",
+      "power": "0",
+      "toughness": "4"
+    },
+    "wastes": {
+      "name": "Wastes",
+      "oracle_id": "05d24b0c-904a-46b6-b42a-96a4d91a0dd4",
+      "mana_cost": "",
+      "type_line": "Basic Land",
+      "oracle_text": "{T}: Add {C}."
+    },
+    "yavimaya": {
+      "name": "Yavimaya, Cradle of Growth",
+      "oracle_id": "8dd5f5af-d2d8-4356-8617-8381081b930c",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "Each land is a Forest in addition to its other land types."
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-cr707-2-clone-ignores-layer7c-pump",
+      "name": "CR 707.2: Clone copying a Grizzly Bears buffed by Giant Growth enters as a base 2/2",
+      "summary": "A buffs Grizzly Bears to 5/5 with Giant Growth, then casts Clone copying Bears; Clone copies base printed 2/2 values.",
+      "rules": [
+        "707.2",
+        "613.1a",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "gg",
+            "card": "growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cl",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg",
+            "target": "b",
+            "description": "A casts Giant Growth on Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Giant Growth."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cl",
+            "description": "A casts Clone."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": {
+              "copy_donor": "b"
+            },
+            "description": "Clone enters copying Bears."
+          },
+          "checkpoint": {
+            "id": "clone-base-2-2",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-stats",
+                "object": "cl",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-name",
+                "object": "cl",
+                "name": "Grizzly Bears"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr707-2-clone-ignores-layer7c-pump-inv",
+          "description": "A buffs Grizzly Bears to 5/5 with Giant Growth, then casts Clone copying Bears; Clone copies base printed 2/2 values.",
+          "rules": [
+            "707.2",
+            "613.1a",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr707-2-clone-ignores-counters",
+      "name": "CR 707.2: Clone copying a Grizzly Bears with three +1/+1 counters enters with 0 counters as a 2/2",
+      "summary": "Counters are not copiable values under CR 707.2.",
+      "rules": [
+        "707.2",
+        "613.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 3
+            }
+          },
+          {
+            "alias": "cl",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cl",
+            "description": "A casts Clone."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": {
+              "copy_donor": "b"
+            },
+            "description": "Clone enters copying Bears."
+          },
+          "checkpoint": {
+            "id": "clone-no-counters",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "cl",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-counters",
+                "object": "cl",
+                "counter_type": "+1/+1",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr707-2-clone-ignores-counters-inv",
+          "description": "Counters are not copiable values under CR 707.2.",
+          "rules": [
+            "707.2",
+            "613.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr707-3-clone-copies-clone-of-serra-angel",
+      "name": "CR 707.3: Clone #2 copying Clone #1 (which copied Serra Angel) becomes a 4/4 Serra Angel with flying and vigilance",
+      "summary": "Copy effects modify copiable values, so a second Clone inherits Serra Angel's characteristics.",
+      "rules": [
+        "707.2",
+        "707.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cl1",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cl2",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cl1",
+            "description": "A casts Clone #1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": {
+              "copy_donor": "sa"
+            },
+            "description": "Clone #1 enters copying Serra Angel."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cl2",
+            "description": "A casts Clone #2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": {
+              "copy_donor": "cl1"
+            },
+            "description": "Clone #2 enters copying Clone #1."
+          },
+          "checkpoint": {
+            "id": "clone2-is-serra",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "cl2",
+                "name": "Serra Angel"
+              },
+              {
+                "kind": "object-stats",
+                "object": "cl2",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "cl2",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr707-3-clone-copies-clone-of-serra-angel-inv",
+          "description": "Copy effects modify copiable values, so a second Clone inherits Serra Angel's characteristics.",
+          "rules": [
+            "707.2",
+            "707.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr707-2-clone-ignores-turn-to-frog",
+      "name": "CR 707.2: Clone copying a Serra Angel affected by Turn to Frog enters as a full 4/4 Serra Angel with flying and vigilance",
+      "summary": "Layer 4/5/6/7b continuous effects from Turn to Frog are not copiable values.",
+      "rules": [
+        "707.2",
+        "613.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "tf",
+            "card": "turn_frog",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cl",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tf",
+            "target": "sa",
+            "description": "A casts Turn to Frog on Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Turn to Frog."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cl",
+            "description": "A casts Clone."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": {
+              "copy_donor": "sa"
+            },
+            "description": "Clone enters copying Frogged Serra Angel."
+          },
+          "checkpoint": {
+            "id": "clone-ignores-frog",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "cl",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "cl",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr707-2-clone-ignores-turn-to-frog-inv",
+          "description": "Layer 4/5/6/7b continuous effects from Turn to Frog are not copiable values.",
+          "rules": [
+            "707.2",
+            "613.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1b-control-magic-timestamp-later-wins",
+      "name": "CR 613.1b & 613.7: Later-timestamp Control Magic overrides earlier Control Magic",
+      "summary": "B's Control Magic (turn 1) enchants Grizzly Bears; A casts a second Control Magic on turn 3 so A's later timestamp takes control.",
+      "rules": [
+        "613.1b",
+        "613.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cm1",
+            "card": "ctrl_magic",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "b"
+          },
+          {
+            "alias": "cm2",
+            "card": "ctrl_magic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cm2",
+            "target": "b",
+            "description": "A casts newer Control Magic targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve A's Control Magic."
+          },
+          "checkpoint": {
+            "id": "newer-cm-wins",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "b",
+                "controller": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1b-control-magic-timestamp-later-wins-inv",
+          "description": "B's Control Magic (turn 1) enchants Grizzly Bears; A casts a second Control Magic on turn 3 so A's later timestamp takes control.",
+          "rules": [
+            "613.1b",
+            "613.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1b-destroying-newer-control-magic-reverts-control",
+      "name": "CR 613.1b: Destroying B's newer Control Magic reverts control of Grizzly Bears back to A's older Control Magic",
+      "summary": "After Disenchant destroys cm2, cm1 still enchants Bears so A controls it.",
+      "rules": [
+        "613.1b",
+        "613.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cm1",
+            "card": "ctrl_magic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "b"
+          },
+          {
+            "alias": "cm2",
+            "card": "ctrl_magic",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2,
+            "attached_to": "b"
+          },
+          {
+            "alias": "dis",
+            "card": "disenchant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dis",
+            "target": "cm2",
+            "description": "A casts Disenchant targeting cm2."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Disenchant."
+          },
+          "checkpoint": {
+            "id": "control-reverts-to-a",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cm2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "b",
+                "controller": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1b-destroying-newer-control-magic-reverts-control-inv",
+          "description": "After Disenchant destroys cm2, cm1 still enchants Bears so A controls it.",
+          "rules": [
+            "613.1b",
+            "613.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr514-2-act-of-treason-expires-at-end-of-turn",
+      "name": "CR 514.2 & 613.1b: Act of Treason steals B's creature for the turn, then returns control to B in cleanup",
+      "summary": "A steals B's Centaur Courser with Act of Treason (gaining control and haste), then advancing to B's turn returns control to B.",
+      "rules": [
+        "514.2",
+        "613.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "aot",
+            "card": "treason",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "aot",
+            "target": "cc",
+            "description": "A casts Act of Treason targeting Courser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Act of Treason."
+          },
+          "checkpoint": {
+            "id": "aot-active",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "cc",
+                "controller": "A"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "cc",
+                "abilities": [
+                  "haste"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UNTAP",
+            "description": "Advance past cleanup to B's turn."
+          },
+          "checkpoint": {
+            "id": "aot-expired",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "cc",
+                "controller": "B"
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "cc",
+                "abilities": [
+                  "haste"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr514-2-act-of-treason-expires-at-end-of-turn-inv",
+          "description": "A steals B's Centaur Courser with Act of Treason (gaining control and haste), then advancing to B's turn returns control to B.",
+          "rules": [
+            "514.2",
+            "613.1b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-7-homeward-path-returns-stolen-creature",
+      "name": "CR 613.7: Activating Homeward Path creates a newer Layer 2 control effect returning Control Magic'd Bears to owner A",
+      "summary": "B casts Control Magic on A's Bears; A activates Homeward Path so A regains control.",
+      "rules": [
+        "613.1b",
+        "613.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cm",
+            "card": "ctrl_magic",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hp",
+            "card": "homeward",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cm",
+            "target": "b",
+            "description": "B casts Control Magic on A's Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Control Magic."
+          },
+          "checkpoint": {
+            "id": "b-controls-bears",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "b",
+                "controller": "B"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority to A."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "hp",
+            "ability": "gain control",
+            "description": "A activates Homeward Path's control-return ability."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Homeward Path."
+          },
+          "checkpoint": {
+            "id": "homeward-returned",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "b",
+                "controller": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-7-homeward-path-returns-stolen-creature-inv",
+          "description": "Homeward Path returns creatures to their owners' control in Layer 2.",
+          "rules": [
+            "613.1b",
+            "613.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr305-7-blood-moon-overrides-temple-garden",
+      "name": "CR 305.7 & 613.1d: Blood Moon turns nonbasic Temple Garden into a Mountain, removing Forest and Plains subtypes",
+      "summary": "Temple Garden becomes a Mountain only under Blood Moon while basic Plains stays a Plains.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "tg",
+            "card": "nonbasic",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr305-7-blood-moon-overrides-temple-garden-chk",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "tg",
+                "subtypes": [
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "pl",
+                "subtypes": [
+                  "Plains"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr305-7-blood-moon-overrides-temple-garden-inv",
+          "description": "Temple Garden becomes a Mountain only under Blood Moon while basic Plains stays a Plains.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr305-7-dryad-adds-all-five-basic-land-types",
+      "name": "CR 305.7 & 613.1d: Dryad of the Ilysian Grove gives A's Island all five basic land types additively",
+      "summary": "A's Island gains Plains, Swamp, Mountain, and Forest in addition to Island.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dr",
+            "card": "dryad",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "isl",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr305-7-dryad-adds-all-five-basic-land-types-chk",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "isl",
+                "subtypes": [
+                  "Plains",
+                  "Island",
+                  "Swamp",
+                  "Mountain",
+                  "Forest"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr305-7-dryad-adds-all-five-basic-land-types-inv",
+          "description": "A's Island gains Plains, Swamp, Mountain, and Forest in addition to Island.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-7-blood-moon-then-dryad-grants-all-five-types",
+      "name": "CR 613.7: Dryad entering after Blood Moon adds all 5 basic land types to A's Mountain-ized Temple Garden",
+      "summary": "No dependency between Blood Moon and Dryad (Dryad is a creature, not a land); later Dryad makes Temple Garden all 5 basic land types.",
+      "rules": [
+        "305.7",
+        "613.1d",
+        "613.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dr",
+            "card": "dryad",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2
+          },
+          {
+            "alias": "tg",
+            "card": "nonbasic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-7-blood-moon-then-dryad-grants-all-five-types-chk",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "tg",
+                "subtypes": [
+                  "Plains",
+                  "Island",
+                  "Swamp",
+                  "Mountain",
+                  "Forest"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-7-blood-moon-then-dryad-grants-all-five-types-inv",
+          "description": "No dependency between Blood Moon and Dryad (Dryad is a creature, not a land); later Dryad makes Temple Garden all 5 basic land types.",
+          "rules": [
+            "305.7",
+            "613.1d",
+            "613.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-7-dryad-then-blood-moon-overwrites-to-mountain",
+      "name": "CR 613.7 control: Blood Moon entering after Dryad overwrites A's nonbasic Temple Garden to Mountain only",
+      "summary": "Later Blood Moon sets Temple Garden's land type to Mountain (overwriting Dryad's earlier additive types), while basic Forest retains all 5 types.",
+      "rules": [
+        "305.7",
+        "613.1d",
+        "613.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dr",
+            "card": "dryad",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2
+          },
+          {
+            "alias": "tg",
+            "card": "nonbasic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "fo",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-7-dryad-then-blood-moon-overwrites-to-mountain-chk",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "tg",
+                "subtypes": [
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "fo",
+                "subtypes": [
+                  "Plains",
+                  "Island",
+                  "Swamp",
+                  "Mountain",
+                  "Forest"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-7-dryad-then-blood-moon-overwrites-to-mountain-inv",
+          "description": "Later Blood Moon sets Temple Garden's land type to Mountain (overwriting Dryad's earlier additive types), while basic Forest retains all 5 types.",
+          "rules": [
+            "305.7",
+            "613.1d",
+            "613.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1d-mycosynth-lattice-makes-permanents-colorless-artifacts",
+      "name": "CR 613.1d & 613.1e: Mycosynth Lattice makes Grizzly Bears a colorless Artifact Creature",
+      "summary": "Under Mycosynth Lattice, Grizzly Bears gains Artifact type in Layer 4 and loses green in Layer 5.",
+      "rules": [
+        "613.1d",
+        "613.1e"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lat",
+            "card": "lattice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1d-mycosynth-lattice-makes-permanents-colorless-artifacts-chk",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "b",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "b",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1d-mycosynth-lattice-makes-permanents-colorless-artifacts-inv",
+          "description": "Under Mycosynth Lattice, Grizzly Bears gains Artifact type in Layer 4 and loses green in Layer 5.",
+          "rules": [
+            "613.1d",
+            "613.1e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1d-enchanted-evening-adds-enchantment-type",
+      "name": "CR 613.1d: Enchanted Evening adds Enchantment to Grizzly Bears and Island while preserving existing types",
+      "summary": "Under Enchanted Evening, Grizzly Bears is an Enchantment Creature and Island is an Enchantment Land.",
+      "rules": [
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ee",
+            "card": "evening",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "isl",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1d-enchanted-evening-adds-enchantment-type-chk",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "b",
+                "types": [
+                  "Creature",
+                  "Enchantment"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "isl",
+                "types": [
+                  "Land",
+                  "Enchantment"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1d-enchanted-evening-adds-enchantment-type-inv",
+          "description": "Under Enchanted Evening, Grizzly Bears is an Enchantment Creature and Island is an Enchantment Land.",
+          "rules": [
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr205-3m-maskwood-nexus-makes-bear-an-angel-and-goblin",
+      "name": "CR 205.3m & 613.1d: Maskwood Nexus gives Grizzly Bears every creature type including Angel and Goblin",
+      "summary": "Grizzly Bears controlled by A gains all creature types while B's Bears remains only a Bear.",
+      "rules": [
+        "205.3m",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mn",
+            "card": "maskwood",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ba",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bb",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr205-3m-maskwood-nexus-makes-bear-an-angel-and-goblin-chk",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "ba",
+                "contains": [
+                  "Bear",
+                  "Angel",
+                  "Goblin",
+                  "Wizard"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "bb",
+                "subtypes": [
+                  "Bear"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr205-3m-maskwood-nexus-makes-bear-an-angel-and-goblin-inv",
+          "description": "Grizzly Bears controlled by A gains all creature types while B's Bears remains only a Bear.",
+          "rules": [
+            "205.3m",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1e-darkest-hour-overwrites-creature-colors-to-black",
+      "name": "CR 613.1e: Darkest Hour overwrites Grizzly Bears and Serra Angel to mono-black",
+      "summary": "Under Darkest Hour, creatures are black and lose their previous colors.",
+      "rules": [
+        "613.1e",
+        "202.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dh",
+            "card": "darkest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1e-darkest-hour-overwrites-creature-colors-to-black-chk",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "b",
+                "colors": [
+                  "B"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "sa",
+                "colors": [
+                  "B"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1e-darkest-hour-overwrites-creature-colors-to-black-inv",
+          "description": "Under Darkest Hour, creatures are black and lose their previous colors.",
+          "rules": [
+            "613.1e",
+            "202.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1e-darkest-hour-protects-bears-from-doom-blade",
+      "name": "CR 613.1e & 601.2c: Under Darkest Hour, Grizzly Bears is black and cannot be targeted by Doom Blade",
+      "summary": "A attempting to cast Doom Blade targeting Grizzly Bears while Darkest Hour is on the battlefield is rejected.",
+      "rules": [
+        "613.1e",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dh",
+            "card": "darkest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "db",
+            "card": "doom",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "db",
+            "target": "b",
+            "description": "A attempts Doom Blade on Black-shifted Bears."
+          },
+          "checkpoint": {
+            "id": "doom-blade-rejected-darkest-hour",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1e-darkest-hour-protects-bears-from-doom-blade-inv",
+          "description": "A attempting to cast Doom Blade targeting Grizzly Bears while Darkest Hour is on the battlefield is rejected.",
+          "rules": [
+            "613.1e",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1e-darkest-hour-enables-bad-moon-on-bears",
+      "name": "CR 613.1e & 613.4c: Darkest Hour turns Grizzly Bears black in Layer 5 so Bad Moon buffs it to 3/3 in Layer 7c",
+      "summary": "Color-changing Layer 5 applies before P/T-modifying Layer 7c; Grizzly Bears becomes a 3/3 black creature.",
+      "rules": [
+        "613.1e",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dh",
+            "card": "darkest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "bad_moon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1e-darkest-hour-enables-bad-moon-on-bears-chk",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "b",
+                "colors": [
+                  "B"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1e-darkest-hour-enables-bad-moon-on-bears-inv",
+          "description": "Color-changing Layer 5 applies before P/T-modifying Layer 7c; Grizzly Bears becomes a 3/3 black creature.",
+          "rules": [
+            "613.1e",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1e-darkest-hour-disables-honor-of-the-pure",
+      "name": "CR 613.1e & 613.4c control: Darkest Hour removes white from Serra Angel so Honor of the Pure no longer buffs it",
+      "summary": "Serra Angel stays 4/4 instead of 5/5 because it is mono-black in Layer 5.",
+      "rules": [
+        "613.1e",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dh",
+            "card": "darkest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "hp",
+            "card": "crusade",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1e-darkest-hour-disables-honor-of-the-pure-chk",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "sa",
+                "colors": [
+                  "B"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1e-darkest-hour-disables-honor-of-the-pure-inv",
+          "description": "Serra Angel stays 4/4 instead of 5/5 because it is mono-black in Layer 5.",
+          "rules": [
+            "613.1e",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-7-lattice-then-darkest-hour-makes-bears-black",
+      "name": "CR 613.7: Darkest Hour entering after Mycosynth Lattice overrides colorless to black in Layer 5",
+      "summary": "Both set color in Layer 5; later Darkest Hour wins timestamp so Grizzly Bears is black.",
+      "rules": [
+        "613.1e",
+        "613.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lat",
+            "card": "lattice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dh",
+            "card": "darkest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-7-lattice-then-darkest-hour-makes-bears-black-chk",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "b",
+                "colors": [
+                  "B"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-7-lattice-then-darkest-hour-makes-bears-black-inv",
+          "description": "Both set color in Layer 5; later Darkest Hour wins timestamp so Grizzly Bears is black.",
+          "rules": [
+            "613.1e",
+            "613.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-7-darkest-hour-then-lattice-makes-bears-colorless",
+      "name": "CR 613.7 control: Mycosynth Lattice entering after Darkest Hour overrides black to colorless in Layer 5",
+      "summary": "Later Mycosynth Lattice wins Layer 5 timestamp so Grizzly Bears is colorless.",
+      "rules": [
+        "613.1e",
+        "613.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dh",
+            "card": "darkest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lat",
+            "card": "lattice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-7-darkest-hour-then-lattice-makes-bears-colorless-chk",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "b",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-7-darkest-hour-then-lattice-makes-bears-colorless-inv",
+          "description": "Later Mycosynth Lattice wins Layer 5 timestamp so Grizzly Bears is colorless.",
+          "rules": [
+            "613.1e",
+            "613.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1f-archetype-of-imagination-strips-opponent-flying",
+      "name": "CR 613.1f & 113.11: Archetype of Imagination grants flying to A's Grizzly Bears and removes flying from B's Serra Angel",
+      "summary": "A's Bears gains flying while B's Serra Angel loses flying and cannot have flying (retaining vigilance).",
+      "rules": [
+        "613.1f",
+        "113.11"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ai",
+            "card": "arch_img",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1f-archetype-of-imagination-strips-opponent-flying-chk",
+            "assertions": [
+              {
+                "kind": "object-abilities-present",
+                "object": "b",
+                "abilities": [
+                  "flying"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "sa",
+                "abilities": [
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1f-archetype-of-imagination-strips-opponent-flying-inv",
+          "description": "A's Bears gains flying while B's Serra Angel loses flying and cannot have flying (retaining vigilance).",
+          "rules": [
+            "613.1f",
+            "113.11"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1f-archetype-of-courage-strips-opponent-first-strike",
+      "name": "CR 613.1f & 113.11: Archetype of Courage grants first strike to A's Bears and removes first strike from B's White Knight",
+      "summary": "B's White Knight loses first strike while A's Bears gains first strike.",
+      "rules": [
+        "613.1f",
+        "113.11"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ac",
+            "card": "arch_cou",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "wk",
+            "card": "knight",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1f-archetype-of-courage-strips-opponent-first-strike-chk",
+            "assertions": [
+              {
+                "kind": "object-abilities-present",
+                "object": "b",
+                "abilities": [
+                  "first strike"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "wk",
+                "abilities": [
+                  "first strike"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1f-archetype-of-courage-strips-opponent-first-strike-inv",
+          "description": "B's White Knight loses first strike while A's Bears gains first strike.",
+          "rules": [
+            "613.1f",
+            "113.11"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1f-lignify-turns-serra-angel-into-0-4-treefolk",
+      "name": "CR 613.1d, 613.1f & 613.4b: Lignify turns Serra Angel into a 0/4 Treefolk with no flying or vigilance",
+      "summary": "Lignify overwrites subtype to Treefolk, strips all abilities, and sets base P/T to 0/4.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lig",
+            "card": "lignify",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "sa"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1f-lignify-turns-serra-angel-into-0-4-treefolk-chk",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 0,
+                "toughness": 4
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "sa",
+                "subtypes": [
+                  "Treefolk"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1f-lignify-turns-serra-angel-into-0-4-treefolk-inv",
+          "description": "Lignify overwrites subtype to Treefolk, strips all abilities, and sets base P/T to 0/4.",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1f-darksteel-mutation-turns-serra-into-0-1-indestructible-insect",
+      "name": "CR 613.1d, 613.1f & 613.4b: Darksteel Mutation turns Serra Angel into an indestructible 0/1 Insect artifact creature",
+      "summary": "Serra Angel loses flying/vigilance, gains indestructible, becomes Artifact Creature — Insect, and has base P/T 0/1.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dm",
+            "card": "darksteel_mut",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "sa"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1f-darksteel-mutation-turns-serra-into-0-1-indestructible-insect-chk",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 0,
+                "toughness": 1
+              },
+              {
+                "kind": "object-types",
+                "object": "sa",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "sa",
+                "subtypes": [
+                  "Insect"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "sa",
+                "abilities": [
+                  "indestructible"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1f-darksteel-mutation-turns-serra-into-0-1-indestructible-insect-inv",
+          "description": "Serra Angel loses flying/vigilance, gains indestructible, becomes Artifact Creature — Insect, and has base P/T 0/1.",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1e-frogify-turns-serra-into-1-1-blue-frog",
+      "name": "CR 613.1d/e/f & 613.4b: Frogify turns Serra Angel into a 1/1 blue Frog with no abilities",
+      "summary": "Serra Angel becomes blue, subtype Frog, 1/1, and loses flying and vigilance.",
+      "rules": [
+        "613.1d",
+        "613.1e",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "fg",
+            "card": "frogify",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "sa"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1e-frogify-turns-serra-into-1-1-blue-frog-chk",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-colors",
+                "object": "sa",
+                "colors": [
+                  "U"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "sa",
+                "subtypes": [
+                  "Frog"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1e-frogify-turns-serra-into-1-1-blue-frog-inv",
+          "description": "Serra Angel becomes blue, subtype Frog, 1/1, and loses flying and vigilance.",
+          "rules": [
+            "613.1d",
+            "613.1e",
+            "613.1f",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1e-kenriths-transformation-turns-serra-into-3-3-green-elk",
+      "name": "CR 613.1d/e/f & 613.4b: Kenrith's Transformation turns Serra Angel into a 3/3 green Elk with no abilities",
+      "summary": "Serra Angel becomes green, subtype Elk, 3/3, and loses flying and vigilance.",
+      "rules": [
+        "613.1d",
+        "613.1e",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "kt",
+            "card": "kenrith_tf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "sa"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1e-kenriths-transformation-turns-serra-into-3-3-green-elk-chk",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-colors",
+                "object": "sa",
+                "colors": [
+                  "G"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "sa",
+                "subtypes": [
+                  "Elk"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1e-kenriths-transformation-turns-serra-into-3-3-green-elk-inv",
+          "description": "Serra Angel becomes green, subtype Elk, 3/3, and loses flying and vigilance.",
+          "rules": [
+            "613.1d",
+            "613.1e",
+            "613.1f",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1d-imprisoned-in-the-moon-turns-serra-into-colorless-land",
+      "name": "CR 613.1d/e/f: Imprisoned in the Moon turns Serra Angel into a colorless Land with no creature type",
+      "summary": "Serra Angel loses Creature type, loses white color, loses flying/vigilance, and becomes a Land.",
+      "rules": [
+        "613.1d",
+        "613.1e",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "im",
+            "card": "imprison",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "sa"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1d-imprisoned-in-the-moon-turns-serra-into-colorless-land-chk",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "sa",
+                "types": [
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "sa",
+                "colors": []
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1d-imprisoned-in-the-moon-turns-serra-into-colorless-land-inv",
+          "description": "Serra Angel loses Creature type, loses white color, loses flying/vigilance, and becomes a Land.",
+          "rules": [
+            "613.1d",
+            "613.1e",
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-4a-tarmogoyf-cda-counts-all-graveyard-types",
+      "name": "CR 613.4a: Tarmogoyf's CDA counts distinct card types across all graveyards (Creature + Instant + Land = 3/4)",
+      "summary": "With Grizzly Bears (Creature), Lightning Bolt (Instant), and Swamp (Land) across graveyards, Tarmogoyf is 3/4.",
+      "rules": [
+        "613.4a",
+        "604.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tg",
+            "card": "tarmogoyf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "sw",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-4a-tarmogoyf-cda-counts-all-graveyard-types-chk",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "tg",
+                "power": 3,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-4a-tarmogoyf-cda-counts-all-graveyard-types-inv",
+          "description": "With Grizzly Bears (Creature), Lightning Bolt (Instant), and Swamp (Land) across graveyards, Tarmogoyf is 3/4.",
+          "rules": [
+            "613.4a",
+            "604.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-4b-turn-to-frog-overrides-tarmogoyf-cda",
+      "name": "CR 613.4a & 613.4b: Turn to Frog sets Tarmogoyf to 1/1 in Layer 7b, overriding its Layer 7a CDA",
+      "summary": "Even with 3 card types in graveyards, Turn to Frog makes Tarmogoyf 1/1.",
+      "rules": [
+        "613.4a",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tg",
+            "card": "tarmogoyf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "sw",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "tf",
+            "card": "turn_frog",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tf",
+            "target": "tg",
+            "description": "A casts Turn to Frog on Tarmogoyf."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Turn to Frog."
+          },
+          "checkpoint": {
+            "id": "goyf-frogged-1-1",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "tg",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-4b-turn-to-frog-overrides-tarmogoyf-cda-inv",
+          "description": "Even with 3 card types in graveyards, Turn to Frog makes Tarmogoyf 1/1.",
+          "rules": [
+            "613.4a",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-4a-nightmare-counts-urborg-swamps",
+      "name": "CR 613.1d & 613.4a: Nightmare's Layer 7a CDA counts lands turned into Swamps by Urborg in Layer 4",
+      "summary": "A controls Urborg, Island, and Plains (all 3 are Swamps in Layer 4), so Nightmare is 3/3.",
+      "rules": [
+        "613.1d",
+        "613.4a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "nm",
+            "card": "nightmare",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "urb",
+            "card": "urborg",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "isl",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-4a-nightmare-counts-urborg-swamps-chk",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "nm",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-4a-nightmare-counts-urborg-swamps-inv",
+          "description": "A controls Urborg, Island, and Plains (all 3 are Swamps in Layer 4), so Nightmare is 3/3.",
+          "rules": [
+            "613.1d",
+            "613.4a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-4a-maro-equals-hand-size",
+      "name": "CR 613.4a: Maro's Layer 7a CDA equals number of cards in A's hand (4/4)",
+      "summary": "A has 4 cards in hand, so Maro is 4/4.",
+      "rules": [
+        "613.4a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "maro",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "c1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "c2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "c3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "c4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-4a-maro-equals-hand-size-chk",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-4a-maro-equals-hand-size-inv",
+          "description": "A has 4 cards in hand, so Maro is 4/4.",
+          "rules": [
+            "613.4a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-4c-anthem-after-humility-makes-2-2",
+      "name": "CR 613.4b & 613.4c: Glorious Anthem applies in Layer 7c after Humility's Layer 7b 1/1, even with earlier timestamp",
+      "summary": "Glorious Anthem (turn 1) + Humility (turn 2) makes Serra Angel a 2/2 (not 1/1).",
+      "rules": [
+        "613.4b",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ga",
+            "card": "anthem",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "hum",
+            "card": "humility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-4c-anthem-after-humility-makes-2-2-chk",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-4c-anthem-after-humility-makes-2-2-inv",
+          "description": "Glorious Anthem (turn 1) + Humility (turn 2) makes Serra Angel a 2/2 (not 1/1).",
+          "rules": [
+            "613.4b",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-4c-counters-apply-after-humility",
+      "name": "CR 613.4b & 613.4c: Two +1/+1 counters on Grizzly Bears apply in Layer 7c after Humility's Layer 7b 1/1, yielding 3/3",
+      "summary": "Humility sets base P/T to 1/1 in 7b, then two +1/+1 counters add +2/+2 in 7c.",
+      "rules": [
+        "613.4b",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hum",
+            "card": "humility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 2
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-4c-counters-apply-after-humility-chk",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-4c-counters-apply-after-humility-inv",
+          "description": "Humility sets base P/T to 1/1 in 7b, then two +1/+1 counters add +2/+2 in 7c.",
+          "rules": [
+            "613.4b",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-4b-giant-growth-then-scale-up-is-9-7",
+      "name": "CR 613.4b & 613.4c: Casting Giant Growth before Scale Up still yields 9/7 because Layer 7b precedes Layer 7c",
+      "summary": "A casts Giant Growth (+3/+3) then Scale Up (base 6/4) on Grizzly Bears; Bears becomes 9/7 (not 6/4).",
+      "rules": [
+        "613.4b",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "gg",
+            "card": "growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "su",
+            "card": "scale_up",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg",
+            "target": "b",
+            "description": "A casts Giant Growth on Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Giant Growth."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "su",
+            "target": "b",
+            "description": "A casts Scale Up on Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Scale Up."
+          },
+          "checkpoint": {
+            "id": "bears-9-7",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 9,
+                "toughness": 7
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "b",
+                "subtypes": [
+                  "Wurm"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-4b-giant-growth-then-scale-up-is-9-7-inv",
+          "description": "A casts Giant Growth (+3/+3) then Scale Up (base 6/4) on Grizzly Bears; Bears becomes 9/7 (not 6/4).",
+          "rules": [
+            "613.4b",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-7-godhead-then-kudo-sets-2-2",
+      "name": "CR 613.4b & 613.7: Kudo (turn 2) after Godhead of Awe (turn 1) sets other creatures to 2/2 in Layer 7b",
+      "summary": "Both set base P/T in Layer 7b; later Kudo wins timestamp making Grizzly Bears 2/2 and Godhead 2/2.",
+      "rules": [
+        "613.4b",
+        "613.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gh",
+            "card": "godhead",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "kd",
+            "card": "kudo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-7-godhead-then-kudo-sets-2-2-chk",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "cc",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "gh",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-7-godhead-then-kudo-sets-2-2-inv",
+          "description": "Both set base P/T in Layer 7b; later Kudo wins timestamp making Grizzly Bears 2/2 and Godhead 2/2.",
+          "rules": [
+            "613.4b",
+            "613.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-7-kudo-then-godhead-sets-1-1",
+      "name": "CR 613.4b & 613.7 control: Godhead of Awe (turn 2) after Kudo (turn 1) sets other creatures to 1/1 in Layer 7b",
+      "summary": "Later Godhead of Awe wins timestamp making Centaur Courser 1/1 and Kudo 1/1 while Godhead stays 2/2 (from Kudo).",
+      "rules": [
+        "613.4b",
+        "613.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kd",
+            "card": "kudo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "gh",
+            "card": "godhead",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-7-kudo-then-godhead-sets-1-1-chk",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "cc",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "kd",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "gh",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-7-kudo-then-godhead-sets-1-1-inv",
+          "description": "Later Godhead of Awe wins timestamp making Centaur Courser 1/1 and Kudo 1/1 while Godhead stays 2/2 (from Kudo).",
+          "rules": [
+            "613.4b",
+            "613.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-4d-switch-applies-after-pump-regardless-of-order",
+      "name": "CR 613.4d official example: About Face (Layer 7d switch) applies after Giant Growth (Layer 7c) even when cast first",
+      "summary": "About Face switches Giant Spider (2/4 -> 4/2), then Giant Growth (+3/+3 in layer 7c) applies before layer 7d switch yielding 7/5.",
+      "rules": [
+        "613.4c",
+        "613.4d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "spider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "af",
+            "card": "about_face",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gg",
+            "card": "growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "af",
+            "target": "sp",
+            "description": "A casts About Face on Giant Spider (2/4 -> 4/2)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve About Face."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg",
+            "target": "sp",
+            "description": "A casts Giant Growth (+3/+3) on Giant Spider."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Giant Growth: Layer 7c yields 5/7 then Layer 7d switches to 7/5."
+          },
+          "checkpoint": {
+            "id": "spider-7-5",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "sp",
+                "power": 7,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-4d-switch-applies-after-pump-regardless-of-order-inv",
+          "description": "About Face switches Giant Spider (2/4 -> 4/2), then Giant Growth (+3/+3 in layer 7c) applies before layer 7d switch yielding 7/5.",
+          "rules": [
+            "613.4c",
+            "613.4d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-4d-twisted-image-kills-0-4-wall-of-omens",
+      "name": "CR 613.4d & 704.5f: Twisted Image switches 0/4 Wall of Omens to 4/0, killing it via 0-toughness SBA",
+      "summary": "A casts Twisted Image targeting B's Wall of Omens (0/4); Wall becomes 4/0 and immediately dies to CR 704.5f.",
+      "rules": [
+        "613.4d",
+        "704.5f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "w",
+            "card": "wall",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ti",
+            "card": "twisted",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ti",
+            "target": "w",
+            "description": "A casts Twisted Image targeting Wall of Omens."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Twisted Image and check SBAs."
+          },
+          "checkpoint": {
+            "id": "wall-dies-4-0",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "w",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-4d-twisted-image-kills-0-4-wall-of-omens-inv",
+          "description": "A casts Twisted Image targeting B's Wall of Omens (0/4); Wall becomes 4/0 and immediately dies to CR 704.5f.",
+          "rules": [
+            "613.4d",
+            "704.5f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-4d-double-switch-restores-original-pt",
+      "name": "CR 613.4d: Switching Giant Spider (2/4) twice with About Face and Inside Out restores 2/4",
+      "summary": "Two P/T-switching effects cancel each other out in Layer 7d.",
+      "rules": [
+        "613.4d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "spider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "af",
+            "card": "about_face",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "io",
+            "card": "inside_out",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "af",
+            "target": "sp",
+            "description": "A casts About Face on Giant Spider."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve About Face (4/2)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "io",
+            "target": "sp",
+            "description": "A casts Inside Out on Giant Spider."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Inside Out (back to 2/4)."
+          },
+          "checkpoint": {
+            "id": "spider-back-2-4",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "sp",
+                "power": 2,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-4d-double-switch-restores-original-pt-inv",
+          "description": "Two P/T-switching effects cancel each other out in Layer 7d.",
+          "rules": [
+            "613.4d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-4b-ovinize-with-glorious-anthem-is-1-2",
+      "name": "CR 613.4b & 613.4c: Ovinize sets Serra Angel to 0/1 in Layer 7b, then Glorious Anthem buffs it to 1/2 in Layer 7c",
+      "summary": "Serra Angel loses flying/vigilance and becomes 1/2.",
+      "rules": [
+        "613.1f",
+        "613.4b",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ga",
+            "card": "anthem",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ov",
+            "card": "ovinize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ov",
+            "target": "sa",
+            "description": "A casts Ovinize targeting Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Ovinize."
+          },
+          "checkpoint": {
+            "id": "serra-ovinize-1-2",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 1,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-4b-ovinize-with-glorious-anthem-is-1-2-inv",
+          "description": "Serra Angel loses flying/vigilance and becomes 1/2.",
+          "rules": [
+            "613.1f",
+            "613.4b",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-4b-mirror-entity-x5-sets-5-5-and-all-types",
+      "name": "CR 613.1d & 613.4b: Mirror Entity X=5 sets base P/T to 5/5 and grants all creature types to A's creatures",
+      "summary": "A activates Mirror Entity for X=5; Grizzly Bears becomes a 5/5 with all creature types.",
+      "rules": [
+        "613.1d",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "me",
+            "card": "mirror_ent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "me",
+            "x_value": 5,
+            "description": "A activates Mirror Entity with X=5."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Mirror Entity ability."
+          },
+          "checkpoint": {
+            "id": "mirror-entity-5-5",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-stats",
+                "object": "me",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "b",
+                "contains": [
+                  "Bear",
+                  "Angel",
+                  "Elf"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-4b-mirror-entity-x5-sets-5-5-and-all-types-inv",
+          "description": "A activates Mirror Entity for X=5; Grizzly Bears becomes a 5/5 with all creature types.",
+          "rules": [
+            "613.1d",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr704-5f-mirror-entity-x0-kills-unbuffed-creatures",
+      "name": "CR 613.4b & 704.5f control: Mirror Entity X=0 sets base P/T to 0/0, killing A's unbuffed creatures via SBA",
+      "summary": "A activates Mirror Entity with X=0; both Mirror Entity and Grizzly Bears die to 0-toughness SBA.",
+      "rules": [
+        "613.4b",
+        "704.5f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "me",
+            "card": "mirror_ent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "me",
+            "x_value": 0,
+            "description": "A activates Mirror Entity with X=0."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Mirror Entity X=0."
+          },
+          "checkpoint": {
+            "id": "mirror-entity-x0-dies",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "me",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr704-5f-mirror-entity-x0-kills-unbuffed-creatures-inv",
+          "description": "A activates Mirror Entity with X=0; both Mirror Entity and Grizzly Bears die to 0-toughness SBA.",
+          "rules": [
+            "613.4b",
+            "704.5f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-4c-mirror-entity-x0-with-anthem-survives-as-1-1",
+      "name": "CR 613.4b & 613.4c: Mirror Entity X=0 with Glorious Anthem keeps creatures alive as 1/1s",
+      "summary": "Layer 7b sets 0/0, then Layer 7c Anthem adds +1/+1 -> 1/1 so creatures survive SBA.",
+      "rules": [
+        "613.4b",
+        "613.4c",
+        "704.5f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "me",
+            "card": "mirror_ent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ga",
+            "card": "anthem",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "me",
+            "x_value": 0,
+            "description": "A activates Mirror Entity with X=0."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Mirror Entity X=0."
+          },
+          "checkpoint": {
+            "id": "mirror-entity-x0-anthem",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-4c-mirror-entity-x0-with-anthem-survives-as-1-1-inv",
+          "description": "Layer 7b sets 0/0, then Layer 7c Anthem adds +1/+1 -> 1/1 so creatures survive SBA.",
+          "rules": [
+            "613.4b",
+            "613.4c",
+            "704.5f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr305-7-yavimaya-adds-forest-to-all-lands",
+      "name": "CR 305.7: Yavimaya, Cradle of Growth adds Forest to Island and Wastes without removing Island subtype",
+      "summary": "Both players' lands become Forests in addition to their other types.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "yav",
+            "card": "yavimaya",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "isl",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "was",
+            "card": "wastes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr305-7-yavimaya-adds-forest-to-all-lands-chk",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "isl",
+                "subtypes": [
+                  "Island",
+                  "Forest"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "was",
+                "subtypes": [
+                  "Forest"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr305-7-yavimaya-adds-forest-to-all-lands-inv",
+          "description": "Both players' lands become Forests in addition to their other types.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-8-yavimaya-depends-on-blood-moon",
+      "name": "CR 613.8: Yavimaya depends on Blood Moon, so even with earlier timestamp Yavimaya becomes a Mountain and Island is not a Forest",
+      "summary": "Yavimaya (turn 1) vs Blood Moon (turn 2); Blood Moon applies first under CR 613.8 stripping Yavimaya's Forest-granting ability.",
+      "rules": [
+        "305.7",
+        "613.8"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "yav",
+            "card": "yavimaya",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2
+          },
+          {
+            "alias": "isl",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-8-yavimaya-depends-on-blood-moon-chk",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "yav",
+                "subtypes": [
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "isl",
+                "subtypes": [
+                  "Island"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-8-yavimaya-depends-on-blood-moon-inv",
+          "description": "Yavimaya (turn 1) vs Blood Moon (turn 2); Blood Moon applies first under CR 613.8 stripping Yavimaya's Forest-granting ability.",
+          "rules": [
+            "305.7",
+            "613.8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1f-dress-down-does-not-affect-noncreature-anthem",
+      "name": "CR 613.1f control: Dress Down strips creature abilities (Serra Angel loses flying) but does not affect noncreature Glorious Anthem",
+      "summary": "Under Dress Down + Glorious Anthem, Serra Angel loses flying/vigilance but still gets +1/+1 to 5/5.",
+      "rules": [
+        "613.1f",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ga",
+            "card": "anthem",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1f-dress-down-does-not-affect-noncreature-anthem-chk",
+            "assertions": [
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying",
+                  "vigilance"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "sa",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1f-dress-down-does-not-affect-noncreature-anthem-inv",
+          "description": "Under Dress Down + Glorious Anthem, Serra Angel loses flying/vigilance but still gets +1/+1 to 5/5.",
+          "rules": [
+            "613.1f",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1f-dress-down-strips-archetype-static-ability",
+      "name": "CR 613.1f: Dress Down removes Archetype of Imagination's static ability, so A's Bears has no flying and B's Serra Angel also loses flying",
+      "summary": "Both Archetype of Imagination and Serra Angel are creatures that lose all abilities under Dress Down.",
+      "rules": [
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ai",
+            "card": "arch_img",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1f-dress-down-strips-archetype-static-ability-chk",
+            "assertions": [
+              {
+                "kind": "object-abilities-absent",
+                "object": "b",
+                "abilities": [
+                  "flying"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sa",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1f-dress-down-strips-archetype-static-ability-inv",
+          "description": "Both Archetype of Imagination and Serra Angel are creatures that lose all abilities under Dress Down.",
+          "rules": [
+            "613.1f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-1f-dress-down-strips-tarmogoyf-cda-to-0-1",
+      "name": "CR 613.1f & 208.2a: Dress Down removes Tarmogoyf's CDA so its '*' becomes 0, making it a 0/1",
+      "summary": "Even with 3 card types in graveyards, Dress Down removes Tarmogoyf's CDA leaving it 0/1 (base */1+* -> 0/1).",
+      "rules": [
+        "613.1f",
+        "208.2a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "tg",
+            "card": "tarmogoyf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "sw",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate continuous effects across layers."
+          },
+          "checkpoint": {
+            "id": "w2-cr613-1f-dress-down-strips-tarmogoyf-cda-to-0-1-chk",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "tg",
+                "power": 0,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-1f-dress-down-strips-tarmogoyf-cda-to-0-1-inv",
+          "description": "Even with 3 card types in graveyards, Dress Down removes Tarmogoyf's CDA leaving it 0/1 (base */1+* -> 0/1).",
+          "rules": [
+            "613.1f",
+            "208.2a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr704-5f-dress-down-kills-nightmare-star-star",
+      "name": "CR 613.1f, 208.2a & 704.5f: Casting Dress Down removes Nightmare's */* CDA so it becomes 0/0 and dies to SBA",
+      "summary": "Nightmare starts 3/3 with 3 Swamps; resolving Dress Down turns Nightmare into 0/0 and CR 704.5f puts it in graveyard.",
+      "rules": [
+        "613.1f",
+        "208.2a",
+        "704.5f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "nm",
+            "card": "nightmare",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "s1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "s2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "s3",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dd",
+            "description": "A casts Dress Down."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Dress Down and check SBA."
+          },
+          "checkpoint": {
+            "id": "nightmare-dies-0-0",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "nm",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr704-5f-dress-down-kills-nightmare-star-star-inv",
+          "description": "Nightmare starts 3/3 with 3 Swamps; resolving Dress Down turns Nightmare into 0/0 and CR 704.5f puts it in graveyard.",
+          "rules": [
+            "613.1f",
+            "208.2a",
+            "704.5f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr613-4b-turn-to-frog-saves-wall-from-twisted-image",
+      "name": "CR 613.4b & 613.4d: Wall of Omens turned into 1/1 by Turn to Frog survives Twisted Image as a 1/1",
+      "summary": "Layer 7b sets Wall of Omens to 1/1 before Layer 7d switches P/T, so switching 1/1 yields 1/1 and Wall survives.",
+      "rules": [
+        "613.4b",
+        "613.4d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "w",
+            "card": "wall",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "tf",
+            "card": "turn_frog",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ti",
+            "card": "twisted",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tf",
+            "target": "w",
+            "description": "A casts Turn to Frog on Wall of Omens."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Turn to Frog (1/1)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ti",
+            "target": "w",
+            "description": "A casts Twisted Image on Wall of Omens."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Twisted Image (1/1 survives)."
+          },
+          "checkpoint": {
+            "id": "wall-frog-survives",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "w",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "w",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr613-4b-turn-to-frog-saves-wall-from-twisted-image-inv",
+          "description": "Layer 7b sets Wall of Omens to 1/1 before Layer 7d switches P/T, so switching 1/1 yields 1/1 and Wall survives.",
+          "rules": [
+            "613.4b",
+            "613.4d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr707-9a-phantasmal-image-copies-and-sacrifices-when-targeted",
+      "name": "CR 707.9a: Phantasmal Image copying Centaur Courser becomes a 3/3 Illusion and sacrifices when targeted by Giant Growth",
+      "summary": "Phantasmal Image copies Courser with exception adding Illusion subtype and sacrifice trigger; targeting it with Giant Growth triggers sacrifice before Giant Growth resolves.",
+      "rules": [
+        "707.9a",
+        "608.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pi",
+            "card": "ph_image",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gg",
+            "card": "growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pi",
+            "description": "A casts Phantasmal Image."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": {
+              "copy_donor": "cc"
+            },
+            "description": "Phantasmal Image copies Centaur Courser."
+          },
+          "checkpoint": {
+            "id": "pi-is-illusion-courser",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "pi",
+                "name": "Centaur Courser"
+              },
+              {
+                "kind": "object-stats",
+                "object": "pi",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "pi",
+                "contains": [
+                  "Centaur",
+                  "Warrior",
+                  "Illusion"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg",
+            "target": "pi",
+            "description": "A targets Phantasmal Image with Giant Growth."
+          },
+          "checkpoint": {
+            "id": "pi-trigger-fired",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sacrifice trigger resolves first."
+          },
+          "checkpoint": {
+            "id": "pi-sacrificed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pi",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr707-9a-phantasmal-image-copies-and-sacrifices-when-targeted-inv",
+          "description": "Phantasmal Image copies Courser with exception adding Illusion subtype and sacrifice trigger; targeting it with Giant Growth triggers sacrifice before Giant Growth resolves.",
+          "rules": [
+            "707.9a",
+            "608.2b"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

@@ -447,6 +447,12 @@ export const avatarSpacer = style({
   height: "1px",
 });
 
+export const senderLabel = style({
+  margin: "4px 0 3px calc(var(--chat-avatar-size, 30px) + 10px)",
+  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
+  color: mutedInk,
+});
+
 export const portraitPlaceholder = style({
   display: "inline-block",
   borderRadius: "50%",

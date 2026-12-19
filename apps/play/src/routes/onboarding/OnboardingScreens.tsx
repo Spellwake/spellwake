@@ -233,7 +233,7 @@ export function UsernameStepScreen({
             value={username}
             onValueChange={onUsernameChange}
             {...(error ? { error } : {})}
-            placeholder="Planeswalker"
+            placeholder="Username"
             autoComplete="off"
             autoCapitalize="none"
             autoCorrect="off"
@@ -296,7 +296,7 @@ export function TwoModesStepScreen({
 
         <a
           className={s.modeBottomTile}
-          href="https://www.patreon.com/spellwake"
+          href="https://patreon.spellwake.com/join"
           target="_blank"
           rel="noopener noreferrer"
           onPointerMove={trackButtonLight}

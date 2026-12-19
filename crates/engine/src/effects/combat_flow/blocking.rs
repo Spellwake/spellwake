@@ -173,6 +173,33 @@ impl EffectWindow {
     }
 
     pub(super) fn blocking_domain(&self, actor: SeatId) -> Result<BlockersDecision, EffectError> {
+        let (staged, later_teammates): (Vec<crate::combat::StagedTeamBlock>, Vec<SeatId>) =
+            if let Some(PendingWork::Combat(cursor)) = self.pending_work.as_ref() {
+                let later = if self.table_variant.uses_shared_team_turns() {
+                    cursor
+                        .remaining_actors
+                        .iter()
+                        .copied()
+                        .filter(|&other| {
+                            crate::variants::are_teammates(&self.seat_teams, actor, other)
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                (cursor.staged_blocks.clone(), later)
+            } else {
+                (Vec::new(), Vec::new())
+            };
+        self.blocking_domain_with_team_context(actor, &staged, &later_teammates)
+    }
+
+    pub(super) fn blocking_domain_with_team_context(
+        &self,
+        actor: SeatId,
+        staged_blocks: &[crate::combat::StagedTeamBlock],
+        later_teammates: &[SeatId],
+    ) -> Result<BlockersDecision, EffectError> {
         let combat = self.combat.as_ref().ok_or(CombatError::InvalidContext)?;
         let evaluated = self.evaluated_characteristics()?;
         let max_blockers: Option<usize> = evaluated
@@ -234,7 +261,7 @@ impl EffectWindow {
             .collect();
         let shared_team = self.table_variant.uses_shared_team_turns();
         let existing_team_blockers_total: usize = if shared_team {
-            combat
+            let committed = combat
                 .blockers()
                 .filter(|b| {
                     crate::variants::are_teammates(
@@ -243,9 +270,67 @@ impl EffectWindow {
                         b.combatant().controller(),
                     )
                 })
-                .count()
+                .count();
+            let staged_count: usize = staged_blocks
+                .iter()
+                .filter(|s| crate::variants::are_teammates(&self.seat_teams, actor, s.player))
+                .map(|s| {
+                    s.selected
+                        .iter()
+                        .map(|b| b.blocker)
+                        .collect::<BTreeSet<_>>()
+                        .len()
+                })
+                .sum();
+            committed + staged_count
         } else {
             0
+        };
+        let later_teammate_blockers: Vec<(
+            SeatId,
+            Vec<&ObjectCharacteristics>,
+            BTreeSet<KeywordAbility>,
+        )> = if shared_team && !later_teammates.is_empty() {
+            later_teammates
+                .iter()
+                .copied()
+                .filter(|&mate| {
+                    !self.temporary_rules.iter().any(|active| {
+                        matches!(
+                            active.rule,
+                            crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                                kind: crate::program::TempPlayerRestrictionKind::CantBlock,
+                                ..
+                            }
+                        ) && self.temporary_rule_applies_to_player(active, mate)
+                    })
+                })
+                .map(|mate| {
+                    let mate_blockers: Vec<&ObjectCharacteristics> = self
+                        .window
+                        .cards()
+                        .iter()
+                        .filter(|card| {
+                            card.zone() == ObjectZone::Battlefield
+                                && (card.tapped() == Some(false)
+                                    || self.can_block_as_though_untapped(&evaluated, card.id()))
+                        })
+                        .filter_map(|card| evaluated.get(card.id()))
+                        .filter(|current| {
+                            current.controller == Some(mate)
+                                && current.is_creature()
+                                && !current.has_type(CardType::Battle)
+                                && !current.has_keyword(KeywordAbility::Decayed)
+                                && self.blessing_allows_combat(current, mate)
+                                && self.soulbond_allows_combat(current, &evaluated)
+                        })
+                        .collect();
+                    let mate_lands = landwalk_abilities(&evaluated, mate);
+                    (mate, mate_blockers, mate_lands)
+                })
+                .collect()
+        } else {
+            Vec::new()
         };
         let team_cap_exhausted = (single_blocker && existing_team_blockers_total >= 1)
             || max_blockers.is_some_and(|cap| existing_team_blockers_total >= cap);
@@ -281,10 +366,17 @@ impl EffectWindow {
             let attacker = evaluated.get(id).ok_or(CombatError::InvalidContext)?;
             attackers.push(id);
             let existing_on_attacker: usize = if shared_team {
-                combat
+                let committed = combat
                     .blockers()
                     .filter(|b| b.attackers().contains(&id))
-                    .count()
+                    .count();
+                let staged_count = staged_blocks
+                    .iter()
+                    .filter(|s| crate::variants::are_teammates(&self.seat_teams, actor, s.player))
+                    .flat_map(|s| s.selected.iter())
+                    .filter(|b| b.attacker == id)
+                    .count();
+                committed + staged_count
             } else {
                 0
             };
@@ -329,12 +421,30 @@ impl EffectWindow {
                     available.push(blocker.object);
                 }
             }
+            let mut later_available_count = 0usize;
+            if shared_team && !later_teammate_blockers.is_empty() {
+                for (_, mate_blockers, mate_lands) in &later_teammate_blockers {
+                    for blocker in mate_blockers {
+                        if !attacker
+                            .controller
+                            .is_some_and(|seat| barred_blocks.contains(&(blocker.object, seat)))
+                            && self.can_block(&evaluated, attacker, blocker, mate_lands)?
+                        {
+                            later_available_count += 1;
+                        }
+                    }
+                }
+            }
+            let team_available_count = available.len() + later_available_count;
             if remaining_minimum > 1
-                && (single_blocker || max_one || available.len() < remaining_minimum)
+                && (single_blocker || max_one || team_available_count < remaining_minimum)
             {
                 continue;
             }
-            if remaining_minimum > 1 {
+            // CR 805.10d: When later teammates can also supply blockers for this attacker, defer
+            // enforcing the group minimum (e.g. Menace / AtLeastBlockers) until the defending
+            // team's combined blocking declaration is validated as a whole.
+            if remaining_minimum > 1 && later_available_count == 0 {
                 minimums.insert(id, remaining_minimum);
             }
             let must_be_blocked_by_two = attacker
@@ -342,6 +452,7 @@ impl EffectWindow {
                 .contains(&BlockingRestriction::MustBeBlockedByTwoOrMore);
             if !available.is_empty()
                 && existing_on_attacker == 0
+                && later_available_count == 0
                 && (attacker
                     .blocking_restrictions
                     .contains(&BlockingRestriction::MustBeBlocked)

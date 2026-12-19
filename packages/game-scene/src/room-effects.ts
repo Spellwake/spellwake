@@ -1,4 +1,5 @@
 import * as T from "three";
+import { fitIslandOutlet } from "./island-outlet";
 import { mountRoomCandles } from "./room-candles";
 
 export interface RoomEffects {
@@ -9,6 +10,8 @@ export interface RoomEffects {
 }
 
 type Tick = (seconds: number) => void;
+
+export const ISLAND_HORIZON = 0xc5e1f0;
 
 // A soft, depth-tested aureole at the optical center of the source. Keeping
 // it in the prop hierarchy gives it the same culling and travel as the lamp.
@@ -377,6 +380,19 @@ function animateIslands(model: T.Object3D, ticks: Tick[], markDrawn: () => void)
   for (const island of model.children) {
     if (island.userData.skySea && island instanceof T.Mesh && island.material instanceof T.MeshBasicMaterial && island.material.map) {
       const tex = island.material.map;
+      // Fade the finite cloud sheet into the sky, independent of UV drift.
+      island.material.onBeforeCompile = shader => {
+        shader.vertexShader = "varying vec2 cloudXZ;\n" + shader.vertexShader.replace(
+          "#include <begin_vertex>", "$&\ncloudXZ = position.xz;",
+        );
+        shader.uniforms.horizon = { value: new T.Color(ISLAND_HORIZON) };
+        shader.fragmentShader = "varying vec2 cloudXZ; uniform vec3 horizon;\n" + shader.fragmentShader.replace(
+          "#include <colorspace_fragment>",
+          `#include <colorspace_fragment>
+           float haze = smoothstep(4.0, 6.4, max(abs(cloudXZ.x), abs(cloudXZ.y)));
+           gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(horizon, 1.)).rgb, haze);`,
+        );
+      };
       island.onBeforeRender = markDrawn;
       if (!reducedMotion) ticks.push(t => {
         tex.offset.x = 0.038 * Math.sin(0.009 * t);
@@ -384,14 +400,21 @@ function animateIslands(model: T.Object3D, ticks: Tick[], markDrawn: () => void)
       });
     }
     if (!island.userData.skyDrift) continue;
+    fitIslandOutlet(island);
     const base = island.position.y, phase = island.position.z * 13;
     island.traverse(o => {
       if (!(o instanceof T.Mesh)) return;
       o.onBeforeRender = markDrawn;
       if (!o.userData.skyWater || !(o.material instanceof T.MeshBasicMaterial)) return;
+      // Three culls against the static sphere, even at the widest sway.
+      o.geometry.computeBoundingSphere();
+      o.geometry.boundingSphere.radius += Math.hypot(.0035, .0012);
       const m = o.material;
       if (streams.has(m)) return;
       streams.add(m);
+      m.transparent = true;
+      m.depthWrite = false;
+      m.forceSinglePass = true;
       // V is time of flight along a ballistic ribbon. A streak covers more
       // distance per second as it approaches the clouds below the island.
       m.onBeforeCompile = shader => {
@@ -400,12 +423,13 @@ function animateIslands(model: T.Object3D, ticks: Tick[], markDrawn: () => void)
         shader.vertexShader = globals + shader.vertexShader.replace(
           "#include <begin_vertex>",
           `#include <begin_vertex>
-           float seed = dot(modelMatrix[3].xyz, vec3(0.83, 0.67, 1.17));
+           float seed = dot(modelMatrix[3].xz, vec2(0.83, 1.17));
            vCascade = vec3(uv, seed);
-           float fall = uv.y;
+           float fall = clamp(uv.y, 0., 1.);
+           float sway = fall * smoothstep(.32, .72, fall);
            float wave = fall * 19.0 - cascadeTime * 18.0 + seed + uv.x * 1.3;
-           transformed.x += fall * fall * (.005*sin(wave) + .003*cos(2.13*wave));
-           transformed.z += .0028 * fall * sin(1.47*wave + uv.x * 7.0);`
+           transformed.x += sway * (.0025*sin(wave) + .001*cos(2.13*wave));
+           transformed.z += .0012 * sway * sin(1.47*wave + uv.x * 7.0);`
         );
         shader.fragmentShader = globals + shader.fragmentShader.replace(
           "#include <color_fragment>",
@@ -413,15 +437,22 @@ function animateIslands(model: T.Object3D, ticks: Tick[], markDrawn: () => void)
            float stream = vCascade.x;
            float h = vCascade.y;
            float seed = vCascade.z;
-           float time = cascadeTime * (1.05 + .15*sin(seed));
+           float time = cascadeTime * (.60 + .09*sin(seed));
            float travel = h - time;
            float rush = 0.5 + 0.5*sin(23.0*travel + seed + 2.4*sin(14.0*stream + seed));
            float spray = 0.5 + 0.5*cos(39.0*travel + 5.0*stream + 2.5*sin(19.0*stream - seed + time*2.0));
            float streak = smoothstep(.42,.89,.67*rush + .33*spray);
            float edge = smoothstep(.25,.5,abs(stream-.5));
-           float foam = smoothstep(.76,.99,h) + .38*(1.0-smoothstep(.0,.17,h));
-           vec3 water = mix(vec3(.046,.43,.55),vec3(.40,.85,.93),.62*rush+.30*edge);
-           diffuseColor.rgb = mix(water,vec3(1.28,1.47,1.49),clamp(.90*streak+.22*edge+.67*foam,0.,1.));`
+           float crest = 1. - smoothstep(.025,.115,abs(h - .15 + .065*(spray-.5)));
+           float mist = smoothstep(.64, 1., h);
+           float flecks = smoothstep(.58,.96,sin(97.*stream + 6.*rush)*sin(83.*travel + seed));
+           vec3 water = mix(vec3(.024,.32,.44),vec3(.33,.81,.84),.63*rush+.26*edge);
+           float foam = .54*streak + .14*edge + (.17+.42*flecks+.24*spray)*crest + .65*mist;
+           float spring = smoothstep(.0,.115,h);
+           water = mix(vec3(.10,.29,.32),water,spring);
+           foam *= spring;
+           diffuseColor.rgb = mix(water,vec3(1.28,1.47,1.49),clamp(foam,0.,1.));
+           diffuseColor.a *= smoothstep(.0,.045,h) * (1. - smoothstep(.73 + .12*spray, 1., h));`
         );
       };
       m.needsUpdate = true;

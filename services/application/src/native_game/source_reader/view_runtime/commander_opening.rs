@@ -43,7 +43,7 @@ fn opening_entropy(
     game: Uuid,
     context: Uuid,
     seeds: [Uuid; 2],
-    seats: usize,
+    meta: &crate::native_game::preparation_source::NativeReservedGameMetadata,
 ) -> Result<Vec<NativeRevision>, NativeSourceError> {
     let prefix = Sha256::new()
         .chain_update(b"spellwake-commander-opening-entropy-v1")
@@ -51,7 +51,10 @@ fn opening_entropy(
         .chain_update(context.as_bytes())
         .chain_update(seeds[0].as_bytes())
         .chain_update(seeds[1].as_bytes());
-    let minimum = 98 * seats * (1 + spellwake_engine::opening::HAND_SIZE + usize::from(seats > 2));
+    let seats = meta.seats.len();
+    let bound = meta.entropy_bound(99);
+    let minimum = meta.variant_entropy_words()
+        + 98 * seats * (1 + spellwake_engine::opening::HAND_SIZE + usize::from(seats > 2));
     let mut entropy = Vec::with_capacity(minimum);
     let mut accepted = 0;
     for counter in 0..16_384_u32 {
@@ -62,7 +65,7 @@ fn opening_entropy(
         for word in block.as_slice().as_chunks::<8>().0 {
             let value = u64::from_be_bytes(*word);
             entropy.push(NativeRevision::from(value));
-            accepted += usize::from(value <= u64::MAX - 99);
+            accepted += usize::from(value <= u64::MAX - bound);
             if accepted >= minimum {
                 return Ok(entropy);
             }
@@ -138,7 +141,7 @@ pub(crate) fn open_commander_game_with_runtime(
     } else {
         (meta.mode == crate::decks::PlayMode::Open
             || (meta.mode == crate::decks::PlayMode::Collection && !meta.allow_custom_cards))
-            && meta.profile.id == manifest.profile_id
+            && manifest.accepts_casual_profile(&meta.profile)
     };
     if !mode_profile_ok
         || !manifest.binds(
@@ -168,7 +171,7 @@ pub(crate) fn open_commander_game_with_runtime(
         material.seed_a.ok_or_else(invalid)?,
         material.seed_b.ok_or_else(invalid)?,
     ];
-    let entropy = opening_entropy(game, context, seeds, meta.seats.len())?;
+    let entropy = opening_entropy(game, context, seeds, meta)?;
     let root = prepare_reserved_commander_opening(
         context,
         &runtime.programs,
@@ -259,7 +262,7 @@ impl ReleaseOpeningWorker {
             WorkerRelease::Commander(release) => Some(release),
             WorkerRelease::Qualified(_) => None,
         };
-        let runtime = NativeGameRuntime::from_env_with_release(&base, &secret, commander)?
+        let runtime = NativeGameRuntime::from_env_with_release(&base, &secret, commander, None)?
             .ok_or_else(invalid)?;
         Ok(Self {
             backend: BackendClient::new(
@@ -490,7 +493,7 @@ impl ReleaseOpeningWorker {
         } else {
             (meta.mode == crate::decks::PlayMode::Open
                 || (meta.mode == crate::decks::PlayMode::Collection && !meta.allow_custom_cards))
-                && meta.profile.id == manifest.profile_id
+                && manifest.accepts_casual_profile(&meta.profile)
         };
         if !mode_profile_ok
             || !manifest.binds(
@@ -520,7 +523,7 @@ impl ReleaseOpeningWorker {
             material.seed_a.ok_or_else(invalid)?,
             material.seed_b.ok_or_else(invalid)?,
         ];
-        let entropy = opening_entropy(game, context, seeds, meta.seats.len())?;
+        let entropy = opening_entropy(game, context, seeds, meta)?;
         let root = prepare_reserved_commander_opening(
             context,
             &runtime.programs,

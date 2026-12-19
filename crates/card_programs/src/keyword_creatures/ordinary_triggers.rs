@@ -190,7 +190,7 @@ pub(super) fn compile(
             let n=threshold.parse::<u8>().ok().filter(|v|*v>0)?;
             let mut effect=body(consequence,&card.name,vocabulary)?;
             effect.instructions.insert(0,Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::require_condition(spellwake_engine::program::InterveningCondition::OpponentLifeLoss(n)))));
-            triggers.push((spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::End, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(n)),effect));
+            triggers.push((spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::End, spellwake_engine::program::PlayerRelation::AnyParticipant).only_if(spellwake_engine::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(n)),effect));
         } else if let Some((threshold,consequence))=line.strip_prefix("Whenever a card is put into an opponent's graveyard from anywhere, if this enchantment has ")
             .and_then(|text|text.split_once(" or more quest counters on it, you may have that player lose ")) {
             let threshold=u8::try_from(amount(threshold)?).ok().filter(|n|*n>0)?;
@@ -531,6 +531,7 @@ pub(super) fn compile(
                 op: spellwake_engine::toolbox::ObjectMutation::Orientation(spellwake_engine::toolbox::OrientationOp::TurnFaceUp),
                 bind_mutated: None,
                 bind_succeeded: None,
+                require_exact_min: false,
             }))])));
         } else if let Some((kind,effect))=line.strip_prefix("Whenever a ").and_then(|s|s.split_once(" you control dies, "))
             && let Some(kind)=vocabulary.resolve_label(kind) {
@@ -627,17 +628,18 @@ pub(super) fn compile(
     let mut id = program
         .triggered
         .iter()
+        .chain(
+            program
+                .prototype
+                .as_deref()
+                .into_iter()
+                .flat_map(|proto| proto.triggered.iter()),
+        )
         .map(|t| t.id.0)
         .max()
         .map_or(Some(0), |v| v.checked_add(1))?;
     for (index, (condition, body)) in triggers.into_iter().enumerate() {
-        std::sync::Arc::make_mut(&mut program.activation_tables.oracle_text).insert(
-            spellwake_engine::characteristics::PrintedAbilityKind::Triggered(TriggeredAbilityId(
-                id,
-            )),
-            origins[index].clone(),
-        );
-        program.triggered.push(TriggeredAbility {
+        let ability = TriggeredAbility {
             id: TriggeredAbilityId(id),
             grouping: if once_each_turn.contains(&index) {
                 TriggerGrouping::OneOrMoreOnceEachTurn
@@ -661,7 +663,22 @@ pub(super) fn compile(
             },
             condition,
             body,
-        });
+        };
+        let origin = origins[index].clone();
+        std::sync::Arc::make_mut(&mut program.activation_tables.oracle_text).insert(
+            spellwake_engine::characteristics::PrintedAbilityKind::Triggered(ability.id),
+            origin.clone(),
+        );
+        program.triggered.push(ability.clone());
+        // CR 718.3a: A prototyped card retains all of its other abilities, including
+        // triggered abilities layered on after base-face compilation.
+        if let Some(proto) = program.prototype.as_deref_mut() {
+            std::sync::Arc::make_mut(&mut proto.activation_tables.oracle_text).insert(
+                spellwake_engine::characteristics::PrintedAbilityKind::Triggered(ability.id),
+                origin,
+            );
+            proto.triggered.push(ability);
+        }
         id = id.checked_add(1)?;
     }
     Some(program)

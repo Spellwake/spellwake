@@ -420,7 +420,7 @@ await withPlayE2eRuntime(
             await page.getByRole("button", { name: "Account" }).click();
             for (const [name, url] of [
               ["Discord", "https://discord.gg/KBquKDGFuA"],
-              ["Patreon", "https://patreon.spellwake.com/membership"],
+              ["Patreon", "https://patreon.spellwake.com/join"],
             ] as const) {
               const item = page.getByRole("menuitem", { name, exact: true });
               await item.waitFor();

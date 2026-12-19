@@ -77,7 +77,7 @@ impl Default for AiTierCatalog {
             advanced: AiTierModelConfig {
                 model: "gpt-6.2-astra".to_owned(),
                 effort: ReasoningEffort::XHigh,
-                timeout: Duration::from_secs(60),
+                timeout: Duration::from_secs(105),
             },
         }
     }
@@ -135,6 +135,9 @@ pub struct AiModelRequest {
     pub tier: AiTier,
     pub game_id: Uuid,
     pub seat_id: Uuid,
+    /// Authoritative game basis for in-game priority / required-decision boundaries
+    /// (enables live read-only `spellwake.probe()` and `spellwake.screenshot()` without `StaleBasis`).
+    pub basis: Option<crate::player_wire::PlayerBasis>,
     pub prompt: String,
     pub schema: Value,
     pub cache_key: String,

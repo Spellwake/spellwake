@@ -5,6 +5,31 @@ import type {
   TableSummary,
 } from "./tables-types";
 
+export const teamOptions = Array.from("ABCDEF", (letter) => ({
+  label: "Team " + letter,
+  value: "team_" + letter.toLowerCase(),
+}));
+
+export function openTeams(key: string | null | undefined) {
+  return key === "teams" || key === "alternating_teams";
+}
+
+export function teamIssue(key: string | null | undefined, seats: readonly { teamRef: string | null }[]) {
+  if (!openTeams(key) || seats.length < 2) return null;
+  const counts = new Map<string, number>();
+  for (const { teamRef } of seats) {
+    if (!teamRef || !teamOptions.some((option) => option.value === teamRef)) {
+      return "Choose a team for every seat.";
+    }
+    counts.set(teamRef, (counts.get(teamRef) ?? 0) + 1);
+  }
+  if (counts.size < 2) return "Choose at least two teams.";
+  if (key === "alternating_teams" && new Set(counts.values()).size > 1) {
+    return "Alternating Teams needs equal team sizes.";
+  }
+  return null;
+}
+
 /** Open Play constructed single games receive an explicit bot deck check. */
 export function seatReady(table: TableSummary, player: TableParticipantPreview): boolean {
   if (player.controllerKind !== "ai") {

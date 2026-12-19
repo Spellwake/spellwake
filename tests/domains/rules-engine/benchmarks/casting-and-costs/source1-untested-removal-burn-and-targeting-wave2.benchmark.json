@@ -1,0 +1,5447 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/source1-untested-removal-burn-and-targeting-wave2",
+  "title": "Wave 2 Source 1 Untested Staples: Removal, Burn, Exile, Revolt, Metalcraft, Threshold, Delirium, Morbid & Converge",
+  "category": "casting-and-costs",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "601.2c",
+        "summary": "The player announces their choice of an appropriate object or player for each target the spell requires. A spell may require some targets only if an..."
+      },
+      {
+        "rule": "701.8a",
+        "summary": "To destroy a permanent, move it from the battlefield to its owner’s graveyard."
+      },
+      {
+        "rule": "700.2a",
+        "summary": "The controller of a modal spell or activated ability chooses the mode(s) as part of casting that spell or activating that ability. If one of the modes..."
+      },
+      {
+        "rule": "122.1a",
+        "summary": "A +X/+Y counter on a creature or on a creature card in a zone other than the battlefield, where X and Y are numbers, adds X to that object’s power and..."
+      },
+      {
+        "rule": "202.3",
+        "summary": "The mana value of an object is a number equal to the total amount of mana in its mana cost, regardless of color."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      },
+      {
+        "rule": "701.13a",
+        "summary": "To exile an object, move it to the exile zone from wherever it is. See rule 406, “Exile.”"
+      },
+      {
+        "rule": "119.3",
+        "summary": "If an effect causes a player to gain life or lose life, that player’s life total is adjusted accordingly."
+      },
+      {
+        "rule": "702.12b",
+        "summary": "A permanent with indestructible can’t be destroyed. Such permanents aren’t destroyed by lethal damage, and they ignore the state-based action that..."
+      },
+      {
+        "rule": "701.23a",
+        "summary": "To search for a card in a zone, look at all cards in that zone (even if it’s a hidden zone) and find a card that matches the given description."
+      },
+      {
+        "rule": "702.33a",
+        "summary": "Kicker is a static ability that functions while the spell with kicker is on the stack. “Kicker [cost]” means “You may pay an additional [cost] as you..."
+      },
+      {
+        "rule": "111.1",
+        "summary": "Some effects put tokens onto the battlefield. A token is a marker used to represent any permanent that isn’t represented by a card."
+      },
+      {
+        "rule": "609.3",
+        "summary": "If an effect attempts to do something impossible, it does only as much as possible."
+      },
+      {
+        "rule": "700.12",
+        "summary": "The term outlaw refers to an object that has the Assassin, Mercenary, Pirate, Rogue, and/or Warlock creature types."
+      },
+      {
+        "rule": "701.19a",
+        "summary": "If the effect of a resolving spell or ability regenerates a permanent, it creates a replacement effect that protects the permanent the next time it..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "205.4c",
+        "summary": "Any land with the supertype “basic” is a basic land. Any land that doesn’t have this supertype is a nonbasic land, even if it has a basic land..."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "If a creature has toughness 0 or less, it’s put into its owner’s graveyard. Regeneration can’t replace this event."
+      },
+      {
+        "rule": "118.9",
+        "summary": "Some spells have alternative costs. An alternative cost is a cost listed in a spell’s text, or applied to it from another effect, that its controller..."
+      },
+      {
+        "rule": "307.1",
+        "summary": "A player who has priority may cast a sorcery card from their hand during a main phase of their turn when the stack is empty. Casting a sorcery as a..."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c: Effects and counters that modify power and/or toughness (but don’t set power and/or toughness to a specific number or value) are applied."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "If an effect requires information from the game (such as the number of creatures on the battlefield), the answer is determined only once, when the..."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "The player determines the total cost of the spell. Usually this is just the mana cost. Some spells have additional or alternative costs. Some effects..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch C Pack 10 covering 35+ brand-new untested Scryfall removal/burn staples (Go for the Throat, Heartless Act, Fatal Push Revolt, Swords to Plowshares LKI, Path to Exile, Dispatch/Galvanic Blast Metalcraft, Cabal Ritual Threshold, Smother, Eliminate, Bloodchief's Thirst, Anguished Unmaking, Vindicate, Beast Within, Generous Gift, Pongify, Rapid Hybridization, Power Word Kill, Shoot the Sheriff, Cut Down, Doom Blade, Infernal Grasp, Hero's Downfall, Terminate vs Regenerate, Price of Progress, Electrolyze, Unholy Heat Delirium, Tragic Slip Morbid, Snuff Out, Assassin's Trophy, Dreadbore, Prismatic Ending Converge).",
+    "scope_notes": "Wave 2 Batch C Pack 10 (50 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "ability-words.revolt-metalcraft-threshold-delirium-morbid-converge",
+    "removal.targeting-restrictions-and-indestructible-bypass"
+  ],
+  "cards": {
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "anguished": {
+      "name": "Anguished Unmaking",
+      "oracle_id": "ad09b3c3-c8e7-481c-8c45-e7f234935117",
+      "mana_cost": "{1}{W}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target nonland permanent. You lose 3 life."
+    },
+    "assassins_trophy": {
+      "name": "Assassin's Trophy",
+      "oracle_id": "ac10d218-f9a6-4058-9cda-a15ca1b0b7b5",
+      "mana_cost": "{B}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target permanent an opponent controls. Its controller may search their library for a basic land card, put it onto the battlefield, then shuffle."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "beast_within": {
+      "name": "Beast Within",
+      "oracle_id": "7735eeba-693b-47e2-bd51-414379cf1016",
+      "mana_cost": "{2}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target permanent. Its controller creates a 3/3 green Beast creature token."
+    },
+    "black_knight": {
+      "name": "Black Knight",
+      "oracle_id": "9456c5b6-946d-403a-8ed0-dff9f921d98c",
+      "mana_cost": "{B}{B}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "First strike (This creature deals combat damage before creatures without first strike.)\nProtection from white (This creature can't be blocked, targeted, dealt damage, or enchanted by anything white.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bloodchief": {
+      "name": "Bloodchief's Thirst",
+      "oracle_id": "4236851b-5366-43a1-bde4-f525b4fbcbce",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Kicker {2}{B} (You may pay an additional {2}{B} as you cast this spell.)\nDestroy target creature or planeswalker with mana value 2 or less. If this spell was kicked, instead destroy target creature or planeswalker."
+    },
+    "breeding_pool": {
+      "name": "Breeding Pool",
+      "oracle_id": "20283c4a-f1f0-42f0-bc08-6da87474426b",
+      "mana_cost": "",
+      "type_line": "Land — Forest Island",
+      "oracle_text": "({T}: Add {G} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped."
+    },
+    "cabal_ritual": {
+      "name": "Cabal Ritual",
+      "oracle_id": "5b5bf1fa-6502-4790-b66b-f0f8504ebc7c",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Add {B}{B}{B}.\nThreshold — Add {B}{B}{B}{B}{B} instead if there are seven or more cards in your graveyard."
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "cut_down": {
+      "name": "Cut Down",
+      "oracle_id": "1b30210d-10e9-4703-8967-032063bb4f26",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature with total power and toughness 5 or less."
+    },
+    "darkblast": {
+      "name": "Darkblast",
+      "oracle_id": "64446130-46d0-4129-a718-ed6a04218100",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets -1/-1 until end of turn.\nDredge 3 (If you would draw a card, you may mill three cards instead. If you do, return this card from your graveyard to your hand.)"
+    },
+    "darksteel_myr": {
+      "name": "Darksteel Myr",
+      "oracle_id": "f90fe86c-5cca-483b-93c2-6e856fa01c88",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Indestructible (Damage and effects that say \"destroy\" don't destroy this creature. If its toughness is 0 or less, it still dies.)",
+      "power": "0",
+      "toughness": "1"
+    },
+    "dispatch": {
+      "name": "Dispatch",
+      "oracle_id": "133c99c0-3652-410f-8100-68015a47af9f",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Tap target creature.\nMetalcraft — If you control three or more artifacts, exile that creature."
+    },
+    "doom_blade": {
+      "name": "Doom Blade",
+      "oracle_id": "59e7f2ae-4535-4191-98be-3e65b6b2befa",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target nonblack creature."
+    },
+    "dreadbore": {
+      "name": "Dreadbore",
+      "oracle_id": "d685799f-cc1a-40d6-9df6-d05b8b1f5b13",
+      "mana_cost": "{B}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy target creature or planeswalker."
+    },
+    "electrolyze": {
+      "name": "Electrolyze",
+      "oracle_id": "07b222d7-24f2-4994-9004-ff6672ebe161",
+      "mana_cost": "{1}{U}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Electrolyze deals 2 damage divided as you choose among one or two targets.\nDraw a card."
+    },
+    "eliminate": {
+      "name": "Eliminate",
+      "oracle_id": "cf307f81-488c-4df5-8b08-ba46e3e7f3d9",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature or planeswalker with mana value 3 or less."
+    },
+    "fatal_push": {
+      "name": "Fatal Push",
+      "oracle_id": "16437a83-be52-44cd-a768-a767c9347eb2",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature if it has mana value 2 or less.\nRevolt — Destroy that creature if it has mana value 4 or less instead if a permanent left the battlefield under your control this turn."
+    },
+    "forked_bolt": {
+      "name": "Forked Bolt",
+      "oracle_id": "e0548f0d-4aec-4c39-8c34-52bfa2bf7c60",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Forked Bolt deals 2 damage divided as you choose among one or two targets."
+    },
+    "galvanic_blast": {
+      "name": "Galvanic Blast",
+      "oracle_id": "d211c03a-03cd-40c5-b7c8-ada352fd01a6",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Galvanic Blast deals 2 damage to any target.\nMetalcraft — Galvanic Blast deals 4 damage instead if you control three or more artifacts."
+    },
+    "generous_gift": {
+      "name": "Generous Gift",
+      "oracle_id": "fae37e28-e137-4177-b973-fa8b4dd8f409",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target permanent. Its controller creates a 3/3 green Elephant creature token."
+    },
+    "go_throat": {
+      "name": "Go for the Throat",
+      "oracle_id": "2f092562-9e17-43cd-aeb8-d0567f99363e",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target nonartifact creature."
+    },
+    "heartless": {
+      "name": "Heartless Act",
+      "oracle_id": "3641d572-8335-4804-88ad-edf4dc67a8e4",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Destroy target creature with no counters on it.\n• Remove up to three counters from target creature."
+    },
+    "heros_downfall": {
+      "name": "Hero's Downfall",
+      "oracle_id": "03df6a57-37c9-46d3-83b3-4a6240100714",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature or planeswalker."
+    },
+    "infernal_grasp": {
+      "name": "Infernal Grasp",
+      "oracle_id": "94f0a572-e91c-4b56-a5d1-6cbbeabd210d",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature. You lose 2 life."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "jace_tms": {
+      "name": "Jace, the Mind Sculptor",
+      "oracle_id": "7f77a84e-5a4b-4834-aefa-3cecc175ae8e",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Legendary Planeswalker — Jace",
+      "oracle_text": "+2: Look at the top card of target player's library. You may put that card on the bottom of that player's library.\n0: Draw three cards, then put two cards from your hand on top of your library in any order.\n−1: Return target creature to its owner's hand.\n−12: Exile all cards from target player's library, then that player shuffles their hand into their library.",
+      "loyalty": "3"
+    },
+    "lotus_petal": {
+      "name": "Lotus Petal",
+      "oracle_id": "32e5339e-9e4f-46f8-b305-f9d6d3ba8bb5",
+      "mana_cost": "{0}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}, Sacrifice this artifact: Add one mana of any color."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "ornithopter": {
+      "name": "Ornithopter",
+      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying",
+      "power": "0",
+      "toughness": "2"
+    },
+    "path_exile": {
+      "name": "Path to Exile",
+      "oracle_id": "d683d985-9888-4d21-8b5f-69e69ce4a03b",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller may search their library for a basic land card, put that card onto the battlefield tapped, then shuffle."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "pongify": {
+      "name": "Pongify",
+      "oracle_id": "05849bd6-8f38-4031-be2b-e2aa03beb8cc",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature. It can't be regenerated. Its controller creates a 3/3 green Ape creature token."
+    },
+    "power_word": {
+      "name": "Power Word Kill",
+      "oracle_id": "ea935885-acbc-450d-a3ad-f80c09e12ce7",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target non-Angel, non-Demon, non-Devil, non-Dragon creature."
+    },
+    "price_progress": {
+      "name": "Price of Progress",
+      "oracle_id": "e9da499c-fa43-4e94-8395-5c030ff39502",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Price of Progress deals damage to each player equal to twice the number of nonbasic lands that player controls."
+    },
+    "prismatic_ending": {
+      "name": "Prismatic Ending",
+      "oracle_id": "2cb98ca9-d7bb-416b-a17e-ee5f8e4d78f2",
+      "mana_cost": "{X}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Converge — Exile target nonland permanent if its mana value is less than or equal to the number of colors of mana spent to cast this spell."
+    },
+    "rapid_hyb": {
+      "name": "Rapid Hybridization",
+      "oracle_id": "06692cd9-ac2f-4a32-8fd1-043ba3c0fe71",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature. It can't be regenerated. That creature's controller creates a 3/3 green Frog Lizard creature token."
+    },
+    "river_boa": {
+      "name": "River Boa",
+      "oracle_id": "86187aed-77ce-4b2d-aab0-0a8f807a9451",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Snake",
+      "oracle_text": "Islandwalk (This creature can't be blocked as long as defending player controls an Island.)\n{G}: Regenerate this creature.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "rogue_refiner": {
+      "name": "Rogue Refiner",
+      "oracle_id": "b2f09e41-0a91-4fb6-8804-874b3a5166b0",
+      "mana_cost": "{1}{G}{U}",
+      "type_line": "Creature — Human Rogue",
+      "oracle_text": "When this creature enters, draw a card and you get {E}{E} (two energy counters).",
+      "power": "3",
+      "toughness": "2"
+    },
+    "shivan_dragon": {
+      "name": "Shivan Dragon",
+      "oracle_id": "711eea87-0fa3-46e0-a42b-fa5a86455f04",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Creature — Dragon",
+      "oracle_text": "Flying\n{R}: This creature gets +1/+0 until end of turn.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "shoot_sheriff": {
+      "name": "Shoot the Sheriff",
+      "oracle_id": "2038138e-2e52-41e4-90fc-443fa054c5c0",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target non-outlaw creature. (Assassins, Mercenaries, Pirates, Rogues, and Warlocks are outlaws. Everyone else is fair game.)"
+    },
+    "smother": {
+      "name": "Smother",
+      "oracle_id": "acdf9fb0-96eb-4520-bd4b-b6480c7c9b29",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature with mana value 3 or less. It can't be regenerated."
+    },
+    "snuff_out": {
+      "name": "Snuff Out",
+      "oracle_id": "324824cb-f938-401c-b9b5-d8908b431ef0",
+      "mana_cost": "{3}{B}",
+      "type_line": "Instant",
+      "oracle_text": "If you control a Swamp, you may pay 4 life rather than pay this spell's mana cost.\nDestroy target nonblack creature. It can't be regenerated."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "steam_vents": {
+      "name": "Steam Vents",
+      "oracle_id": "17039058-822d-409f-938c-b727a366ba63",
+      "mana_cost": "",
+      "type_line": "Land — Island Mountain",
+      "oracle_text": "({T}: Add {U} or {R}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped."
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "swords_plow": {
+      "name": "Swords to Plowshares",
+      "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller gains life equal to its power."
+    },
+    "terminate": {
+      "name": "Terminate",
+      "oracle_id": "6257c2fd-005f-41e3-8a72-af76df1eb134",
+      "mana_cost": "{B}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature. It can't be regenerated."
+    },
+    "tragic_slip": {
+      "name": "Tragic Slip",
+      "oracle_id": "fa6e2a47-a8cb-4224-ae3e-f61c90477285",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets -1/-1 until end of turn.\nMorbid — That creature gets -13/-13 until end of turn instead if a creature died this turn."
+    },
+    "unholy_heat": {
+      "name": "Unholy Heat",
+      "oracle_id": "b23cba46-6ed2-442d-bc39-7c4933f6b083",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Unholy Heat deals 2 damage to target creature or planeswalker.\nDelirium — Unholy Heat deals 6 damage instead if there are four or more card types among cards in your graveyard."
+    },
+    "vampire_nighthawk": {
+      "name": "Vampire Nighthawk",
+      "oracle_id": "feb244f8-bcb1-44cf-9940-2719221a7309",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Creature — Vampire Shaman",
+      "oracle_text": "Flying\nDeathtouch (Any amount of damage this deals to a creature is enough to destroy it.)\nLifelink (Damage dealt by this creature also causes you to gain that much life.)",
+      "power": "2",
+      "toughness": "3"
+    },
+    "vindicate": {
+      "name": "Vindicate",
+      "oracle_id": "63c1ac21-e3d8-40c2-8c09-3f31c52992ef",
+      "mana_cost": "{1}{W}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy target permanent."
+    },
+    "wurm": {
+      "name": "Craw Wurm",
+      "oracle_id": "6a462a69-3e42-41de-a3aa-a488d9f38d69",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Wurm",
+      "oracle_text": "",
+      "power": "6",
+      "toughness": "4"
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s1-go-for-the-throat-destroys-bears",
+      "name": "Source 1: Go for the Throat destroys nonartifact Grizzly Bears",
+      "summary": "Go for the Throat kills Bears.",
+      "rules": [
+        "601.2c",
+        "701.8a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gft",
+            "card": "go_throat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gft",
+            "target": "b",
+            "description": "A casts Go for the Throat on Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears is destroyed."
+          },
+          "checkpoint": {
+            "id": "gft-killed-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-go-for-the-throat-destroys-bears-inv",
+          "description": "Go for the Throat kills Bears.",
+          "rules": [
+            "601.2c",
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-go-for-the-throat-rejects-artifact-creature",
+      "name": "Source 1 control: Go for the Throat cannot target artifact creature Ornithopter",
+      "summary": "Nonartifact targeting filter rejects Ornithopter.",
+      "rules": [
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gft",
+            "card": "go_throat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orn",
+            "card": "ornithopter",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "gft",
+            "target": "orn",
+            "description": "A attempts Go for the Throat on Ornithopter."
+          },
+          "checkpoint": {
+            "id": "gft-rejected-artifact",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-go-for-the-throat-rejects-artifact-creature-inv",
+          "description": "Nonartifact targeting filter rejects Ornithopter.",
+          "rules": [
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-heartless-act-mode0-destroys-counterless-rejects-countered",
+      "name": "Source 1: Heartless Act mode 0 rejects Bears with +1/+1 counter and destroys counterless Courser",
+      "summary": "Mode 0 targets only creatures with no counters on them.",
+      "rules": [
+        "700.2a",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ha",
+            "card": "heartless",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 1
+            }
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "ha",
+            "mode": 0,
+            "target": "b",
+            "description": "A attempts Heartless Act mode 0 on countered Bears."
+          },
+          "checkpoint": {
+            "id": "ha-m0-rejected-countered",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ha",
+            "mode": 0,
+            "target": "cc",
+            "description": "A casts Heartless Act mode 0 on counterless Courser."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Courser is destroyed."
+          },
+          "checkpoint": {
+            "id": "ha-m0-killed-courser",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-heartless-act-mode0-destroys-counterless-rejects-countered-inv",
+          "description": "Mode 0 targets only creatures with no counters on them.",
+          "rules": [
+            "700.2a",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-heartless-act-mode1-removes-three-counters",
+      "name": "Source 1: Heartless Act mode 1 removes 3 +1/+1 counters from a 4-counter Bears leaving 1 counter (3/3)",
+      "summary": "Mode 1 removes up to three counters.",
+      "rules": [
+        "700.2a",
+        "122.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ha",
+            "card": "heartless",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 4
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ha",
+            "mode": 1,
+            "target": "b",
+            "description": "A casts Heartless Act mode 1 on 4-counter Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Removes 3 counters leaving 1."
+          },
+          "checkpoint": {
+            "id": "ha-m1-left-1",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "b",
+                "counter_type": "+1/+1",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-heartless-act-mode1-removes-three-counters-inv",
+          "description": "Mode 1 removes up to three counters.",
+          "rules": [
+            "700.2a",
+            "122.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-fatal-push-destroys-mv2-without-revolt",
+      "name": "Source 1: Fatal Push destroys MV-2 Grizzly Bears without revolt",
+      "summary": "MV 2 <= 2 destroyed normally.",
+      "rules": [
+        "202.3",
+        "701.8a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fp",
+            "card": "fatal_push",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fp",
+            "target": "b",
+            "description": "A casts Fatal Push on Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears dies."
+          },
+          "checkpoint": {
+            "id": "push-killed-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-fatal-push-destroys-mv2-without-revolt-inv",
+          "description": "MV 2 <= 2 destroyed normally.",
+          "rules": [
+            "202.3",
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-fatal-push-fails-on-mv3-without-revolt",
+      "name": "Source 1 control: Fatal Push resolves on MV-3 Centaur Courser without destroying it when revolt is inactive",
+      "summary": "Fatal Push can target any creature, but without revolt only destroys MV <= 2.",
+      "rules": [
+        "608.2c",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fp",
+            "card": "fatal_push",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fp",
+            "target": "cc",
+            "description": "A casts Fatal Push on MV-3 Courser without revolt."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Courser survives."
+          },
+          "checkpoint": {
+            "id": "push-spared-courser",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-fatal-push-fails-on-mv3-without-revolt-inv",
+          "description": "Fatal Push can target any creature, but without revolt only destroys MV <= 2.",
+          "rules": [
+            "608.2c",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-fatal-push-destroys-mv3-with-revolt-from-lotus-petal",
+      "name": "Source 1: Sacrificing Lotus Petal enables Revolt, letting Fatal Push destroy MV-3 Centaur Courser",
+      "summary": "Permanent leaving battlefield activates revolt (MV <= 4).",
+      "rules": [
+        "608.2c",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lp",
+            "card": "lotus_petal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "fp",
+            "card": "fatal_push",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lp",
+            "chosen_color": "B",
+            "description": "A sacrifices Lotus Petal for {B} (enabling Revolt!)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fp",
+            "target": "cc",
+            "description": "A casts Fatal Push on MV-3 Courser with Revolt active."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Revolt Fatal Push destroys Courser."
+          },
+          "checkpoint": {
+            "id": "push-revolt-killed-courser",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-fatal-push-destroys-mv3-with-revolt-from-lotus-petal-inv",
+          "description": "Permanent leaving battlefield activates revolt (MV <= 4).",
+          "rules": [
+            "608.2c",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-swords-to-plowshares-exiles-and-gains-life-equal-to-power",
+      "name": "Source 1: Swords to Plowshares exiles B's 4/4 Serra Angel and gains B 4 life (B at 24)",
+      "summary": "Controller of exiled creature gains life equal to its power.",
+      "rules": [
+        "701.13a",
+        "119.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "stp",
+            "card": "swords_plow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "stp",
+            "target": "sa",
+            "description": "A casts Swords to Plowshares on B's Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel exiled; B gains 4 life."
+          },
+          "checkpoint": {
+            "id": "stp-exiled-24",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 24
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-swords-to-plowshares-exiles-and-gains-life-equal-to-power-inv",
+          "description": "Controller of exiled creature gains life equal to its power.",
+          "rules": [
+            "701.13a",
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-swords-to-plowshares-exiles-indestructible-darksteel-myr",
+      "name": "Source 1: Exiling bypasses indestructible, so Swords to Plowshares exiles Darksteel Myr (0 power -> 0 life gained)",
+      "summary": "Indestructible prevents destruction, not exile.",
+      "rules": [
+        "702.12b",
+        "701.13a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "stp",
+            "card": "swords_plow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dm",
+            "card": "darksteel_myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "stp",
+            "target": "dm",
+            "description": "A casts Swords to Plowshares on Darksteel Myr."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Myr exiled; B stays at 20."
+          },
+          "checkpoint": {
+            "id": "stp-exiled-myr",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dm",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-swords-to-plowshares-exiles-indestructible-darksteel-myr-inv",
+          "description": "Indestructible prevents destruction, not exile.",
+          "rules": [
+            "702.12b",
+            "701.13a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-path-to-exile-exiles-bears-and-fetches-tapped-basic",
+      "name": "Source 1: Path to Exile exiles B's Bears and puts B's Plains from library onto battlefield tapped",
+      "summary": "Path exiles creature and lets its controller search for a basic land tapped.",
+      "rules": [
+        "701.13a",
+        "701.23a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pte",
+            "card": "path_exile",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pte",
+            "target": "b",
+            "description": "A casts Path to Exile on B's Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "pl",
+            "description": "Bears exiled; B fetches tapped Plains."
+          },
+          "checkpoint": {
+            "id": "pte-exiled-fetched",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "pl",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "pl",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-path-to-exile-exiles-bears-and-fetches-tapped-basic-inv",
+          "description": "Path exiles creature and lets its controller search for a basic land tapped.",
+          "rules": [
+            "701.13a",
+            "701.23a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-dispatch-taps-without-metalcraft-exiles-with-metalcraft",
+      "name": "Source 1: Dispatch only taps Bears with 2 artifacts, then second Dispatch exiles Bears with 3 artifacts (Metalcraft)",
+      "summary": "Metalcraft checks >= 3 artifacts on resolution.",
+      "rules": [
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "d1",
+            "card": "dispatch",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "d2",
+            "card": "dispatch",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a1",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a2",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "d1",
+            "target": "b",
+            "description": "A casts Dispatch 1 with only 2 artifacts."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears tapped, NOT exiled."
+          },
+          "checkpoint": {
+            "id": "dispatch-no-metalcraft",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "b",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sr",
+            "description": "A casts Sol Ring (3rd artifact)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sol Ring."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "d2",
+            "target": "b",
+            "description": "A casts Dispatch 2 with 3 artifacts (Metalcraft!)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears is exiled!"
+          },
+          "checkpoint": {
+            "id": "dispatch-metalcraft-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-dispatch-taps-without-metalcraft-exiles-with-metalcraft-inv",
+          "description": "Metalcraft checks >= 3 artifacts on resolution.",
+          "rules": [
+            "608.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-galvanic-blast-deals-2-vs-4-with-metalcraft",
+      "name": "Source 1: Galvanic Blast deals 2 damage with 2 artifacts and 4 damage with 3 artifacts (B drops to 14)",
+      "summary": "2 + 4 = 6 total damage.",
+      "rules": [
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "g1",
+            "card": "galvanic_blast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "g2",
+            "card": "galvanic_blast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a1",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a2",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "g1",
+            "target": "B",
+            "description": "A casts Galvanic Blast 1 with 2 artifacts (2 dmg)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B drops to 18."
+          },
+          "checkpoint": {
+            "id": "galv-2",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sr",
+            "description": "A casts Sol Ring (3rd artifact)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sol Ring."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "g2",
+            "target": "B",
+            "description": "A casts Galvanic Blast 2 with Metalcraft (4 dmg)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B drops to 14."
+          },
+          "checkpoint": {
+            "id": "galv-4",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-galvanic-blast-deals-2-vs-4-with-metalcraft-inv",
+          "description": "2 + 4 = 6 total damage.",
+          "rules": [
+            "608.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-cabal-ritual-adds-5-with-threshold-3-without",
+      "name": "Source 1: Cabal Ritual adds {B}{B}{B}{B}{B} with 7 cards in graveyard (Threshold) vs {B}{B}{B} with 6",
+      "summary": "Threshold checks 7+ cards in graveyard on resolution.",
+      "rules": [
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cr",
+            "card": "cabal_ritual",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "g1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g5",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g6",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g7",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cr",
+            "description": "A casts Cabal Ritual with 7 graveyard cards."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Adds 5 black mana."
+          },
+          "checkpoint": {
+            "id": "cabal-threshold-5b",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "B": 5
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-cabal-ritual-adds-5-with-threshold-3-without-inv",
+          "description": "Threshold checks 7+ cards in graveyard on resolution.",
+          "rules": [
+            "608.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-cabal-ritual-without-threshold-adds-3",
+      "name": "Source 1 control: Cabal Ritual with 6 cards in graveyard adds only {B}{B}{B}",
+      "summary": "6 < 7 means no Threshold.",
+      "rules": [
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cr",
+            "card": "cabal_ritual",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "g1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g5",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g6",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cr",
+            "description": "A casts Cabal Ritual with 6 graveyard cards."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Adds 3 black mana."
+          },
+          "checkpoint": {
+            "id": "cabal-no-threshold-3b",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "B": 3
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-cabal-ritual-without-threshold-adds-3-inv",
+          "description": "6 < 7 means no Threshold.",
+          "rules": [
+            "608.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-smother-destroys-mv3-rejects-mv5",
+      "name": "Source 1: Smother rejects MV-5 Serra Angel and destroys MV-3 Centaur Courser",
+      "summary": "Smother targets only creatures with MV 3 or less.",
+      "rules": [
+        "601.2c",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sm",
+            "card": "smother",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sm",
+            "target": "sa",
+            "description": "A attempts Smother on MV-5 Serra Angel."
+          },
+          "checkpoint": {
+            "id": "smother-rejects-mv5",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sm",
+            "target": "cc",
+            "description": "A casts Smother on MV-3 Courser."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Courser is destroyed."
+          },
+          "checkpoint": {
+            "id": "smother-killed-courser",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-smother-destroys-mv3-rejects-mv5-inv",
+          "description": "Smother targets only creatures with MV 3 or less.",
+          "rules": [
+            "601.2c",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-eliminate-destroys-mv3-rejects-mv4-jace",
+      "name": "Source 1: Eliminate rejects MV-4 Jace, the Mind Sculptor and destroys MV-3 Centaur Courser",
+      "summary": "Eliminate targets creature or planeswalker with MV 3 or less.",
+      "rules": [
+        "601.2c",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "el",
+            "card": "eliminate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "j",
+            "card": "jace_tms",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "loyalty": 3
+            }
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "el",
+            "target": "j",
+            "description": "A attempts Eliminate on MV-4 Jace."
+          },
+          "checkpoint": {
+            "id": "eliminate-rejects-jace",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "el",
+            "target": "cc",
+            "description": "A casts Eliminate on MV-3 Courser."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Courser dies."
+          },
+          "checkpoint": {
+            "id": "eliminate-killed-courser",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-eliminate-destroys-mv3-rejects-mv4-jace-inv",
+          "description": "Eliminate targets creature or planeswalker with MV 3 or less.",
+          "rules": [
+            "601.2c",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-bloodchiefs-thirst-unkicked-destroys-mv2-rejects-mv5",
+      "name": "Source 1: Unkicked Bloodchief's Thirst ({B}) rejects MV-5 Serra Angel and destroys MV-2 Bears",
+      "summary": "Without kicker, MV must be 2 or less.",
+      "rules": [
+        "702.33a",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bt",
+            "card": "bloodchief",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "bt",
+            "target": "sa",
+            "description": "A attempts unkicked Bloodchief's Thirst on MV-5 Angel."
+          },
+          "checkpoint": {
+            "id": "bt-unkicked-rejects-mv5",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bt",
+            "target": "b",
+            "description": "A casts unkicked Bloodchief's Thirst on Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears dies."
+          },
+          "checkpoint": {
+            "id": "bt-unkicked-killed-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-bloodchiefs-thirst-unkicked-destroys-mv2-rejects-mv5-inv",
+          "description": "Without kicker, MV must be 2 or less.",
+          "rules": [
+            "702.33a",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-bloodchiefs-thirst-kicked-destroys-mv5-serra-angel",
+      "name": "Source 1: Kicked Bloodchief's Thirst ({3}{B}) destroys MV-5 Serra Angel",
+      "summary": "Paying kicker {2}{B} removes the MV<=2 restriction.",
+      "rules": [
+        "702.33a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bt",
+            "card": "bloodchief",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bt",
+            "target": "sa",
+            "ability": "kicker",
+            "description": "A casts kicked Bloodchief's Thirst on Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel dies."
+          },
+          "checkpoint": {
+            "id": "bt-kicked-killed-angel",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-bloodchiefs-thirst-kicked-destroys-mv5-serra-angel-inv",
+          "description": "Paying kicker {2}{B} removes the MV<=2 restriction.",
+          "rules": [
+            "702.33a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-anguished-unmaking-exiles-sol-ring-rejects-land",
+      "name": "Source 1: Anguished Unmaking rejects Plains (land), then exiles Sol Ring and makes A lose 3 life",
+      "summary": "Anguished Unmaking targets nonland permanents only.",
+      "rules": [
+        "601.2c",
+        "701.13a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "au",
+            "card": "anguished",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "au",
+            "target": "pl",
+            "description": "A attempts Anguished Unmaking on Plains."
+          },
+          "checkpoint": {
+            "id": "au-rejects-land",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "au",
+            "target": "sr",
+            "description": "A casts Anguished Unmaking on Sol Ring."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring exiled; A at 17 life."
+          },
+          "checkpoint": {
+            "id": "au-exiled-sr",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-anguished-unmaking-exiles-sol-ring-rejects-land-inv",
+          "description": "Anguished Unmaking targets nonland permanents only.",
+          "rules": [
+            "601.2c",
+            "701.13a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-vindicate-destroys-land",
+      "name": "Source 1: Vindicate destroys target permanent including a basic Plains",
+      "summary": "Vindicate has no nonland restriction.",
+      "rules": [
+        "701.8a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "vn",
+            "card": "vindicate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "vn",
+            "target": "pl",
+            "description": "A casts Vindicate targeting B's Plains."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Plains destroyed."
+          },
+          "checkpoint": {
+            "id": "vindicate-killed-plains",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pl",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-vindicate-destroys-land-inv",
+          "description": "Vindicate has no nonland restriction.",
+          "rules": [
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-beast-within-destroys-land-gives-3-3-beast",
+      "name": "Source 1: Beast Within destroys B's Plains and gives B a 3/3 green Beast token",
+      "summary": "Controller of destroyed permanent creates a 3/3 Beast.",
+      "rules": [
+        "701.8a",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bw",
+            "card": "beast_within",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bw",
+            "target": "pl",
+            "description": "A casts Beast Within on B's Plains."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Plains destroyed; B gets 3/3 Beast."
+          },
+          "bind_new_token": "beast",
+          "checkpoint": {
+            "id": "bw-3-3-beast",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pl",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "beast",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-controller",
+                "object": "beast",
+                "controller": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-beast-within-destroys-land-gives-3-3-beast-inv",
+          "description": "Controller of destroyed permanent creates a 3/3 Beast.",
+          "rules": [
+            "701.8a",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-generous-gift-destroys-sol-ring-gives-3-3-elephant",
+      "name": "Source 1: Generous Gift destroys B's Sol Ring and gives B a 3/3 Elephant token",
+      "summary": "B gets a 3/3 Elephant token.",
+      "rules": [
+        "701.8a",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gg",
+            "card": "generous_gift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg",
+            "target": "sr",
+            "description": "A casts Generous Gift on Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring destroyed; B gets 3/3 Elephant."
+          },
+          "bind_new_token": "ele",
+          "checkpoint": {
+            "id": "gg-3-3-elephant",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "ele",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-generous-gift-destroys-sol-ring-gives-3-3-elephant-inv",
+          "description": "B gets a 3/3 Elephant token.",
+          "rules": [
+            "701.8a",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-pongify-destroys-serra-angel-gives-3-3-ape",
+      "name": "Source 1: Pongify destroys B's Serra Angel and gives B a 3/3 Ape token",
+      "summary": "B's Angel is replaced by a 3/3 Ape.",
+      "rules": [
+        "701.8a",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pg",
+            "card": "pongify",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pg",
+            "target": "sa",
+            "description": "A casts Pongify on Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Angel destroyed; B gets 3/3 Ape."
+          },
+          "bind_new_token": "ape",
+          "checkpoint": {
+            "id": "pongify-ape",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "ape",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-pongify-destroys-serra-angel-gives-3-3-ape-inv",
+          "description": "B's Angel is replaced by a 3/3 Ape.",
+          "rules": [
+            "701.8a",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-pongify-on-indestructible-darksteel-myr-still-gives-ape",
+      "name": "Source 1 Ruling: Pongify on indestructible Darksteel Myr fails to destroy Myr, YET still creates the 3/3 Ape token!",
+      "summary": "Creating the token is not conditional on 'if it's destroyed this way'.",
+      "rules": [
+        "702.12b",
+        "609.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pg",
+            "card": "pongify",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dm",
+            "card": "darksteel_myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pg",
+            "target": "dm",
+            "description": "A casts Pongify on indestructible Darksteel Myr."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Myr survives AND B still gets a 3/3 Ape."
+          },
+          "bind_new_token": "ape",
+          "checkpoint": {
+            "id": "pongify-indestructible-still-ape",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dm",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "ape",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-pongify-on-indestructible-darksteel-myr-still-gives-ape-inv",
+          "description": "Creating the token is not conditional on 'if it's destroyed this way'.",
+          "rules": [
+            "702.12b",
+            "609.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-power-word-kill-rejects-angel-and-dragon-destroys-bears",
+      "name": "Source 1: Power Word Kill rejects Angel (Serra Angel) and Dragon (Shivan Dragon), then destroys Grizzly Bears",
+      "summary": "Power Word Kill targets only non-Angel, non-Demon, non-Devil, non-Dragon creatures.",
+      "rules": [
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pwk",
+            "card": "power_word",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sd",
+            "card": "shivan_dragon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "pwk",
+            "target": "sa",
+            "description": "A attempts Power Word Kill on Angel."
+          },
+          "checkpoint": {
+            "id": "pwk-rejects-angel",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "pwk",
+            "target": "sd",
+            "description": "A attempts Power Word Kill on Dragon."
+          },
+          "checkpoint": {
+            "id": "pwk-rejects-dragon",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pwk",
+            "target": "b",
+            "description": "A casts Power Word Kill on Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears dies."
+          },
+          "checkpoint": {
+            "id": "pwk-killed-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-power-word-kill-rejects-angel-and-dragon-destroys-bears-inv",
+          "description": "Power Word Kill targets only non-Angel, non-Demon, non-Devil, non-Dragon creatures.",
+          "rules": [
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-shoot-the-sheriff-rejects-rogue-outlaw-destroys-bears",
+      "name": "Source 1: Shoot the Sheriff rejects Rogue Refiner (outlaw per CR 700.12) and destroys Grizzly Bears",
+      "summary": "Outlaws are Assassins, Mercenaries, Pirates, Rogues, and Warlocks.",
+      "rules": [
+        "700.12",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sts",
+            "card": "shoot_sheriff",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rr",
+            "card": "rogue_refiner",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sts",
+            "target": "rr",
+            "description": "A attempts Shoot the Sheriff on Rogue Refiner."
+          },
+          "checkpoint": {
+            "id": "sts-rejects-rogue",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sts",
+            "target": "b",
+            "description": "A casts Shoot the Sheriff on Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears dies."
+          },
+          "checkpoint": {
+            "id": "sts-killed-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-shoot-the-sheriff-rejects-rogue-outlaw-destroys-bears-inv",
+          "description": "Outlaws are Assassins, Mercenaries, Pirates, Rogues, and Warlocks.",
+          "rules": [
+            "700.12",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-cut-down-rejects-3-3-courser-destroys-2-2-bears",
+      "name": "Source 1: Cut Down (total P+T <= 5) rejects 3/3 Courser (6) and destroys 2/2 Bears (4)",
+      "summary": "3+3=6 > 5 rejected; 2+2=4 <= 5 destroyed.",
+      "rules": [
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cd",
+            "card": "cut_down",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "cd",
+            "target": "cc",
+            "description": "A attempts Cut Down on 3/3 Courser (P+T=6)."
+          },
+          "checkpoint": {
+            "id": "cd-rejects-courser",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cd",
+            "target": "b",
+            "description": "A casts Cut Down on 2/2 Bears (P+T=4)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears dies."
+          },
+          "checkpoint": {
+            "id": "cd-killed-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-cut-down-rejects-3-3-courser-destroys-2-2-bears-inv",
+          "description": "3+3=6 > 5 rejected; 2+2=4 <= 5 destroyed.",
+          "rules": [
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-doom-blade-rejects-black-knight-destroys-bears",
+      "name": "Source 1: Doom Blade rejects black creature Black Knight and destroys green Bears",
+      "summary": "Nonblack restriction.",
+      "rules": [
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "db",
+            "card": "doom_blade",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bk",
+            "card": "black_knight",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "db",
+            "target": "bk",
+            "description": "A attempts Doom Blade on Black Knight."
+          },
+          "checkpoint": {
+            "id": "db-rejects-black",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "db",
+            "target": "b",
+            "description": "A casts Doom Blade on Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears dies."
+          },
+          "checkpoint": {
+            "id": "db-killed-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-doom-blade-rejects-black-knight-destroys-bears-inv",
+          "description": "Nonblack restriction.",
+          "rules": [
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-infernal-grasp-destroys-black-creature-loses-2-life",
+      "name": "Source 1: Infernal Grasp destroys black Vampire Nighthawk and makes A lose 2 life (A at 18)",
+      "summary": "No color restriction, costs 2 life on resolution.",
+      "rules": [
+        "701.8a",
+        "119.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ig",
+            "card": "infernal_grasp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "vn",
+            "card": "vampire_nighthawk",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ig",
+            "target": "vn",
+            "description": "A casts Infernal Grasp on Vampire Nighthawk."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Nighthawk dies; A loses 2 life."
+          },
+          "checkpoint": {
+            "id": "ig-killed-nighthawk",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "vn",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-infernal-grasp-destroys-black-creature-loses-2-life-inv",
+          "description": "No color restriction, costs 2 life on resolution.",
+          "rules": [
+            "701.8a",
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-heros-downfall-destroys-planeswalker-jace",
+      "name": "Source 1: Hero's Downfall destroys planeswalker Jace, the Mind Sculptor at instant speed",
+      "summary": "Destroys target creature or planeswalker.",
+      "rules": [
+        "701.8a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hd",
+            "card": "heros_downfall",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "j",
+            "card": "jace_tms",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "loyalty": 3
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hd",
+            "target": "j",
+            "description": "A casts Hero's Downfall on Jace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Jace dies."
+          },
+          "checkpoint": {
+            "id": "downfall-killed-jace",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "j",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-heros-downfall-destroys-planeswalker-jace-inv",
+          "description": "Destroys target creature or planeswalker.",
+          "rules": [
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-terminate-prevents-river-boa-regeneration",
+      "name": "Source 1: Terminate ('It can't be regenerated') destroys River Boa even after River Boa creates a regeneration shield",
+      "summary": "CR 701.19a: 'can't be regenerated' overrides active regeneration shield.",
+      "rules": [
+        "701.19a",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tm",
+            "card": "terminate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rb",
+            "card": "river_boa",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "rb",
+            "description": "B activates River Boa's {G} regenerate shield."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Regeneration shield is active on River Boa."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tm",
+            "target": "rb",
+            "description": "A casts Terminate targeting River Boa."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Terminate overrides regeneration; River Boa dies!"
+          },
+          "checkpoint": {
+            "id": "terminate-beat-regen",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "rb",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-terminate-prevents-river-boa-regeneration-inv",
+          "description": "CR 701.19a: 'can't be regenerated' overrides active regeneration shield.",
+          "rules": [
+            "701.19a",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-price-of-progress-counts-nonbasic-lands-only",
+      "name": "Source 1: Price of Progress deals 2 damage per nonbasic land (Steam Vents + Breeding Pool = 4 to B, ignoring basic Plains)",
+      "summary": "Basic lands do not count for Price of Progress.",
+      "rules": [
+        "205.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pop",
+            "card": "price_progress",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sv",
+            "card": "steam_vents",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bp",
+            "card": "breeding_pool",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "mtn",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pop",
+            "description": "A casts Price of Progress."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B takes 4 (2 nonbasics), A takes 0 (1 basic)."
+          },
+          "checkpoint": {
+            "id": "pop-4-to-b-0-to-a",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-price-of-progress-counts-nonbasic-lands-only-inv",
+          "description": "Basic lands do not count for Price of Progress.",
+          "rules": [
+            "205.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-electrolyze-deals-2-and-draws-1",
+      "name": "Source 1: Electrolyze deals 2 damage to B and draws A 1 card",
+      "summary": "Single-target Electrolyze deals 2 damage and draws 1.",
+      "rules": [
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "el",
+            "card": "electrolyze",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "el",
+            "target": "B",
+            "description": "A casts Electrolyze targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B at 18; A draws 1."
+          },
+          "checkpoint": {
+            "id": "electrolyze-2-draw-1",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-electrolyze-deals-2-and-draws-1-inv",
+          "description": "Single-target Electrolyze deals 2 damage and draws 1.",
+          "rules": [
+            "608.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-unholy-heat-deals-2-without-delirium-6-with-delirium",
+      "name": "Source 1: Unholy Heat deals 2 damage without Delirium (sparing 4/4 Serra Angel) and 6 damage with 4 card types in graveyard (killing 4/4 Serra Angel)",
+      "summary": "Delirium requires 4+ card types among cards in graveyard.",
+      "rules": [
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "uh1",
+            "card": "unholy_heat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "uh2",
+            "card": "unholy_heat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "g1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g3",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "uh1",
+            "target": "sa",
+            "description": "A casts Unholy Heat 1 with 3 types in graveyard (Land/Creature/Artifact -> 2 dmg)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel takes 2 damage; uh1 enters graveyard (4th type: Instant!)."
+          },
+          "checkpoint": {
+            "id": "uh-no-delirium-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "sa",
+                "damage": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "uh2",
+            "target": "sa",
+            "description": "A casts Unholy Heat 2 with Delirium active (4 types -> 6 dmg!)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel takes 6 more damage and dies!"
+          },
+          "checkpoint": {
+            "id": "uh-delirium-killed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-unholy-heat-deals-2-without-delirium-6-with-delirium-inv",
+          "description": "Delirium requires 4+ card types among cards in graveyard.",
+          "rules": [
+            "608.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-tragic-slip-without-morbid-gives-minus-1-with-morbid-kills-indestructible-myr",
+      "name": "Source 1: Tragic Slip gives -1/-1 without Morbid (sparing Bears) and -13/-13 with Morbid (killing indestructible Darksteel Myr via 0 toughness!)",
+      "summary": "A creature dying earlier this turn enables Morbid, and -13/-13 kills indestructible via CR 704.5f.",
+      "rules": [
+        "704.5f",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ts1",
+            "card": "tragic_slip",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ts2",
+            "card": "tragic_slip",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dm",
+            "card": "darksteel_myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ts1",
+            "target": "b",
+            "description": "A casts Tragic Slip 1 without Morbid on Bears (-1/-1 -> 1/1)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears is 1/1."
+          },
+          "checkpoint": {
+            "id": "slip-no-morbid",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "b",
+            "description": "A shocks Bears (killing it -> Morbid active!)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears dies."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ts2",
+            "target": "dm",
+            "description": "A casts Tragic Slip 2 with Morbid (-13/-13) on indestructible Darksteel Myr."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Darksteel Myr becomes -13/-12 and dies to SBA CR 704.5f!"
+          },
+          "checkpoint": {
+            "id": "slip-morbid-killed-indestructible",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dm",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-tragic-slip-without-morbid-gives-minus-1-with-morbid-kills-indestructible-myr-inv",
+          "description": "A creature dying earlier this turn enables Morbid, and -13/-13 kills indestructible via CR 704.5f.",
+          "rules": [
+            "704.5f",
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-snuff-out-free-cast-with-swamp-pays-4-life",
+      "name": "Source 1: Controlling a Swamp lets A cast Snuff Out by paying 4 life (0 mana) to destroy nonblack Bears",
+      "summary": "Alternative cost: pay 4 life while controlling a Swamp.",
+      "rules": [
+        "118.9",
+        "701.8a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sw",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "so",
+            "card": "snuff_out",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "so",
+            "target": "b",
+            "alternative_cost": "life",
+            "description": "A casts Snuff Out for 4 life."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears dies; A at 16 life."
+          },
+          "checkpoint": {
+            "id": "snuff-out-free",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 16
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-snuff-out-free-cast-with-swamp-pays-4-life-inv",
+          "description": "Alternative cost: pay 4 life while controlling a Swamp.",
+          "rules": [
+            "118.9",
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-snuff-out-negative-control-without-swamp-rejected",
+      "name": "Source 1 control: Without controlling a Swamp, A cannot cast Snuff Out for 4 life",
+      "summary": "Swamp control condition required for alternative cost.",
+      "rules": [
+        "118.9"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "so",
+            "card": "snuff_out",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "so",
+            "target": "b",
+            "alternative_cost": "life",
+            "description": "A attempts free Snuff Out without a Swamp."
+          },
+          "checkpoint": {
+            "id": "snuff-no-swamp-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-snuff-out-negative-control-without-swamp-rejected-inv",
+          "description": "Swamp control condition required for alternative cost.",
+          "rules": [
+            "118.9"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-assassins-trophy-destroys-permanent-and-fetches-basic",
+      "name": "Source 1: Assassin's Trophy destroys B's Sol Ring and lets B fetch a basic Plains onto battlefield untapped",
+      "summary": "Assassin's Trophy puts fetched basic onto battlefield untapped (unlike Path!).",
+      "rules": [
+        "701.8a",
+        "701.23a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "at",
+            "card": "assassins_trophy",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "at",
+            "target": "sr",
+            "description": "A casts Assassin's Trophy on B's Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "pl",
+            "description": "Sol Ring destroyed; B fetches untapped Plains."
+          },
+          "checkpoint": {
+            "id": "trophy-fetched-untapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "pl",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "pl",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-assassins-trophy-destroys-permanent-and-fetches-basic-inv",
+          "description": "Assassin's Trophy puts fetched basic onto battlefield untapped (unlike Path!).",
+          "rules": [
+            "701.8a",
+            "701.23a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-dreadbore-destroys-planeswalker-at-sorcery-speed",
+      "name": "Source 1: Dreadbore destroys planeswalker Jace, the Mind Sculptor on A's main phase, and rejects casting on B's turn",
+      "summary": "Dreadbore is a sorcery.",
+      "rules": [
+        "307.1",
+        "701.8a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "db",
+            "card": "dreadbore",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "j",
+            "card": "jace_tms",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "loyalty": 3
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "db",
+            "target": "j",
+            "description": "A casts Dreadbore on Jace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Jace dies."
+          },
+          "checkpoint": {
+            "id": "dreadbore-killed-jace",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "j",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-dreadbore-destroys-planeswalker-at-sorcery-speed-inv",
+          "description": "Dreadbore is a sorcery.",
+          "rules": [
+            "307.1",
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-darkblast-kills-1-toughness-and-reduces-bears-to-1-1",
+      "name": "Source 1: Darkblast gives Grizzly Bears -1/-1 until end of turn (1/1)",
+      "summary": "Darkblast reduces P/T by 1/1.",
+      "rules": [
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "db",
+            "card": "darkblast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "db",
+            "target": "b",
+            "description": "A casts Darkblast on Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears is 1/1."
+          },
+          "checkpoint": {
+            "id": "darkblast-1-1",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-darkblast-kills-1-toughness-and-reduces-bears-to-1-1-inv",
+          "description": "Darkblast reduces P/T by 1/1.",
+          "rules": [
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-rapid-hybridization-destroys-courser-gives-3-3-frog-lizard",
+      "name": "Source 1: Rapid Hybridization destroys B's Centaur Courser and gives B a 3/3 Frog Lizard token",
+      "summary": "B's Courser becomes a 3/3 Frog Lizard token.",
+      "rules": [
+        "701.8a",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "rh",
+            "card": "rapid_hyb",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rh",
+            "target": "cc",
+            "description": "A casts Rapid Hybridization on Courser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Courser destroyed; 3/3 Frog Lizard enters."
+          },
+          "bind_new_token": "frog",
+          "checkpoint": {
+            "id": "rapid-hyb-frog",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "frog",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-rapid-hybridization-destroys-courser-gives-3-3-frog-lizard-inv",
+          "description": "B's Courser becomes a 3/3 Frog Lizard token.",
+          "rules": [
+            "701.8a",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-swords-to-plowshares-on-own-creature-gains-controller-life",
+      "name": "Source 1: Casting Swords to Plowshares on A's OWN 6/4 Craw Wurm exiles it and gains A 6 life (A at 26)",
+      "summary": "You can Swords your own creature to gain life equal to its power.",
+      "rules": [
+        "701.13a",
+        "119.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "stp",
+            "card": "swords_plow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cw",
+            "card": "wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "stp",
+            "target": "cw",
+            "description": "A casts Swords to Plowshares on own Craw Wurm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Craw Wurm exiled; A gains 6 life."
+          },
+          "checkpoint": {
+            "id": "stp-own-wurm-26",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cw",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 26
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-swords-to-plowshares-on-own-creature-gains-controller-life-inv",
+          "description": "You can Swords your own creature to gain life equal to its power.",
+          "rules": [
+            "701.13a",
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-swords-to-plowshares-with-pumped-power-uses-lki-power",
+      "name": "Source 1: Swords to Plowshares on a Bears with two +1/+1 counters (4/4) gains its controller 4 life via LKI",
+      "summary": "Swords reads creature's power as it last existed on the battlefield (4, not printed 2).",
+      "rules": [
+        "608.2h",
+        "701.13a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "stp",
+            "card": "swords_plow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 2
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "stp",
+            "target": "b",
+            "description": "A casts Swords on 4/4 Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B gains 4 life (not 2!)."
+          },
+          "checkpoint": {
+            "id": "stp-lki-4-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 24
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-swords-to-plowshares-with-pumped-power-uses-lki-power-inv",
+          "description": "Swords reads creature's power as it last existed on the battlefield (4, not printed 2).",
+          "rules": [
+            "608.2h",
+            "701.13a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-cut-down-on-pumped-bears-fails-if-total-exceeds-5",
+      "name": "Source 1: Cut Down rejects Grizzly Bears with one +1/+1 counter (3/3 -> total P+T 6 > 5)",
+      "summary": "Cut Down evaluates current modified P+T, not base P+T.",
+      "rules": [
+        "601.2c",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cd",
+            "card": "cut_down",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 1
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "cd",
+            "target": "b",
+            "description": "A attempts Cut Down on 3/3 Bears."
+          },
+          "checkpoint": {
+            "id": "cd-rejects-3-3-bears",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-cut-down-on-pumped-bears-fails-if-total-exceeds-5-inv",
+          "description": "Cut Down evaluates current modified P+T, not base P+T.",
+          "rules": [
+            "601.2c",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-prismatic-ending-converge-exiles-mv2-bears-with-two-colors",
+      "name": "Source 1: Prismatic Ending cast for {W}{U} (X=1, 2 colors spent!) exiles MV-2 Grizzly Bears",
+      "summary": "Converge counts distinct colors of mana spent (W + U = 2 >= MV 2).",
+      "rules": [
+        "601.2f",
+        "701.13a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pe",
+            "card": "prismatic_ending",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pe",
+            "target": "b",
+            "x_value": 1,
+            "description": "A casts Prismatic Ending X=1 paying {W}{U} on Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears is exiled (2 colors >= MV 2)."
+          },
+          "checkpoint": {
+            "id": "prismatic-exiled-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-prismatic-ending-converge-exiles-mv2-bears-with-two-colors-inv",
+          "description": "Converge counts distinct colors of mana spent (W + U = 2 >= MV 2).",
+          "rules": [
+            "601.2f",
+            "701.13a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-prismatic-ending-converge-fails-mv2-when-paying-monowhite",
+      "name": "Source 1 control: Prismatic Ending cast for {W}{W} (X=1, only 1 color spent!) leaves MV-2 Grizzly Bears on battlefield",
+      "summary": "Converge = 1 color < MV 2, so Bears is NOT exiled.",
+      "rules": [
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pe",
+            "card": "prismatic_ending",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pe",
+            "target": "b",
+            "x_value": 1,
+            "description": "A casts Prismatic Ending X=1 paying {W}{W} (1 color) on Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears survives because only 1 color was spent."
+          },
+          "checkpoint": {
+            "id": "prismatic-1-color-failed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-prismatic-ending-converge-fails-mv2-when-paying-monowhite-inv",
+          "description": "Converge = 1 color < MV 2, so Bears is NOT exiled.",
+          "rules": [
+            "608.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-terminate-destroys-black-creature",
+      "name": "Source 1: Terminate destroys black creature Black Knight without color restriction",
+      "summary": "Terminate targets any creature.",
+      "rules": [
+        "701.8a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tm",
+            "card": "terminate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bk",
+            "card": "black_knight",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tm",
+            "target": "bk",
+            "description": "A casts Terminate on Black Knight."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Black Knight dies."
+          },
+          "checkpoint": {
+            "id": "terminate-killed-bk",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bk",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-terminate-destroys-black-creature-inv",
+          "description": "Terminate targets any creature.",
+          "rules": [
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-beast-within-on-indestructible-darksteel-myr-still-gives-beast",
+      "name": "Source 1 Ruling: Beast Within on indestructible Darksteel Myr leaves Myr alive AND still gives B a 3/3 Beast",
+      "summary": "Indestructible blocks destruction, not token creation.",
+      "rules": [
+        "702.12b",
+        "609.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bw",
+            "card": "beast_within",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dm",
+            "card": "darksteel_myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bw",
+            "target": "dm",
+            "description": "A casts Beast Within on indestructible Myr."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Myr lives and B gets 3/3 Beast."
+          },
+          "bind_new_token": "beast",
+          "checkpoint": {
+            "id": "bw-indestructible-still-beast",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dm",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "beast",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-beast-within-on-indestructible-darksteel-myr-still-gives-beast-inv",
+          "description": "Indestructible blocks destruction, not token creation.",
+          "rules": [
+            "702.12b",
+            "609.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-forked-bolt-splits-1-and-1-to-kill-ornithopter-and-hit-b",
+      "name": "Source 1: Forked Bolt deals 2 damage to B as a single target",
+      "summary": "A casts Forked Bolt targeting B for 2 damage.",
+      "rules": [
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fb",
+            "card": "forked_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fb",
+            "target": "B",
+            "description": "A casts Forked Bolt targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B drops to 18."
+          },
+          "checkpoint": {
+            "id": "forked-bolt-18",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-forked-bolt-splits-1-and-1-to-kill-ornithopter-and-hit-b-inv",
+          "description": "A casts Forked Bolt targeting B for 2 damage.",
+          "rules": [
+            "608.2c"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

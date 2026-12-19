@@ -132,13 +132,16 @@ impl ArchiveViewJob {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render(
         self,
         repository: &NativeSourceRepository,
         store: &NativeArtifactStore,
         programs: &NativeProgramSource,
-        proof: &HistoricalCompletionAuthority,
+        proof: Option<&HistoricalCompletionAuthority>,
         budget: RecordBudget<'_>,
+        archive: bool,
+        cache: Option<(&super::view::VerifiedViewCache, &str)>,
     ) -> Result<NativeHistoricalObservation, NativeSourceError> {
         let provenance = self.checkpoint.provenance().ok_or_else(invalid)?;
         let display = NativeImmutableDisplay::new(programs, provenance)
@@ -155,7 +158,7 @@ impl ArchiveViewJob {
             source_anchor: self.source_anchor,
             full: self.full,
         };
-        repository.project_verified_cut(store, cut, &display, Some(proof), budget, true)
+        repository.project_verified_cut(store, cut, &display, proof, budget, archive, cache)
     }
 }
 
@@ -375,6 +378,7 @@ impl NativeSourceRepository {
     }
 
     /// Project all archive perspectives from one observed, verified native walk.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn collect_archive_history(
         &self,
         store: &NativeArtifactStore,
@@ -383,6 +387,7 @@ impl NativeSourceRepository {
         mut native_budget: NativeRecoveryBudget,
         first_budget: &Mutex<NativeRecoveryBudget>,
         shared_budget: &Mutex<NativeRecoveryBudget>,
+        cache: Option<(&super::view::VerifiedViewCache, &str)>,
     ) -> Result<Option<ArchiveHistory>, NativeSourceError> {
         let proof = &authority.proof;
         let viewer = proof.access.viewer_seat_id();
@@ -433,8 +438,10 @@ impl NativeSourceRepository {
                                 self,
                                 store,
                                 programs,
-                                proof,
+                                Some(proof),
                                 RecordBudget::Shared(budget),
+                                true,
+                                cache,
                             );
                             if result.is_err() {
                                 failed.store(true, Ordering::Relaxed);
@@ -558,6 +565,17 @@ impl NativeSourceRepository {
         access: &NativeHumanAccess,
         budget: NativeRecoveryBudget,
     ) -> Result<Option<NativeHumanHistory>, NativeSourceError> {
+        self.project_human_history_cached(store, programs, access, budget, None)
+    }
+
+    pub(super) fn project_human_history_cached(
+        &self,
+        store: &NativeArtifactStore,
+        programs: &NativeProgramSource,
+        access: &NativeHumanAccess,
+        budget: NativeRecoveryBudget,
+        cache: Option<(&super::view::VerifiedViewCache, &str)>,
+    ) -> Result<Option<NativeHumanHistory>, NativeSourceError> {
         self.collect_human_history(
             store,
             programs,
@@ -565,6 +583,7 @@ impl NativeSourceRepository {
             budget,
             access.viewer_seat_id(),
             None,
+            cache,
         )
     }
     /// Project any retained perspective after actual native and SQL completion.
@@ -656,8 +675,10 @@ impl NativeSourceRepository {
             budget,
             perspective,
             Some((&authority, kind == HistoricalKind::CompletedFull)),
+            None,
         )
     }
+    #[allow(clippy::too_many_arguments)]
     fn collect_human_history(
         &self,
         store: &NativeArtifactStore,
@@ -666,6 +687,7 @@ impl NativeSourceRepository {
         mut budget: NativeRecoveryBudget,
         perspective: Uuid,
         completion: Option<(&HistoricalCompletionAuthority, bool)>,
+        cache: Option<(&super::view::VerifiedViewCache, &str)>,
     ) -> Result<Option<NativeHumanHistory>, NativeSourceError> {
         let full = completion.is_some_and(|(_, full)| full);
         let disclosure = if full {
@@ -673,6 +695,146 @@ impl NativeSourceRepository {
         } else {
             NativeDisclosure::LiveParticipant
         };
+        if cache.is_some() && completion.is_none() {
+            let worker_start = budget.remaining();
+            let worker_budget = Mutex::new(budget.clone());
+            let failed = AtomicBool::new(false);
+            let mut cut_count = 0usize;
+            let (recovered, rendered) = thread::scope(|scope| {
+                let (send, receive) = sync_channel::<ArchiveViewJob>(12);
+                let queue = Arc::new(Mutex::new(receive));
+                let (output, results) = channel();
+                let mut workers = Vec::new();
+                for _ in 0..6 {
+                    let queue = Arc::clone(&queue);
+                    let output = output.clone();
+                    let failed = &failed;
+                    let worker_budget = &worker_budget;
+                    let worker = thread::Builder::new()
+                        .stack_size(16 * 1024 * 1024)
+                        .spawn_scoped(scope, move || {
+                            loop {
+                                let task = queue.lock().map_err(|_| invalid())?.recv();
+                                let Ok(job) = task else { break };
+                                if failed.load(Ordering::Relaxed) {
+                                    continue;
+                                }
+                                let cut_index = job.cut_index;
+                                let result = job.render(
+                                    self,
+                                    store,
+                                    programs,
+                                    None,
+                                    RecordBudget::Shared(worker_budget),
+                                    false,
+                                    cache,
+                                );
+                                if result.is_err() {
+                                    failed.store(true, Ordering::Relaxed);
+                                }
+                                output.send((cut_index, result)).map_err(|_| invalid())?;
+                            }
+                            Ok::<(), NativeSourceError>(())
+                        })
+                        .map_err(|error| {
+                            NativeSourceError(Failure::Backend(BackendError::caused(
+                                "history view worker",
+                                error,
+                            )))
+                        })?;
+                    workers.push(worker);
+                }
+                drop(queue);
+                drop(output);
+                let recovered = self.recover_observed(
+                    access.basis().game_id,
+                    store,
+                    programs,
+                    &mut budget,
+                    &mut |source, opening, group, checkpoint, _| {
+                        if failed.load(Ordering::Relaxed) {
+                            return Err(invalid());
+                        }
+                        let cut = HistoricalCut::from_verified_observation(
+                            access,
+                            source,
+                            opening,
+                            group,
+                            checkpoint,
+                            perspective,
+                            None,
+                        )?;
+                        send.send(ArchiveViewJob::new(
+                            0,
+                            cut_count,
+                            Arc::new(checkpoint.clone()),
+                            cut,
+                        ))
+                        .map_err(|_| invalid())?;
+                        cut_count += 1;
+                        Ok(())
+                    },
+                );
+                drop(send);
+                let mut worker_failure = None;
+                for worker in workers {
+                    if let Err(error) = worker
+                        .join()
+                        .map_err(|_| invalid())
+                        .and_then(|result| result)
+                    {
+                        worker_failure.get_or_insert(error);
+                    }
+                }
+                let mut rendered = Vec::new();
+                for (cut_index, result) in results {
+                    rendered.push((cut_index, result?));
+                }
+                if let Some(error) = worker_failure {
+                    return Err(error);
+                }
+                Ok::<_, NativeSourceError>((recovered?, rendered))
+            })?;
+            let worker_end = worker_budget
+                .into_inner()
+                .map_err(|_| invalid())?
+                .remaining();
+            let used_records = worker_start
+                .0
+                .checked_sub(worker_end.0)
+                .ok_or_else(invalid)?;
+            let used_bytes = worker_start
+                .1
+                .checked_sub(worker_end.1)
+                .ok_or_else(invalid)?;
+            budget
+                .charge_work(used_records, used_bytes)
+                .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+            let Some(recovered) = recovered else {
+                return Ok(None);
+            };
+            let mut rendered = rendered;
+            rendered.sort_unstable_by_key(|entry| entry.0);
+            let mut observations = Vec::with_capacity(cut_count);
+            for (cut_index, observation) in rendered {
+                if cut_index != observations.len() {
+                    return Err(invalid());
+                }
+                observations.push(observation);
+            }
+            if observations.len() != cut_count
+                || !access.matches_source(&recovered)
+                || !recovered.history_evidence().transitions_verified()
+            {
+                return Err(invalid());
+            }
+            return Ok(Some(NativeHumanHistory {
+                recovered,
+                observations,
+                remaining_budget: budget,
+                disclosure,
+            }));
+        }
         let mut observations = Vec::new();
         let recovered = self.recover_observed(
             access.basis().game_id,
@@ -699,6 +861,7 @@ impl NativeSourceRepository {
                     completion.map(|(authority, _)| authority),
                     RecordBudget::Exclusive(budget),
                     false,
+                    cache,
                 )?);
                 Ok(())
             },
@@ -718,6 +881,7 @@ impl NativeSourceRepository {
             disclosure,
         }))
     }
+    #[allow(clippy::too_many_arguments)]
     fn project_verified_cut(
         &self,
         store: &NativeArtifactStore,
@@ -726,6 +890,7 @@ impl NativeSourceRepository {
         completion: Option<&HistoricalCompletionAuthority>,
         budget: RecordBudget<'_>,
         archive: bool,
+        cache: Option<(&super::view::VerifiedViewCache, &str)>,
     ) -> Result<NativeHistoricalObservation, NativeSourceError> {
         let permit = completion
             .filter(|_| cut.full)
@@ -755,7 +920,7 @@ impl NativeSourceRepository {
                 NativeDisclosure::LiveParticipant
             },
         };
-        let (receipt_id, view) = self.issue_verified_view(
+        let (receipt_id, view) = self.issue_verified_view_cached(
             store,
             super::view::ViewFrame {
                 checkpoint: cut.checkpoint,
@@ -768,6 +933,7 @@ impl NativeSourceRepository {
             &metadata,
             display,
             budget,
+            cache,
         )?;
         Ok(NativeHistoricalObservation {
             receipt_id,

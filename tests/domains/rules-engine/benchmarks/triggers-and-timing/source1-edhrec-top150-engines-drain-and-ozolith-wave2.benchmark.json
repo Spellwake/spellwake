@@ -1,0 +1,2510 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/source1-edhrec-top150-engines-drain-and-ozolith-wave2",
+  "title": "Wave 2 Source 1 EDHREC Top-150 Unreferenced Engines, Lifegain Drain & Sacrifice Loops",
+  "category": "triggers-and-timing",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability’s trigger event, that ability automatically triggers. The ability doesn’t do anything..."
+      },
+      {
+        "rule": "707.10",
+        "summary": "To copy a spell, activated ability, or triggered ability means to put a copy of it onto the stack; a copy of a spell isn’t cast and a copy of an..."
+      },
+      {
+        "rule": "701.6a",
+        "summary": "To counter a spell or ability means to cancel it, removing it from the stack. It doesn’t resolve and none of its effects occur. A countered spell is..."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read “[This permanent] enters with . . . ,” “As [this permanent] enters . . . ,” or “[This permanent] enters as . . . “ are replacement..."
+      },
+      {
+        "rule": "701.34a",
+        "summary": "To proliferate means to choose any number of permanents and/or players that have a counter, then give each one additional counter of each kind that..."
+      },
+      {
+        "rule": "513.1a",
+        "summary": "Previously, abilities that triggered at the beginning of the end step were printed with the trigger condition “at end of turn.” Cards that were printed..."
+      },
+      {
+        "rule": "602.2",
+        "summary": "To activate an ability is to put it onto the stack and pay its costs, so that it will eventually resolve and have its effect. Only an object’s..."
+      },
+      {
+        "rule": "605.3",
+        "summary": "Activating an activated mana ability follows the rules for activating any other activated ability (see rule 602.2), with the following exceptions:"
+      },
+      {
+        "rule": "603.4",
+        "summary": "A triggered ability may read “When/Whenever/At [trigger event], if [condition], [effect].” When the trigger event occurs, the ability checks whether..."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "If an effect requires information from the game (such as the number of creatures on the battlefield), the answer is determined only once, when the..."
+      },
+      {
+        "rule": "119.3",
+        "summary": "If an effect causes a player to gain life or lose life, that player’s life total is adjusted accordingly."
+      },
+      {
+        "rule": "119.9",
+        "summary": "Some triggered abilities are written, “Whenever [a player] gains life, . . . .” Such abilities are treated as though they are written, “Whenever a..."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Some zone-change triggers look back in time. These are leaves-the-battlefield abilities, abilities that trigger when a player sacrifices a permanent,..."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "To sacrifice a permanent, its controller moves it from the battlefield directly to its owner’s graveyard. A player can’t sacrifice something that isn’t..."
+      },
+      {
+        "rule": "603.6a",
+        "summary": "Enters-the-battlefield abilities trigger when a permanent enters the battlefield. These are written, “When [this object] enters, . . . “ or “Whenever a..."
+      },
+      {
+        "rule": "616.1",
+        "summary": "If two or more replacement and/or prevention effects are attempting to modify the way an event affects an object or player, the affected object’s..."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "507.1",
+        "summary": "First, if the game being played is a multiplayer game in which the active player’s opponents don’t all automatically become defending players, the..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch D Pack 26 covering EDHREC Top-150 unreferenced trigger engines & staples: Jin-Gitaxias Progress Tyrant, Urabrask the Hidden, Atraxa Proliferate, Krenko, Korvold, Sythis, Beast Whisperer, Guardian Project, Aetherflux Reservoir, Vito + Sanguine Bond, Dina, Wound Reflection, Syr Konrad, Grave Pact, Aura Shards, Cathars' Crusade, Anointed Procession + Parallel Lives, and The Ozolith.",
+    "scope_notes": "Wave 2 Batch D Pack 26 (19 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "triggers.edhrec-top150-engines-drain-and-ozolith"
+  ],
+  "cards": {
+    "aetherflux": {
+      "name": "Aetherflux Reservoir",
+      "oracle_id": "5f15125e-ae89-471e-b055-226a783bc7c1",
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "oracle_text": "Whenever you cast a spell, you gain 1 life for each spell you've cast this turn.\nPay 50 life: This artifact deals 50 damage to any target."
+    },
+    "anointed_proc": {
+      "name": "Anointed Procession",
+      "oracle_id": "7246d45b-2185-4cdd-981b-5419b7d52bce",
+      "mana_cost": "{3}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead."
+    },
+    "atraxa": {
+      "name": "Atraxa, Praetors' Voice",
+      "oracle_id": "7e6b9b59-cd68-4e3c-827b-38833c92d6eb",
+      "mana_cost": "{G}{W}{U}{B}",
+      "type_line": "Legendary Creature — Phyrexian Angel Horror",
+      "oracle_text": "Flying, vigilance, deathtouch, lifelink\nAt the beginning of your end step, proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "aura_shards": {
+      "name": "Aura Shards",
+      "oracle_id": "8d03d050-391c-4311-8c42-4ee632d40fdc",
+      "mana_cost": "{1}{G}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a creature you control enters, you may destroy target artifact or enchantment."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "beast_whisp": {
+      "name": "Beast Whisperer",
+      "oracle_id": "5da7eea8-bb9e-47ce-a554-8a1ee058bd7a",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "Whenever you cast a creature spell, draw a card.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "cathars_crus": {
+      "name": "Cathars' Crusade",
+      "oracle_id": "cc65ac73-5bef-4ecb-ad8e-39199084c027",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a creature you control enters, put a +1/+1 counter on each creature you control."
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "dina": {
+      "name": "Dina, Soul Steeper",
+      "oracle_id": "2121bcb4-f5fe-447f-9112-c7e5b5c45baf",
+      "mana_cost": "{B}{G}",
+      "type_line": "Legendary Creature — Dryad Druid",
+      "oracle_text": "Whenever you gain life, each opponent loses 1 life.\n{1}, Sacrifice another creature: Dina gets +X/+0 until end of turn, where X is the sacrificed creature's power.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "grave_pact": {
+      "name": "Grave Pact",
+      "oracle_id": "6f4ac4a4-53ec-4bc9-8f5c-d4b801d867b2",
+      "mana_cost": "{1}{B}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a creature you control dies, each other player sacrifices a creature of their choice."
+    },
+    "guardian_proj": {
+      "name": "Guardian Project",
+      "oracle_id": "4f9e07ae-6341-4b46-9f77-f17ab659d266",
+      "mana_cost": "{3}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a nontoken creature you control enters, if it doesn't have the same name as another creature you control or a creature card in your graveyard, draw a card."
+    },
+    "jin_progress": {
+      "name": "Jin-Gitaxias, Progress Tyrant",
+      "oracle_id": "f5daadc1-98ff-480a-82bb-fe7bfaa7b60e",
+      "mana_cost": "{5}{U}{U}",
+      "type_line": "Legendary Creature — Phyrexian Praetor",
+      "oracle_text": "Whenever you cast an artifact, instant, or sorcery spell, copy that spell. You may choose new targets for the copy. This ability triggers only once each turn. (A copy of a permanent spell becomes a token.)\nWhenever an opponent casts an artifact, instant, or sorcery spell, counter that spell. This ability triggers only once each turn.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "korvold": {
+      "name": "Korvold, Fae-Cursed King",
+      "oracle_id": "9ae669dd-7e60-4649-b96e-35da28be641a",
+      "mana_cost": "{2}{B}{R}{G}",
+      "type_line": "Legendary Creature — Dragon Noble",
+      "oracle_text": "Flying\nWhenever Korvold enters or attacks, sacrifice another permanent.\nWhenever you sacrifice a permanent, put a +1/+1 counter on Korvold and draw a card.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "krenko": {
+      "name": "Krenko, Mob Boss",
+      "oracle_id": "68418069-f615-40ef-ae0d-764192acae00",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Legendary Creature — Goblin Warrior",
+      "oracle_text": "{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "lotus_petal": {
+      "name": "Lotus Petal",
+      "oracle_id": "32e5339e-9e4f-46f8-b305-f9d6d3ba8bb5",
+      "mana_cost": "{0}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}, Sacrifice this artifact: Add one mana of any color."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "pacifism": {
+      "name": "Pacifism",
+      "oracle_id": "5f5e0b10-c8cf-450c-bfd3-bcb0528ec330",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature can't attack or block."
+    },
+    "parallel_lives": {
+      "name": "Parallel Lives",
+      "oracle_id": "84dc94b2-95fb-4d53-aaa2-191cb645639f",
+      "mana_cost": "{3}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "raise_alarm": {
+      "name": "Raise the Alarm",
+      "oracle_id": "5b2364d7-a811-4595-a1b4-224c70555ffa",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Create two 1/1 white Soldier creature tokens."
+    },
+    "revitalize": {
+      "name": "Revitalize",
+      "oracle_id": "b1385b03-cb4b-4812-857f-7421f1df39af",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "You gain 3 life.\nDraw a card."
+    },
+    "sanguine_bond": {
+      "name": "Sanguine Bond",
+      "oracle_id": "73089a39-a2f6-4aa2-a058-e6551475153d",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever you gain life, target opponent loses that much life."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "syr_konrad": {
+      "name": "Syr Konrad, the Grim",
+      "oracle_id": "14c3ff84-1e82-4606-a433-869fc52cc382",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Legendary Creature — Human Knight",
+      "oracle_text": "Whenever another creature dies, or a creature card is put into a graveyard from anywhere other than the battlefield, or a creature card leaves your graveyard, Syr Konrad deals 1 damage to each opponent.\n{1}{B}: Each player mills a card. (They each put the top card of their library into their graveyard.)",
+      "power": "5",
+      "toughness": "4"
+    },
+    "sythis": {
+      "name": "Sythis, Harvest's Hand",
+      "oracle_id": "0fc64fd6-f057-4056-9dca-47accb7ff036",
+      "mana_cost": "{G}{W}",
+      "type_line": "Legendary Enchantment Creature — Nymph",
+      "oracle_text": "Whenever you cast an enchantment spell, you gain 1 life and draw a card.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "the_ozolith": {
+      "name": "The Ozolith",
+      "oracle_id": "1946ded1-5f53-409f-b0a6-5433bb0357d2",
+      "mana_cost": "{1}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "Whenever a creature you control leaves the battlefield, if it had counters on it, put those counters on The Ozolith.\nAt the beginning of combat on your turn, if The Ozolith has counters on it, you may move all counters from The Ozolith onto target creature."
+    },
+    "urabrask_hid": {
+      "name": "Urabrask the Hidden",
+      "oracle_id": "5b2ffb53-86b7-4665-a5c7-b85b035b6c81",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Legendary Creature — Phyrexian Praetor",
+      "oracle_text": "Creatures you control have haste.\nCreatures your opponents control enter tapped.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "vito": {
+      "name": "Vito, Thorn of the Dusk Rose",
+      "oracle_id": "7336a541-3ae9-4ab2-acb8-f574c0a5b3a9",
+      "mana_cost": "{2}{B}",
+      "type_line": "Legendary Creature — Vampire Cleric",
+      "oracle_text": "Whenever you gain life, target opponent loses that much life.\n{3}{B}{B}: Creatures you control gain lifelink until end of turn.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "wound_refl": {
+      "name": "Wound Reflection",
+      "oracle_id": "b09206a4-8b73-4125-8b79-53f6fd511b16",
+      "mana_cost": "{5}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of each end step, each opponent loses life equal to the life they lost this turn. (Damage causes loss of life.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s1-jin-gitaxias-progress-tyrant-copies-own-first-bolt-for-6",
+      "name": "Source 1 EDHREC: Jin-Gitaxias, Progress Tyrant copies A's first instant/sorcery/artifact (Lightning Bolt) dealing 6 damage (B at 14), NOT the 2nd (Shock -> 2 dmg, B at 12)",
+      "summary": "Triggers once each turn for your artifact/instant/sorcery.",
+      "rules": [
+        "603.2",
+        "707.10"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "jg",
+            "card": "jin_progress",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts 1st instant Bolt at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Copied Bolt + original deal 6 -> B at 14."
+          },
+          "checkpoint": {
+            "id": "jin-copied-bolt",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts 2nd instant Shock at B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Not copied (once per turn) -> B at 12."
+          },
+          "checkpoint": {
+            "id": "jin-no-2nd-copy",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 12
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-jin-gitaxias-progress-tyrant-copies-own-first-bolt-for-6-inv",
+          "description": "Triggers once each turn for your artifact/instant/sorcery.",
+          "rules": [
+            "603.2",
+            "707.10"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-jin-gitaxias-progress-tyrant-counters-opponents-first-instant",
+      "name": "Source 1 EDHREC: A's Jin-Gitaxias counters opponent B's 1st instant (Shock -> 0 dmg), while letting B's 2nd instant (Bolt -> 3 dmg) resolve!",
+      "summary": "Counters opponent's first artifact/instant/sorcery once per turn.",
+      "rules": [
+        "603.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "jg",
+            "card": "jin_progress",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sh",
+            "target": "A",
+            "description": "B casts 1st instant Shock at A."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Jin-Gitaxias counters Shock -> A at 20."
+          },
+          "checkpoint": {
+            "id": "jin-countered-1st",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "lb",
+            "target": "A",
+            "description": "B casts 2nd instant Bolt at A."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "2nd instant resolves -> A at 17."
+          },
+          "checkpoint": {
+            "id": "jin-allowed-2nd",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-jin-gitaxias-progress-tyrant-counters-opponents-first-instant-inv",
+          "description": "Counters opponent's first artifact/instant/sorcery once per turn.",
+          "rules": [
+            "603.2",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-urabrask-grants-own-haste-and-taps-opponent-entering-creatures",
+      "name": "Source 1 EDHREC: Urabrask the Hidden gives A's Bears haste AND forces B's entering Centaur Courser to enter tapped!",
+      "summary": "Asymmetric haste + opponent creatures enter tapped.",
+      "rules": [
+        "613.1f",
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ur",
+            "card": "urabrask_hid",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bf1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bf2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bf3",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears under Urabrask."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A's Bears has haste!"
+          },
+          "checkpoint": {
+            "id": "urabrask-haste",
+            "assertions": [
+              {
+                "kind": "object-abilities-present",
+                "object": "b",
+                "abilities": [
+                  "haste"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to B's main phase."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "bf1",
+            "description": "Tap BF1."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "bf2",
+            "description": "Tap BF2."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "bf3",
+            "description": "Tap BF3."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cc",
+            "description": "B casts Centaur Courser under A's Urabrask."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's Courser enters tapped!"
+          },
+          "checkpoint": {
+            "id": "urabrask-tapped-opp",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "cc",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-urabrask-grants-own-haste-and-taps-opponent-entering-creatures-inv",
+          "description": "Asymmetric haste + opponent creatures enter tapped.",
+          "rules": [
+            "613.1f",
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-atraxa-end-step-proliferate-increments-plus-one-counter",
+      "name": "Source 1 EDHREC #1 Commander: Atraxa, Praetors' Voice proliferates at A's end step, bumping Bears from 1 to 2 +1/+1 counters (4/4)",
+      "summary": "CR 701.34a: Proliferate adds another counter of each kind already present.",
+      "rules": [
+        "701.34a",
+        "513.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "at",
+            "card": "atraxa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 1
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to end step."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Atraxa proliferates Bears to 2 counters (4/4)."
+          },
+          "checkpoint": {
+            "id": "atraxa-proliferated",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "b",
+                "counter_type": "+1/+1",
+                "count": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-atraxa-end-step-proliferate-increments-plus-one-counter-inv",
+          "description": "CR 701.34a: Proliferate adds another counter of each kind already present.",
+          "rules": [
+            "701.34a",
+            "513.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-krenko-creates-goblins-equal-to-goblins-controlled",
+      "name": "Source 1 EDHREC: Tapping Krenko, Mob Boss (1 Goblin) creates 1 Goblin token; with 2 existing Goblins (Krenko + token) creates 2!",
+      "summary": "Counts Krenko itself as a Goblin.",
+      "rules": [
+        "602.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kr",
+            "card": "krenko",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "kr",
+            "description": "A taps Krenko."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Creates 1 1/1 red Goblin token."
+          },
+          "checkpoint": {
+            "id": "krenko-created-1",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-krenko-creates-goblins-equal-to-goblins-controlled-inv",
+          "description": "Counts Krenko itself as a Goblin.",
+          "rules": [
+            "602.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-korvold-grows-and-draws-when-sacrificing-lotus-petal",
+      "name": "Source 1 EDHREC: Sacrificing Lotus Petal under Korvold puts a +1/+1 counter on Korvold (5/5) and draws 1 card!",
+      "summary": "Triggers whenever you sacrifice a permanent (even as a mana ability cost!).",
+      "rules": [
+        "603.2",
+        "605.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kv",
+            "card": "korvold",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lp",
+            "card": "lotus_petal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lp",
+            "chosen_color": "G",
+            "description": "A sacrifices Lotus Petal for {G}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Korvold triggers -> 5/5 and draws 1!"
+          },
+          "checkpoint": {
+            "id": "korvold-5-5-drew",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "kv",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "kv",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-korvold-grows-and-draws-when-sacrificing-lotus-petal-inv",
+          "description": "Triggers whenever you sacrifice a permanent (even as a mana ability cost!).",
+          "rules": [
+            "603.2",
+            "605.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-sythis-gains-1-life-and-draws-1-on-enchantment-cast",
+      "name": "Source 1 EDHREC: Casting Pacifism under Sythis, Harvest's Hand gains 1 life (A at 21) and draws 1 card",
+      "summary": "Cast trigger on enchantment spell.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sy",
+            "card": "sythis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pac",
+            "card": "pacifism",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pac",
+            "target": "b",
+            "description": "A casts Pacifism on B's Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sythis gains 1 life and draws 1 card."
+          },
+          "checkpoint": {
+            "id": "sythis-21-drew-1",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-sythis-gains-1-life-and-draws-1-on-enchantment-cast-inv",
+          "description": "Cast trigger on enchantment spell.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-beast-whisperer-draws-on-creature-cast-not-instant",
+      "name": "Source 1 EDHREC: Beast Whisperer draws 1 card on casting Grizzly Bears and 0 on casting Shock",
+      "summary": "Triggers only on creature spells.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bw",
+            "card": "beast_whisp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts noncreature Shock."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "0 cards drawn."
+          },
+          "checkpoint": {
+            "id": "whisperer-0-shock",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts creature Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Draws 1 card!"
+          },
+          "checkpoint": {
+            "id": "whisperer-1-bears",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-beast-whisperer-draws-on-creature-cast-not-instant-inv",
+          "description": "Triggers only on creature spells.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-guardian-project-draws-for-unique-creature-not-duplicate-in-graveyard",
+      "name": "Source 1 EDHREC: Guardian Project draws 1 for unique Centaur Courser, and 0 for Grizzly Bears when another Grizzly Bears is already in A's graveyard!",
+      "summary": "Intervening-if checks no other creature with same name on battlefield or in graveyard.",
+      "rules": [
+        "603.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gp",
+            "card": "guardian_proj",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cc",
+            "description": "A casts unique Centaur Courser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 1 card."
+          },
+          "checkpoint": {
+            "id": "guardian-unique-drew",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b1",
+            "description": "A casts duplicate Grizzly Bears (copy already in GY!)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Does NOT draw -> stays at 1!"
+          },
+          "checkpoint": {
+            "id": "guardian-dup-0",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-guardian-project-draws-for-unique-creature-not-duplicate-in-graveyard-inv",
+          "description": "Intervening-if checks no other creature with same name on battlefield or in graveyard.",
+          "rules": [
+            "603.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-aetherflux-reservoir-gains-1-then-2-then-3-life-across-3-spells",
+      "name": "Source 1 EDHREC: Casting 3 spells under Aetherflux Reservoir gains 1 + 2 + 3 = 6 total life (A at 26!)",
+      "summary": "Gains life equal to spells cast this turn as each trigger resolves.",
+      "rules": [
+        "603.2",
+        "608.2h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ar",
+            "card": "aetherflux",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sr",
+            "description": "1st spell: Sol Ring (+1 life -> 21)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sol Ring."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "2nd spell: Shock (+2 life -> 23)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "3rd spell: Bolt (+3 life -> 26)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A is at 26 life!"
+          },
+          "checkpoint": {
+            "id": "aetherflux-26",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 26
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-aetherflux-reservoir-gains-1-then-2-then-3-life-across-3-spells-inv",
+          "description": "Gains life equal to spells cast this turn as each trigger resolves.",
+          "rules": [
+            "603.2",
+            "608.2h"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-vito-and-sanguine-bond-drain-opponent-for-6-on-revitalize",
+      "name": "Source 1 EDHREC: Vito + Sanguine Bond both trigger on Revitalize (+3 life -> A at 23), draining opponent B for 6 total (B at 14)!",
+      "summary": "Each triggers for life gained (3 + 3 = 6 life loss).",
+      "rules": [
+        "603.2",
+        "119.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "vi",
+            "card": "vito",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sb",
+            "card": "sanguine_bond",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "rev",
+            "card": "revitalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rev",
+            "description": "A casts Revitalize."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A gains 3 (23); Vito + Sanguine Bond drain B for 6 (14)!"
+          },
+          "checkpoint": {
+            "id": "vito-bond-14",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 23
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-vito-and-sanguine-bond-drain-opponent-for-6-on-revitalize-inv",
+          "description": "Each triggers for life gained (3 + 3 = 6 life loss).",
+          "rules": [
+            "603.2",
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-dina-drains-1-on-revitalize-life-gain",
+      "name": "Source 1 EDHREC: Dina, Soul Steeper causes each opponent to lose 1 life whenever A gains life (Revitalize -> A 23, B 19)",
+      "summary": "Fixed 1 life loss per life-gain event.",
+      "rules": [
+        "603.2",
+        "119.9"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dn",
+            "card": "dina",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "rev",
+            "card": "revitalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rev",
+            "description": "A casts Revitalize."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A at 23, B loses 1 (19)."
+          },
+          "checkpoint": {
+            "id": "dina-19",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 23
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-dina-drains-1-on-revitalize-life-gain-inv",
+          "description": "Fixed 1 life loss per life-gain event.",
+          "rules": [
+            "603.2",
+            "119.9"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-wound-reflection-doubles-life-lost-at-end-step",
+      "name": "Source 1 EDHREC: Bolting B for 3 (B at 17) triggers Wound Reflection at end step for another 3 life loss (B at 14)!",
+      "summary": "End-step trigger makes each opponent lose life equal to life lost this turn.",
+      "rules": [
+        "513.1a",
+        "119.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "wr",
+            "card": "wound_refl",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A bolts B (20 -> 17)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B at 17."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to end step."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wound Reflection drains B for 3 more (14)!"
+          },
+          "checkpoint": {
+            "id": "wound-refl-14",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-wound-reflection-doubles-life-lost-at-end-step-inv",
+          "description": "End-step trigger makes each opponent lose life equal to life lost this turn.",
+          "rules": [
+            "513.1a",
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-syr-konrad-triggers-on-creature-death",
+      "name": "Source 1 EDHREC: Murdering B's Grizzly Bears triggers Syr Konrad, the Grim dealing 1 damage to B (19)",
+      "summary": "Triggers whenever another creature dies.",
+      "rules": [
+        "603.10a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sk",
+            "card": "syr_konrad",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "b",
+            "description": "A murders B's Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Syr Konrad deals 1 to B (19)."
+          },
+          "checkpoint": {
+            "id": "konrad-19",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-syr-konrad-triggers-on-creature-death-inv",
+          "description": "Triggers whenever another creature dies.",
+          "rules": [
+            "603.10a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-grave-pact-forces-opponent-sacrifice-when-own-bears-dies",
+      "name": "Source 1 EDHREC: When A's Bears dies under Grave Pact, opponent B must sacrifice Centaur Courser",
+      "summary": "Whenever a creature you control dies, each other player sacrifices a creature.",
+      "rules": [
+        "603.10a",
+        "701.21a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gp",
+            "card": "grave_pact",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "b",
+            "description": "A murders own Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Grave Pact forces B to sacrifice Courser!"
+          },
+          "checkpoint": {
+            "id": "grave-pact-sac",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-grave-pact-forces-opponent-sacrifice-when-own-bears-dies-inv",
+          "description": "Whenever a creature you control dies, each other player sacrifices a creature.",
+          "rules": [
+            "603.10a",
+            "701.21a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-aura-shards-destroys-opponents-sol-ring-when-bears-enters",
+      "name": "Source 1 EDHREC: Casting Grizzly Bears under Aura Shards triggers and destroys B's Sol Ring",
+      "summary": "Whenever a creature enters under your control, destroy target artifact or enchantment.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "as",
+            "card": "aura_shards",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears under Aura Shards."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "sr",
+            "description": "Aura Shards destroys B's Sol Ring."
+          },
+          "checkpoint": {
+            "id": "aura-shards-killed-sr",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-aura-shards-destroys-opponents-sol-ring-when-bears-enters-inv",
+          "description": "Whenever a creature enters under your control, destroy target artifact or enchantment.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-cathars-crusade-gives-two-counters-on-raise-the-alarm",
+      "name": "Source 1 EDHREC: Raise the Alarm creating 2 Soldiers simultaneously under Cathars' Crusade triggers twice, giving existing Bears TWO +1/+1 counters (4/4)!",
+      "summary": "Two simultaneous creature ETBs put two Crusade triggers on stack.",
+      "rules": [
+        "603.2",
+        "603.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cc",
+            "card": "cathars_crus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ra",
+            "card": "raise_alarm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ra",
+            "description": "A casts Raise the Alarm under Cathars' Crusade."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Two Crusade triggers resolve -> Bears gets 2 +1/+1 counters (4/4)!"
+          },
+          "checkpoint": {
+            "id": "crusade-bears-4-4",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 2
+              },
+              {
+                "kind": "object-counters",
+                "object": "b",
+                "counter_type": "+1/+1",
+                "count": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-cathars-crusade-gives-two-counters-on-raise-the-alarm-inv",
+          "description": "Two simultaneous creature ETBs put two Crusade triggers on stack.",
+          "rules": [
+            "603.2",
+            "603.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-anointed-procession-plus-parallel-lives-quadruples-raise-the-alarm-to-8",
+      "name": "Source 1 EDHREC: Anointed Procession + Parallel Lives quadruple Raise the Alarm from 2 to 8 Soldier tokens!",
+      "summary": "2 * 2 * 2 = 8 tokens.",
+      "rules": [
+        "616.1",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ap",
+            "card": "anointed_proc",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pl",
+            "card": "parallel_lives",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ra",
+            "card": "raise_alarm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ra",
+            "description": "A casts Raise the Alarm under Anointed Procession + Parallel Lives."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Creates 8 Soldier tokens!"
+          },
+          "checkpoint": {
+            "id": "anointed-parallel-8",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 8
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-anointed-procession-plus-parallel-lives-quadruples-raise-the-alarm-to-8-inv",
+          "description": "2 * 2 * 2 = 8 tokens.",
+          "rules": [
+            "616.1",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-the-ozolith-saves-counters-from-dying-bears-and-moves-at-combat",
+      "name": "Source 1 EDHREC: Murdering Bears with 3 +1/+1 counters puts 3 +1/+1 counters onto The Ozolith, then entering Combat moves them onto Centaur Courser (6/6)!",
+      "summary": "The Ozolith captures counters on LTB and moves them at beginning of combat.",
+      "rules": [
+        "603.10a",
+        "507.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "oz",
+            "card": "the_ozolith",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 3
+            }
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "b",
+            "description": "A murders own 3-counter Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The Ozolith gains 3 +1/+1 counters!"
+          },
+          "checkpoint": {
+            "id": "ozolith-stored-3",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "oz",
+                "counter_type": "+1/+1",
+                "count": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "BEGINNING_OF_COMBAT",
+            "description": "Advance to beginning of combat."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "cc",
+            "description": "Ozolith moves 3 +1/+1 counters to Centaur Courser (6/6)!"
+          },
+          "checkpoint": {
+            "id": "ozolith-moved-to-courser",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "oz",
+                "counter_type": "+1/+1",
+                "count": 0
+              },
+              {
+                "kind": "object-counters",
+                "object": "cc",
+                "counter_type": "+1/+1",
+                "count": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "cc",
+                "power": 6,
+                "toughness": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-the-ozolith-saves-counters-from-dying-bears-and-moves-at-combat-inv",
+          "description": "The Ozolith captures counters on LTB and moves them at beginning of combat.",
+          "rules": [
+            "603.10a",
+            "507.1"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

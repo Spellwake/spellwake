@@ -882,6 +882,27 @@ pub enum ControllerFilter {
     TargetPlayersTeam,
 }
 
+impl ControllerFilter {
+    /// True if this controller filter refers to the resolving-player role `role`.
+    #[must_use]
+    pub const fn has_resolving_player_role(self, role: super::ResolvingPlayer) -> bool {
+        matches!(
+            (self, role),
+            (
+                Self::DefendingPlayer,
+                super::ResolvingPlayer::DefendingPlayer
+            ) | (Self::ActivePlayer, super::ResolvingPlayer::ActivePlayer)
+        )
+    }
+
+    /// Bind `ActivePlayer` or `DefendingPlayer` to a concrete player seat.
+    pub fn bind_resolving_player(&mut self, role: super::ResolvingPlayer, seat: SeatId) {
+        if self.has_resolving_player_role(role) {
+            *self = Self::Player(seat);
+        }
+    }
+}
+
 /// Dynamic anchor for Copy-preserving stat comparisons on [`PowerFilter`], [`ToughnessFilter`],
 /// and [`ManaValueFilter`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -5417,6 +5438,36 @@ impl ObjectFilter {
         any_const_clause!(self, is_tp)
     }
 
+    /// True if any clause references `ControllerFilter::DefendingPlayer`.
+    #[must_use]
+    pub const fn has_defending_player(self) -> bool {
+        const fn is_dp(c: ObjectClause) -> bool {
+            matches!(c.controller, ControllerFilter::DefendingPlayer)
+                || matches!(c.owner, ControllerFilter::DefendingPlayer)
+        }
+        any_const_clause!(self, is_dp)
+    }
+
+    /// True if any clause references `ControllerFilter::ActivePlayer`.
+    #[must_use]
+    pub const fn has_active_player(self) -> bool {
+        const fn is_ap(c: ObjectClause) -> bool {
+            matches!(c.controller, ControllerFilter::ActivePlayer)
+                || matches!(c.owner, ControllerFilter::ActivePlayer)
+        }
+        any_const_clause!(self, is_ap)
+    }
+
+    /// True if any clause references the `ControllerFilter` corresponding to `role`.
+    #[must_use]
+    pub const fn has_resolving_player_role(self, role: super::ResolvingPlayer) -> bool {
+        match role {
+            super::ResolvingPlayer::DefendingPlayer => self.has_defending_player(),
+            super::ResolvingPlayer::ActivePlayer => self.has_active_player(),
+            _ => false,
+        }
+    }
+
     /// True if any clause references `ControllerFilter::FirstTargetController`.
     #[must_use]
     pub const fn uses_first_target_controller(self) -> bool {
@@ -5425,6 +5476,36 @@ impl ObjectFilter {
                 || matches!(c.owner, ControllerFilter::FirstTargetController)
         }
         any_const_clause!(self, uses_ftc)
+    }
+
+    /// Bind `ControllerFilter::ActivePlayer` to a concrete player seat.
+    #[must_use]
+    pub const fn bind_active_player(self, seat: SeatId) -> Self {
+        const fn bind(mut c: ObjectClause, seat: SeatId) -> ObjectClause {
+            if matches!(c.controller, ControllerFilter::ActivePlayer) {
+                c.controller = ControllerFilter::Player(seat);
+            }
+            if matches!(c.owner, ControllerFilter::ActivePlayer) {
+                c.owner = ControllerFilter::Player(seat);
+            }
+            c
+        }
+        map_const_fn!(self, bind, seat)
+    }
+
+    /// Bind `ControllerFilter::DefendingPlayer` to a concrete player seat.
+    #[must_use]
+    pub const fn bind_defending_player(self, seat: SeatId) -> Self {
+        const fn bind(mut c: ObjectClause, seat: SeatId) -> ObjectClause {
+            if matches!(c.controller, ControllerFilter::DefendingPlayer) {
+                c.controller = ControllerFilter::Player(seat);
+            }
+            if matches!(c.owner, ControllerFilter::DefendingPlayer) {
+                c.owner = ControllerFilter::Player(seat);
+            }
+            c
+        }
+        map_const_fn!(self, bind, seat)
     }
 
     /// Bind `ControllerFilter::FirstTargetController` to a concrete player seat.
@@ -6651,6 +6732,27 @@ pub enum EffectSubject {
 }
 
 impl EffectSubject {
+    /// Return whether this subject's embedded `ObjectFilter` references `role`.
+    #[must_use]
+    pub fn references_resolving_player(self, role: super::ResolvingPlayer) -> bool {
+        match self {
+            Self::Matching(filter)
+            | Self::TargetAndSameNameMatching(filter)
+            | Self::MatchingOtherThanTarget(filter)
+            | Self::TargetAndSharingColorMatching(filter) => filter.has_resolving_player_role(role),
+            Self::TriggeringAttacker
+            | Self::TriggeringAttackGroup
+            | Self::TriggeringTarget
+            | Self::TriggerSubject
+            | Self::AbilitySource
+            | Self::TargetObject
+            | Self::CreatedTokens
+            | Self::LastMoved
+            | Self::LinkedFirst
+            | Self::EntryChosenPermanent => false,
+        }
+    }
+
     /// Return the chosen creature-type slot referenced by this subject, if any.
     #[must_use]
     pub const fn chosen_type_slot(self) -> Option<CreatureTypeSlot> {

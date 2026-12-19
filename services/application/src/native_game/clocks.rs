@@ -8,7 +8,7 @@ use spellwake_engine::{
     effects::PendingWorkKind, game::RuleFrame, priority::PriorityPhase, stack_window::WindowPhase,
 };
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Waiting {
     Terminal,
     Decision(Uuid),
@@ -55,6 +55,11 @@ pub(super) fn waiting(
     if source.pending_turn_work().is_some() || source.execution().pending_work_kind().is_some() {
         return Ok(Waiting::Blocked);
     }
+    // CR 805.6 shared-priority clock & AI scheduling policy:
+    // `PriorityPhase::Ready { holder }` always points to the first unpassed teammate in seat order
+    // (advancing to the next unpassed teammate on `Pass`, and resetting to the acting teammate on
+    // any priority action). Both clock debit (`Waiting::Priority`) and AI turn scheduling
+    // (`acting_seat`) attribute priority wait to `holder` until that teammate acts or passes.
     match source.execution().window().phase() {
         WindowPhase::Priority(PriorityPhase::Ready { holder }) => {
             Ok(Waiting::Priority(seat(holder)?))
@@ -189,15 +194,27 @@ impl RecoveredNativeGame {
         &self,
         next: &NativeCheckpoint,
     ) -> Result<NativeClockIntent, NativeCheckpointError> {
-        let prior = self.checkpoint();
+        self.clock_intent_between(self.checkpoint(), next, None)
+    }
+
+    /// Compose exact clock intent for a chained step inside an atomic cast batch where
+    /// `prior` is the immediately preceding staged checkpoint and `prior_paused` carries
+    /// the post-step paused flags from the preceding step's clock intent.
+    pub(crate) fn clock_intent_between(
+        &self,
+        prior: &NativeCheckpoint,
+        next: &NativeCheckpoint,
+        prior_paused: Option<&std::collections::BTreeMap<Uuid, bool>>,
+    ) -> Result<NativeClockIntent, NativeCheckpointError> {
         let source = self.source();
         let basis = prior.basis();
         let (_, parent, _) = next
             .retained_input()
             .ok_or(NativeCheckpointError::Invalid)?;
+        let is_root = prior.reference() == self.checkpoint().reference();
         if source.game_id() != basis.game_id
             || source.context_ids().0 != basis.context_id
-            || source.accepted_revision() != &Amount::from(basis.revision.get())
+            || (is_root && source.accepted_revision() != &Amount::from(basis.revision.get()))
             || source.match_availability() != Availability::Available
             || source.operational_basis().3 != Availability::Available
             || parent != prior.reference()
@@ -220,12 +237,15 @@ impl RecoveredNativeGame {
             let policy = source
                 .clock_policy(seat)
                 .ok_or(NativeCheckpointError::Invalid)?;
+            let paused = prior_paused
+                .and_then(|map| map.get(&seat).copied())
+                .unwrap_or(was_paused);
             rows.push(bank_intent(
                 ObservedBank {
                     seat,
                     remaining,
                     revision,
-                    paused: was_paused,
+                    paused,
                     policy,
                 },
                 actor,

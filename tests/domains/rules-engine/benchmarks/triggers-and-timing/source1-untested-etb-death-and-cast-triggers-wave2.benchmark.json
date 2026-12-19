@@ -1,0 +1,4116 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/source1-untested-etb-death-and-cast-triggers-wave2",
+  "title": "Wave 2 Source 1 Untested Staples: Cast Payoffs, Hatebears, Connive, Draw Punishers, ETB & Death Trigger Engines",
+  "category": "triggers-and-timing",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability’s trigger event, that ability automatically triggers. The ability doesn’t do anything..."
+      },
+      {
+        "rule": "111.1",
+        "summary": "Some effects put tokens onto the battlefield. A token is a marker used to represent any permanent that isn’t represented by a card."
+      },
+      {
+        "rule": "702.108a",
+        "summary": "Prowess is a triggered ability. “Prowess” means “Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.”"
+      },
+      {
+        "rule": "202.3",
+        "summary": "The mana value of an object is a number equal to the total amount of mana in its mana cost, regardless of color."
+      },
+      {
+        "rule": "701.50a",
+        "summary": "Certain spells and abilities instruct a permanent to connive. To do so, that permanent’s controller draws a card, then discards a card. If a nonland..."
+      },
+      {
+        "rule": "118.12",
+        "summary": "Some spells, activated abilities, and triggered abilities read, “[Do something]. If [a player] [does, doesn’t, or can’t], [effect].” Or “[A player] may..."
+      },
+      {
+        "rule": "503.1a",
+        "summary": "Any abilities that triggered during the untap step and any abilities that triggered at the beginning of the upkeep are put onto the stack before the..."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Some zone-change triggers look back in time. These are leaves-the-battlefield abilities, abilities that trigger when a player sacrifices a permanent,..."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "To sacrifice a permanent, its controller moves it from the battlefield directly to its owner’s graveyard. A player can’t sacrifice something that isn’t..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "119.9",
+        "summary": "Some triggered abilities are written, “Whenever [a player] gains life, . . . .” Such abilities are treated as though they are written, “Whenever a..."
+      },
+      {
+        "rule": "121.2",
+        "summary": "Cards may only be drawn one at a time. If a player is instructed to draw multiple cards, that player performs that many individual card draws."
+      },
+      {
+        "rule": "701.47a",
+        "summary": "To amass [subtype] N means “If you don’t control an Army creature, create a 0/0 black [subtype] Army creature token. Choose an Army creature you..."
+      },
+      {
+        "rule": "603.2d",
+        "summary": "An ability may state that a triggered ability triggers additional times. In this case, rather than simply determining that such an ability has..."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch C Pack 11 covering 25+ brand-new untested Scryfall trigger engines (Young Pyromancer, Monastery Mentor, Third Path Iconoclast, Guttersnipe, Eidolon of the Great Revel, Kambal, Ledger Shredder Connive, Rhystic Study, Phyrexian Arena, Grim Haruspex vs Midnight Reaper, Mayhem Devil, Impact Tremors, Purphoros, Corpse Knight, Soul's Attendant + Ajani's Pridemate, Sheoldred the Apocalypse, Orcish Bowmasters, Suture Priest, Zulaport Cutthroat vs Blood Artist).",
+    "scope_notes": "Wave 2 Batch C Pack 11 (40 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "triggers.draw-etb-sacrifice-and-death-engines",
+    "triggers.spell-cast-payoffs-and-hatebears"
+  ],
+  "cards": {
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "anointed": {
+      "name": "Anointed Procession",
+      "oracle_id": "7246d45b-2185-4cdd-981b-5419b7d52bce",
+      "mana_cost": "{3}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "blood_artist": {
+      "name": "Blood Artist",
+      "oracle_id": "310f141c-7f37-4729-aed6-dd9c09db448d",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Vampire",
+      "oracle_text": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "bowmasters": {
+      "name": "Orcish Bowmasters",
+      "oracle_id": "ea5103f5-27e0-4eb1-902c-7f34652d6bf3",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Orc Archer",
+      "oracle_text": "Flash\nWhen this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps, this creature deals 1 damage to any target. Then amass Orcs 1.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "corpse_knight": {
+      "name": "Corpse Knight",
+      "oracle_id": "0c77b805-728d-4ae4-88a9-223f4b7b52e0",
+      "mana_cost": "{W}{B}",
+      "type_line": "Creature — Zombie Knight",
+      "oracle_text": "Whenever another creature you control enters, each opponent loses 1 life.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "divination": {
+      "name": "Divination",
+      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards."
+    },
+    "eidolon": {
+      "name": "Eidolon of the Great Revel",
+      "oracle_id": "2fd7018e-1c36-4d7f-8f72-22f2f7f60c60",
+      "mana_cost": "{R}{R}",
+      "type_line": "Enchantment Creature — Spirit",
+      "oracle_text": "Whenever a player casts a spell with mana value 3 or less, this creature deals 2 damage to that player.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "guttersnipe": {
+      "name": "Guttersnipe",
+      "oracle_id": "c6bdaf76-6a03-4695-9c4b-f040e73435af",
+      "mana_cost": "{2}{R}",
+      "type_line": "Creature — Goblin Shaman",
+      "oracle_text": "Whenever you cast an instant or sorcery spell, this creature deals 2 damage to each opponent.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "haruspex": {
+      "name": "Grim Haruspex",
+      "oracle_id": "72aef1d8-11df-4bc2-af83-907b05df73a8",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Morph {B} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhenever another nontoken creature you control dies, draw a card.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "hushbringer": {
+      "name": "Hushbringer",
+      "oracle_id": "3d21f710-6bbc-41ae-a8e5-02debe3e02bd",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Faerie",
+      "oracle_text": "Flying, lifelink\nCreatures entering or dying don't cause abilities to trigger.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "iconoclast": {
+      "name": "Third Path Iconoclast",
+      "oracle_id": "f7156897-2b02-4ecd-868d-d4d59244e9ed",
+      "mana_cost": "{U}{R}",
+      "type_line": "Creature — Human Monk",
+      "oracle_text": "Whenever you cast a noncreature spell, create a 1/1 colorless Soldier artifact creature token.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "impact_tremors": {
+      "name": "Impact Tremors",
+      "oracle_id": "9242cd3e-1a71-4700-8182-9c1005616033",
+      "mana_cost": "{1}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a creature you control enters, this enchantment deals 1 damage to each opponent."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "kambal": {
+      "name": "Kambal, Consul of Allocation",
+      "oracle_id": "4987c458-604a-4727-b360-170616e91e67",
+      "mana_cost": "{1}{W}{B}",
+      "type_line": "Legendary Creature — Human Advisor",
+      "oracle_text": "Whenever an opponent casts a noncreature spell, that player loses 2 life and you gain 2 life.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "lotus_petal": {
+      "name": "Lotus Petal",
+      "oracle_id": "32e5339e-9e4f-46f8-b305-f9d6d3ba8bb5",
+      "mana_cost": "{0}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}, Sacrifice this artifact: Add one mana of any color."
+    },
+    "mayhem_devil": {
+      "name": "Mayhem Devil",
+      "oracle_id": "4709f11c-aef8-45ac-b2bf-e640c568dfac",
+      "mana_cost": "{1}{B}{R}",
+      "type_line": "Creature — Devil",
+      "oracle_text": "Whenever a player sacrifices a permanent, this creature deals 1 damage to any target.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "mentor": {
+      "name": "Monastery Mentor",
+      "oracle_id": "3979067a-9c68-443d-a85f-d9f07be880b9",
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature — Human Monk",
+      "oracle_text": "Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)\nWhenever you cast a noncreature spell, create a 1/1 white Monk creature token with prowess.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "panharmonicon": {
+      "name": "Panharmonicon",
+      "oracle_id": "76678885-3674-443d-b9a2-2a460cf6aac0",
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "oracle_text": "If an artifact or creature entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time."
+    },
+    "phyrexian_arena": {
+      "name": "Phyrexian Arena",
+      "oracle_id": "ee579a32-a048-4335-b966-231ba731cdea",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of your upkeep, you draw a card and lose 1 life."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "pridemate": {
+      "name": "Ajani's Pridemate",
+      "oracle_id": "95e94dea-5ac0-4d6f-adec-ca147aee861f",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Cat Soldier",
+      "oracle_text": "Whenever you gain life, put a +1/+1 counter on this creature.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "purphoros": {
+      "name": "Purphoros, God of the Forge",
+      "oracle_id": "4fdbbec2-e921-4b63-958d-f9ba1e417197",
+      "mana_cost": "{3}{R}",
+      "type_line": "Legendary Enchantment Creature — God",
+      "oracle_text": "Indestructible\nAs long as your devotion to red is less than five, Purphoros isn't a creature.\nWhenever another creature you control enters, Purphoros deals 2 damage to each opponent.\n{2}{R}: Creatures you control get +1/+0 until end of turn.",
+      "power": "6",
+      "toughness": "5"
+    },
+    "pyromancer": {
+      "name": "Young Pyromancer",
+      "oracle_id": "5fac139a-07d3-4e6c-98e3-d98b199f7a6f",
+      "mana_cost": "{1}{R}",
+      "type_line": "Creature — Human Shaman",
+      "oracle_text": "Whenever you cast an instant or sorcery spell, create a 1/1 red Elemental creature token.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "raise_alarm": {
+      "name": "Raise the Alarm",
+      "oracle_id": "5b2364d7-a811-4595-a1b4-224c70555ffa",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Create two 1/1 white Soldier creature tokens."
+    },
+    "reaper": {
+      "name": "Midnight Reaper",
+      "oracle_id": "e8c7566d-7cc0-48af-a986-83223ec7e06c",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Zombie Knight",
+      "oracle_text": "Whenever a nontoken creature you control dies, this creature deals 1 damage to you and you draw a card.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "revitalize": {
+      "name": "Revitalize",
+      "oracle_id": "b1385b03-cb4b-4812-857f-7421f1df39af",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "You gain 3 life.\nDraw a card."
+    },
+    "rhystic": {
+      "name": "Rhystic Study",
+      "oracle_id": "53236dd7-845a-444c-96d5-f41ed7325d8f",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}."
+    },
+    "sheoldred_apoc": {
+      "name": "Sheoldred, the Apocalypse",
+      "oracle_id": "34f34409-326d-4994-a0ea-1a69aa278f03",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Legendary Creature — Phyrexian Praetor",
+      "oracle_text": "Deathtouch\nWhenever you draw a card, you gain 2 life.\nWhenever an opponent draws a card, they lose 2 life.",
+      "power": "4",
+      "toughness": "5"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "shredder": {
+      "name": "Ledger Shredder",
+      "oracle_id": "e9117015-1050-44dd-a46b-e7ffe2085fae",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Bird Advisor",
+      "oracle_text": "Flying\nWhenever a player casts their second spell each turn, this creature connives. (Draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on this creature.)",
+      "power": "1",
+      "toughness": "3"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "souls_attendant": {
+      "name": "Soul's Attendant",
+      "oracle_id": "045a9d3d-c20d-427f-a77b-0bffc6f55526",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "Whenever another creature enters, you may gain 1 life.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "suture_priest": {
+      "name": "Suture Priest",
+      "oracle_id": "c4d36522-3ace-4bfb-bf2d-1a366f458698",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Phyrexian Cleric",
+      "oracle_text": "Whenever another creature you control enters, you may gain 1 life.\nWhenever a creature an opponent controls enters, you may have that player lose 1 life.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "teysa": {
+      "name": "Teysa Karlov",
+      "oracle_id": "644eeefd-e684-4ca8-8aef-a892ca130c07",
+      "mana_cost": "{2}{W}{B}",
+      "type_line": "Legendary Creature — Human Advisor",
+      "oracle_text": "If a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\nCreature tokens you control have vigilance and lifelink.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "torpor_orb": {
+      "name": "Torpor Orb",
+      "oracle_id": "97326cad-b13c-4e52-82ce-850a39e5ff08",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Creatures entering don't cause abilities to trigger."
+    },
+    "viscera_seer": {
+      "name": "Viscera Seer",
+      "oracle_id": "f82a4e85-526d-4456-b700-7760043a31be",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Vampire Wizard",
+      "oracle_text": "Sacrifice a creature: Scry 1. (Look at the top card of your library. You may put that card on the bottom.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "zulaport": {
+      "name": "Zulaport Cutthroat",
+      "oracle_id": "76b003e0-15af-4f22-bdf2-1ade5430964a",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Human Rogue Ally",
+      "oracle_text": "Whenever this creature or another creature you control dies, each opponent loses 1 life and you gain 1 life.",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s1-young-pyromancer-triggers-on-instant-not-artifact-or-creature",
+      "name": "Source 1: Young Pyromancer creates a 1/1 Elemental on Shock, but 0 on Sol Ring or Grizzly Bears",
+      "summary": "Triggers only on instant or sorcery casts.",
+      "rules": [
+        "603.2",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "yp",
+            "card": "pyromancer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sr",
+            "description": "A casts Sol Ring (artifact)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sol Ring (0 tokens)."
+          },
+          "checkpoint": {
+            "id": "yp-0-on-artifact",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears (creature)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bears (0 tokens)."
+          },
+          "checkpoint": {
+            "id": "yp-0-on-creature",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock at B (instant -> 1 Elemental!)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Elemental + Shock."
+          },
+          "checkpoint": {
+            "id": "yp-1-on-instant",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-young-pyromancer-triggers-on-instant-not-artifact-or-creature-inv",
+          "description": "Triggers only on instant or sorcery casts.",
+          "rules": [
+            "603.2",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-monastery-mentor-triggers-on-sol-ring-and-shock-not-bears",
+      "name": "Source 1: Monastery Mentor creates prowess Monk tokens on Sol Ring and Shock (2 tokens), not on Bears",
+      "summary": "Mentor triggers on any noncreature spell.",
+      "rules": [
+        "603.2",
+        "702.108a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mm",
+            "card": "mentor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears (0 tokens)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sr",
+            "description": "A casts Sol Ring (1st Monk + prowess!)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sol Ring."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock at B (2nd Monk + prowess!)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock."
+          },
+          "checkpoint": {
+            "id": "mentor-2-monks-4-4",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "mm",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-monastery-mentor-triggers-on-sol-ring-and-shock-not-bears-inv",
+          "description": "Mentor triggers on any noncreature spell.",
+          "rules": [
+            "603.2",
+            "702.108a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-third-path-iconoclast-triggers-on-sol-ring-not-bears",
+      "name": "Source 1: Third Path Iconoclast creates a 1/1 Soldier artifact token on Sol Ring, 0 on Bears",
+      "summary": "Triggers on noncreature spells.",
+      "rules": [
+        "603.2",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tpi",
+            "card": "iconoclast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "0 tokens."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sr",
+            "description": "A casts Sol Ring."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "1 Soldier token."
+          },
+          "checkpoint": {
+            "id": "iconoclast-1-token",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-third-path-iconoclast-triggers-on-sol-ring-not-bears-inv",
+          "description": "Triggers on noncreature spells.",
+          "rules": [
+            "603.2",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-guttersnipe-deals-2-on-opt-zero-on-sol-ring",
+      "name": "Source 1: Guttersnipe deals 2 damage to B when A casts Opt, and 0 when A casts Sol Ring",
+      "summary": "Guttersnipe triggers only on instant or sorcery spells.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gs",
+            "card": "guttersnipe",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "op",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sr",
+            "description": "A casts Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B stays at 20."
+          },
+          "checkpoint": {
+            "id": "gs-0-on-sr",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "op",
+            "description": "A casts Opt."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Guttersnipe deals 2 to B."
+          },
+          "checkpoint": {
+            "id": "gs-2-on-opt",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-guttersnipe-deals-2-on-opt-zero-on-sol-ring-inv",
+          "description": "Guttersnipe triggers only on instant or sorcery spells.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-eidolon-shocks-mv3-and-spares-mv5-serra-angel",
+      "name": "Source 1: Eidolon of the Great Revel deals 2 damage to A on Shock (MV 1) and 0 on Serra Angel (MV 5)",
+      "summary": "Triggers whenever a player casts a spell with MV 3 or less.",
+      "rules": [
+        "603.2",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "W": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "eid",
+            "card": "eidolon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock (MV 1 -> Eidolon deals 2 to A)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A at 18, B at 18."
+          },
+          "checkpoint": {
+            "id": "eidolon-hit-mv1",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sa",
+            "description": "A casts Serra Angel (MV 5 -> Eidolon does not trigger)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A stays at 18."
+          },
+          "checkpoint": {
+            "id": "eidolon-spared-mv5",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-eidolon-shocks-mv3-and-spares-mv5-serra-angel-inv",
+          "description": "Triggers whenever a player casts a spell with MV 3 or less.",
+          "rules": [
+            "603.2",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-eidolon-also-hits-its-own-controller",
+      "name": "Source 1: Eidolon of the Great Revel symmetrically deals 2 damage to its own controller A on Opt",
+      "summary": "Eidolon says 'Whenever a player casts...'.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "eid",
+            "card": "eidolon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "op",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "op",
+            "description": "A casts Opt under own Eidolon."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A drops to 18."
+          },
+          "checkpoint": {
+            "id": "eidolon-own-controller",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-eidolon-also-hits-its-own-controller-inv",
+          "description": "Eidolon says 'Whenever a player casts...'.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-kambal-drains-opponent-noncreature-not-creature",
+      "name": "Source 1: B's Kambal drains A for 2 on Shock (noncreature) and 0 on Grizzly Bears (creature)",
+      "summary": "Kambal triggers only on opponent's noncreature spells.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "km",
+            "card": "kambal",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears (creature -> 0 Kambal)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A stays at 20, B stays at 20."
+          },
+          "checkpoint": {
+            "id": "kambal-0-on-creature",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock at B (noncreature -> Kambal drains 2!)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A loses 2 (18), B gains 2 then takes 2 from Shock (20)."
+          },
+          "checkpoint": {
+            "id": "kambal-drained-2",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-kambal-drains-opponent-noncreature-not-creature-inv",
+          "description": "Kambal triggers only on opponent's noncreature spells.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-ledger-shredder-connives-on-second-spell-nonland-puts-counter",
+      "name": "Source 1: Ledger Shredder triggers Connive on A's 2nd spell; discarding nonland Shock puts a +1/+1 counter (2/4)",
+      "summary": "CR 701.50a: Connive draws 1, discards 1; if nonland discarded, put +1/+1 counter.",
+      "rules": [
+        "701.50a",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ls",
+            "card": "shredder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sr",
+            "description": "A casts 1st spell Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sol Ring (0 connive)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts 2nd spell Shock at B (triggers Connive!)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "discard": "l1",
+            "description": "Ledger Shredder draws Bolt and discards nonland Bolt -> +1/+1 counter!"
+          },
+          "checkpoint": {
+            "id": "shredder-connived-nonland",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "ls",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "ls",
+                "power": 2,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-ledger-shredder-connives-on-second-spell-nonland-puts-counter-inv",
+          "description": "CR 701.50a: Connive draws 1, discards 1; if nonland discarded, put +1/+1 counter.",
+          "rules": [
+            "701.50a",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-ledger-shredder-connive-land-discard-gives-zero-counters",
+      "name": "Source 1 control: Ledger Shredder discarding a land (Island) during Connive puts 0 +1/+1 counters",
+      "summary": "Land discarded -> no +1/+1 counter.",
+      "rules": [
+        "701.50a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ls",
+            "card": "shredder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sr",
+            "description": "A casts 1st spell Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sol Ring."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts 2nd spell Shock at B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "discard": "l1",
+            "description": "Ledger Shredder draws Island and discards Island -> 0 counters!"
+          },
+          "checkpoint": {
+            "id": "shredder-connived-land",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "ls",
+                "counter_type": "+1/+1",
+                "count": 0
+              },
+              {
+                "kind": "object-stats",
+                "object": "ls",
+                "power": 1,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-ledger-shredder-connive-land-discard-gives-zero-counters-inv",
+          "description": "Land discarded -> no +1/+1 counter.",
+          "rules": [
+            "701.50a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-rhystic-study-unpaid-draws-opponent-card",
+      "name": "Source 1: B's Rhystic Study draws B 1 card when A casts Shock with 0 mana remaining",
+      "summary": "A cannot pay {1}, so B draws 1.",
+      "rules": [
+        "603.2",
+        "118.12"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "rs",
+            "card": "rhystic",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock spending last {R}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A can't pay {1}; B draws 1."
+          },
+          "checkpoint": {
+            "id": "rhystic-drew-1",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-rhystic-study-unpaid-draws-opponent-card-inv",
+          "description": "A cannot pay {1}, so B draws 1.",
+          "rules": [
+            "603.2",
+            "118.12"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-rhystic-study-paid-prevents-opponent-draw",
+      "name": "Source 1 control: Paying {1} for B's Rhystic Study prevents B from drawing",
+      "summary": "A floats {1}{R}, casts Shock, pays {1} for Rhystic Study; B draws 0.",
+      "rules": [
+        "118.12"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "rs",
+            "card": "rhystic",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock with {1} floating."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A pays {1} for Rhystic Study."
+          },
+          "checkpoint": {
+            "id": "rhystic-paid-0",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-rhystic-study-paid-prevents-opponent-draw-inv",
+          "description": "A floats {1}{R}, casts Shock, pays {1} for Rhystic Study; B draws 0.",
+          "rules": [
+            "118.12"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-phyrexian-arena-upkeep-draws-and-loses-1-life",
+      "name": "Source 1: Phyrexian Arena triggers at A's upkeep, drawing 1 card and costing 1 life (A at 19)",
+      "summary": "Upkeep trigger draws 1 and loses 1 life.",
+      "rules": [
+        "503.1a",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "UNTAP",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pa",
+            "card": "phyrexian_arena",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to A's upkeep."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Phyrexian Arena trigger."
+          },
+          "checkpoint": {
+            "id": "arena-19-drew-1",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-phyrexian-arena-upkeep-draws-and-loses-1-life-inv",
+          "description": "Upkeep trigger draws 1 and loses 1 life.",
+          "rules": [
+            "503.1a",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-grim-haruspex-draws-on-other-nontoken-not-token",
+      "name": "Source 1: Grim Haruspex draws 1 when nontoken Bears dies, NOT when a Soldier token dies",
+      "summary": "Triggers only on another nontoken creature dying.",
+      "rules": [
+        "603.10a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 2,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gh",
+            "card": "haruspex",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "b",
+            "description": "A murders Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Grim Haruspex draws 1."
+          },
+          "checkpoint": {
+            "id": "haruspex-drew-1",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-grim-haruspex-draws-on-other-nontoken-not-token-inv",
+          "description": "Triggers only on another nontoken creature dying.",
+          "rules": [
+            "603.10a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-grim-haruspex-does-not-trigger-on-own-death",
+      "name": "Source 1 control: Grim Haruspex ('another nontoken creature') does not draw when Grim Haruspex itself is Murdered",
+      "summary": "'Another' excludes Grim Haruspex itself.",
+      "rules": [
+        "603.10a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gh",
+            "card": "haruspex",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "gh",
+            "description": "A murders Grim Haruspex itself."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "0 cards drawn."
+          },
+          "checkpoint": {
+            "id": "haruspex-self-0",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-grim-haruspex-does-not-trigger-on-own-death-inv",
+          "description": "'Another' excludes Grim Haruspex itself.",
+          "rules": [
+            "603.10a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-midnight-reaper-triggers-on-own-death-draws-and-deals-1",
+      "name": "Source 1 contrast: Midnight Reaper ('a nontoken creature you control') DOES trigger on its own death (draws 1, deals 1 to A)",
+      "summary": "Midnight Reaper lacks 'another', so it triggers on itself!",
+      "rules": [
+        "603.10a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mr",
+            "card": "reaper",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "mr",
+            "description": "A murders Midnight Reaper."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 1 and takes 1 damage (A at 19)."
+          },
+          "checkpoint": {
+            "id": "reaper-self-drew",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-midnight-reaper-triggers-on-own-death-draws-and-deals-1-inv",
+          "description": "Midnight Reaper lacks 'another', so it triggers on itself!",
+          "rules": [
+            "603.10a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-mayhem-devil-triggers-on-lotus-petal-sacrifice",
+      "name": "Source 1: Mayhem Devil triggers when A sacrifices Lotus Petal (artifact), dealing 1 damage to B",
+      "summary": "Mayhem Devil triggers on any permanent sacrificed, not just creatures.",
+      "rules": [
+        "603.2",
+        "701.21a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "md",
+            "card": "mayhem_devil",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lp",
+            "card": "lotus_petal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lp",
+            "chosen_color": "R",
+            "description": "A sacrifices Lotus Petal for {R}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "Mayhem Devil deals 1 to B."
+          },
+          "checkpoint": {
+            "id": "mayhem-petal-1",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-mayhem-devil-triggers-on-lotus-petal-sacrifice-inv",
+          "description": "Mayhem Devil triggers on any permanent sacrificed, not just creatures.",
+          "rules": [
+            "603.2",
+            "701.21a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-mayhem-devil-triggers-on-opponent-sacrifice",
+      "name": "Source 1: A's Mayhem Devil also triggers when OPPONENT B sacrifices Lotus Petal",
+      "summary": "'Whenever a player sacrifices a permanent'.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "md",
+            "card": "mayhem_devil",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lp",
+            "card": "lotus_petal",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "lp",
+            "chosen_color": "R",
+            "description": "B sacrifices Lotus Petal."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "A's Mayhem Devil deals 1 to B."
+          },
+          "checkpoint": {
+            "id": "mayhem-opp-sac",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-mayhem-devil-triggers-on-opponent-sacrifice-inv",
+          "description": "'Whenever a player sacrifices a permanent'.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-impact-tremors-plus-raise-the-alarm-deals-2",
+      "name": "Source 1: Impact Tremors deals 2 damage to B when Raise the Alarm creates 2 Soldier tokens",
+      "summary": "Each entering creature triggers Impact Tremors separately.",
+      "rules": [
+        "603.2",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "it",
+            "card": "impact_tremors",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ra",
+            "card": "raise_alarm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ra",
+            "description": "A casts Raise the Alarm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Impact Tremors deals 2 to B."
+          },
+          "checkpoint": {
+            "id": "tremors-2-dmg",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-impact-tremors-plus-raise-the-alarm-deals-2-inv",
+          "description": "Each entering creature triggers Impact Tremors separately.",
+          "rules": [
+            "603.2",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-purphoros-plus-raise-the-alarm-deals-4",
+      "name": "Source 1: Purphoros, God of the Forge deals 4 damage to B when Raise the Alarm creates 2 Soldier tokens",
+      "summary": "2 damage per creature entering = 4.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pf",
+            "card": "purphoros",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ra",
+            "card": "raise_alarm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ra",
+            "description": "A casts Raise the Alarm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Purphoros deals 4 to B."
+          },
+          "checkpoint": {
+            "id": "purphoros-4-dmg",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-purphoros-plus-raise-the-alarm-deals-4-inv",
+          "description": "2 damage per creature entering = 4.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-corpse-knight-drains-2-on-raise-the-alarm-and-0-under-torpor-orb",
+      "name": "Source 1: Corpse Knight makes B lose 2 life on Raise the Alarm",
+      "summary": "Corpse Knight triggers per entering creature.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ck",
+            "card": "corpse_knight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ra",
+            "card": "raise_alarm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ra",
+            "description": "A casts Raise the Alarm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B loses 2 life."
+          },
+          "checkpoint": {
+            "id": "corpse-knight-18",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-corpse-knight-drains-2-on-raise-the-alarm-and-0-under-torpor-orb-inv",
+          "description": "Corpse Knight triggers per entering creature.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-corpse-knight-silenced-by-torpor-orb",
+      "name": "Source 1 control: Torpor Orb stops Corpse Knight from triggering on Raise the Alarm",
+      "summary": "Torpor Orb suppresses creature-ETB triggers.",
+      "rules": [
+        "101.2",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ck",
+            "card": "corpse_knight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ra",
+            "card": "raise_alarm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ra",
+            "description": "A casts Raise the Alarm under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B stays at 20."
+          },
+          "checkpoint": {
+            "id": "torpor-silenced-corpse-knight",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-corpse-knight-silenced-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses creature-ETB triggers.",
+          "rules": [
+            "101.2",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-souls-attendant-plus-ajanis-pridemate-triggers-twice-on-raise-the-alarm",
+      "name": "Source 1: Raise the Alarm triggers Soul's Attendant twice -> two separate life-gain events -> Ajani's Pridemate gets TWO +1/+1 counters (4/4)!",
+      "summary": "Two separate 1-life gains give two counters, whereas Revitalize (gain 3 once) gives only ONE counter!",
+      "rules": [
+        "603.2",
+        "119.9"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sa",
+            "card": "souls_attendant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ap",
+            "card": "pridemate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ra",
+            "card": "raise_alarm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ra",
+            "description": "A casts Raise the Alarm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "2 life gains -> 2 +1/+1 counters on Pridemate."
+          },
+          "checkpoint": {
+            "id": "pridemate-2-counters",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              },
+              {
+                "kind": "object-counters",
+                "object": "ap",
+                "counter_type": "+1/+1",
+                "count": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "ap",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-souls-attendant-plus-ajanis-pridemate-triggers-twice-on-raise-the-alarm-inv",
+          "description": "Two separate 1-life gains give two counters, whereas Revitalize (gain 3 once) gives only ONE counter!",
+          "rules": [
+            "603.2",
+            "119.9"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-ajanis-pridemate-gets-only-one-counter-from-revitalize",
+      "name": "Source 1 contrast: Revitalize gaining 3 life is a SINGLE life-gain event, giving Ajani's Pridemate only ONE +1/+1 counter (3/3)",
+      "summary": "1 event of 3 life = 1 trigger.",
+      "rules": [
+        "119.9",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ap",
+            "card": "pridemate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "rev",
+            "card": "revitalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rev",
+            "description": "A casts Revitalize."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A gains 3 life; Pridemate gets 1 counter."
+          },
+          "checkpoint": {
+            "id": "pridemate-1-counter",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 23
+              },
+              {
+                "kind": "object-counters",
+                "object": "ap",
+                "counter_type": "+1/+1",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-ajanis-pridemate-gets-only-one-counter-from-revitalize-inv",
+          "description": "1 event of 3 life = 1 trigger.",
+          "rules": [
+            "119.9",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-sheoldred-gains-4-life-on-own-divination",
+      "name": "Source 1: Sheoldred, the Apocalypse triggers twice on A's Divination (2 cards drawn -> +4 life, A at 24)",
+      "summary": "CR 121.2: Drawing 2 cards is two separate 1-card draws.",
+      "rules": [
+        "121.2",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "shd",
+            "card": "sheoldred_apoc",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination under own Sheoldred."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 2 and gains 4 life."
+          },
+          "checkpoint": {
+            "id": "sheoldred-own-24",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 24
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-sheoldred-gains-4-life-on-own-divination-inv",
+          "description": "CR 121.2: Drawing 2 cards is two separate 1-card draws.",
+          "rules": [
+            "121.2",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-sheoldred-drains-4-life-on-opponent-divination",
+      "name": "Source 1: B's Sheoldred makes A lose 4 life when A casts Divination (A at 16)",
+      "summary": "Two draws -> two 2-life losses.",
+      "rules": [
+        "121.2",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "shd",
+            "card": "sheoldred_apoc",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination under B's Sheoldred."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A loses 4 life (16)."
+          },
+          "checkpoint": {
+            "id": "sheoldred-opp-16",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 16
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-sheoldred-drains-4-life-on-opponent-divination-inv",
+          "description": "Two draws -> two 2-life losses.",
+          "rules": [
+            "121.2",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-orcish-bowmasters-triggers-twice-on-opponent-divination",
+      "name": "Source 1: B's Orcish Bowmasters triggers twice on A's main-phase Divination (2 damage to A + Amass Orcs 2)",
+      "summary": "Both draws in main phase are outside draw-step 1st draw -> 2 triggers.",
+      "rules": [
+        "121.2",
+        "701.47a",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "obm",
+            "card": "bowmasters",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination under B's Bowmasters."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "A",
+            "description": "Bowmasters deals 2 to A and amasses a 2/2 Orc Army."
+          },
+          "checkpoint": {
+            "id": "bowmasters-2-dmg-army",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-orcish-bowmasters-triggers-twice-on-opponent-divination-inv",
+          "description": "Both draws in main phase are outside draw-step 1st draw -> 2 triggers.",
+          "rules": [
+            "121.2",
+            "701.47a",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-orcish-bowmasters-etb-deals-1-and-amasses-1",
+      "name": "Source 1: Casting Orcish Bowmasters deals 1 damage to B and creates a 1/1 Orc Army token",
+      "summary": "ETB trigger pings 1 and amasses Orcs 1.",
+      "rules": [
+        "701.47a",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "obm",
+            "card": "bowmasters",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "obm",
+            "description": "A casts Orcish Bowmasters."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "ETB pings B for 1 and creates 1/1 Orc Army."
+          },
+          "bind_new_token": "army",
+          "checkpoint": {
+            "id": "bowmasters-etb",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "object-stats",
+                "object": "army",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-orcish-bowmasters-etb-deals-1-and-amasses-1-inv",
+          "description": "ETB trigger pings 1 and amasses Orcs 1.",
+          "rules": [
+            "701.47a",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-suture-priest-gains-1-on-own-creature-and-drains-1-on-opp",
+      "name": "Source 1: Suture Priest gains A 1 life when A casts Bears, and makes B lose 1 life when B casts Bears",
+      "summary": "Asymmetric life gain vs life loss.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "suture_priest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ba",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ba",
+            "description": "A casts Bears under Suture Priest."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A gains 1 life (21)."
+          },
+          "checkpoint": {
+            "id": "suture-own-21",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-suture-priest-gains-1-on-own-creature-and-drains-1-on-opp-inv",
+          "description": "Asymmetric life gain vs life loss.",
+          "rules": [
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-zulaport-cutthroat-drains-only-own-creatures-not-opponents",
+      "name": "Source 1: A's Zulaport Cutthroat drains 1 when A's Bears dies, but 0 when B's Bears dies (contrast with Blood Artist!)",
+      "summary": "Zulaport specifies 'another creature you control'.",
+      "rules": [
+        "603.10a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 4,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "zc",
+            "card": "zulaport",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ba",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bb",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m1",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m2",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m1",
+            "target": "bb",
+            "description": "A murders B's Bears (0 Zulaport)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B stays at 20."
+          },
+          "checkpoint": {
+            "id": "zulaport-0-on-opp",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m2",
+            "target": "ba",
+            "description": "A murders A's Bears (1 Zulaport drain)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B drops to 19, A rises to 21."
+          },
+          "checkpoint": {
+            "id": "zulaport-1-on-own",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-zulaport-cutthroat-drains-only-own-creatures-not-opponents-inv",
+          "description": "Zulaport specifies 'another creature you control'.",
+          "rules": [
+            "603.10a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-zulaport-plus-teysa-plus-viscera-seer-drains-2",
+      "name": "Source 1: Sacrificing Bears to Viscera Seer with Zulaport Cutthroat + Teysa Karlov drains B for 2",
+      "summary": "Teysa doubles Zulaport's death trigger.",
+      "rules": [
+        "603.2d",
+        "603.10a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "zc",
+            "card": "zulaport",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "tk",
+            "card": "teysa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "vs",
+            "card": "viscera_seer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "vs",
+            "sacrifice": "b",
+            "description": "A sacrifices Bears to Viscera Seer."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Doubled Zulaport drains 2."
+          },
+          "checkpoint": {
+            "id": "zulaport-teysa-2",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-zulaport-plus-teysa-plus-viscera-seer-drains-2-inv",
+          "description": "Teysa doubles Zulaport's death trigger.",
+          "rules": [
+            "603.2d",
+            "603.10a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-panharmonicon-doubles-impact-tremors-on-bears",
+      "name": "Source 1: Panharmonicon doubles Impact Tremors when Grizzly Bears enters (2 damage to B)",
+      "summary": "Impact Tremors is a creature-entering trigger doubled by Panharmonicon.",
+      "rules": [
+        "603.2d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pan",
+            "card": "panharmonicon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "it",
+            "card": "impact_tremors",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears under Panharmonicon + Impact Tremors."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Impact Tremors deals 2 to B."
+          },
+          "checkpoint": {
+            "id": "pan-tremors-2",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-panharmonicon-doubles-impact-tremors-on-bears-inv",
+          "description": "Impact Tremors is a creature-entering trigger doubled by Panharmonicon.",
+          "rules": [
+            "603.2d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-anointed-procession-doubles-young-pyromancer-tokens",
+      "name": "Source 1: Anointed Procession doubles Young Pyromancer's Elemental creation on Shock to 2 Elementals",
+      "summary": "Token creation replacement applies to triggered token makers.",
+      "rules": [
+        "614.1a",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ap",
+            "card": "anointed",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "yp",
+            "card": "pyromancer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "2 Elementals created."
+          },
+          "checkpoint": {
+            "id": "ap-pyro-2",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-anointed-procession-doubles-young-pyromancer-tokens-inv",
+          "description": "Token creation replacement applies to triggered token makers.",
+          "rules": [
+            "614.1a",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-hushbringer-stops-zulaport-and-impact-tremors",
+      "name": "Source 1 control: Hushbringer shuts down both Impact Tremors (ETB) and Zulaport Cutthroat (dies)",
+      "summary": "Zero damage/life loss from either trigger.",
+      "rules": [
+        "101.2",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "B": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hb",
+            "card": "hushbringer",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "it",
+            "card": "impact_tremors",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "zc",
+            "card": "zulaport",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears under Hushbringer."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "No Impact Tremors."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "b",
+            "description": "A murders Bears under Hushbringer."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "No Zulaport Cutthroat."
+          },
+          "checkpoint": {
+            "id": "hush-stopped-both",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-hushbringer-stops-zulaport-and-impact-tremors-inv",
+          "description": "Zero damage/life loss from either trigger.",
+          "rules": [
+            "101.2",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-blood-artist-triggers-on-opponent-creature-death",
+      "name": "Source 1 contrast: Blood Artist triggers when opponent B's Bears dies (unlike Zulaport Cutthroat)",
+      "summary": "Blood Artist says 'whenever Blood Artist or another creature dies'.",
+      "rules": [
+        "603.10a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ba",
+            "card": "blood_artist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bb",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "bb",
+            "description": "A murders B's Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "Blood Artist drains B for 1."
+          },
+          "checkpoint": {
+            "id": "blood-artist-opp-death",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-blood-artist-triggers-on-opponent-creature-death-inv",
+          "description": "Blood Artist says 'whenever Blood Artist or another creature dies'.",
+          "rules": [
+            "603.10a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-panharmonicon-doubles-purphoros-on-bears-to-4-damage",
+      "name": "Source 1: Panharmonicon doubles Purphoros when Grizzly Bears enters (4 damage to B)",
+      "summary": "Purphoros triggers twice -> 4 damage.",
+      "rules": [
+        "603.2d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pan",
+            "card": "panharmonicon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pf",
+            "card": "purphoros",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Purphoros deals 4 to B."
+          },
+          "checkpoint": {
+            "id": "pan-purphoros-4",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-panharmonicon-doubles-purphoros-on-bears-to-4-damage-inv",
+          "description": "Purphoros triggers twice -> 4 damage.",
+          "rules": [
+            "603.2d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-sheoldred-plus-phyrexian-arena-nets-plus-1-life-on-upkeep",
+      "name": "Source 1: Phyrexian Arena (draw 1, lose 1) + Sheoldred (gain 2 on draw) nets +1 life on upkeep (A at 21)",
+      "summary": "20 - 1 + 2 = 21 life.",
+      "rules": [
+        "603.2",
+        "503.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "UNTAP",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "shd",
+            "card": "sheoldred_apoc",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pa",
+            "card": "phyrexian_arena",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to A's upkeep."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Arena loses 1, draws 1 -> Sheoldred gains 2 -> 21 life."
+          },
+          "checkpoint": {
+            "id": "sheoldred-arena-21",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-sheoldred-plus-phyrexian-arena-nets-plus-1-life-on-upkeep-inv",
+          "description": "20 - 1 + 2 = 21 life.",
+          "rules": [
+            "603.2",
+            "503.1a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

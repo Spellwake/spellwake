@@ -819,6 +819,23 @@ fn lower_triggered_ability_with_engine_guards(
     ctx.trigger_event_kind = infer_trigger_event_kind(&effective_spec.events);
     if trigger_events_establish_self_antecedent(&effective_spec.events) {
         ctx.self_antecedent = true;
+        // For `When this permanent becomes the target of <spell/ability>, sacrifice it`,
+        // `TriggerSubject` carries the targeting stack entry (`TriggerRelated::TargetingEntry`)
+        // rather than `SelfObject`; resolve permanent/creature/it anaphora to `ObjectQuery::Source`
+        // while keeping `ThatSpell`/`StackTargetSelector::Triggering` bound to the targeting entry.
+        if ctx.trigger_has_object_subject
+            && effective_spec.events.iter().all(|ev| {
+                matches!(
+                    ev,
+                    v2::TriggerEvent::BecomesTarget {
+                        subject: v2::SubjectRef::SelfObject,
+                        ..
+                    }
+                )
+            })
+        {
+            ctx.last_antecedent_is_source = true;
+        }
     }
     if matches!(
         effective_spec.intervening_if,
@@ -1144,11 +1161,70 @@ fn lower_triggered_ability_with_engine_guards(
                 TriggerZone::CommandZone
             };
         }
+        let mut body = exec_body.clone();
+        // Resolve the name predicate on the revealed search result. Both
+        // destinations must describe the same single-card search.
+        if let [
+            Instruction::BranchCondition {
+                condition,
+                destination: 3,
+            },
+            Instruction::SearchLibrary { filter: yes },
+            Instruction::Jump { destination: 4 },
+            Instruction::SearchLibrary { filter: no },
+        ] = body.instructions.as_slice()
+            && let EngineConditionExpr::Compare {
+                left,
+                op: Comparison::GreaterOrEqual,
+                right,
+            } = condition.as_ref()
+            && **right == EngineValueExpr::literal(1)
+            && let EngineValueExpr::LastActionMatchingCount(filter) = left.as_ref()
+            && let ObjectFilter::Clause(clause) = filter.as_ref()
+            && let Some(spellwake_engine::program::ExactNameOrDraft::Exact(name)) =
+                clause.name_or_draft
+            && matches!(
+                yes.destination,
+                spellwake_engine::program::SearchDestination::Battlefield {
+                    tapped: false,
+                    post_entry: spellwake_engine::program::SearchBattlefieldPostEntry::None
+                }
+            )
+            && yes.reveal
+            && yes.count == spellwake_engine::program::SearchCount::UpTo(1)
+            && no.destination == spellwake_engine::program::SearchDestination::Hand
+        {
+            let mut search = yes.clone();
+            search.destination = no.destination;
+            if &search == no {
+                search.destination =
+                    spellwake_engine::program::SearchDestination::BattlefieldIfNamed(name);
+                body.instructions = vec![Instruction::SearchLibrary { filter: search }];
+            }
+        }
+        // An explore qualifier selects the triggering event, including when
+        // the revealed card has already moved. Empty libraries match neither.
+        if let EngineTriggerEvent::StatusChanged { kind, .. } = &mut cond_spec.event
+            && *kind == StatusTriggerKind::Explored
+            && let Some(Instruction::BranchCondition { condition, .. }) =
+                body.instructions.first_mut()
+            && let EngineConditionExpr::Compare { left, .. } = condition.as_ref()
+            && let EngineValueExpr::LastActionMatchingCount(filter) = left.as_ref()
+            && let spellwake_engine::program::ObjectFilter::Clause(clause) = filter.as_ref()
+        {
+            let land = spellwake_engine::program::CardTypeMask::LAND;
+            if clause.any_types == land || clause.forbidden_types == land {
+                *kind = StatusTriggerKind::ExploredCard {
+                    land: clause.any_types == land,
+                };
+                **condition = EngineConditionExpr::Always(true);
+            }
+        }
         out.push(TriggeredAbility {
             id: ctx.alloc_triggered_id(),
             condition: cond_spec,
             grouping,
-            body: exec_body.clone(),
+            body,
         });
     }
     Ok(out)
@@ -1792,6 +1868,19 @@ fn lower_trigger_events_inner(
         ctx.trigger_event_kind = infer_trigger_event_kind(&spec.events);
         if trigger_events_establish_self_antecedent(&spec.events) {
             ctx.self_antecedent = true;
+            if ctx.trigger_has_object_subject
+                && spec.events.iter().all(|ev| {
+                    matches!(
+                        ev,
+                        v2::TriggerEvent::BecomesTarget {
+                            subject: v2::SubjectRef::SelfObject,
+                            ..
+                        }
+                    )
+                })
+            {
+                ctx.last_antecedent_is_source = true;
+            }
         }
         if spec
             .events
@@ -1994,6 +2083,7 @@ fn subject_sole_object_antecedent(subject: &v2::SubjectRef) -> CondAntecedent {
         | v2::SubjectRef::AnyTargetCounted { .. }
         | v2::SubjectRef::TargetObject { .. }
         | v2::SubjectRef::BothPairedCreatures
+        | v2::SubjectRef::AttackedPlayerOrPlaneswalker { .. }
         | v2::SubjectRef::OneOfThem(_)
         | v2::SubjectRef::Each(_)
         | v2::SubjectRef::All(_)
@@ -2236,6 +2326,11 @@ fn cond_sole_object_antecedent(cond: &v2::ConditionExpr) -> CondAntecedent {
             } else {
                 subject_sole_object_antecedent(target)
             }
+        }
+        v2::ConditionExpr::SubjectAttachedTo { subject, .. }
+            if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) =>
+        {
+            CondAntecedent::AttachedHost
         }
         v2::ConditionExpr::ValueParity { expr, .. } | v2::ConditionExpr::ValueIsPrime(expr) => {
             value_sole_object_antecedent(expr)
@@ -8102,7 +8197,7 @@ fn is_plain_spell_filter(filter: &v2::ObjectFilter) -> bool {
         && required_keywords.is_empty()
         && forbidden_keywords.is_empty()
         && stat_bounds.is_empty()
-        && flags.is_empty()
+        && (flags.0 & !v2::FilterFlags::CAST_BY_CONTROLLER.0) == 0
         && predicates.is_empty()
         && !*any_permanent
         && !*any_card
@@ -8234,11 +8329,13 @@ fn lower_subject_state_trigger(
             } else {
                 TriggerGrouping::EachOccurrence
             };
+            let action = if flt.flags.contains(v2::FilterFlags::CAST_BY_CONTROLLER) {
+                PlayerTriggerAction::OwnSpellCountered
+            } else {
+                PlayerTriggerAction::SpellCountered
+            };
             return Ok((
-                vec![EngineTriggerSpec::player_action(
-                    rel,
-                    PlayerTriggerAction::OwnSpellCountered,
-                )],
+                vec![EngineTriggerSpec::player_action(rel, action)],
                 grouping,
             ));
         }
@@ -8897,6 +8994,7 @@ fn lower_step_owner_with_cond(
         v2::StepOwner::EachOpponent | v2::StepOwner::EachOtherPlayer => {
             Ok((TriggerPlayerScope::Relation(PlayerRelation::Opponent), None))
         }
+        v2::StepOwner::YourOpponents => Ok((TriggerPlayerScope::OpponentsTeam, None)),
         v2::StepOwner::EnchantedController => {
             Ok((TriggerPlayerScope::AttachedHostController, None))
         }
@@ -9098,6 +9196,7 @@ fn lower_trigger_subject_list(
         | v2::SubjectRef::TargetPlayer { .. }
         | v2::SubjectRef::TargetObject { .. }
         | v2::SubjectRef::Player(_)
+        | v2::SubjectRef::AttackedPlayerOrPlaneswalker { .. }
         | v2::SubjectRef::HandOf(_)
         | v2::SubjectRef::OneOfThem(_)
         | v2::SubjectRef::PlayersDealtCombatDamageBy { .. }

@@ -11,6 +11,8 @@ pub struct CardSummary {
     pub id: Uuid,
     pub name: String,
     pub oracle_ref: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub type_line: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -35,6 +37,8 @@ pub struct PrintingSummary {
     pub collector_number: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flavor_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promo_types: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -66,7 +70,14 @@ impl CardSummary {
     /// # Errors
     /// Returns a static error for malformed identifiers or bounded text.
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.id.is_nil() || !text(&self.name, 1024) || !reference(&self.oracle_ref, 128) {
+        if self.id.is_nil()
+            || !text(&self.name, 1024)
+            || !reference(&self.oracle_ref, 128)
+            || self
+                .type_line
+                .as_ref()
+                .is_some_and(|value| !text(value, 256))
+        {
             return Err("invalid card metadata");
         }
         Ok(())
@@ -114,6 +125,10 @@ impl PrintingSummary {
                         .bytes()
                         .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
             })
+            || self
+                .flavor_name
+                .as_ref()
+                .is_some_and(|value| !text(value, 256))
             || self
                 .promo_types
                 .as_ref()
@@ -278,6 +293,81 @@ impl CatalogueLabels {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardNameLookup {
+    pub names: Vec<String>,
+}
+impl CardNameLookup {
+    pub const MAX_NAMES: usize = 200;
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.names.is_empty() || self.names.len() > Self::MAX_NAMES {
+            return Err("invalid");
+        }
+        if self
+            .names
+            .iter()
+            .any(|name| name.chars().count() > 1024 || name.contains('\0'))
+        {
+            return Err("invalid");
+        }
+        Ok(())
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CardNameResolutionState {
+    Resolved,
+    Missing,
+    Ambiguous,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardNameResolutionItem {
+    pub name: String,
+    pub state: CardNameResolutionState,
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    pub definition_id: Option<Uuid>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::identifiers::nullable_uuid"
+    )]
+    pub printing_id: Option<Uuid>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardNameResolutionPage {
+    pub items: Vec<CardNameResolutionItem>,
+}
+impl CardNameResolutionPage {
+    pub fn validate(&self, request: &CardNameLookup) -> Result<(), &'static str> {
+        if self.items.len() != request.names.len() {
+            return Err("invalid");
+        }
+        for (item, expected_name) in self.items.iter().zip(&request.names) {
+            if item.name != *expected_name {
+                return Err("invalid");
+            }
+            match item.state {
+                CardNameResolutionState::Resolved => {
+                    if item.definition_id.is_none_or(|id| id.is_nil())
+                        || item.printing_id.is_some_and(|id| id.is_nil())
+                    {
+                        return Err("invalid");
+                    }
+                }
+                CardNameResolutionState::Missing | CardNameResolutionState::Ambiguous => {
+                    if item.definition_id.is_some() || item.printing_id.is_some() {
+                        return Err("invalid");
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,6 +381,7 @@ mod tests {
                 id: Uuid::new_v4(),
                 name: "💠".repeat(1024),
                 oracle_ref: "\\".repeat(128),
+                type_line: Some("a".repeat(256)),
             });
             printings.push(PrintingSummary {
                 id: Uuid::new_v4(),
@@ -300,6 +391,7 @@ mod tests {
                 finish: "\\".repeat(64),
                 collector_number: Some("💠".repeat(128)),
                 language: Some("a".repeat(16)),
+                flavor_name: Some("Godzilla, King of the Monsters".to_owned()),
                 promo_types: Some(vec!["galaxyfoil".to_owned()]),
                 frame_effects: Some(vec!["extendedart".to_owned()]),
                 border_color: Some("borderless".to_owned()),
@@ -348,6 +440,7 @@ mod tests {
             id: Uuid::new_v4(),
             name: "Label".into(),
             oracle_ref: "test:source".into(),
+            type_line: None,
         });
         assert!(labels.validate(&request).is_err());
         assert!(
@@ -358,5 +451,89 @@ mod tests {
             .validate()
             .is_err()
         );
+    }
+
+    #[test]
+    fn name_resolution_page_accepts_optional_printing_id_for_flavor_matches_only_when_resolved() {
+        let def_id = Uuid::new_v4();
+        let printing_id = Uuid::new_v4();
+        let request = CardNameLookup {
+            names: vec![
+                "Godzilla, King of the Monsters".into(),
+                "Lightning Bolt".into(),
+                "Missing".into(),
+            ],
+        };
+        let valid = CardNameResolutionPage {
+            items: vec![
+                CardNameResolutionItem {
+                    name: "Godzilla, King of the Monsters".into(),
+                    state: CardNameResolutionState::Resolved,
+                    definition_id: Some(def_id),
+                    printing_id: Some(printing_id),
+                },
+                CardNameResolutionItem {
+                    name: "Lightning Bolt".into(),
+                    state: CardNameResolutionState::Resolved,
+                    definition_id: Some(def_id),
+                    printing_id: None,
+                },
+                CardNameResolutionItem {
+                    name: "Missing".into(),
+                    state: CardNameResolutionState::Missing,
+                    definition_id: None,
+                    printing_id: None,
+                },
+            ],
+        };
+        assert!(valid.validate(&request).is_ok());
+
+        let invalid_nil = CardNameResolutionPage {
+            items: vec![
+                CardNameResolutionItem {
+                    name: "Godzilla, King of the Monsters".into(),
+                    state: CardNameResolutionState::Resolved,
+                    definition_id: Some(def_id),
+                    printing_id: Some(Uuid::nil()),
+                },
+                CardNameResolutionItem {
+                    name: "Lightning Bolt".into(),
+                    state: CardNameResolutionState::Resolved,
+                    definition_id: Some(def_id),
+                    printing_id: None,
+                },
+                CardNameResolutionItem {
+                    name: "Missing".into(),
+                    state: CardNameResolutionState::Missing,
+                    definition_id: None,
+                    printing_id: None,
+                },
+            ],
+        };
+        assert!(invalid_nil.validate(&request).is_err());
+
+        let invalid_missing_with_printing = CardNameResolutionPage {
+            items: vec![
+                CardNameResolutionItem {
+                    name: "Godzilla, King of the Monsters".into(),
+                    state: CardNameResolutionState::Resolved,
+                    definition_id: Some(def_id),
+                    printing_id: None,
+                },
+                CardNameResolutionItem {
+                    name: "Lightning Bolt".into(),
+                    state: CardNameResolutionState::Resolved,
+                    definition_id: Some(def_id),
+                    printing_id: None,
+                },
+                CardNameResolutionItem {
+                    name: "Missing".into(),
+                    state: CardNameResolutionState::Missing,
+                    definition_id: None,
+                    printing_id: Some(printing_id),
+                },
+            ],
+        };
+        assert!(invalid_missing_with_printing.validate(&request).is_err());
     }
 }

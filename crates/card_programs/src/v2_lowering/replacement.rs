@@ -1449,6 +1449,7 @@ pub(crate) fn lower_temporary_replacement(
                     followup: DamagePreventFollowup::RemoveCountersFromSource {
                         kind: ek,
                         per_prevented: true,
+                        use_attempted: false,
                     },
                 },
                 ctx,
@@ -2723,6 +2724,7 @@ fn lower_replacement_with_condition(
                     followup: DamagePreventFollowup::RemoveCountersFromSource {
                         kind: ek,
                         per_prevented: true,
+                        use_attempted: false,
                     },
                 },
                 ctx,
@@ -7510,6 +7512,10 @@ fn lower_damage_replacement_rule(
                     if is_remove_n && condition.is_none() {
                         return Ok(StaticDamageRule::PreventIncomingRemoveNPlusOne);
                     }
+                    let use_attempted = matches!(
+                        count_expr,
+                        v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany)
+                    );
                     if is_remove_n && let Some(cond) = condition {
                         let sc = lower_static_source_condition(cond, ctx)?;
                         return Ok(StaticDamageRule::ConditionalModifyDamage {
@@ -7523,6 +7529,7 @@ fn lower_damage_replacement_rule(
                                 followup: DamagePreventFollowup::RemoveCountersFromSource {
                                     kind: EngineCounterKind::PlusOne,
                                     per_prevented: true,
+                                    use_attempted,
                                 },
                             },
                         });
@@ -7540,8 +7547,8 @@ fn lower_damage_replacement_rule(
                                     kind: ck,
                                     count:
                                         v2::ValueExpr::PriorActionCount(
-                                            v2::PriorActionKind::ThatMany
-                                            | v2::PriorActionKind::DamagePreventedThisWay,
+                                            prior_kind @ (v2::PriorActionKind::ThatMany
+                                            | v2::PriorActionKind::DamagePreventedThisWay),
                                         ),
                                 },
                             duration: v2::Duration::Instant | v2::Duration::Permanent,
@@ -7556,6 +7563,7 @@ fn lower_damage_replacement_rule(
                             followup: DamagePreventFollowup::PutCountersOnRecipient {
                                 kind: ek,
                                 per_prevented: true,
+                                use_attempted: matches!(prior_kind, v2::PriorActionKind::ThatMany),
                             },
                         };
                         return if let Some(cond) = condition {
@@ -7703,13 +7711,16 @@ fn lower_damage_replacement_rule(
                     .collect();
                 let prev_in_trigger = ctx.in_trigger;
                 let prev_trigger_has_obj = ctx.trigger_has_object_subject;
+                let prev_dmg_event = ctx.trigger_damage_event;
                 ctx.in_trigger = true;
+                ctx.trigger_damage_event = Some(EventValueKind::DamageAttemptedThisWay);
                 if matches!(target, v2::SubjectRef::SelfObject) {
                     ctx.trigger_has_object_subject = false;
                 }
                 let body_res = lower_effect_body(&folded_rider, ctx);
                 ctx.in_trigger = prev_in_trigger;
                 ctx.trigger_has_object_subject = prev_trigger_has_obj;
+                ctx.trigger_damage_event = prev_dmg_event;
                 let mut body = body_res?;
                 normalize_inline_replacement_body(&mut body);
                 if body.target != BodyTarget::None {
@@ -7938,6 +7949,7 @@ fn lower_damage_replacement_rule(
             let prev_trigger_has_participant = ctx.trigger_has_participant;
             let prev_trigger_has_obj = ctx.trigger_has_object_subject;
             let prev_self_antecedent = ctx.self_antecedent;
+            let prev_dmg_event = ctx.trigger_damage_event;
             if is_bare_self_source {
                 ctx.self_antecedent = true;
                 ctx.trigger_has_object_subject = false;
@@ -7945,14 +7957,21 @@ fn lower_damage_replacement_rule(
                 ctx.trigger_has_object_subject = true;
             }
             ctx.in_trigger = true;
+            ctx.trigger_damage_event = Some(EventValueKind::DamageAttemptedThisWay);
             if matches!(target, Some(v2::SubjectRef::Player(_))) {
                 ctx.trigger_has_participant = true;
             }
+            let prev_damage_event = ctx.trigger_damage_event;
+            if is_bare_self_source {
+                ctx.trigger_damage_event = Some(EventValueKind::DamagePreventedThisWay);
+            }
             let body_res = lower_effect_body(&rewritten_rider, ctx);
+            ctx.trigger_damage_event = prev_damage_event;
             ctx.in_trigger = prev_in_trigger;
             ctx.trigger_has_participant = prev_trigger_has_participant;
             ctx.trigger_has_object_subject = prev_trigger_has_obj;
             ctx.self_antecedent = prev_self_antecedent;
+            ctx.trigger_damage_event = prev_dmg_event;
             let mut body = body_res?;
             normalize_inline_replacement_body(&mut body);
             if body.target != BodyTarget::None {
@@ -10548,9 +10567,9 @@ fn try_lower_damage_event_instead(
                         kind: ck,
                         count:
                             v2::ValueExpr::PriorActionCount(
-                                v2::PriorActionKind::ThatMany
+                                prior_kind @ (v2::PriorActionKind::ThatMany
                                 | v2::PriorActionKind::DealtDamageThisWay
-                                | v2::PriorActionKind::DamagePreventedThisWay,
+                                | v2::PriorActionKind::DamagePreventedThisWay),
                             ),
                     },
                 duration: v2::Duration::Instant | v2::Duration::Permanent,
@@ -10574,6 +10593,10 @@ fn try_lower_damage_event_instead(
                         followup: DamagePreventFollowup::PutCountersOnRecipient {
                             kind: ek,
                             per_prevented: true,
+                            use_attempted: !matches!(
+                                prior_kind,
+                                v2::PriorActionKind::DamagePreventedThisWay
+                            ),
                         },
                     },
                     ctx,
@@ -10647,8 +10670,8 @@ fn try_lower_damage_event_instead(
                                 kind: ck,
                                 count:
                                     v2::ValueExpr::PriorActionCount(
-                                        v2::PriorActionKind::DamagePreventedThisWay
-                                        | v2::PriorActionKind::ThatMany,
+                                        prior_kind @ (v2::PriorActionKind::DamagePreventedThisWay
+                                        | v2::PriorActionKind::ThatMany),
                                     ),
                             },
                         duration: v2::Duration::Instant | v2::Duration::Permanent,
@@ -10670,6 +10693,10 @@ fn try_lower_damage_event_instead(
                                 followup: DamagePreventFollowup::PutCountersOnRecipient {
                                     kind: ek,
                                     per_prevented: true,
+                                    use_attempted: matches!(
+                                        prior_kind,
+                                        v2::PriorActionKind::ThatMany
+                                    ),
                                 },
                             },
                             ctx,
@@ -10679,7 +10706,7 @@ fn try_lower_damage_event_instead(
                 }
             }
             let prev_dmg_event = ctx.trigger_damage_event;
-            ctx.trigger_damage_event = Some(EventValueKind::DamagePreventedThisWay);
+            ctx.trigger_damage_event = Some(EventValueKind::DamageAttemptedThisWay);
             let lowered_rest = lower_effect_body(rest, ctx);
             ctx.trigger_damage_event = prev_dmg_event;
             if let Ok(mut body) = lowered_rest {
@@ -11714,7 +11741,9 @@ fn try_lower_event_replacement_static(
             let engine_step = lower_step(*step)?;
             let player = match owner {
                 v2::StepOwner::Your => AffectedPlayers::One(ResolvingPlayer::Controller),
-                v2::StepOwner::EachOpponent => AffectedPlayers::EachOpponent,
+                v2::StepOwner::EachOpponent | v2::StepOwner::YourOpponents => {
+                    AffectedPlayers::EachOpponent
+                }
                 v2::StepOwner::Each | v2::StepOwner::Next | v2::StepOwner::NextThisTurn => {
                     AffectedPlayers::EachPlayer
                 }

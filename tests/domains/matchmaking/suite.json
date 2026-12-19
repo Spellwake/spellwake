@@ -43,7 +43,8 @@
       "relatedPaths": [
         "services/application/tests/database/lobbies.rs",
         "services/application/tests/database/room_start_integrity.rs",
-        "apps/play/src/data/room-journal.test.ts",
+        "apps/play/src/data/match-table.test.ts",
+        "apps/play/src/data/table-panels.test.ts",
         "apps/play/scripts/qualify-matchmaking.ts"
       ]
     },
@@ -54,7 +55,7 @@
       "unqualifiedReason": null,
       "relatedPaths": [
         "services/application/tests/database/room_invitations.rs",
-        "apps/play/src/data/room-invite.test.ts",
+        "apps/play/src/data/table-invite.test.ts",
         "apps/play/scripts/qualify-matchmaking.ts"
       ]
     }
@@ -121,12 +122,13 @@
     "frontend": [
       {
         "kind": "bun",
-        "label": "frontend room journal and invite contracts",
+        "label": "frontend table state, panels, and invite contracts",
         "args": [
           "bun",
           "test",
-          "src/data/room-journal.test.ts",
-          "src/data/room-invite.test.ts"
+          "src/data/match-table.test.ts",
+          "src/data/table-panels.test.ts",
+          "src/data/table-invite.test.ts"
         ],
         "cwd": "apps/play",
         "envExtra": {}
@@ -149,8 +151,9 @@
   "benchmarks": [],
   "relatedPaths": [
     "services/application/src/qualified_intents",
-    "apps/play/src/data/room-journal.test.ts",
-    "apps/play/src/data/room-invite.test.ts",
+    "apps/play/src/data/match-table.test.ts",
+    "apps/play/src/data/table-panels.test.ts",
+    "apps/play/src/data/table-invite.test.ts",
     "apps/play/scripts/qualify-matchmaking.ts"
   ]
 }

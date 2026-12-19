@@ -219,6 +219,8 @@ impl EffectWindow {
                         actor,
                         &selector,
                         &self.name_rules,
+                        Some(&self.characteristics),
+                        Some(self.window.participants()),
                     );
                     if count < minimum {
                         return Err(EffectError::ManaActivationConditionNotMet);
@@ -328,7 +330,7 @@ impl EffectWindow {
                         .map_err(|_| EffectError::ManaActivationConditionNotMet)?;
                 }
                 crate::activated::ActivationRestriction::Sorcery => {
-                    if self.window.active_player() != actor
+                    if !self.is_active_seat(actor)
                         || !self.window.entries().is_empty()
                         || !matches!(
                             self.current_step,
@@ -470,7 +472,9 @@ impl EffectWindow {
                             ManaPaymentError::WrongTotal,
                         ));
                     }
-                    if evaluated.sacrifice_prohibited(card.id()) {
+                    if evaluated.sacrifice_prohibited(card.id())
+                        || self.cost_sacrifice_prohibited_at(&evaluated, card.id(), true)
+                    {
                         return Err(EffectError::InvalidCastResource);
                     }
                     if tap {
@@ -488,6 +492,7 @@ impl EffectWindow {
                         parent,
                         tap,
                         discard_hand,
+                        pay_life,
                         current.has_type(CardType::Land),
                         inner,
                         &sac_spend,
@@ -521,6 +526,7 @@ impl EffectWindow {
                         || candidate.controller != Some(actor)
                         || !matches
                         || evaluated.sacrifice_prohibited(*object)
+                        || self.cost_sacrifice_prohibited_at(&evaluated, *object, true)
                     {
                         return Err(EffectError::InvalidCastResource);
                     }
@@ -547,6 +553,7 @@ impl EffectWindow {
                         parent,
                         tap,
                         discard_hand,
+                        pay_life,
                         current.has_type(CardType::Land),
                         resolved_inner,
                         &sac_spend,
@@ -1625,6 +1632,15 @@ impl EffectWindow {
                 if let Some(life) = life_gain {
                     next.gain_life_from_mana(source, ability, actor, &life, &mut append)?;
                 }
+                if controller_damage.is_none()
+                    && let Some(frame) = next.pending_life_replacement_decision()
+                {
+                    return Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::PendingRule { frame },
+                        append,
+                    ));
+                }
                 if let Some(damage) = controller_damage {
                     let mut damage_journal = DamageJournal::default();
                     next.install_mana_damage_batch(
@@ -1836,6 +1852,8 @@ impl EffectWindow {
                     actor,
                     &permanents,
                     &next.name_rules,
+                    Some(&next.characteristics),
+                    Some(next.window.participants()),
                 );
                 match mana_type {
                     Some(kind) => {
@@ -3038,15 +3056,8 @@ impl EffectWindow {
             return Err(EffectError::UnknownManaAbility);
         }
         if let Some(cost_life) = &pay_life
-            && (!self
-                .life
-                .get(actor)
-                .is_some_and(|current_life| current_life >= cost_life)
-                || evaluated.life_and_creature_costs_prohibited()
-                || self
-                    .life_total_cant_change_players(&evaluated)
-                    .contains(&actor)
-                || self.life_loss_prohibitions().contains(&actor))
+            && (!self.can_pay_life_at(&evaluated, actor, cost_life)
+                || evaluated.mana_ability_life_costs_prohibited())
         {
             return Err(EffectError::InvalidCastResource);
         }

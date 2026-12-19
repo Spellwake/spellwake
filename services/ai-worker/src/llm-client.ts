@@ -331,6 +331,36 @@ function extractTelemetry(
   return telemetry;
 }
 
+interface CachedSeedAuth {
+  raw: string;
+  seedFingerprint: string;
+  seedTokens: ChatGptOAuthTokens;
+}
+
+let cachedSeedAuth: CachedSeedAuth | null = null;
+
+async function resolveSeedAuth(raw: string): Promise<{
+  seedFingerprint: string;
+  seedTokens: ChatGptOAuthTokens;
+}> {
+  if (cachedSeedAuth !== null && cachedSeedAuth.raw === raw) {
+    return {
+      seedFingerprint: cachedSeedAuth.seedFingerprint,
+      seedTokens: { ...cachedSeedAuth.seedTokens },
+    };
+  }
+  const seedFingerprint = await computeSeedFingerprint(raw);
+  const seedTokens: ChatGptOAuthTokens = {
+    ...parseChatGptAuthJson(raw),
+    seedFingerprint,
+  };
+  cachedSeedAuth = { raw, seedFingerprint, seedTokens };
+  return {
+    seedFingerprint,
+    seedTokens: { ...seedTokens },
+  };
+}
+
 async function computeSeedFingerprint(raw: string): Promise<string> {
   const bytes = new TextEncoder().encode(raw);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -753,11 +783,7 @@ export async function invokeResponsesJson(
       );
     }
 
-    const seedFingerprint = await computeSeedFingerprint(chatgptAuthRaw);
-    const seedTokens: ChatGptOAuthTokens = {
-      ...parseChatGptAuthJson(chatgptAuthRaw),
-      seedFingerprint,
-    };
+    const { seedFingerprint, seedTokens } = await resolveSeedAuth(chatgptAuthRaw);
     let activeTokens = seedTokens;
     if (options?.oauthTokenStore) {
       try {

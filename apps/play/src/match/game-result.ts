@@ -33,8 +33,32 @@ function reasonFor(
   if (outcome === "no-result") return "The game could not be finished.";
   if (outcome === "draw") return null;
   const twoSeats = snapshot.players.length === 2;
+  const isTeamGame = snapshot.players.some((player) => player.teamId !== undefined);
   if (outcome === "won") {
     if (cause === "native_won_by_effect") return "A card won you the game.";
+    const role = snapshot.players.find(
+      (player) => player.seatId === snapshot.viewerSeatId,
+    )?.kingdomsRole;
+    if (role === "bandit") return "The King fell. Both Bandits win.";
+    if (role === "king" || role === "knight") return "The King and Knight defeated their enemies.";
+    if (role === "assassin") return "You are the last survivor.";
+    if (isTeamGame) {
+      if (cause === "native_concession") return "The opposing team conceded.";
+      const viewer = snapshot.players.find(
+        (player) => player.seatId === snapshot.viewerSeatId,
+      );
+      const opposingTeam = snapshot.players.filter(
+        (player) => player.teamId !== viewer?.teamId,
+      );
+      if (
+        cause === "native_checked_losses" &&
+        opposingTeam.length > 0 &&
+        opposingTeam.every((player) => Number(player.life) <= 0)
+      ) {
+        return "The opposing team’s life reached 0.";
+      }
+      return "Opposing team defeated.";
+    }
     if (!twoSeats) return "Every other player is out.";
     return cause === "native_concession"
       ? "Your opponent conceded."
@@ -45,7 +69,9 @@ function reasonFor(
     (player) => player.seatId === snapshot.viewerSeatId,
   );
   return cause === "native_checked_losses" && viewer && Number(viewer.life) <= 0
-    ? "Your life reached 0."
+    ? isTeamGame
+      ? "Your team’s life reached 0."
+      : "Your life reached 0."
     : null;
 }
 

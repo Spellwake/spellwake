@@ -4,7 +4,7 @@ import { ManaWheel } from "@spellwake/ui/icons";
 import { manaSymbolUrl } from "../data/builder-catalogue";
 
 /** Canonical WUBRG Magic: The Gathering color order, with Colorless last. */
-export const MTG_COLOR_FILTERS = [
+const MTG_COLOR_FILTERS = [
   { value: "All", label: "All", symbol: null },
   { value: "White", label: "White", symbol: "W" },
   { value: "Blue", label: "Blue", symbol: "U" },

@@ -1,0 +1,824 @@
+{
+  "schema_version": 1,
+  "id": "multiplayer-and-formats/range-of-influence-and-win-loss-scoping",
+  "title": "CR 801 Range of Influence Scoping: Wrath of God, Laboratory Maniac Partial Elimination (CR 104.3h / 801.14), Coat of Arms, and Mending Hands",
+  "category": "multiplayer-and-formats",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "104.3h",
+        "summary": "In a limited range of influence game, an effect causing a player to win causes each opponent within their range of influence to lose instead."
+      },
+      {
+        "rule": "801.2",
+        "summary": "A player's range of influence is the set of players within N seats of them."
+      },
+      {
+        "rule": "801.2c",
+        "summary": "When a player leaves the game, remaining players' range of influence does not expand until the start of the next turn."
+      },
+      {
+        "rule": "801.5c",
+        "summary": "If an effect requires a choice and no eligible player is within range of influence, the closest appropriate player to the controller's left makes that choice."
+      },
+      {
+        "rule": "801.10",
+        "summary": "Spells and abilities cannot affect objects or players outside their controller's range of influence."
+      },
+      {
+        "rule": "801.11",
+        "summary": "Coat of Arms boosts creatures based on creatures controlled by players within Coat of Arms' controller's RoI."
+      },
+      {
+        "rule": "801.13",
+        "summary": "Mending Hands targeting an in-range player prevents damage even from an out-of-range source."
+      },
+      {
+        "rule": "801.14",
+        "summary": "Under RoI=1, Laboratory Maniac causes in-range opponents B and D to lose while out-of-range C survives and the game continues."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room CR 801 Range of Influence suite covering CR 104.3h/801.14 partial win replacement and official CR 801.11/801.13 examples.",
+    "scope_notes": "Fixes Lab Maniac RoI=1 ruling (game continues with A & C alive, B & D eliminated) and verifies asymmetric Coat of Arms & Mending Hands."
+  },
+  "required_capabilities": [
+    "multiplayer.asymmetric-roi-prevention",
+    "multiplayer.asymmetric-roi-statics",
+    "multiplayer.range-of-influence",
+    "sba.win-loss-scoping"
+  ],
+  "cards": {
+    "coat_of_arms": {
+      "name": "Coat of Arms",
+      "oracle_id": "5f7f133e-58ea-41ab-b1be-be4b400fac4c",
+      "mana_cost": "{5}",
+      "type_line": "Artifact",
+      "oracle_text": "Each creature gets +1/+1 for each other creature on the battlefield that shares at least one creature type with it. (For example, if two Goblin Warriors and a Goblin Shaman are on the battlefield, each gets +2/+2.)"
+    },
+    "divination": {
+      "name": "Divination",
+      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards."
+    },
+    "fact_or_fiction": {
+      "name": "Fact or Fiction",
+      "oracle_id": "437b2dab-15e0-4b9a-a204-58622d37a3b3",
+      "mana_cost": "{3}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Reveal the top five cards of your library. An opponent separates those cards into two piles. Put one pile into your hand and the other into your graveyard."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "laboratory_maniac": {
+      "name": "Laboratory Maniac",
+      "oracle_id": "aa286dd5-aa19-446d-9003-684d81eb57ca",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "If you would draw a card while your library has no cards in it, you win the game instead.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "lightning_blast": {
+      "name": "Lightning Blast",
+      "oracle_id": "91fd731c-e076-4f2d-9f22-872880c3cc3d",
+      "mana_cost": "{3}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Blast deals 4 damage to any target."
+    },
+    "mending_hands": {
+      "name": "Mending Hands",
+      "oracle_id": "a612f30d-cd55-438b-a7de-8c80509183aa",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Prevent the next 4 damage that would be dealt to any target this turn."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "savannah_lions": {
+      "name": "Savannah Lions",
+      "oracle_id": "60ba93eb-39e6-4af2-9c66-cd38f72daff2",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Cat",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "1"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "wrath_of_god": {
+      "name": "Wrath of God",
+      "oracle_id": "34515b16-c9a4-4f98-8c77-416a7a523407",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures. They can't be regenerated."
+    }
+  },
+  "cases": [
+    {
+      "id": "wrath-of-god-respects-range-of-influence-one",
+      "name": "Wrath of God destroys B's and D's creatures within RoI 1 and spares C's opposite-seat creature (CR 801.10)",
+      "summary": "In 4-player FFA (A-B-C-D) with RoI=1, A casts Wrath of God; B's and D's creatures die while C's creature survives.",
+      "rules": [
+        "801.2",
+        "801.10"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "range_of_influence": 1,
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "W": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "c",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "d",
+            "life": 40,
+            "starting_life": 40
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "wrath",
+            "card": "wrath_of_god",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_c",
+            "card": "grizzly_bears",
+            "owner": "c",
+            "controller": "c",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lion_d",
+            "card": "savannah_lions",
+            "owner": "d",
+            "controller": "d",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Wrath of God under RoI=1",
+            "source": "wrath"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Wrath of God"
+          },
+          "checkpoint": {
+            "id": "after-roi-wrath",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear_b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lion_d",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_c",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "roi-1-spares-opposite",
+          "rules": [
+            "801.10"
+          ],
+          "description": "Wrath of God spares creatures controlled by players outside RoI=1."
+        }
+      ]
+    },
+    {
+      "id": "lab-maniac-under-roi-1-eliminates-in-range-opponents-and-game-continues",
+      "name": "Laboratory Maniac under RoI=1 eliminates in-range B and D while out-of-range C survives unassisted and game continues (CR 104.3h / 801.14)",
+      "summary": "In 4-player FFA (A-B-C-D) with RoI=1, A controls Laboratory Maniac with an empty library (no confounding protection on C); A casts Divination -> B and D lose, A and C remain alive, and the game is still ongoing because RoI does not expand until next turn (CR 801.2c).",
+      "rules": [
+        "104.3h",
+        "801.2c",
+        "801.14"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "range_of_influence": 1,
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "c",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "d",
+            "life": 40,
+            "starting_life": 40
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lab_man",
+            "card": "laboratory_maniac",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Divination with an empty library under RoI=1",
+            "source": "div"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Divination with Lab Maniac replacing draws"
+          },
+          "checkpoint": {
+            "id": "after-roi-labman",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "a",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "b",
+                "alive": false
+              },
+              {
+                "kind": "player-alive",
+                "player": "c",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "d",
+                "alive": false
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "a",
+            "description": "Surviving player A takes a normal priority pass after partial CR 801.14 elimination"
+          },
+          "checkpoint": {
+            "id": "survivor-normal-command-after-roi-elimination",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "a",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "c",
+                "alive": true
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "roi-1-win-eliminates-neighbors-only",
+          "rules": [
+            "104.3h",
+            "801.2c",
+            "801.14"
+          ],
+          "description": "Winning under RoI=1 eliminates in-range opponents B and D while leaving C alive until next turn's RoI expansion."
+        }
+      ]
+    },
+    {
+      "id": "coat-of-arms-uses-coat-controllers-roi-asymmetrically",
+      "name": "Coat of Arms boosts B's Bear using D's Bear (within A's RoI=1) while ignoring C's Bear (CR 801.11)",
+      "summary": "In 4-player RoI=1 (A-B-C-D), A controls Coat of Arms, B/C/D each control Grizzly Bears; B's and D's Bears become 3/3 while C's stays 2/2.",
+      "rules": [
+        "801.11"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "range_of_influence": 1,
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "b",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "c",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "d",
+            "life": 40,
+            "starting_life": 40
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "coat_a",
+            "card": "coat_of_arms",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_c",
+            "card": "grizzly_bears",
+            "owner": "c",
+            "controller": "c",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_d",
+            "card": "grizzly_bears",
+            "owner": "d",
+            "controller": "d",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Evaluate Coat of Arms across RoI=1"
+          },
+          "checkpoint": {
+            "id": "after-roi-coat",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bear_b",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "bear_d",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "bear_c",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "coat-uses-controller-roi",
+          "rules": [
+            "801.11"
+          ],
+          "description": "Coat of Arms counts and boosts creatures strictly within its controller's RoI."
+        }
+      ]
+    },
+    {
+      "id": "mending-hands-on-in-range-b-prevents-out-of-range-lightning-blast",
+      "name": "Mending Hands cast by A on in-range B prevents Lightning Blast cast by out-of-range C (CR 801.13)",
+      "summary": "In 4-player RoI=1 (A-B-C-D), C casts Lightning Blast targeting B; A responds with Mending Hands targeting in-range B; all 4 damage is prevented.",
+      "rules": [
+        "801.13"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "range_of_influence": 1,
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "c",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "R": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "d",
+            "life": 40,
+            "starting_life": 40
+          }
+        ],
+        "active_player": "c",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "blast_c",
+            "card": "lightning_blast",
+            "owner": "c",
+            "controller": "c",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mend_a",
+            "card": "mending_hands",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "c",
+            "description": "C casts Lightning Blast targeting B",
+            "source": "blast_c",
+            "target": "b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A responds with Mending Hands targeting in-range B",
+            "source": "mend_a",
+            "target": "b"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Mending Hands then Lightning Blast"
+          },
+          "checkpoint": {
+            "id": "after-roi-mending",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 40
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mending-prevents-out-of-range-source",
+          "rules": [
+            "801.13"
+          ],
+          "description": "Targeted prevention on an in-range player prevents damage from an out-of-range source."
+        }
+      ]
+    },
+    {
+      "id": "emperor-fact-or-fiction-delegates-pile-split-to-nearest-opponent-to-left",
+      "name": "In 6-player Emperor (RoI=1), Emperor's Fact or Fiction delegates pile splitting to the closest opponent to the Emperor's left (CR 801.5c)",
+      "summary": "In 6-player Emperor [lt0_l, emp0, lt0_r, lt1_l, emp1, lt1_r] with RoI=1, emp0 has no opponent in range; nearest opponent to emp0's left (lt1_l) splits the 5 revealed lands into [l1, l2] and [l3, l4, l5], and emp0 takes [l1, l2] to hand while [l3, l4, l5] go to graveyard.",
+      "rules": [
+        "801.2",
+        "801.5c"
+      ],
+      "initial_state": {
+        "table_variant": "emperor",
+        "range_of_influence": 1,
+        "teams": {
+          "lt0_l": 0,
+          "emp0": 0,
+          "lt0_r": 0,
+          "lt1_l": 1,
+          "emp1": 1,
+          "lt1_r": 1
+        },
+        "players": [
+          {
+            "id": "lt0_l",
+            "life": 20
+          },
+          {
+            "id": "emp0",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "lt0_r",
+            "life": 20
+          },
+          {
+            "id": "lt1_l",
+            "life": 20
+          },
+          {
+            "id": "emp1",
+            "life": 20
+          },
+          {
+            "id": "lt1_r",
+            "life": 20
+          }
+        ],
+        "active_player": "emp0",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "fof",
+            "card": "fact_or_fiction",
+            "owner": "emp0",
+            "controller": "emp0",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "emp0",
+            "controller": "emp0",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "emp0",
+            "controller": "emp0",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "swamp",
+            "owner": "emp0",
+            "controller": "emp0",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l4",
+            "card": "mountain",
+            "owner": "emp0",
+            "controller": "emp0",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l5",
+            "card": "forest",
+            "owner": "emp0",
+            "controller": "emp0",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "emp0",
+            "description": "Emperor emp0 casts Fact or Fiction under RoI=1",
+            "source": "fof"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Assert engine assigns pile split to lt1_l, split [l1,l2] vs [l3,l4,l5], and emp0 takes pile 1",
+            "choices": {
+              "pile_splitter": "lt1_l",
+              "pile_split": [
+                [
+                  "l1",
+                  "l2"
+                ],
+                [
+                  "l3",
+                  "l4",
+                  "l5"
+                ]
+              ],
+              "pile_choice": 1
+            }
+          },
+          "checkpoint": {
+            "id": "after-emperor-fof",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "l1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "l2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "l3",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "l4",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "l5",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cr-801-5c-nearest-left-opponent-splits",
+          "rules": [
+            "801.5c"
+          ],
+          "description": "With no opponent in RoI=1, CR 801.5c assigns the Fact or Fiction pile split to the closest opponent to the controller's left (lt1_l)."
+        }
+      ]
+    }
+  ]
+}

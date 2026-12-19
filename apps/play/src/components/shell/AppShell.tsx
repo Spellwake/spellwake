@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useAtomValue } from "jotai";
 import { preloadCubeBoxAssets, preloadDeckBoxAssets } from "@spellwake/deck-box";
 import { OverlayPresentation, toast } from "@spellwake/ui";
 import { useLocation, useNavigate, useOutlet } from "react-router-dom";
@@ -17,7 +18,8 @@ import {
   useIsAccountRestricted,
   useIsEnteringAccount,
 } from "../../routes/entry/EntryRoutes";
-import { destinationFor, pageTitleFor } from "../../routes/navigation";
+import { destinationFor, formatPageTitle, pageTitleFor } from "../../routes/navigation";
+import { pageTitleOverrideAtom } from "../../atoms/page-title";
 import {
   AccountOverlays,
   useOpenAccountSettings,
@@ -100,9 +102,13 @@ export function AppShell(): ReactElement {
   );
   const activeSystemEvent = useActiveSystemEvent();
   const destination = destinationFor(location.pathname);
+  const pageTitleOverride = useAtomValue(pageTitleOverrideAtom);
   useEffect(() => {
-    document.title = pageTitleFor(location.pathname, isEntering);
-  }, [location.pathname, isEntering]);
+    document.title =
+      !isEntering && pageTitleOverride?.title
+        ? formatPageTitle(pageTitleOverride.title)
+        : pageTitleFor(location.pathname, isEntering);
+  }, [location.pathname, isEntering, pageTitleOverride]);
 
   // On phones each shelf warms its own models. Keep the sign-in flow and a
   // returning player's table clear of speculative texture downloads.

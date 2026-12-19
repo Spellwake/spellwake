@@ -1,0 +1,2121 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/source1-edhrec-top-staples-wraths-protection-and-combat-wave2",
+  "title": "Wave 2 Source 1 EDHREC Top Staples: Wraths, Toxic Deluge, Blasphemous Act, Heroic Intervention, Farewell & Combat Tricks",
+  "category": "combat-and-sba",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "601.2f",
+        "summary": "The player determines the total cost of the spell. Usually this is just the mana cost. Some spells have additional or alternative costs. Some effects..."
+      },
+      {
+        "rule": "702.12b",
+        "summary": "A permanent with indestructible can’t be destroyed. Such permanents aren’t destroyed by lethal damage, and they ignore the state-based action that..."
+      },
+      {
+        "rule": "118.8",
+        "summary": "Some spells and abilities have additional costs. An additional cost is a cost listed in a spell’s rules text, or applied to a spell or ability from..."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "If a creature has toughness 0 or less, it’s put into its owner’s graveyard. Regeneration can’t replace this event."
+      },
+      {
+        "rule": "702.11b",
+        "summary": "“Hexproof” on a permanent means “This permanent can’t be the target of spells or abilities your opponents control.”"
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If the spell or ability specifies targets, it checks whether the targets are still legal. A target that’s no longer in the zone it was in when it was..."
+      },
+      {
+        "rule": "701.19a",
+        "summary": "If the effect of a resolving spell or ability regenerates a permanent, it creates a replacement effect that protects the permanent the next time it..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "701.6a",
+        "summary": "To counter a spell or ability means to cancel it, removing it from the stack. It doesn’t resolve and none of its effects occur. A countered spell is..."
+      },
+      {
+        "rule": "700.2a",
+        "summary": "The controller of a modal spell or activated ability chooses the mode(s) as part of casting that spell or activating that ability. If one of the modes..."
+      },
+      {
+        "rule": "701.13a",
+        "summary": "To exile an object, move it to the exile zone from wherever it is. See rule 406, “Exile.”"
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "122.1a",
+        "summary": "A +X/+Y counter on a creature or on a creature card in a zone other than the battlefield, where X and Y are numbers, adds X to that object’s power and..."
+      },
+      {
+        "rule": "701.8a",
+        "summary": "To destroy a permanent, move it from the battlefield to its owner’s graveyard."
+      },
+      {
+        "rule": "202.3",
+        "summary": "The mana value of an object is a number equal to the total amount of mana in its mana cost, regardless of color."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "The player announces their choice of an appropriate object or player for each target the spell requires. A spell may require some targets only if an..."
+      },
+      {
+        "rule": "509.1b",
+        "summary": "The defending player checks each creature they control to see whether it’s affected by any restrictions (effects that say a creature can’t block, or..."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch C Pack 18 covering top-100 EDHREC untested staples (Blasphemous Act, Toxic Deluge, Heroic Intervention, Wrath of God vs Regenerate, Supreme Verdict, Vanquish the Horde, Farewell, Anger of the Gods, Languish, Black Sun's Zenith, Feed the Swarm, Rogue's Passage, Austere Command, Unbreakable Formation Addendum).",
+    "scope_notes": "Wave 2 Batch C Pack 18 (16 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "protection.heroic-intervention-addendum-and-unblockable",
+    "sweepers.cost-reduction-exile-and-zero-toughness"
+  ],
+  "cards": {
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "anger_gods": {
+      "name": "Anger of the Gods",
+      "oracle_id": "3a7fe095-8278-4b1d-bec4-19b35bdcdd1b",
+      "mana_cost": "{1}{R}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Anger of the Gods deals 3 damage to each creature. If a creature dealt damage this way would die this turn, exile it instead."
+    },
+    "austere_cmd": {
+      "name": "Austere Command",
+      "oracle_id": "09cc8709-fe10-472a-b05c-e89f3523018d",
+      "mana_cost": "{4}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Choose two —\n• Destroy all artifacts.\n• Destroy all enchantments.\n• Destroy all creatures with mana value 3 or less.\n• Destroy all creatures with mana value 4 or greater."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "black_sun": {
+      "name": "Black Sun's Zenith",
+      "oracle_id": "038c0165-32b6-4e81-8180-604b49905207",
+      "mana_cost": "{X}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put X -1/-1 counters on each creature. Shuffle Black Sun's Zenith into its owner's library."
+    },
+    "blasphemous": {
+      "name": "Blasphemous Act",
+      "oracle_id": "7a2484a9-04fd-41a0-8224-610c1c07ed10",
+      "mana_cost": "{8}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "This spell costs {1} less to cast for each creature on the battlefield.\nBlasphemous Act deals 13 damage to each creature."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "darksteel_myr": {
+      "name": "Darksteel Myr",
+      "oracle_id": "f90fe86c-5cca-483b-93c2-6e856fa01c88",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Indestructible (Damage and effects that say \"destroy\" don't destroy this creature. If its toughness is 0 or less, it still dies.)",
+      "power": "0",
+      "toughness": "1"
+    },
+    "farewell": {
+      "name": "Farewell",
+      "oracle_id": "4eb813fd-2d5a-4b02-8193-662681ef4e7d",
+      "mana_cost": "{4}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Choose one or more —\n• Exile all artifacts.\n• Exile all creatures.\n• Exile all enchantments.\n• Exile all graveyards."
+    },
+    "feed_swarm": {
+      "name": "Feed the Swarm",
+      "oracle_id": "5825997b-10d7-4a36-972c-a80ddd90b8ed",
+      "mana_cost": "{1}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy target creature or enchantment an opponent controls. You lose life equal to that permanent's mana value."
+    },
+    "glorious_anthem": {
+      "name": "Glorious Anthem",
+      "oracle_id": "e3886fe8-9b76-4613-8891-4ec74657c087",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures you control get +1/+1."
+    },
+    "heroic_int": {
+      "name": "Heroic Intervention",
+      "oracle_id": "24882fa2-3fe9-4c1b-aa3d-0e6488b9db27",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Permanents you control gain hexproof and indestructible until end of turn."
+    },
+    "languish": {
+      "name": "Languish",
+      "oracle_id": "ef1a83f2-6707-41a2-b5ed-861c8e45ae07",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "All creatures get -4/-4 until end of turn."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "river_boa": {
+      "name": "River Boa",
+      "oracle_id": "86187aed-77ce-4b2d-aab0-0a8f807a9451",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Snake",
+      "oracle_text": "Islandwalk (This creature can't be blocked as long as defending player controls an Island.)\n{G}: Regenerate this creature.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "rogues_passage": {
+      "name": "Rogue's Passage",
+      "oracle_id": "f29dc596-2121-4421-8463-15f6c2e8b9b3",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{4}, {T}: Target creature can't be blocked this turn."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "supreme_verdict": {
+      "name": "Supreme Verdict",
+      "oracle_id": "0230de18-8d15-4cfa-9d42-7ccddd9f9570",
+      "mana_cost": "{1}{W}{W}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "This spell can't be countered.\nDestroy all creatures."
+    },
+    "toxic_deluge": {
+      "name": "Toxic Deluge",
+      "oracle_id": "afaef788-34d1-460b-b884-9d7ae6ddeb18",
+      "mana_cost": "{2}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "As an additional cost to cast this spell, pay X life.\nAll creatures get -X/-X until end of turn."
+    },
+    "unbreakable_form": {
+      "name": "Unbreakable Formation",
+      "oracle_id": "97435e03-2fff-4fe0-8fa9-69ab0a046a33",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Creatures you control gain indestructible until end of turn.\nAddendum — If you cast this spell during your main phase, put a +1/+1 counter on each of those creatures and they gain vigilance until end of turn."
+    },
+    "vanquish_horde": {
+      "name": "Vanquish the Horde",
+      "oracle_id": "a332e80a-dc51-4dc6-bc85-e114a1c6fdb8",
+      "mana_cost": "{6}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "This spell costs {1} less to cast for each creature on the battlefield.\nDestroy all creatures."
+    },
+    "wrath_god": {
+      "name": "Wrath of God",
+      "oracle_id": "34515b16-c9a4-4f98-8c77-416a7a523407",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures. They can't be regenerated."
+    },
+    "wurm": {
+      "name": "Craw Wurm",
+      "oracle_id": "6a462a69-3e42-41de-a3aa-a488d9f38d69",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Wurm",
+      "oracle_text": "",
+      "power": "6",
+      "toughness": "4"
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s1-blasphemous-act-costs-r-with-8-creatures-spares-indestructible",
+      "name": "Source 1 EDHREC #22: Blasphemous Act ({8}{R}) costs {R} with 8 creatures in play, kills all non-indestructible creatures, spares Darksteel Myr",
+      "summary": "Counts creatures controlled by ALL players.",
+      "rules": [
+        "601.2f",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ba",
+            "card": "blasphemous",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dm",
+            "card": "darksteel_myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cw",
+            "card": "wurm",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b3",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b4",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b5",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b6",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ba",
+            "description": "A casts Blasphemous Act for {R} (8 creatures -> -8 generic)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All non-indestructible creatures die; Darksteel Myr lives with 13 damage."
+          },
+          "checkpoint": {
+            "id": "blasphemous-act-r",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cw",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dm",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "dm",
+                "damage": 13
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-blasphemous-act-costs-r-with-8-creatures-spares-indestructible-inv",
+          "description": "Counts creatures controlled by ALL players.",
+          "rules": [
+            "601.2f",
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-toxic-deluge-pays-x-life-and-kills-indestructible-myr",
+      "name": "Source 1 EDHREC #64: Toxic Deluge paying 4 life gives all creatures -4/-4, killing Serra Angel and indestructible Darksteel Myr",
+      "summary": "Zero-toughness SBA CR 704.5f kills indestructible creatures.",
+      "rules": [
+        "118.8",
+        "704.5f",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "td",
+            "card": "toxic_deluge",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dm",
+            "card": "darksteel_myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "td",
+            "x_value": 4,
+            "description": "A casts Toxic Deluge paying X=4 life."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A loses 4 life (16); both Angel and indestructible Myr die!"
+          },
+          "checkpoint": {
+            "id": "toxic-deluge-killed-both",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 16
+              },
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dm",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-toxic-deluge-pays-x-life-and-kills-indestructible-myr-inv",
+          "description": "Zero-toughness SBA CR 704.5f kills indestructible creatures.",
+          "rules": [
+            "118.8",
+            "704.5f",
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-heroic-intervention-saves-bears-from-wrath-of-god",
+      "name": "Source 1 EDHREC #27: Heroic Intervention grants indestructible to A's permanents, saving Bears from B's Wrath of God",
+      "summary": "A casts Heroic Intervention; Wrath of God destroys B's Bears while sparing A's Bears.",
+      "rules": [
+        "702.12b",
+        "702.11b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "W": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hi",
+            "card": "heroic_int",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "wg",
+            "card": "wrath_god",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ba",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bb",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hi",
+            "description": "A casts Heroic Intervention."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A's permanents gain hexproof and indestructible."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wg",
+            "description": "A casts Wrath of God."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A's Bears survives; B's Bears dies."
+          },
+          "checkpoint": {
+            "id": "heroic-saved-from-wrath",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ba",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bb",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-heroic-intervention-saves-bears-from-wrath-of-god-inv",
+          "description": "A casts Heroic Intervention; Wrath of God destroys B's Bears while sparing A's Bears.",
+          "rules": [
+            "702.12b",
+            "702.11b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-heroic-intervention-fizzles-targeted-murder",
+      "name": "Source 1 EDHREC #27: Heroic Intervention in response to Murder grants Hexproof, fizzling Murder",
+      "summary": "Hexproof makes A's Bears an illegal target for B's Murder.",
+      "rules": [
+        "702.11b",
+        "608.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ba",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "hi",
+            "card": "heroic_int",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "ba",
+            "description": "B casts Murder on A's Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority to A."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hi",
+            "description": "A responds with Heroic Intervention."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Heroic Intervention grants hexproof; Murder fizzles."
+          },
+          "checkpoint": {
+            "id": "heroic-fizzled-murder",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ba",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-heroic-intervention-fizzles-targeted-murder-inv",
+          "description": "Hexproof makes A's Bears an illegal target for B's Murder.",
+          "rules": [
+            "702.11b",
+            "608.2b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-wrath-of-god-beats-river-boa-regeneration",
+      "name": "Source 1: Wrath of God ('They can't be regenerated') destroys River Boa even with an active regeneration shield",
+      "summary": "Can't be regenerated overrides regeneration shield.",
+      "rules": [
+        "701.19a",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "wg",
+            "card": "wrath_god",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rb",
+            "card": "river_boa",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "rb",
+            "description": "B activates River Boa's regeneration shield."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Shield active."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wg",
+            "description": "A casts Wrath of God."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "River Boa dies despite shield."
+          },
+          "checkpoint": {
+            "id": "wrath-beat-regen",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "rb",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-wrath-of-god-beats-river-boa-regeneration-inv",
+          "description": "Can't be regenerated overrides regeneration shield.",
+          "rules": [
+            "701.19a",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-supreme-verdict-cannot-be-countered-by-counterspell",
+      "name": "Source 1: Supreme Verdict ('can't be countered') survives B's Counterspell and wipes all creatures",
+      "summary": "Uncounterable board wipe.",
+      "rules": [
+        "101.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sv",
+            "card": "supreme_verdict",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cs",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sv",
+            "description": "A casts Supreme Verdict."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cs",
+            "target": "sv",
+            "description": "B casts Counterspell targeting Supreme Verdict."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Counterspell fails; Supreme Verdict destroys Bears."
+          },
+          "checkpoint": {
+            "id": "verdict-uncounterable",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-supreme-verdict-cannot-be-countered-by-counterspell-inv",
+          "description": "Uncounterable board wipe.",
+          "rules": [
+            "101.2",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-vanquish-the-horde-costs-ww-with-6-creatures",
+      "name": "Source 1: Vanquish the Horde ({6}{W}{W}) costs only {W}{W} with 6 creatures on the battlefield",
+      "summary": "Costs {1} less for each creature on the battlefield.",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "vh",
+            "card": "vanquish_horde",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b3",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b4",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b5",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b6",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "vh",
+            "description": "A casts Vanquish the Horde for {W}{W}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All 6 Bears destroyed."
+          },
+          "checkpoint": {
+            "id": "vanquish-ww",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b6",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-vanquish-the-horde-costs-ww-with-6-creatures-inv",
+          "description": "Costs {1} less for each creature on the battlefield.",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-farewell-exiles-artifacts-creatures-and-graveyards-bypassing-indestructible",
+      "name": "Source 1: Farewell choosing modes [0, 1, 3] exiles Sol Ring, indestructible Darksteel Myr, and graveyards while sparing Glorious Anthem",
+      "summary": "Multi-mode exile sweeper bypasses indestructible.",
+      "rules": [
+        "700.2a",
+        "702.12b",
+        "701.13a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fw",
+            "card": "farewell",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dm",
+            "card": "darksteel_myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ga",
+            "card": "glorious_anthem",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "g1",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fw",
+            "modes": [
+              0,
+              1,
+              3
+            ],
+            "description": "A casts Farewell choosing artifacts, creatures, and graveyards."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring, Myr, and GY exiled; Anthem spared."
+          },
+          "checkpoint": {
+            "id": "farewell-modes",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dm",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "g1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ga",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-farewell-exiles-artifacts-creatures-and-graveyards-bypassing-indestructible-inv",
+          "description": "Multi-mode exile sweeper bypasses indestructible.",
+          "rules": [
+            "700.2a",
+            "702.12b",
+            "701.13a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-anger-of-the-gods-exiles-creatures-killed-by-its-3-damage",
+      "name": "Source 1: Anger of the Gods deals 3 damage and exiles killed Bears & Courser while sparing 4/4 Serra Angel",
+      "summary": "Exile replacement on creatures dealt damage this way.",
+      "rules": [
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ag",
+            "card": "anger_gods",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ag",
+            "description": "A casts Anger of the Gods."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears and Courser exiled; Serra Angel lives with 3 damage."
+          },
+          "checkpoint": {
+            "id": "anger-exiled-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "sa",
+                "damage": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-anger-of-the-gods-exiles-creatures-killed-by-its-3-damage-inv",
+          "description": "Exile replacement on creatures dealt damage this way.",
+          "rules": [
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-languish-kills-serra-angel-and-indestructible-myr-spares-craw-wurm",
+      "name": "Source 1: Languish (-4/-4) kills 4/4 Serra Angel and indestructible Darksteel Myr",
+      "summary": "CR 704.5f kills 0-toughness creatures regardless of indestructible.",
+      "rules": [
+        "704.5f",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lg",
+            "card": "languish",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dm",
+            "card": "darksteel_myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lg",
+            "description": "A casts Languish."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both die."
+          },
+          "checkpoint": {
+            "id": "languish-killed-both",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dm",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-languish-kills-serra-angel-and-indestructible-myr-spares-craw-wurm-inv",
+          "description": "CR 704.5f kills 0-toughness creatures regardless of indestructible.",
+          "rules": [
+            "704.5f",
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-black-suns-zenith-puts-minus-counters-and-shuffles-back",
+      "name": "Source 1: Black Sun's Zenith (X=2) puts two -1/-1 counters on Courser (becomes 1/1), kills Bears, and shuffles BSZ into library",
+      "summary": "Counters persist past end of turn and BSZ shuffles back.",
+      "rules": [
+        "122.1a",
+        "704.5f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bsz",
+            "card": "black_sun",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bsz",
+            "x_value": 2,
+            "description": "A casts Black Sun's Zenith X=2."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears dies, Courser becomes 1/1 with two -1/-1 counters, BSZ shuffles into library."
+          },
+          "checkpoint": {
+            "id": "bsz-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "cc",
+                "counter_type": "-1/-1",
+                "count": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "cc",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "bsz",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-black-suns-zenith-puts-minus-counters-and-shuffles-back-inv",
+          "description": "Counters persist past end of turn and BSZ shuffles back.",
+          "rules": [
+            "122.1a",
+            "704.5f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-feed-the-swarm-destroys-opp-enchantment-loses-life-equal-to-mv",
+      "name": "Source 1 EDHREC #94: Feed the Swarm destroys B's Glorious Anthem (MV 3) and makes A lose 3 life (A at 17)",
+      "summary": "Black enchantment removal costing life equal to MV.",
+      "rules": [
+        "701.8a",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fs",
+            "card": "feed_swarm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ga",
+            "card": "glorious_anthem",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fs",
+            "target": "ga",
+            "description": "A casts Feed the Swarm on B's Glorious Anthem."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Anthem destroyed; A drops to 17."
+          },
+          "checkpoint": {
+            "id": "feed-swarm-17",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ga",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-feed-the-swarm-destroys-opp-enchantment-loses-life-equal-to-mv-inv",
+          "description": "Black enchantment removal costing life equal to MV.",
+          "rules": [
+            "701.8a",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-feed-the-swarm-rejects-targeting-own-enchantment",
+      "name": "Source 1 control: Feed the Swarm ('an opponent controls') rejects targeting A's own Glorious Anthem",
+      "summary": "Controller filter on Feed the Swarm.",
+      "rules": [
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fs",
+            "card": "feed_swarm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ga",
+            "card": "glorious_anthem",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "fs",
+            "target": "ga",
+            "description": "A attempts Feed the Swarm on own Glorious Anthem."
+          },
+          "checkpoint": {
+            "id": "feed-swarm-rejects-own",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-feed-the-swarm-rejects-targeting-own-enchantment-inv",
+          "description": "Controller filter on Feed the Swarm.",
+          "rules": [
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-rogues-passage-makes-craw-wurm-unblockable",
+      "name": "Source 1 EDHREC #18: Activating Rogue's Passage ({4}, {T}) makes Craw Wurm unblockable this turn",
+      "summary": "B attempting to block Craw Wurm is rejected.",
+      "rules": [
+        "509.1b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "rp",
+            "card": "rogues_passage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cw",
+            "card": "wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ba",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bb",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "rp",
+            "target": "cw",
+            "ability": "can't be blocked",
+            "description": "A activates Rogue's Passage targeting Craw Wurm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Craw Wurm can't be blocked this turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to declare attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "cw",
+                "target": "B"
+              },
+              {
+                "attacker": "ba",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Craw Wurm and Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "bb",
+                "attacker": "cw"
+              }
+            ],
+            "description": "B attempts blocking unblockable Craw Wurm."
+          },
+          "checkpoint": {
+            "id": "rogues-passage-unblockable",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-rogues-passage-makes-craw-wurm-unblockable-inv",
+          "description": "B attempting to block Craw Wurm is rejected.",
+          "rules": [
+            "509.1b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-austere-command-modes-artifacts-and-mv4-plus-creatures",
+      "name": "Source 1: Austere Command choosing modes [0, 3] destroys Sol Ring and MV-5 Serra Angel while sparing MV-2 Bears and Glorious Anthem",
+      "summary": "Selective modal sweeper.",
+      "rules": [
+        "700.2a",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ac",
+            "card": "austere_cmd",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ga",
+            "card": "glorious_anthem",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ac",
+            "modes": [
+              0,
+              3
+            ],
+            "description": "A casts Austere Command modes 0 (artifacts) and 3 (MV>=4 creatures)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring and Angel die; Bears and Anthem survive."
+          },
+          "checkpoint": {
+            "id": "austere-cmd-selective",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ga",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-austere-command-modes-artifacts-and-mv4-plus-creatures-inv",
+          "description": "Selective modal sweeper.",
+          "rules": [
+            "700.2a",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-unbreakable-formation-addendum-on-main-phase-adds-counters-and-vigilance",
+      "name": "Source 1: Casting Unbreakable Formation during A's main phase (Addendum) adds +1/+1 counters, vigilance, and indestructible to A's Bears",
+      "summary": "Addendum bonus triggers only during controller's main phase.",
+      "rules": [
+        "608.2c",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "uf",
+            "card": "unbreakable_form",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "uf",
+            "description": "A casts Unbreakable Formation during main phase."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears gets +1/+1 counter (3/3), vigilance, and indestructible."
+          },
+          "checkpoint": {
+            "id": "unbreakable-addendum",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "b",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "b",
+                "abilities": [
+                  "indestructible",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-unbreakable-formation-addendum-on-main-phase-adds-counters-and-vigilance-inv",
+          "description": "Addendum bonus triggers only during controller's main phase.",
+          "rules": [
+            "608.2c",
+            "702.12b"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

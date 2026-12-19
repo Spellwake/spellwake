@@ -13,7 +13,6 @@ import {
   SplitStageBackdrop,
   SplitStageDialog,
   toast,
-  type ListingItem as SummaryItem,
 } from "@spellwake/ui";
 import { friendlyErrorMessage } from "../../lib/friendly-errors";
 import { SealedPreviewStage } from "../../components/stage";
@@ -185,23 +184,6 @@ export function SplitShowcase({
       {caption && <p className={s.splitShowcaseCaption}>{caption}</p>}
     </div>
   );
-}
-
-/** The shape the library's listing summary and row take. */
-export function summaryItem(item: ListingItem, quantity: number): SummaryItem {
-  const base = {
-    name: listingName(item),
-    quantity,
-    artwork: <ListingArt item={item} hideFinishTag />,
-  };
-  return item.kind === "card"
-    ? {
-        ...base,
-        kind: "card",
-        setCode: item.setCode ?? item.setName,
-        finish: formatDisplayTreatment(item.finish) ?? "",
-      }
-    : { ...base, kind: "pack" };
 }
 
 function ModalItemPreview({

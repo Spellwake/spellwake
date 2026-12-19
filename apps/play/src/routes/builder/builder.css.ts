@@ -111,7 +111,7 @@ export const pendingAction = style({
   border: `1px solid ${t.color.formEdge}`,
   background: t.color.surface,
   color: shellTokens.ink,
-  font: `${t.font.small}/1.1 ${shellTokens.serif}`,
+  font: `${t.font.small}/1.1 ${t.font.face}`,
   whiteSpace: "nowrap",
   opacity: 0.55,
   cursor: "default",
@@ -131,13 +131,13 @@ export const workbench = style({
 globalStyle(`:root[data-shell="compact"] ${workbench}`, {
   padding: "16px 14px 12px",
 });
-/** Column proportions measured from the approved builder reference. */
+/** Balanced 6:12:7 (24% / 48% / 28%) workbench split: 1:2 inspector-to-center anchor with a slightly roomier search/pool pane. */
 export const panes = style({
   flex: 1,
   minWidth: 0,
   minHeight: 0,
   display: "grid",
-  gridTemplateColumns: "370fr 642fr 519fr",
+  gridTemplateColumns: "6fr 12fr 7fr",
   gap: "12px",
   "@container": {
     [ONE_PANE]: { gridTemplateColumns: "minmax(0,1fr)" },
@@ -331,7 +331,7 @@ globalStyle(`${groupHead} svg`, {
     [standardMotion]: { transition: `rotate ${m.duration.settle}s ${arrive}` },
   },
 });
-globalStyle(`${groupHead}[aria-expanded=false] svg`, { rotate: "-90deg" });
+globalStyle(`${groupHead}[aria-expanded=false] > svg:first-child`, { rotate: "-90deg" });
 export const groupCount = style({
   marginLeft: "auto",
   display: "inline-flex",
@@ -514,6 +514,10 @@ export const cardName = style({
     },
   },
 });
+export const cardOracleAlias = style({
+  color: t.ink.muted,
+  fontWeight: 400,
+});
 export const cardType = style({
   "@container": {
     [ONE_PANE]: { display: "none" },
@@ -559,7 +563,7 @@ export const invalid = style({
   cursor: "help",
   "@media": { [touch]: { width: TOUCH_TARGET, height: TOUCH_TARGET } },
 });
-/** Commander Game Changer indicator: inline gold sparkle after the card name in List view, and a framed badge over card art in Cards view. */
+/** Commander Game Changer indicator: inline gold gauge after the card name in List view, and a borderless gold gauge over card art in Cards view. */
 export const gameChanger = style({
   position: "relative",
   zIndex: 1,
@@ -570,38 +574,38 @@ export const gameChanger = style({
   width: "24px",
   height: "24px",
   padding: 0,
-  border: `1px solid ${t.color.gold}`,
+  border: 0,
   borderRadius: "50%",
-  background: "#261e11" /* token-allow: solid opaque antique-brass badge over bright card art */,
+  background:
+    "radial-gradient(circle, #18130a 0 60%, transparent 62%) center / 20px 20px no-repeat" /* token-allow: dark cutout backing behind solid gold gauge over bright card art */,
   color: t.color.gold,
-  boxShadow: t.shadow.card,
+  filter: "drop-shadow(0 2px 6px rgba(0, 0, 0, 0.65))",
   cursor: "help",
   flexShrink: 0,
-  transition:
-    "border-color 150ms ease, background-color 150ms ease, color 150ms ease",
+  transition: "color 150ms ease, transform 150ms ease",
   selectors: {
     "&:hover": {
-      color: t.color.ink,
-      borderColor: t.color.primaryFill,
-      background: "#382b16" /* token-allow: solid opaque antique-brass badge hover fill */,
+      color: t.color.primaryFill,
     },
-    "&:focus-visible": focus,
+    "&:focus-visible": { ...focus, outlineOffset: "2px" },
     [`${cardNameGroup} &`]: {
       width: "20px",
       height: "20px",
-      border: "1px solid transparent",
       background: "transparent",
-      boxShadow: "none",
+      filter: "none",
     },
     [`${cardNameGroup} &:hover`]: {
       color: t.color.primaryFill,
-      borderColor: "transparent",
       background: t.color.surface,
     },
   },
   "@media": { [touch]: { width: TOUCH_TARGET, height: TOUCH_TARGET } },
 });
-globalStyle(`${gameChanger} svg`, { width: "15px", height: "15px" });
+globalStyle(`${gameChanger} svg`, {
+  display: "block",
+  width: "20px",
+  height: "20px",
+});
 globalStyle(`${cardNameGroup} ${gameChanger} svg`, {
   width: "14px",
   height: "14px",
@@ -809,7 +813,11 @@ export const searchKbd = style({
   userSelect: "none",
 });
 export const filters = style({ display: "flex", gap: "12px" });
-export const filterBox = style({ width: "152px" });
+export const filterBox = style({
+  flex: "1 1 0",
+  minWidth: 0,
+  maxWidth: "152px",
+});
 globalStyle(`${filterBox} > button`, compactSelect);
 export const searchExtra = style({
   display: "flex",
@@ -1185,8 +1193,8 @@ export const inspectorGhostLine = style({
 export const inspectorEmptyLabel = style({
   margin: 0,
   color: "rgba(226, 224, 214, 0.62)",
-  font: `500 20px/1.2 ${shellTokens.serif}`,
-  letterSpacing: "0.01em",
+  font: `500 18px/1.25 ${t.font.face}`,
+  letterSpacing: "0.005em",
 });
 export const previewStack = style({
   display: "grid",
@@ -1318,26 +1326,25 @@ export const inspectorGameChangerBadge = style({
   width: "32px",
   height: "32px",
   padding: 0,
+  border: 0,
   borderRadius: "50%",
-  border: `1px solid ${t.color.gold}`,
-  background: "#261e11" /* token-allow: solid opaque antique-brass badge over bright card art */,
+  background:
+    "radial-gradient(circle, #18130a 0 60%, transparent 62%) center / 24px 24px no-repeat" /* token-allow: dark cutout backing behind solid gold gauge */,
   color: t.color.gold,
-  boxShadow: t.shadow.card,
+  filter: "drop-shadow(0 3px 8px rgba(0, 0, 0, 0.65))",
   cursor: "help",
-  transition:
-    "border-color 150ms ease, background-color 150ms ease, color 150ms ease",
+  transition: "color 150ms ease, transform 150ms ease",
   selectors: {
     "&:hover": {
-      color: t.color.ink,
-      borderColor: t.color.primaryFill,
-      background: "#382b16" /* token-allow: solid opaque antique-brass badge hover fill */,
+      color: t.color.primaryFill,
     },
-    "&:focus-visible": focus,
+    "&:focus-visible": { ...focus, outlineOffset: "2px" },
   },
 });
 globalStyle(`${inspectorGameChangerBadge} svg`, {
-  width: "18px",
-  height: "18px",
+  display: "block",
+  width: "24px",
+  height: "24px",
 });
 export const moves = style({
   display: "flex",

@@ -112,6 +112,10 @@ impl Projection<'_, '_> {
                                     spellwake_engine::mana::HybridAlternative::TwoLife
                                     | spellwake_engine::mana::HybridAlternative::TwoGeneric => None,
                                 },
+                                second_is_life: matches!(
+                                    symbol.alternative,
+                                    spellwake_engine::mana::HybridAlternative::TwoLife
+                                ),
                                 phyrexian: matches!(
                                     symbol.alternative,
                                     spellwake_engine::mana::HybridAlternative::ManaOrTwoLife(_)
@@ -119,6 +123,7 @@ impl Projection<'_, '_> {
                             })
                             .collect(),
                     allows_x: offer.allows_x,
+                    x_mana_symbols: offer.allows_x.then_some(offer.x_mana_symbols),
                     allows_alternative: offer.allows_alternative,
                     alternative_targetless: offer.alternative_targetless,
                     alternative_price: offer
@@ -127,6 +132,9 @@ impl Projection<'_, '_> {
                         .map(
                             |price| -> Result<PlayerImpulsePrice, NativeProjectionError> {
                                 Ok(PlayerImpulsePrice {
+                                    x_mana_symbols: offer
+                                        .allows_x
+                                        .then_some(offer.alternative_x_mana_symbols),
                                     generic: quantity(&price.generic)?,
                                     required: price
                                         .required
@@ -214,6 +222,7 @@ impl Projection<'_, '_> {
                     .ok_or(NativeProjectionError::MissingNativeValue)?;
                 PlayerDomain::MadnessCast {
                     allows_x: offer.allows_x,
+                    x_mana_symbols: offer.allows_x.then_some(offer.x_mana_symbols),
                     spell: self.visible_object(offer.spell)?,
                     target_required: offer.targets.is_some(),
                     targets,
@@ -1983,6 +1992,11 @@ impl Projection<'_, '_> {
                             .map(|&id| self.app_seat(id))
                             .collect::<Result<_, _>>()?,
                         single_attacker: frame.single_attacker(),
+                        allow_restart: self
+                            .scope
+                            .source
+                            .execution()
+                            .has_staged_team_combat_declarations(),
                         choices,
                         required: frame
                             .required_attacks()
@@ -2059,6 +2073,11 @@ impl Projection<'_, '_> {
                             .then(|| self.app_seat(frame.defending_player()))
                             .transpose()?,
                         single_blocker: frame.single_blocker(),
+                        allow_restart: self
+                            .scope
+                            .source
+                            .execution()
+                            .has_staged_team_combat_declarations(),
                         choices,
                         minimum_if_blocked,
                         required: frame
@@ -2104,14 +2123,34 @@ impl Projection<'_, '_> {
                 can_mulligan,
                 ..
             }) => {
-                let mut options = vec![self.option(
-                    NativeReference::Mulligan(MulliganChoice::Keep),
-                    "Keep".into(),
-                )?];
+                let opening = self.scope.source.opening();
+                let charged = opening.map_or(0, |o| o.charged(*player));
+                let free_first = opening
+                    .is_some_and(|o| o.has_free_mulligan() && o.mulligans_taken(*player) == 0);
+                let keep_label = if charged == 0 {
+                    "Keep".to_owned()
+                } else {
+                    format!(
+                        "Keep {}",
+                        spellwake_engine::opening::HAND_SIZE.saturating_sub(charged)
+                    )
+                };
+                let mulligan_label = if free_first {
+                    "Free mulligan".to_owned()
+                } else if charged == 0 {
+                    "Mulligan".to_owned()
+                } else {
+                    format!(
+                        "Mulligan to {}",
+                        spellwake_engine::opening::HAND_SIZE.saturating_sub(charged + 1)
+                    )
+                };
+                let mut options =
+                    vec![self.option(NativeReference::Mulligan(MulliganChoice::Keep), keep_label)?];
                 if *can_mulligan {
                     options.push(self.option(
                         NativeReference::Mulligan(MulliganChoice::Mulligan),
-                        "Mulligan".into(),
+                        mulligan_label,
                     )?);
                     if self.scope.has_mulligan_exile_hand_draw(*player) {
                         options.push(self.option(
@@ -2133,6 +2172,10 @@ impl Projection<'_, '_> {
                 hand,
                 ..
             }) => (DecisionKind::Bottom, self.objects_domain(hand, *required)?),
+            RuleFrame::Opening(OpeningDecision::Companion { eligible, .. }) => (
+                DecisionKind::SelectResolution,
+                self.objects_range(eligible, 0, 1)?,
+            ),
             RuleFrame::Opening(OpeningDecision::PregameBattlefield { eligible, .. }) => (
                 DecisionKind::SelectResolution,
                 self.objects_range(eligible, 0, eligible.len())?,
@@ -2966,6 +3009,9 @@ impl Projection<'_, '_> {
             }
             RuleFrame::UntapKeepTapped(_) => {
                 Some("Choose permanents to keep tapped during your untap step.".into())
+            }
+            RuleFrame::Opening(OpeningDecision::Companion { .. }) => {
+                Some("Reveal a companion".into())
             }
             RuleFrame::Opening(OpeningDecision::PregameBattlefield { .. }) => {
                 Some("Choose opening-hand cards to begin the game on the battlefield.".into())

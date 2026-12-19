@@ -35,6 +35,8 @@ impl EffectWindow {
             .into_iter()
             .map(|card| (card, CommanderRecord::default()))
             .collect();
+        // Commanders count toward the starting deck even when designated after seeding.
+        self.qualify_companions();
     }
     pub(crate) fn set_commander_color_identities(
         &mut self,
@@ -106,6 +108,17 @@ impl EffectWindow {
                 .filter(|(_, n)| **n >= 21.into())
                 .map(move |(&seat, _)| (seat, card))
         })
+    }
+    pub(super) fn clear_lethal_commander_damage(&mut self, player: SeatId) {
+        for record in self.commanders.values_mut() {
+            if record
+                .combat_damage
+                .get(&player)
+                .is_some_and(|n| *n >= 21.into())
+            {
+                record.combat_damage.remove(&player);
+            }
+        }
     }
     pub(super) fn record_commander_damage(
         &mut self,

@@ -1,0 +1,332 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/oblivion-ring-ltb-split-vs-banisher-priest-with-stack-checkpoints",
+  "title": "Two-Trigger Oblivion Ring LTB-Before-ETB Permanent Exile (CR 603.6c) vs Single-Duration Banisher Priest (CR 610.3)",
+  "category": "triggers-and-timing",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "603.6c",
+        "summary": "Leaves-the-battlefield triggers fire even while an enters-the-battlefield trigger is still on the stack."
+      },
+      {
+        "rule": "610.3",
+        "summary": "Single-duration exile-until-leaves effects never exile the target if the duration already ended before resolution."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room contrast between Oblivion Ring and Banisher Priest with intermediate stack-contains checkpoints proving ETB actually triggered.",
+    "scope_notes": "Fixes P1 finding: verifies ETB trigger is on the stack before removal in both cases."
+  },
+  "required_capabilities": [
+    "triggers.ltb-before-etb-split",
+    "zones.single-duration-exile"
+  ],
+  "cards": {
+    "banisher_priest": {
+      "name": "Banisher Priest",
+      "oracle_id": "9f560b83-32d4-4bb4-a956-8f5db18599db",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "When this creature enters, exile target creature an opponent controls until this creature leaves the battlefield.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "naturalize": {
+      "name": "Naturalize",
+      "oracle_id": "bdb3ca68-ec1f-4e16-81cc-d23f8f52c728",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "oblivion_ring": {
+      "name": "Oblivion Ring",
+      "oracle_id": "bd9b9772-f5f9-4c6b-913e-7193bea5d0a7",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile another target nonland permanent.\nWhen this enchantment leaves the battlefield, return the exiled card to the battlefield under its owner's control."
+    }
+  },
+  "cases": [
+    {
+      "id": "oblivion-ring-destroyed-with-etb-on-stack-exiles-permanently",
+      "name": "Destroying Oblivion Ring while its verified ETB is on the stack exiles Grizzly Bears permanently (CR 603.6c)",
+      "summary": "Oblivion Ring resolves and puts its ETB trigger on stack (verified via stack-contains); B destroys it with Naturalize; LTB resolves first, then ETB permanently exiles Bears.",
+      "rules": [
+        "603.6c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "oring",
+            "card": "oblivion_ring",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "nat_b",
+            "card": "naturalize",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Oblivion Ring",
+            "source": "oring"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Resolve Oblivion Ring so its ETB trigger targets bear_b",
+            "choices": {
+              "trigger_target": "bear_b"
+            }
+          },
+          "checkpoint": {
+            "id": "oring-etb-on-stack",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "oring"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B casts Naturalize destroying Oblivion Ring",
+            "source": "nat_b",
+            "target": "oring"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Naturalize, LTB, then ETB"
+          },
+          "checkpoint": {
+            "id": "after-oring-trick",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "oring",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_b",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "oring-permanent-exile",
+          "rules": [
+            "603.6c"
+          ],
+          "description": "ETB verified on stack before removal; LTB resolves first so target stays exiled."
+        }
+      ]
+    },
+    {
+      "id": "banisher-priest-killed-with-etb-on-stack-never-exiles-bear",
+      "name": "Killing Banisher Priest while its verified ETB is on the stack prevents exile entirely (CR 610.3)",
+      "summary": "Banisher Priest resolves putting its ETB on stack (verified via stack-contains); B kills it with Lightning Bolt; Bears never leaves the battlefield.",
+      "rules": [
+        "610.3"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "priest",
+            "card": "banisher_priest",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt_b",
+            "card": "lightning_bolt",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Banisher Priest",
+            "source": "priest"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Resolve Banisher Priest so its ETB targets bear_b",
+            "choices": {
+              "trigger_target": "bear_b"
+            }
+          },
+          "checkpoint": {
+            "id": "priest-etb-on-stack",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "priest"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B kills Banisher Priest with Lightning Bolt",
+            "source": "bolt_b",
+            "target": "priest"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt then Priest ETB"
+          },
+          "checkpoint": {
+            "id": "after-priest-fizzle",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "priest",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "single-duration-never-exiles",
+          "rules": [
+            "610.3"
+          ],
+          "description": "ETB verified on stack; removing Priest first prevents target exile."
+        }
+      ]
+    }
+  ]
+}

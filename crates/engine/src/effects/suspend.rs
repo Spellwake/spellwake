@@ -81,7 +81,9 @@ pub struct ExileCastOffer {
     pub target_slots: Option<Vec<crate::targets::TargetSlotDomain>>,
     /// Mode choices, when this is a modal impulse cast.
     pub modes: Option<ExileCastModes>,
-    /// Whether the printed mana cost requires an announced X.
+    /// Number of mana symbols paid per X. Other costs can also require announcing X.
+    pub x_mana_symbols: u8,
+    /// Whether this offer accepts an announced X.
     pub allows_x: bool,
     /// The current represented face offers an alternative cost.
     pub allows_alternative: bool,
@@ -89,6 +91,8 @@ pub struct ExileCastOffer {
     pub alternative_targetless: bool,
     /// Printed alternative mana price, before reductions, when targetless.
     pub alternative_price: Option<ManaCost>,
+    /// X multiplier of the offered overload price, independent of the base spell.
+    pub alternative_x_mana_symbols: u8,
     /// None for a spell without targets. A targeted spell offers only legal current choices.
     pub targets: Option<Vec<TargetRef>>,
 }
@@ -301,6 +305,7 @@ impl EffectWindow {
             else {
                 return Err(EffectError::InconsistentProgram);
             };
+            payload.snapshot_body_before_splice();
             payload.body.instructions[frame.instruction()] = Instruction::StackOp(Box::new(
                 crate::toolbox::StackOpSpec::cast_found_spell(spell),
             ));
@@ -497,14 +502,38 @@ impl EffectWindow {
         let prospective = evaluated
             .get(card.id())
             .ok_or(EffectError::InconsistentProgram)?;
-        match self
-            .check_split_second(&evaluated)
-            .and_then(|()| self.validate_legendary_spell_cast(card.id(), caster, &evaluated))
-            .and_then(|()| self.check_chosen_name_cast_restriction(prospective, &evaluated))
-        {
+        let program = self
+            .copiable_program(card.id())
+            .ok_or(EffectError::InconsistentProgram)?;
+        let aura_or_equipment = (matches!(
+            program.permanent().and_then(|p| p.attachment),
+            Some(crate::attachment::AttachmentKind::Aura(_))
+        ) && prospective.has_type(CardType::Enchantment))
+            || (prospective.has_type(CardType::Artifact)
+                && program.permanent().and_then(|p| p.attachment)
+                    == Some(crate::attachment::AttachmentKind::Equipment));
+        let cast_program = if card.face_down().is_some() {
+            None
+        } else {
+            Some(program)
+        };
+        match self.check_spell_cast_prohibitions(
+            card.id(),
+            card,
+            caster,
+            program,
+            cast_program,
+            prospective,
+            aura_or_equipment,
+            &evaluated,
+            None,
+        ) {
             Ok(()) => {}
             Err(
-                EffectError::SplitSecond
+                EffectError::CastingFromZoneProhibited
+                | EffectError::SplitSecond
+                | EffectError::OpponentActionProhibited
+                | EffectError::SpellCastLimitReached
                 | EffectError::LegendarySpellPrerequisite
                 | EffectError::ChosenNameProhibitsCasting,
             ) => {
@@ -512,9 +541,6 @@ impl EffectWindow {
             }
             Err(error) => return Err(error),
         }
-        let program = self
-            .copiable_program(card.id())
-            .ok_or(EffectError::InconsistentProgram)?;
         if ability == ExileCastAbility::MatchingHand
             && self.resolution_cursor().is_none_or(|cursor| {
                 cursor
@@ -533,7 +559,7 @@ impl EffectWindow {
             return Ok(None);
         }
         if program.cast_during_own_combat
-            && (caster != self.window.active_player()
+            && (!self.is_active_seat(caster)
                 || self
                     .current_step
                     .is_none_or(|s| s.phase() != crate::turn::Phase::Combat))
@@ -560,7 +586,8 @@ impl EffectWindow {
                 )
         ) && (!self
             .opponents_of(caster)?
-            .contains(&self.window.active_player())
+            .iter()
+            .any(|s| self.is_active_seat(*s))
             || self
                 .current_step
                 .is_none_or(|step| step.phase() != crate::turn::Phase::Combat))
@@ -787,11 +814,13 @@ impl EffectWindow {
                 return Ok(None);
             }
         }
-        let alternative_targetless = ability == ExileCastAbility::Impulse
-            && matches!(
-                program.conditional_cost,
-                Some(crate::program::ConditionalCastCost::Overload { .. })
-            );
+        let overload = match &program.conditional_cost {
+            Some(crate::program::ConditionalCastCost::Overload {
+                mana, x_symbols, ..
+            }) if ability == ExileCastAbility::Impulse => Some((mana, *x_symbols)),
+            _ => None,
+        };
+        let alternative_targetless = overload.is_some();
         let target = match &program.kind {
             ProgramKind::Spell(spell) => spell.body.target.clone(),
             ProgramKind::Permanent(p) => match p.attachment {
@@ -859,6 +888,12 @@ impl EffectWindow {
             }
             Some(options)
         };
+        let x_mana_symbols = match ability {
+            ExileCastAbility::Miracle => program.miracle.as_ref().map_or(0, |p| p.x_symbols),
+            ExileCastAbility::Madness => program.madness.as_ref().map_or(0, |p| p.x_symbols),
+            ExileCastAbility::Impulse => program.x_mana_symbols,
+            _ => 0,
+        };
         Ok(Some(ExileCastOffer {
             normal_available: true,
             adventure: None,
@@ -883,20 +918,16 @@ impl EffectWindow {
                 Vec::new()
             },
             normal_price,
-            allows_x: (ability == ExileCastAbility::Miracle
-                && program
-                    .miracle
-                    .as_ref()
-                    .is_some_and(|price| price.x_symbols != 0))
+            x_mana_symbols,
+            allows_x: x_mana_symbols != 0
+                || overload.is_some_and(|(_, count)| count != 0)
                 || (ability == ExileCastAbility::Madness
                     && program.madness.as_ref().is_some_and(|price| {
-                        price.x_symbols != 0
-                            || price
-                                .extra_costs
-                                .iter()
-                                .any(crate::activated::ExtraActivationCost::uses_chosen_x)
+                        price
+                            .extra_costs
+                            .iter()
+                            .any(crate::activated::ExtraActivationCost::uses_chosen_x)
                     }))
-                || (ability == ExileCastAbility::Impulse && program.x_mana_symbols != 0)
                 || program.x_mana_symbols == 0
                     && (program
                         .additional_life_cost
@@ -908,14 +939,8 @@ impl EffectWindow {
             allows_alternative: ability == ExileCastAbility::Impulse
                 && program.conditional_cost.is_some(),
             alternative_targetless,
-            alternative_price: if alternative_targetless {
-                program
-                    .conditional_cost
-                    .as_ref()
-                    .map(|cost| cost.mana().clone())
-            } else {
-                None
-            },
+            alternative_price: overload.map(|(price, _)| price.clone()),
+            alternative_x_mana_symbols: overload.map_or(0, |(_, count)| count),
             modes,
             permanent_targets,
             fixed_targets,

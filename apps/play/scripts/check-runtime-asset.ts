@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
-import runtimeHashes from "../runtime-hashes.json";
+import runtimeHashes from "../runtime-hashes.json" with { type: "json" };
 
 const expected: Readonly<Record<string, string>> = runtimeHashes;
 

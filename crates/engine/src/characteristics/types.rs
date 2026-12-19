@@ -480,6 +480,22 @@ impl ResolvedDuration {
         }
     }
 
+    /// Team-aware cleanup expiration (CR 805.4): in shared-team-turns games, `ThroughNextTurn`
+    /// expires at the end of the target player's team's next turn, not only when they are lead seat.
+    /// Non-player-specific durations (`UntilEndOfTurn`, `UntilEndOfCombat`) always expire even if
+    /// the active player left the game during their own turn (CR 800.4j).
+    pub(crate) fn expires_at_cleanup_for_team(&self, active_team: &[SeatId], turn: u64) -> bool {
+        match self {
+            Self::ThroughNextTurn {
+                player,
+                created_in_turn,
+            } => active_team.contains(player) && turn > *created_in_turn,
+            other => {
+                other.expires_at_cleanup(active_team.first().copied().unwrap_or(SeatId(0)), turn)
+            }
+        }
+    }
+
     pub(crate) fn expires_at_end_of_combat(&self) -> bool {
         matches!(self, Self::UntilEndOfCombat)
     }
@@ -2410,8 +2426,24 @@ impl NumericExpression {
     /// Whether this expression depends on the individual recipient permanent.
     #[must_use]
     pub fn is_per_recipient(&self) -> bool {
+        fn eval_references_recipient_source(expr: &crate::program::ValueExpr) -> bool {
+            use crate::program::{ObjectFilterFlags, ValueExpr};
+            match expr {
+                ValueExpr::CountOtherSharingSourceSubtype => true,
+                ValueExpr::Count { filter, .. } => filter.any_clause(|c| {
+                    c.flags
+                        .contains(ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_SOURCE)
+                        || c.flags
+                            .contains(ObjectFilterFlags::SHARES_COLOR_WITH_SOURCE)
+                        || c.flags
+                            .contains(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_SOURCE)
+                }),
+                _ => false,
+            }
+        }
         match self {
             Self::PerRecipient(_) => true,
+            Self::Eval(expr) => eval_references_recipient_source(expr),
             Self::Add(lhs, rhs) => lhs.is_per_recipient() || rhs.is_per_recipient(),
             Self::Scale { expr, .. } | Self::Cap { expr, .. } => expr.is_per_recipient(),
             _ => false,
@@ -5186,7 +5218,7 @@ impl EvaluatedCharacteristics {
             .copied()
     }
 
-    /// Whether a battlefield ability forbids paying life for non-mana costs.
+    /// Whether a battlefield ability forbids paying life to cast spells or activate non-mana abilities.
     pub fn life_and_creature_costs_prohibited(&self) -> bool {
         self.objects.values().any(|permanent| {
             permanent.has_battlefield_rule(|rule| {
@@ -5194,6 +5226,26 @@ impl EvaluatedCharacteristics {
                     rule,
                     StaticContinuousAbility::Restriction {
                         rule: StaticRestriction::ProhibitLifeAndCreatureCosts(_),
+                        ..
+                    }
+                )
+            })
+        })
+    }
+
+    /// Whether a battlefield ability forbids paying life to activate mana abilities
+    /// (Angel of Jubilation, Yasharn — NOT Karn's Sylex where `except_mana` is true).
+    pub fn mana_ability_life_costs_prohibited(&self) -> bool {
+        self.objects.values().any(|permanent| {
+            permanent.has_battlefield_rule(|rule| {
+                matches!(
+                    rule,
+                    StaticContinuousAbility::Restriction {
+                        rule: StaticRestriction::ProhibitLifeAndCreatureCosts(
+                            super::ProhibitedCostScope::LifeAndCreatures
+                                | super::ProhibitedCostScope::LifeAndNonlandPermanents
+                                | super::ProhibitedCostScope::LifeOnly { except_mana: false }
+                        ),
                         ..
                     }
                 )

@@ -1,0 +1,2089 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/cr-diffs-2020-2026-commander-cascade-companion-suspend-and-phasing",
+  "title": "2020-2026 CR Diffs: Commander 903.9b, Cascade, Companion, Transforming Tokens, Suspend, Daybound & Out of Time",
+  "category": "zones-and-special-actions",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T10:28:08Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "903.9a",
+        "summary": "Commander moving to graveyard or exile triggers an optional state-based action to return to the command zone."
+      },
+      {
+        "rule": "903.9b",
+        "summary": "Commander moving to hand or library uses an optional replacement effect to move to the command zone instead."
+      },
+      {
+        "rule": "701.24c",
+        "summary": "Even if a replacement effect redirects a card away from a library, an instruction to shuffle that library still executes."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "Spell resolution performs as much of its remaining instructions as possible even if an earlier part was replaced."
+      },
+      {
+        "rule": "702.85a",
+        "summary": "Cascade checks both the exiled card's mana value and the resulting spell's mana value."
+      },
+      {
+        "rule": "709.4b",
+        "summary": "Split cards have their combined mana value in every zone except the stack."
+      },
+      {
+        "rule": "712.8a",
+        "summary": "Modal double-faced cards have only their front face's characteristics in zones other than the stack or battlefield."
+      },
+      {
+        "rule": "715.4",
+        "summary": "Adventurer cards have only their normal creature characteristics in zones other than the stack."
+      },
+      {
+        "rule": "702.139a",
+        "summary": "Paying {3} to put a revealed companion into hand is a sorcery-speed special action that does not use the stack."
+      },
+      {
+        "rule": "707.8a",
+        "summary": "A token copy of a transforming double-faced permanent has both faces and can transform."
+      },
+      {
+        "rule": "702.62a",
+        "summary": "When the last time counter is removed from a suspended card, casting it is optional; declining leaves it in exile."
+      },
+      {
+        "rule": "610.4",
+        "summary": "Duration-bound phasing effects like Out of Time keep phased-out permanents phased out until the specified event occurs."
+      },
+      {
+        "rule": "702.26d",
+        "summary": "Phasing out does not trigger leaves-the-battlefield abilities and keeps objects phased out until allowed to phase back in."
+      },
+      {
+        "rule": "702.145b",
+        "summary": "Daybound permanents cannot be transformed by spells or abilities such as Moonmist."
+      },
+      {
+        "rule": "731.1",
+        "summary": "Day and night is a global game designation tracking daybound and nightbound permanents."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2A Source #6 — 2020-2026 breaking CR diffs & structural mechanics (903.9a/b, 702.85a, 702.139a, 707.8a, 702.62a, 702.145b, 610.4).",
+    "scope_notes": "Strict-mode regression suite covering Commander Chaos Warp/Cloudshift, Cascade MV checks, Companion special action, transforming Delver token, Suspend, Daybound, and Out of Time."
+  },
+  "required_capabilities": [
+    "cascade.mv-check",
+    "commander.zone-replacement",
+    "companion.special-action",
+    "day-night.daybound",
+    "phasing.duration",
+    "suspend.cast-trigger",
+    "tokens.transform"
+  ],
+  "cards": {
+    "bloodbraid_elf": {
+      "mana_cost": "{2}{R}{G}",
+      "name": "Bloodbraid Elf",
+      "oracle_id": "3f0c9466-5ab9-4205-a84f-b4b27b5a678e",
+      "oracle_text": "Haste (This creature can attack and {T} as soon as it comes under your control.)\nCascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)",
+      "power": "3",
+      "toughness": "2",
+      "type_line": "Creature — Elf Berserker"
+    },
+    "bonecrusher": {
+      "name": "Bonecrusher Giant // Stomp",
+      "oracle_id": "d6d72f5f-8f5d-4180-b514-f22ff5482902",
+      "mana_cost": "{2}{R} // {1}{R}",
+      "type_line": "Creature — Giant // Instant — Adventure",
+      "oracle_text": "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's controller.\n//\nDamage can't be prevented this turn. Stomp deals 2 damage to any target.",
+      "power": "4",
+      "toughness": "3",
+      "layout": "adventure",
+      "faces": [
+        {
+          "name": "Bonecrusher Giant",
+          "mana_cost": "{2}{R}",
+          "type_line": "Creature — Giant",
+          "oracle_text": "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's controller.",
+          "power": "4",
+          "toughness": "3"
+        },
+        {
+          "name": "Stomp",
+          "mana_cost": "{1}{R}",
+          "type_line": "Instant — Adventure",
+          "oracle_text": "Damage can't be prevented this turn. Stomp deals 2 damage to any target."
+        }
+      ]
+    },
+    "cackling": {
+      "mana_cost": "{1}{U}{U}",
+      "name": "Cackling Counterpart",
+      "oracle_id": "9e2adca5-f39c-4a09-bcce-8238ebac2c4a",
+      "oracle_text": "Create a token that's a copy of target creature you control.\nFlashback {5}{U}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+      "type_line": "Instant"
+    },
+    "chaos_warp": {
+      "name": "Chaos Warp",
+      "oracle_id": "07a0cba9-8768-4fd9-a3d5-b0f83b4bf8e8",
+      "mana_cost": "{2}{R}",
+      "type_line": "Instant",
+      "oracle_text": "The owner of target permanent shuffles it into their library, then reveals the top card of their library. If it's a permanent card, they put it onto the battlefield."
+    },
+    "cloudshift": {
+      "mana_cost": "{W}",
+      "name": "Cloudshift",
+      "oracle_id": "6879f5ce-7a1b-4606-bad1-885779b0d456",
+      "oracle_text": "Exile target creature you control, then return that card to the battlefield under your control.",
+      "type_line": "Instant"
+    },
+    "delver": {
+      "name": "Delver of Secrets // Insectile Aberration",
+      "oracle_id": "edd531b9-f615-4399-8c8c-1c5e18c4acbf",
+      "mana_cost": "{U}",
+      "type_line": "Creature — Human Wizard // Creature — Human Insect",
+      "oracle_text": "At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform this creature.\n//\nFlying",
+      "layout": "transform",
+      "faces": [
+        {
+          "name": "Delver of Secrets",
+          "mana_cost": "{U}",
+          "type_line": "Creature — Human Wizard",
+          "oracle_text": "At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform this creature.",
+          "power": "1",
+          "toughness": "1"
+        },
+        {
+          "name": "Insectile Aberration",
+          "mana_cost": "",
+          "type_line": "Creature — Human Insect",
+          "oracle_text": "Flying",
+          "power": "3",
+          "toughness": "2",
+          "color_indicator": [
+            "U"
+          ]
+        }
+      ]
+    },
+    "elenda": {
+      "mana_cost": "{2}{W}{B}",
+      "name": "Elenda, the Dusk Rose",
+      "oracle_id": "ce35f262-b93f-4409-8b33-26a7ed7abac8",
+      "oracle_text": "Lifelink\nWhenever another creature dies, put a +1/+1 counter on Elenda.\nWhen Elenda dies, create X 1/1 white Vampire creature tokens with lifelink, where X is Elenda's power.",
+      "power": "1",
+      "toughness": "1",
+      "type_line": "Legendary Creature — Vampire Knight"
+    },
+    "fire_ice": {
+      "name": "Fire // Ice",
+      "oracle_id": "ae92942b-919c-4ea9-b693-85fcef765d5a",
+      "mana_cost": "{1}{R} // {1}{U}",
+      "type_line": "Instant // Instant",
+      "oracle_text": "Fire deals 2 damage divided as you choose among one or two targets.\n//\nTap target permanent.\nDraw a card.",
+      "layout": "split",
+      "faces": [
+        {
+          "name": "Fire",
+          "mana_cost": "{1}{R}",
+          "type_line": "Instant",
+          "oracle_text": "Fire deals 2 damage divided as you choose among one or two targets."
+        },
+        {
+          "name": "Ice",
+          "mana_cost": "{1}{U}",
+          "type_line": "Instant",
+          "oracle_text": "Tap target permanent.\nDraw a card."
+        }
+      ]
+    },
+    "forest": {
+      "mana_cost": "",
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "oracle_text": "({T}: Add {G}.)",
+      "type_line": "Basic Land — Forest"
+    },
+    "grizzly_bears": {
+      "mana_cost": "{1}{G}",
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "type_line": "Creature — Bear"
+    },
+    "island": {
+      "mana_cost": "",
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "oracle_text": "({T}: Add {U}.)",
+      "type_line": "Basic Land — Island"
+    },
+    "lightning_bolt": {
+      "mana_cost": "{R}",
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+      "type_line": "Instant"
+    },
+    "lurrus": {
+      "mana_cost": "{1}{W/B}{W/B}",
+      "name": "Lurrus of the Dream-Den",
+      "oracle_id": "3bc757c1-3adb-4321-8832-8e1cc9e687f7",
+      "oracle_text": "Companion — Each permanent card in your starting deck has mana value 2 or less. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\nLifelink\nOnce during each of your turns, you may cast a permanent spell with mana value 2 or less from your graveyard.",
+      "power": "3",
+      "toughness": "2",
+      "type_line": "Legendary Creature — Cat Nightmare"
+    },
+    "moonmist": {
+      "mana_cost": "{1}{G}",
+      "name": "Moonmist",
+      "oracle_id": "2c306e87-e3c8-4066-9be5-570e2f2d6bad",
+      "oracle_text": "Transform all Humans. Prevent all combat damage that would be dealt this turn by creatures other than Werewolves and Wolves. (Only double-faced cards can be transformed.)",
+      "type_line": "Instant"
+    },
+    "mountain": {
+      "mana_cost": "",
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "oracle_text": "({T}: Add {R}.)",
+      "type_line": "Basic Land — Mountain"
+    },
+    "naturalize": {
+      "name": "Naturalize",
+      "oracle_id": "bdb3ca68-ec1f-4e16-81cc-d23f8f52c728",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "out_of_time": {
+      "name": "Out of Time",
+      "oracle_id": "8491de1e-dc37-4a89-b4f7-56a2c668f0fc",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, untap all creatures, then those creatures phase out until this enchantment leaves the battlefield. Put a time counter on this enchantment for each creature that phased out this way.\nVanishing (At the beginning of your upkeep, remove a time counter from this enchantment. When the last is removed, sacrifice it.)"
+    },
+    "outland_liberator": {
+      "name": "Outland Liberator // Frenzied Trapbreaker",
+      "oracle_id": "9545f126-062f-4410-a362-e16255a128d6",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Human Werewolf // Creature — Werewolf",
+      "oracle_text": "{1}, Sacrifice this creature: Destroy target artifact or enchantment.\nDaybound (If a player casts no spells during their own turn, it becomes night next turn.)\n//\n{1}, Sacrifice this creature: Destroy target artifact or enchantment.\nWhenever this creature attacks, destroy target artifact or enchantment defending player controls.\nNightbound (If a player casts at least two spells during their own turn, it becomes day next turn.)",
+      "layout": "transform",
+      "faces": [
+        {
+          "name": "Outland Liberator",
+          "mana_cost": "{1}{G}",
+          "type_line": "Creature — Human Werewolf",
+          "oracle_text": "{1}, Sacrifice this creature: Destroy target artifact or enchantment.\nDaybound (If a player casts no spells during their own turn, it becomes night next turn.)",
+          "power": "2",
+          "toughness": "2"
+        },
+        {
+          "name": "Frenzied Trapbreaker",
+          "mana_cost": "",
+          "type_line": "Creature — Werewolf",
+          "oracle_text": "{1}, Sacrifice this creature: Destroy target artifact or enchantment.\nWhenever this creature attacks, destroy target artifact or enchantment defending player controls.\nNightbound (If a player casts at least two spells during their own turn, it becomes day next turn.)",
+          "power": "3",
+          "toughness": "3",
+          "color_indicator": [
+            "G"
+          ]
+        }
+      ],
+      "power": "2",
+      "toughness": "2"
+    },
+    "plains": {
+      "mana_cost": "",
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "oracle_text": "({T}: Add {W}.)",
+      "type_line": "Basic Land — Plains"
+    },
+    "rift_bolt": {
+      "mana_cost": "{2}{R}",
+      "name": "Rift Bolt",
+      "oracle_id": "2b8afa9f-4236-4c02-a8d5-3c145caecfd6",
+      "oracle_text": "Rift Bolt deals 3 damage to any target.\nSuspend 1—{R} (Rather than cast this card from your hand, you may pay {R} and exile it with a time counter on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost.)",
+      "type_line": "Sorcery"
+    },
+    "shardless_agent": {
+      "name": "Shardless Agent",
+      "oracle_id": "2afbaa9a-c171-4a8b-90f3-5250d8498356",
+      "mana_cost": "{1}{G}{U}",
+      "type_line": "Artifact Creature — Human Rogue",
+      "oracle_text": "Cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "silence": {
+      "mana_cost": "{W}",
+      "name": "Silence",
+      "oracle_id": "8aed54cb-d1bb-45ad-adbe-38e55d84ff31",
+      "oracle_text": "Your opponents can't cast spells this turn.",
+      "type_line": "Instant"
+    },
+    "swamp": {
+      "mana_cost": "",
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "oracle_text": "({T}: Add {B}.)",
+      "type_line": "Basic Land — Swamp"
+    },
+    "valki": {
+      "name": "Valki, God of Lies // Tibalt, Cosmic Impostor",
+      "oracle_id": "907ae517-22d5-4ac7-bc3a-3f4d5eaeeb57",
+      "mana_cost": "{1}{B} // {5}{B}{R}",
+      "type_line": "Legendary Creature — God // Legendary Planeswalker — Tibalt",
+      "oracle_text": "When Valki enters, each opponent reveals their hand. For each opponent, exile a creature card they revealed this way until Valki leaves the battlefield.\n{X}: Choose a creature card exiled with Valki with mana value X. Valki becomes a copy of that card.\n//\nAs Tibalt enters, you get an emblem with \"You may play cards exiled with Tibalt, Cosmic Impostor, and you may spend mana as though it were mana of any color to cast those spells.\"\n+2: Exile the top card of each player's library.\n−3: Exile target artifact or creature.\n−8: Exile all graveyards. Add {R}{R}{R}.",
+      "layout": "modal_dfc",
+      "faces": [
+        {
+          "name": "Valki, God of Lies",
+          "mana_cost": "{1}{B}",
+          "type_line": "Legendary Creature — God",
+          "oracle_text": "When Valki enters, each opponent reveals their hand. For each opponent, exile a creature card they revealed this way until Valki leaves the battlefield.\n{X}: Choose a creature card exiled with Valki with mana value X. Valki becomes a copy of that card.",
+          "power": "2",
+          "toughness": "1"
+        },
+        {
+          "name": "Tibalt, Cosmic Impostor",
+          "mana_cost": "{5}{B}{R}",
+          "type_line": "Legendary Planeswalker — Tibalt",
+          "oracle_text": "As Tibalt enters, you get an emblem with \"You may play cards exiled with Tibalt, Cosmic Impostor, and you may spend mana as though it were mana of any color to cast those spells.\"\n+2: Exile the top card of each player's library.\n−3: Exile target artifact or creature.\n−8: Exile all graveyards. Add {R}{R}{R}.",
+          "loyalty": "5"
+        }
+      ],
+      "power": "2",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "cr903-9b-chaos-warp-commander-still-reveals-top-card",
+      "name": "CR 903.9b + 701.24c: Chaos Warp redirecting Commander to command zone still reveals and puts top permanent onto battlefield",
+      "summary": "Redirecting Elenda to the command zone via CR 903.9b replacement does not stop Chaos Warp from shuffling B's library and putting the revealed permanent onto the battlefield.",
+      "rules": [
+        "903.9b",
+        "701.24c",
+        "608.2c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40
+          },
+          {
+            "id": "B",
+            "life": 40
+          }
+        ],
+        "commander_format": true,
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "elenda",
+            "card": "elenda",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2,
+            "is_commander": true
+          },
+          {
+            "alias": "warp",
+            "card": "chaos_warp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_m3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_lib_bear",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m1",
+            "description": "Tap Mountain 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m2",
+            "description": "Tap Mountain 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m3",
+            "description": "Tap Mountain 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "warp",
+            "target": "elenda",
+            "description": "A casts Chaos Warp targeting B's commander Elenda."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "B",
+            "order": [
+              "commander-library-to-command-zone"
+            ],
+            "description": "B redirects Elenda to Command Zone under CR 903.9b."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Finish resolving Chaos Warp."
+          },
+          "checkpoint": {
+            "id": "elenda-in-command-and-bear-on-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "elenda",
+                "zone": "COMMAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib_bear",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "chaos-warp-still-reveals-903-9b",
+          "rules": [
+            "903.9b",
+            "701.24c",
+            "608.2c"
+          ],
+          "description": "Chaos Warp still reveals and puts top permanent onto battlefield when Commander redirects to Command Zone."
+        }
+      ]
+    },
+    {
+      "id": "cr903-9a-cloudshift-returns-commander-before-sba",
+      "name": "CR 903.9a: Cloudshift exile-and-return in one resolution bypasses Commander SBA",
+      "summary": "Cloudshift exiles Elenda and immediately returns it to the battlefield during the same spell resolution; SBAs never see Elenda in exile so no CR 903.9a command-zone choice occurs.",
+      "rules": [
+        "903.9a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40
+          },
+          {
+            "id": "B",
+            "life": 40
+          }
+        ],
+        "commander_format": true,
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "elenda",
+            "card": "elenda",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2,
+            "is_commander": true
+          },
+          {
+            "alias": "cloudshift",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_p1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p1",
+            "description": "Tap Plains for W."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cloudshift",
+            "target": "elenda",
+            "description": "A casts Cloudshift targeting Elenda."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Cloudshift."
+          },
+          "checkpoint": {
+            "id": "elenda-returned-to-battlefield-no-command-zone",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "elenda",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cloudshift-bypasses-903-9a",
+          "rules": [
+            "903.9a"
+          ],
+          "description": "Exile-and-return within one resolution never pauses for Commander SBA."
+        }
+      ]
+    },
+    {
+      "id": "cr702-85a-shardless-agent-cascades-into-valki-front-face",
+      "name": "CR 702.85a: Shardless Agent (MV 3) cascades into Valki (MV 2) front face",
+      "summary": "Under the Feb 2021 Cascade update, Shardless Agent hits Valki // Tibalt (front MV 2 < 3) and legally casts Valki (MV 2 < 3).",
+      "rules": [
+        "702.85a",
+        "712.8a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "agent",
+            "card": "shardless_agent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "valki",
+            "card": "valki",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f1",
+            "description": "Tap Forest 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f2",
+            "description": "Tap Forest 2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "agent",
+            "description": "A casts Shardless Agent triggering Cascade."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Cascade casting Valki, then Shardless Agent."
+          },
+          "checkpoint": {
+            "id": "valki-cast-not-tibalt",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "valki",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "valki",
+                "name": "Valki, God of Lies"
+              },
+              {
+                "kind": "object-zone",
+                "object": "agent",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cascade-casts-valki-702-85a",
+          "rules": [
+            "702.85a",
+            "712.8a"
+          ],
+          "description": "MV 3 Cascade casts Valki (MV 2), never 7-MV Tibalt."
+        }
+      ]
+    },
+    {
+      "id": "cr702-85a-shardless-skips-bonecrusher-and-fire-ice-hits-shock",
+      "name": "CR 702.85a + 715.4 + 709.4b: MV 3 Cascade skips Bonecrusher Giant (MV 3) and Fire // Ice (MV 4) to cast Shock",
+      "summary": "Off the stack, Bonecrusher Giant has only creature MV 3 (Stomp's MV 2 does not count) and Fire // Ice has combined MV 4; Shardless Agent skips both and casts Shock.",
+      "rules": [
+        "702.85a",
+        "709.4b",
+        "715.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "agent",
+            "card": "shardless_agent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bonecrusher",
+            "card": "bonecrusher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "fire_ice",
+            "card": "fire_ice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f1",
+            "description": "Tap Forest 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f2",
+            "description": "Tap Forest 2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "agent",
+            "description": "A casts Shardless Agent triggering Cascade."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "target": "B",
+            "description": "Resolve Cascade skipping Bonecrusher and Fire//Ice to cast Shock at B."
+          },
+          "checkpoint": {
+            "id": "skipped-both-and-cast-shock",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bonecrusher",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "fire_ice",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "shock",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "agent",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cascade-mv-off-stack-715-4-709-4b",
+          "rules": [
+            "702.85a",
+            "709.4b",
+            "715.4"
+          ],
+          "description": "Cascade MV 3 skips Bonecrusher (MV 3) and Fire // Ice (MV 4) and casts Shock."
+        }
+      ]
+    },
+    {
+      "id": "cr702-85a-bloodbraid-elf-hits-bonecrusher-giant",
+      "name": "CR 702.85a control: Bloodbraid Elf (MV 4) cascades into Bonecrusher Giant (MV 3)",
+      "summary": "Paired positive control: MV 4 Cascade stops on Bonecrusher Giant (MV 3 < 4) and casts it cleanly.",
+      "rules": [
+        "702.85a",
+        "715.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bbe",
+            "card": "bloodbraid_elf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bonecrusher",
+            "card": "bonecrusher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m1",
+            "description": "Tap Mountain 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f1",
+            "description": "Tap Forest 1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m2",
+            "description": "Tap Mountain 2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f2",
+            "description": "Tap Forest 2."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bbe",
+            "description": "A casts Bloodbraid Elf triggering Cascade."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Cascade casting Bonecrusher Giant and then Bloodbraid Elf."
+          },
+          "checkpoint": {
+            "id": "bloodbraid-casts-bonecrusher",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bonecrusher",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bbe",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cascade-mv4-casts-mv3-702-85a",
+          "rules": [
+            "702.85a",
+            "715.4"
+          ],
+          "description": "Bloodbraid Elf (MV 4) cascades into Bonecrusher Giant (MV 3)."
+        }
+      ]
+    },
+    {
+      "id": "cr702-139a-companion-special-action-succeeds-under-silence-cast-blocked",
+      "name": "CR 702.139a: Companion {3} special action succeeds under Silence without using the stack, then casting is blocked",
+      "summary": "Putting a revealed companion into hand for {3} is a special action, not a spell, so it succeeds under Silence leaving stack-empty; subsequently casting Lurrus is rejected.",
+      "rules": [
+        "702.139a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lurrus",
+            "card": "lurrus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "silence",
+            "card": "silence",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_p1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_p1",
+            "description": "B taps Plains for W."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "silence",
+            "description": "B casts Silence."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Silence."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p1",
+            "description": "A taps Plains 1."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p2",
+            "description": "A taps Plains 2."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p3",
+            "description": "A taps Plains 3."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "lurrus",
+            "ability": "companion-put-into-hand",
+            "description": "A pays {3} special action to put Lurrus into hand under Silence."
+          },
+          "checkpoint": {
+            "id": "companion-in-hand-stack-empty",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lurrus",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s1",
+            "description": "Tap Swamp 1."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s2",
+            "description": "Tap Swamp 2."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s3",
+            "description": "Tap Swamp 3."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "lurrus",
+            "description": "A tries to cast Lurrus under Silence."
+          },
+          "checkpoint": {
+            "id": "cast-blocked-by-silence",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lurrus",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "companion-special-action-vs-cast-702-139a",
+          "rules": [
+            "702.139a"
+          ],
+          "description": "Companion {3} special action bypasses Silence and stack; casting it afterwards is blocked by Silence."
+        }
+      ]
+    },
+    {
+      "id": "cr707-8a-transforming-token-copy-of-delver-transforms",
+      "name": "CR 707.8a (2023): Token copy of Delver of Secrets transforms into Insectile Aberration",
+      "summary": "Under the MOM 2023 CR 707.8a update, a token copy of Delver of Secrets has both faces and transforms into a 3/2 Flying Insectile Aberration.",
+      "rules": [
+        "707.8a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 2,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "delver",
+            "card": "delver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cackling",
+            "card": "cackling",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib_bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority in end step."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i2",
+            "description": "Tap Island 2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i3",
+            "description": "Tap Island 3."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cackling",
+            "target": "delver",
+            "description": "A casts Cackling Counterpart creating a token copy of Delver."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Cackling Counterpart."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "description": "Advance to A's turn."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "UPKEEP",
+            "description": "Enter A's upkeep triggering both Delvers."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve both Delver triggers revealing Lightning Bolt."
+          },
+          "checkpoint": {
+            "id": "both-delver-and-token-transformed",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "delver",
+                "name": "Insectile Aberration"
+              },
+              {
+                "kind": "object-stats",
+                "object": "delver",
+                "power": 3,
+                "toughness": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Insectile Aberration",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Insectile Aberration",
+                "power": 3,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "transforming-token-delver-707-8a",
+          "rules": [
+            "707.8a"
+          ],
+          "description": "Token copy of TDFC Delver transforms into a 3/2 Insectile Aberration."
+        }
+      ]
+    },
+    {
+      "id": "cr702-62a-suspend-last-time-counter-cast-accepted",
+      "name": "CR 702.62a: Removing last time counter from suspended Rift Bolt casts it when accepted",
+      "summary": "Positive control: removing the last time counter from suspended Rift Bolt triggers its cast ability and deals 3 damage to B.",
+      "rules": [
+        "702.62a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 2,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "rift",
+            "card": "rift_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE",
+            "counters": {
+              "time": 1
+            }
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "description": "Advance to A's turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "UPKEEP",
+            "description": "Enter A's upkeep removing the last time counter."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "target": "B",
+            "description": "Resolve Suspend trigger casting Rift Bolt at B."
+          },
+          "checkpoint": {
+            "id": "rift-bolt-cast-and-dealt-3",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "rift",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "suspend-cast-positive-702-62a",
+          "rules": [
+            "702.62a"
+          ],
+          "description": "Suspended Rift Bolt casts on last time counter removal when accepted."
+        }
+      ]
+    },
+    {
+      "id": "cr702-62a-suspend-last-time-counter-declined-stays-in-exile",
+      "name": "CR 702.62a (2024): Declining Suspend cast leaves Rift Bolt in exile with 0 time counters",
+      "summary": "Under the Feb 2024 CR 702.62a update, casting a suspended card when its last time counter is removed is optional; declining leaves it in exile.",
+      "rules": [
+        "702.62a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 2,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "rift",
+            "card": "rift_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE",
+            "counters": {
+              "time": 1
+            }
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "description": "Advance to A's turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "UPKEEP",
+            "description": "Enter A's upkeep removing the last time counter."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choices": {
+              "suspend_cast": false
+            },
+            "description": "A declines the optional Suspend cast trigger."
+          },
+          "checkpoint": {
+            "id": "rift-bolt-remains-in-exile",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "rift",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "rift",
+                "counter": "time",
+                "count": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "suspend-cast-optional-decline-702-62a",
+          "rules": [
+            "702.62a"
+          ],
+          "description": "Declining Suspend cast leaves Rift Bolt in exile with 0 time counters and B at 20 life."
+        }
+      ]
+    },
+    {
+      "id": "cr702-145b-moonmist-does-not-transform-daybound-permanent",
+      "name": "CR 702.145b: Moonmist cannot transform a Daybound Human (Outland Liberator)",
+      "summary": "Daybound permanents can only transform via the global day/night transition; Moonmist fails to transform Outland Liberator even though it is a Human.",
+      "rules": [
+        "702.145b",
+        "731.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "liberator",
+            "card": "outland_liberator",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "moonmist",
+            "card": "moonmist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f1",
+            "description": "Tap Forest 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f2",
+            "description": "Tap Forest 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "moonmist",
+            "description": "A casts Moonmist."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Moonmist."
+          },
+          "checkpoint": {
+            "id": "daybound-liberator-remains-front-face",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "liberator",
+                "name": "Outland Liberator"
+              },
+              {
+                "kind": "object-stats",
+                "object": "liberator",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "moonmist-blocked-by-daybound-702-145b",
+          "rules": [
+            "702.145b",
+            "731.1"
+          ],
+          "description": "Moonmist cannot transform Daybound Outland Liberator."
+        }
+      ]
+    },
+    {
+      "id": "cr610-4-out-of-time-holds-creature-phased-out-until-destroyed",
+      "name": "CR 610.4 + 702.26d: Out of Time keeps creature phased out across untap until Naturalized",
+      "summary": "Unlike normal phasing, Out of Time's duration-bound phasing prevents Grizzly Bears from phasing in on B's untap step until Out of Time leaves the battlefield.",
+      "rules": [
+        "610.4",
+        "702.26d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "oot",
+            "card": "out_of_time",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "nat",
+            "card": "naturalize",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_p1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_f1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_f2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p1",
+            "description": "Tap Plains 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p2",
+            "description": "Tap Plains 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p3",
+            "description": "Tap Plains 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "oot",
+            "description": "A casts Out of Time."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Out of Time and its ETB phasing out Bears."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "B",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Enter B's precombat main after untap step."
+          },
+          "checkpoint": {
+            "id": "bears-still-phased-out-after-untap",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "bears",
+                "phased_out": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_f1",
+            "description": "Tap Forest 1."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_f2",
+            "description": "Tap Forest 2."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "nat",
+            "target": "oot",
+            "description": "B casts Naturalize on Out of Time."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Naturalize."
+          },
+          "checkpoint": {
+            "id": "bears-phases-back-in-when-oot-leaves",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "oot",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "bears",
+                "phased_out": false
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "out-of-time-duration-phasing-610-4",
+          "rules": [
+            "610.4",
+            "702.26d"
+          ],
+          "description": "Out of Time holds creature phased out across untap and phases it back in immediately on leaving."
+        }
+      ]
+    }
+  ]
+}

@@ -4,6 +4,8 @@ import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { batchTableProps, fitRoomTable } from "./room-table";
 import { mountRoomEffects, type RoomEffects } from "./room-effects";
+import { shadeLandscape } from "./room-landscape";
+import { lightRoomPerimeter } from "./room-perimeter";
 import { addSkylightReflection } from "./table-skylight";
 import type { GraphicsProfile, RenderLightingMode } from "./graphics";
 import {
@@ -142,16 +144,19 @@ export async function loadBakedRoom(
           ? obj.material
           : [obj.material];
         for (const m of mats) {
-          if (m instanceof THREE.MeshStandardMaterial) {
+          if (m instanceof THREE.MeshBasicMaterial || m instanceof THREE.MeshStandardMaterial) {
             m.map?.dispose();
+            if (m instanceof THREE.MeshBasicMaterial) m.lightMap?.dispose();
+            m.aoMap?.dispose();
+            m.alphaMap?.dispose();
+          }
+          if (m instanceof THREE.MeshStandardMaterial) {
             m.normalMap?.dispose();
             m.roughnessMap?.dispose();
             m.metalnessMap?.dispose();
             m.emissiveMap?.dispose();
-            m.aoMap?.dispose();
             m.bumpMap?.dispose();
             m.displacementMap?.dispose();
-            m.alphaMap?.dispose();
           }
           if (m instanceof THREE.MeshPhysicalMaterial) {
             m.clearcoatMap?.dispose();
@@ -364,6 +369,8 @@ export async function loadBakedRoom(
     }
 
     fitRoomTable(model, manifest);
+    shadeLandscape(model, manifest.id);
+    lightRoomPerimeter(model, manifest.id);
 
     // Build normalized lookup for mesh -> lightmap atlas
     const normAtlasLookup = new Map<string, number>();

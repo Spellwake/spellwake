@@ -214,6 +214,14 @@ export function printingLabel(
 
 /** A refused command as one short sentence for the player. */
 export function refusalMessage(errors: Record<string, string>): string {
+  if ("supporter" in errors)
+    return "Custom cards in decks require an Adept ($5+) Patreon membership.";
+  if ("customEntries" in errors)
+    return errors.customEntries === "custom card is not playable"
+      ? "Only playable custom cards can be added to a deck."
+      : errors.customEntries === "custom cards require open play"
+        ? "Custom cards can only be added to Open Play decks."
+        : "One of your custom cards couldn’t be saved.";
   if ("revision" in errors || "settings" in errors)
     return "This deck changed elsewhere. Reopen it before saving.";
   if ("entries" in errors) return "Some cards couldn’t be saved.";

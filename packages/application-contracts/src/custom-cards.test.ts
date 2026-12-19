@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   customCardCompileInputSchema,
+  customCardDeckUsageResponseSchema,
   customCardFileV1Schema,
   deckFaceCardSchema,
   deckSettingsChangeSchema,
@@ -13,8 +14,8 @@ import {
   roomDetailSchema,
   roomSummarySchema,
   saveCustomCardRequestSchema,
+  savedCustomCardResponseSchema,
   saveDeckSchema,
-  setAiDeckRequestSchema,
   setRulesPluginSchema,
   standardizeResultSchema,
   updateRoomOptionsSchema,
@@ -253,13 +254,6 @@ describe("custom card wire contracts", () => {
       },
     });
     expect(validRoomDetail(openDetail, U2, U1, null, 20)).toBe(true);
-    expect(
-      setAiDeckRequestSchema.safeParse({
-        requestId: U1,
-        expectedRevision: "1",
-        deckRevisionId: U4,
-      }).success,
-    ).toBe(true);
     expect(
       updateRoomOptionsSchema.safeParse({
         allowCustomCards: true,
@@ -656,5 +650,56 @@ describe("custom card wire contracts", () => {
         },
       }).success,
     ).toBe(false);
+  });
+
+  test("validates custom card deck usage and confirmRemoveFromDecks save contract", () => {
+    expect(
+      customCardDeckUsageResponseSchema.safeParse({
+        cardId: U1,
+        items: [
+          { deckId: U2, name: "Mono-Red Homebrew", formatName: "Modern" },
+        ],
+      }).success,
+    ).toBe(true);
+
+    expect(
+      saveCustomCardRequestSchema.safeParse({
+        requestId: U1,
+        layout: "normal",
+        rarity: "rare",
+        confirmRemoveFromDecks: true,
+        faces: [
+          {
+            name: "Drafted Relic",
+            manaCost: "{2}",
+            typeLine: "Artifact",
+            oracleText: "Do something unparseable here.",
+            power: null,
+            toughness: null,
+            loyalty: null,
+            defense: null,
+          },
+        ],
+      }).success,
+    ).toBe(true);
+
+    expect(
+      savedCustomCardResponseSchema.safeParse({
+        customCardId: U1,
+        revisionId: U2,
+        revisionNumber: "2",
+        compile: {
+          stage1Parsed: false,
+          stage2Playable: false,
+          compilerRevision: "rev-1",
+          rulesSha256: "a".repeat(64),
+          diagnostics: [],
+          astReading: [],
+          colorIdentity: [],
+          manaValue: 2,
+        },
+        removedFromDecks: [{ deckId: U3, name: "Mono-Red Homebrew" }],
+      }).success,
+    ).toBe(true);
   });
 });

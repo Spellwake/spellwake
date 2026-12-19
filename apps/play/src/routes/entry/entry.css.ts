@@ -1,8 +1,10 @@
 import {
   globalFontFace,
   globalStyle,
+  keyframes,
   style,
 } from "@vanilla-extract/css";
+import { standardMotion } from "@spellwake/ui/motion";
 import { controlTokens as t, dividerTop } from "@spellwake/ui/tokens";
 import { touch, TOUCH_TARGET } from "../../components/shell/glass.css";
 
@@ -72,11 +74,28 @@ export const card = style({
   },
 });
 
+const markBreath = keyframes({
+  /* token-allow: brand-gold emblem hover glow matching AppHeader */
+  "0%, 100%": { filter: "drop-shadow(0 0 6px rgba(255, 198, 108, 0.32))" },
+  "50%": { filter: "drop-shadow(0 0 15px rgba(255, 210, 126, 0.72))" },
+});
+
 export const mark = style({
-  display: "block",
-  width: "38px",
-  height: "42px",
-  margin: "0 auto",
+  display: "grid",
+  placeItems: "center",
+  width: "56px",
+  height: "56px",
+  margin: "-6px auto -4px",
+  cursor: "default",
+  "@media": {
+    [standardMotion]: {
+      selectors: {
+        "&:hover": {
+          animation: `${markBreath} 2.1s ease-in-out infinite`,
+        },
+      },
+    },
+  },
 });
 
 export const markLoader = style({

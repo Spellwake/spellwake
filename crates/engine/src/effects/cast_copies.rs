@@ -20,6 +20,7 @@ impl CapturedAbilityCopy {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CastCopySource {
+    copied_source: Option<Box<crate::occurrence::SupportedAppearance>>,
     entry: StackEntry,
     mana_value: RulesInteger,
     sacrificed_creature_power: Option<RulesInteger>,
@@ -85,6 +86,7 @@ pub(super) struct CopyRun {
 struct OtherCopyPlayers {
     remaining: std::collections::VecDeque<SeatId>,
     accepted: bool,
+    mandatory: bool,
     requests: Vec<(SeatId, Vec<TargetChoice>)>,
 }
 impl EffectWindow {
@@ -298,6 +300,7 @@ impl EffectWindow {
             let cap = self.capture_ability(original, &evaluated)?;
             let body = Some(cap.payload.body.clone());
             return Ok(CastCopySource {
+                copied_source: None,
                 mana_value: 0.into(),
                 sacrificed_permanent_mana_value: None,
                 sacrificed_creature_power: None,
@@ -344,7 +347,10 @@ impl EffectWindow {
                 ability_copy: Some(Box::new(cap)),
             });
         }
-        let body = self.stack_body(original).cloned();
+        let body = match self.payloads.get(&original) {
+            Some(StackPayload::Instructions(payload)) => Some(payload.copiable_body().clone()),
+            _ => self.stack_body(original).cloned(),
+        };
         let mut permanent_split_half = None;
         let mut permanent_prototype = false;
         let mut permanent_bestowed = false;
@@ -421,7 +427,20 @@ impl EffectWindow {
             .as_ref()
             .and_then(|h| h.played_mana_values.get(&entry.controller()))
             .map_or_else(|| 0.into(), |s| RulesInteger::from(s.len() as i64));
+        let copied_source = match entry.kind() {
+            StackKind::CardSpell(id) => self
+                .rules_snapshot(None)?
+                .view()
+                .appearance(*id)
+                .map(Box::new),
+            StackKind::SpellCopy { .. } => match self.payloads.get(&entry.id()) {
+                Some(StackPayload::Instructions(p)) => p.copied_source.clone(),
+                _ => None,
+            },
+            _ => None,
+        };
         Ok(CastCopySource {
+            copied_source,
             mana_value: copy_mv,
             sacrificed_permanent_mana_value: payload
                 .and_then(|p| p.sacrificed_permanent_mana_value.clone()),
@@ -1006,6 +1025,7 @@ impl EffectWindow {
                 .clone_from(&source.splice_target_bodies);
             p.target_controllers.clone_from(&source.target_controllers);
             p.copied_mana_value = Some(source.mana_value.clone());
+            p.copied_source.clone_from(&source.copied_source);
             p.sacrificed_permanent_mana_value
                 .clone_from(&source.sacrificed_permanent_mana_value);
             p.sacrificed_creature_power
@@ -1088,6 +1108,31 @@ impl EffectWindow {
         });
         Ok(())
     }
+
+    /// Start a mandatory multi-player interactive copy run (e.g. Hive Mind, CR 707.10c)
+    /// where each seat in `players` (in APNAP order) copies the spell and may choose new targets.
+    pub(in crate::effects) fn start_mandatory_multi_player_copy_run(
+        &mut self,
+        entry: StackEntryId,
+        source: CastCopySource,
+        players: std::collections::VecDeque<SeatId>,
+    ) -> Result<(), EffectError> {
+        let total = players.len();
+        *self.run_slot(entry)? = Some(CopyRun {
+            source,
+            total,
+            choices: Vec::new(),
+            creature_targets: None,
+            other_players: Some(OtherCopyPlayers {
+                remaining: players,
+                accepted: true,
+                mandatory: true,
+                requests: Vec::new(),
+            }),
+            controller_override: None,
+        });
+        Ok(())
+    }
     pub(super) fn copy_chooser(&self, entry: StackEntryId) -> Option<SeatId> {
         let run = self.copy_run(entry)?;
         if let Some(players) = run.other_players.as_ref() {
@@ -1146,7 +1191,7 @@ impl EffectWindow {
                     .ok_or(EffectError::WrongResolutionFrame)?;
                 players.requests.push((actor, changes));
                 players.remaining.pop_front();
-                players.accepted = false;
+                players.accepted = players.mandatory;
             }
             return Ok(());
         }
@@ -1268,6 +1313,7 @@ impl EffectWindow {
                         .filter(|player| *player != cast.controller())
                         .collect(),
                     accepted: false,
+                    mandatory: false,
                     requests: Vec::new(),
                 })
             } else {
@@ -1337,6 +1383,24 @@ impl EffectWindow {
         let run = self
             .copy_run(entry.id())
             .ok_or(EffectError::InconsistentProgram)?;
+        if let Some(players) = run.other_players.as_ref() {
+            if !run.source.entry.targets().targets().is_empty() && !players.remaining.is_empty() {
+                return Ok(true);
+            }
+            let run = self
+                .run_slot(entry.id())?
+                .take()
+                .ok_or(EffectError::InconsistentProgram)?;
+            let mut requests = run
+                .other_players
+                .ok_or(EffectError::InconsistentProgram)?
+                .requests;
+            if requests.is_empty() && run.source.entry.targets().targets().is_empty() {
+                requests = Vec::new();
+            }
+            self.finish_copies(entry, index, &run.source, requests, append)?;
+            return Ok(false);
+        }
         if !run.source.entry.targets().targets().is_empty() && run.choices.len() < run.total {
             return Ok(true);
         }

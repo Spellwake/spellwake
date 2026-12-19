@@ -1073,14 +1073,14 @@ export const panel = style({
 });
 export const title = style({
   margin: 0,
-  fontFamily: '"Lora", Georgia, serif',
+  fontFamily: t.font.face,
   fontSize: f.titleSize,
   fontWeight: 500,
   lineHeight: 1.2,
 });
 export const titleCompact = style({
   margin: 0,
-  fontFamily: '"Lora", Georgia, serif',
+  fontFamily: t.font.face,
   fontSize: t.type.sm,
   fontWeight: 500,
   lineHeight: 1.25,
@@ -1088,8 +1088,7 @@ export const titleCompact = style({
 });
 export const quiet = style({
   color: f.secondaryInk,
-  fontFamily: t.font.display,
-  fontStyle: "italic",
+  fontFamily: t.font.face,
   fontSize: "18.5px",
   lineHeight: 1.35,
   margin: 0,
@@ -1097,7 +1096,7 @@ export const quiet = style({
 export const contained = style({
   margin: 0,
   color: "#e8deca",
-  font: `italic 22px/1.25 ${t.font.display}`,
+  font: `500 22px/1.25 ${t.font.face}`,
 });
 export const emptyAction = style({ marginTop: ".95em" });
 export const host = style({ width: "100%", minWidth: 0, position: "relative" });

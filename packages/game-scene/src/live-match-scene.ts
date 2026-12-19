@@ -93,6 +93,7 @@ import {
   type SceneResult,
 } from "./room-manifest";
 import { loadBakedRoom, type LoadedRoomInstance } from "./room-loader";
+import { ISLAND_HORIZON } from "./room-effects";
 import { createTabletopMicroDetailSet } from "./micro-detail-maps";
 import { SceneVfxManager, type SceneEffectEvent } from "./vfx";
 import {
@@ -110,6 +111,8 @@ import {
   type CosmeticSleeve3DSpec,
 } from "./cosmetic-sleeve-3d";
 import { specialtyFinish, specialtyMaterial } from "./specialty-sleeve";
+import { d6HalfSize } from "./table-dice-layout";
+import { tablePlanarDie, type PlanarOutcome } from "./planar-die";
 import {
   TabletopPropsRig,
   type TabletopDeckBoxColor,
@@ -183,6 +186,8 @@ export type LiveSceneCard = {
   } | undefined;
   /** Dynamic card face image URL from catalogue/Scryfall, loaded on demand. */
   faceUrl?: string | undefined;
+  /** Optional translucent Scryfall reminder-token image layered over a face-down card back (e.g. Manifest / Morph / Disguise). */
+  faceDownOverlayUrl?: string | undefined;
   /** Text fallback when faceUrl is absent or unavailable. */
   fallback?: LiveCardFallback | undefined;
   /** Active interaction highlight rim rendered directly in 3D. */
@@ -265,6 +270,10 @@ export type LiveMatchCosmeticsUpdate = {
 };
 
 export type LiveMatchSceneState = {
+  planarDie?: {
+    x: number; y: number; key: string;
+    outcome: PlanarOutcome | null; index: number;
+  } | undefined;
   stage: { width: number; height: number };
   tilted: boolean;
   cards: readonly LiveSceneCard[];
@@ -743,6 +752,9 @@ type CardActor = {
   frontFilmLayer: THREE.Mesh | null;
   faceMesh: THREE.Mesh;
   faceMaterial: THREE.MeshStandardMaterial;
+  faceDownOverlayMesh: THREE.Mesh | null;
+  faceDownOverlayMaterial: THREE.MeshStandardMaterial | null;
+  faceDownOverlayUrl: string;
   rimMesh: THREE.Mesh;
   sourceGlow: THREE.Mesh;
   raised: boolean;
@@ -824,7 +836,8 @@ export function mountLiveMatchScene(
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0c0a08);
+  const backdrop = new THREE.Color(0x0c0a08);
+  scene.background = backdrop;
 
   // Generating the studio probe renders an entire scene. Baked rooms have
   // their own probe and never need that first pass behind the loading screen.
@@ -951,6 +964,12 @@ export function mountLiveMatchScene(
       .rotateY(Math.PI)
       .translate(0, 0, -0.0096 * CARD_THICKNESS_SCALE),
   );
+  const faceDownOverlayGeo = ownGeo(
+    faceGeo
+      .clone()
+      .rotateY(Math.PI)
+      .translate(0, 0, -0.0295 * CARD_THICKNESS_SCALE),
+  );
   const stockGeo = ownGeo(createCardStockGeometry(cardShape, "table"));
   const sleeveGeos = createSoftSleeveGeometries("table");
   sleeveGeos.backFace.rotateY(Math.PI);
@@ -1053,6 +1072,7 @@ export function mountLiveMatchScene(
     },
   });
   boardGroup.add(tabletopProps.group);
+  let planar: ReturnType<typeof tablePlanarDie> | undefined;
   const diceSets = seatDice(
     boardGroup, canvas, camera, scheduleRender,
     () => !openingRoll && !reveal && !waitingForRoom && !freeLookEnabled &&
@@ -1297,6 +1317,7 @@ export function mountLiveMatchScene(
 
   function syncEnvironmentAndLighting(): void {
     syncAtmosphere();
+    backdrop.setHex(loadedRoom?.roomId === "floating-islands" ? ISLAND_HORIZON : 0x0c0a08);
     keyLight.shadow.needsUpdate = true;
     const hasRoom = loadedRoom !== null;
     const isBaked = activeLightingMode === "baked";
@@ -1826,17 +1847,18 @@ export function mountLiveMatchScene(
     actor: CardActor,
     sourceKey: string,
     print: TablePrint | undefined,
+    fallback: LiveCardFallback | undefined,
   ): void {
     const bind = (texture: THREE.Texture | null): void => {
-      if (
-        !texture || lifetime.disposed || actors.get(actor.key) !== actor ||
-        actor.faceSourceKey !== sourceKey || actor.faceMaterial.map === texture
-      ) return;
-      actor.faceMaterial.map = texture;
+      if (lifetime.disposed || actors.get(actor.key) !== actor ||
+          actor.faceSourceKey !== sourceKey) return;
+      const face = texture ?? (fallback && fallbackTextureFor(fallback));
+      if (!face || actor.faceMaterial.map === face) return;
+      actor.faceMaterial.map = face;
       materialsChanged = true;
       actor.faceMaterial.color.setHex(0xffffff);
       actor.faceMaterial.needsUpdate = true;
-      if (print && print.finish !== "nonfoil") {
+      if (texture && print && print.finish !== "nonfoil") {
         actor.releaseFoil = attachTableFoil(actor.faceMaterial, texture, print, scheduleRender);
       }
       scheduleRender();
@@ -2033,6 +2055,9 @@ export function mountLiveMatchScene(
       surfaceId,
       faceMesh,
       faceMaterial,
+      faceDownOverlayMesh: null,
+      faceDownOverlayMaterial: null,
+      faceDownOverlayUrl: "",
       rimMesh,
       raised: false,
       hoverAge: 1,
@@ -2416,6 +2441,18 @@ export function mountLiveMatchScene(
       fastMode,
     });
     tabletopProps.configure({ reducedMotion, fastMode });
+    const die = state.planarDie;
+    if (die) {
+      if (!planar) {
+        planar = tablePlanarDie(scheduleRender);
+        boardGroup.add(planar.pivot);
+      }
+      const { x, z } = stageToTableWorld(die.x, die.y, 0, state.stage);
+      planar.sync(x, z, d6HalfSize, die.key, die.outcome, die.index, fastMode, reducedMotion);
+    } else if (planar) {
+      planar.dispose();
+      planar = undefined;
+    }
 
     if (nextFreeLook !== freeLookEnabled) {
       freeLookEnabled = nextFreeLook;
@@ -2784,6 +2821,73 @@ export function mountLiveMatchScene(
         layersDirty = true;
       }
 
+      const nextOverlayUrl = faceDown && !empty && card.faceDownOverlayUrl
+        ? card.faceDownOverlayUrl
+        : "";
+      if (actor.faceDownOverlayUrl !== nextOverlayUrl) {
+        actor.faceDownOverlayUrl = nextOverlayUrl;
+        if (!nextOverlayUrl) {
+          if (actor.faceDownOverlayMesh) {
+            actor.faceDownOverlayMesh.visible = false;
+          }
+        } else {
+          if (!actor.faceDownOverlayMesh || !actor.faceDownOverlayMaterial) {
+            const overlayMat = ownMat(
+              new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.64,
+                depthWrite: false,
+                roughness: 0.62,
+                metalness: 0,
+                envMapIntensity: 0.16,
+                polygonOffset: true,
+                polygonOffsetFactor: -3,
+                polygonOffsetUnits: -3,
+              }),
+            );
+            const overlayMesh = new THREE.Mesh(faceDownOverlayGeo, overlayMat);
+            overlayMesh.renderOrder = 4;
+            overlayMesh.visible = false;
+            actor.group.add(overlayMesh);
+            actor.faceDownOverlayMaterial = overlayMat;
+            actor.faceDownOverlayMesh = overlayMesh;
+          }
+          const bindOverlay = (texture: THREE.Texture | null): void => {
+            if (
+              !texture ||
+              lifetime.disposed ||
+              actors.get(actor.key) !== actor ||
+              actor.faceDownOverlayUrl !== nextOverlayUrl ||
+              !actor.faceDownOverlayMaterial ||
+              !actor.faceDownOverlayMesh
+            ) {
+              return;
+            }
+            actor.faceDownOverlayMaterial.map = texture;
+            actor.faceDownOverlayMaterial.needsUpdate = true;
+            actor.faceDownOverlayMesh.visible = actor.faceDown && actor.group.visible;
+            materialsChanged = true;
+            scheduleRender();
+          };
+          const cachedOverlay = urlTextures.get(nextOverlayUrl);
+          if (cachedOverlay) {
+            urlTextures.delete(nextOverlayUrl);
+            urlTextures.set(nextOverlayUrl, cachedOverlay);
+            bindOverlay(cachedOverlay);
+          } else {
+            actor.faceDownOverlayMesh.visible = false;
+            void loadFaceTexture(nextOverlayUrl).then(bindOverlay);
+          }
+        }
+      } else if (actor.faceDownOverlayMesh) {
+        actor.faceDownOverlayMesh.visible =
+          Boolean(nextOverlayUrl) &&
+          actor.faceDown &&
+          !empty &&
+          Boolean(actor.faceDownOverlayMaterial?.map);
+      }
+
       // The same pile can reveal successive copies of one scan with different finishes.
       const nextSourceKey = faceDown || empty ? "" : card.faceUrl
         ? [
@@ -2806,7 +2910,7 @@ export function mountLiveMatchScene(
         actor.faceMaterial.color.setHex(actor.faceMaterial.map ? 0xffffff : 0xd8d0be);
         actor.faceMaterial.needsUpdate = true;
         if (!faceDown && !empty && card.faceUrl) {
-          requestFaceTexture(card.faceUrl, actor, nextSourceKey, card.print);
+          requestFaceTexture(card.faceUrl, actor, nextSourceKey, card.print, card.fallback);
         }
       }
 
@@ -2981,7 +3085,7 @@ export function mountLiveMatchScene(
     }
     const { width, height } = currentStage;
     const rects = new Map<string, ProjectedCardRect>();
-    const project = (key: string, mesh: THREE.Object3D, hw: number, hh: number, z: number) => {
+    const project = (key: string, mesh: THREE.Object3D, hw: number, hh: number, z: number, solid = false) => {
       if (!mesh.visible) mesh.updateWorldMatrix(true, false);
       corners[0]!.set(-hw, -hh, z);
       corners[1]!.set(hw, -hh, z);
@@ -2993,7 +3097,10 @@ export function mountLiveMatchScene(
       let minY = Infinity;
       let maxY = -Infinity;
       let allBehindCamera = true;
-      for (const corner of corners) {
+      // A die has clickable sides as well as a top face.
+      for (let i = 0; i < (solid ? 8 : 4); i++) {
+        const corner = corners[i % 4]!;
+        if (solid) corner.set(i & 1 ? hw : -hw, i & 2 ? hh : -hh, i & 4 ? z : -z);
         corner.applyMatrix4(mesh.matrixWorld).project(camera);
         if (corner.z <= 1.0) allBehindCamera = false;
         const sx = (corner.x * 0.5 + 0.5) * width;
@@ -3024,6 +3131,7 @@ export function mountLiveMatchScene(
       project(key, actor.group, actor.cardWidth / 2, actor.cardHeight / 2, faceOffset(actor.faceDown));
     }
     for (const [key, marker] of exileMarkers) project(key, marker, 0.5, 0.5, 0);
+    if (planar) project("plane:die", planar.pivot, 1, 1, 1, true);
     for (const [key, rect] of projectedSeats) rects.set(key, rect);
     onProject(rects);
   }
@@ -3348,6 +3456,7 @@ export function mountLiveMatchScene(
       handGroup.position.y = THREE.MathUtils.smoothstep(progress, 0.5, 1) - 1;
       boardMoved = true;
     }
+    if (planar?.step(now / 1000, dt)) boardMoved = animating = true;
     if (diceSets.update(now, reducedMotion)) {
       boardMoved = animating = true;
     }
@@ -3476,7 +3585,10 @@ export function mountLiveMatchScene(
         renderer.compile(scene, camera);
       });
     } else {
-      await renderer.compileAsync(scene, camera);
+      // A swap can retire materials during linking. Reflect only live
+      // programs, including culled room meshes that may never get a draw.
+      renderer.compile(scene, camera);
+      await preparePrograms(renderer, signal, renderer.getContext());
     }
     if (lifetime.disposed || signal.aborted) {
       return { status: "fail", reason: "Room load superseded" };
@@ -3660,6 +3772,7 @@ export function mountLiveMatchScene(
     for (const marker of exileMarkers.values()) marker.material.dispose();
     exileMarkers.clear();
     markerGeometry.dispose();
+    planar?.dispose();
     tabletopProps.dispose();
     diceSets.dispose();
     openingRoll?.dispose();

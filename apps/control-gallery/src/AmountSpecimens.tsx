@@ -1,5 +1,4 @@
 import { useId, useRef, useState } from "react";
-import { DamagePairControls, type DamagePair } from "./DamagePairControls";
 import { ArrowRight } from "lucide-react";
 import { QuantityControl, CoinAmount } from "@spellwake/ui";
 import coin from "../../play/public/coin.webp?inline";
@@ -11,9 +10,8 @@ export const amountUses: ControlUse[] = [
     id: "quantity",
     name: "Quantity control",
     approvedCount: 32,
-    description:
-      "Deck builder, Trade, Listings, Supply, divided spell damage and the X-value concept.",
-    screens: ["SP-03", "SP-10", "DB-04", "DC03"],
+    description: "Deck builder, Trade, Listings, and Supply.",
+    screens: ["SP-03", "SP-10", "DB-04"],
   },
   {
     id: "coin-amount",
@@ -147,31 +145,6 @@ function DeckCopies() {
     </>
   );
 }
-function SpellDamageSplit() {
-  const total = 3,
-    min = 1;
-  const [values, setValues] = useState<DamagePair>([2, 1]);
-  const remaining = total - values[0] - values[1];
-  const names: [string, string] = ["Elf", "Grizzly Bears"];
-  return (
-    <>
-      <div className={"preference-stage allocation-stage " + "spell-stage"}>
-        <div data-specimen className="allocation-pair">
-          <DamagePairControls
-            values={values}
-            total={total}
-            minimum={min}
-            names={names}
-            onChange={setValues}
-          />
-        </div>
-      </div>
-      <div className="readout" role="status">
-        {total - remaining} / {total} assigned
-      </div>
-    </>
-  );
-}
 function ResultAmounts() {
   return (
     <div className="preference-stage result-stage">
@@ -195,7 +168,6 @@ function ResultAmounts() {
 }
 export function AmountSpecimen({ view }: { view: View }) {
   if (view === "RS-01") return <ResultAmounts />;
-  if (view === "DC03") return <SpellDamageSplit />;
   if (view === "DB-04") return <DeckCopies />;
   return <PackQuantity invalid={view === "SP-10"} />;
 }

@@ -4,6 +4,7 @@ import type {
   TableOpening,
 } from "@spellwake/application-contracts";
 import { DEFAULT_UNBADGED_SEAL_ID } from "@spellwake/rank-emblem/spec";
+import { ActionButton } from "@spellwake/ui";
 import { Check } from "@spellwake/ui/icons";
 import { Portrait } from "../../account/Portrait";
 import { Backdrop } from "../../components/shell/Backdrop";
@@ -81,6 +82,8 @@ type Props = {
   structure?: string | undefined;
   subtitle?: string;
   spectating?: boolean | undefined;
+  onLeave?: (() => void) | undefined;
+  leaveLabel?: string | undefined;
 };
 
 export function MatchLoadingScreen({
@@ -98,6 +101,8 @@ export function MatchLoadingScreen({
   structure,
   subtitle,
   spectating = false,
+  onLeave,
+  leaveLabel = "Leave",
 }: Props) {
   const overlay = useRef<HTMLDivElement>(null);
   const [faded, setFaded] = useState(false);
@@ -208,7 +213,17 @@ export function MatchLoadingScreen({
       aria-live="polite"
     >
       <TableBackdrop />
-      <SearchHeader title={heading} details={details} />
+      <SearchHeader title={heading} details={details}>
+        {onLeave && !ready && (
+          <ActionButton
+            treatment="compact-form"
+            emphasis="neutral"
+            onClick={onLeave}
+          >
+            {leaveLabel}
+          </ActionButton>
+        )}
+      </SearchHeader>
       <div className={s.table}>
         <div className={s.row}>{far.map(seat)}</div>
         <h2 className={s.title}>Preparing table</h2>

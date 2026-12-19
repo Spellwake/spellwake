@@ -694,7 +694,7 @@ export const total = style({
 export const stageLine = style({
   margin: "14px 0 0",
   textAlign: "center",
-  font: `23px/1.3 ${shellTokens.serif}`,
+  font: `500 20px/1.3 ${t.font.face}`,
   selectors: {
     '&[data-tone="unknown"]': { color: "#e2c27f" },
     '&[data-tone="known"]': { color: shellTokens.ink },
@@ -708,7 +708,7 @@ export const pickerQuiet = style({
   justifyContent: "center",
   gap: "14px",
   minHeight: "240px",
-  font: `24px/1.2 ${shellTokens.serif}`,
+  font: `500 20px/1.25 ${t.font.face}`,
   color: shellTokens.ink,
 });
 const spin = keyframes({ to: { transform: "rotate(360deg)" } });
@@ -745,13 +745,13 @@ export const field = style({
   selectors: { [phone]: { gridTemplateColumns: "minmax(0,1fr)" } },
 });
 export const fieldLabel = style({
-  font: `25px/1.2 ${shellTokens.serif}`,
+  font: `500 20px/1.2 ${t.font.face}`,
   color: shellTokens.ink,
 });
 /** The stepper keeps its own width rather than stretching across the field. */
 export const fieldError = style({
   margin: 0,
-  font: `21px/1.25 ${shellTokens.serif}`,
+  font: `500 18px/1.25 ${t.font.face}`,
   color: "#ff9d7a",
 });
 /** An empty or quiet list keeps its message and action clear of a phone's dock. */
@@ -1635,6 +1635,7 @@ export const splitHeader = style({
   flexDirection: "column",
   gap: "5px",
   minWidth: 0,
+  paddingRight: "36px",
 });
 
 export const splitTitle = style({

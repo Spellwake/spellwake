@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import type { CastOffer } from "../../match/cast-draft";
+import { LoyaltyBadge } from "../../components/CardIcon";
 import { CardCounters, StatPair } from "./CardCounters";
 import { battlefieldCounters, battlefieldStats } from "../../match/battlefield-stats";
 import { inspectionAbilities } from "../../match/action-wiring";
@@ -37,6 +38,8 @@ import {
 import { useDefaultPortraitArt } from "../../account/default-portrait";
 import { useTableRenderer, type TableRenderer } from "./use-table-renderer";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
+import type { ReconstructedCardDescriptor } from "../../match/reconstructed-card";
+import { faceDownScryfallUrl } from "../../match/face-down-art";
 import {
   CARD_RATIO,
   handHitSlots,
@@ -49,6 +52,7 @@ import {
 import { castOriginAtRelease, type CastOrigin } from "../../match/stack-layout";
 import type { AppearanceSelection } from "@spellwake/application-contracts";
 import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
+import type { KingdomFace } from "./kingdoms-card";
 import { resolveSleeveFinish } from "../../cosmetics/card-backs";
 import {
   useActiveDiceId,
@@ -281,6 +285,7 @@ export function MatchTable({
   seatAppearances,
   faceOf,
   prints,
+  reconstructedDescriptors,
   isPlayable,
   castOffers,
   attackers,
@@ -321,8 +326,11 @@ export function MatchTable({
   onCard,
   onActivatePermanent,
   onCardPlay,
+  kingdomFace,
+  onRollPlanarDie,
   onHoldingChange,
   onCardInspect,
+  onInspectRole,
   onCancelTargeting,
   onPile,
 }: {
@@ -337,6 +345,7 @@ export function MatchTable({
   seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
   faceOf: (object: PlayerObject) => string | undefined;
   prints: MatchPrints;
+  reconstructedDescriptors?: ReadonlyMap<string, ReconstructedCardDescriptor>;
   /** A card in hand the viewer may play now. */
   isPlayable?: (object: PlayerObject) => boolean;
   castOffers?: readonly CastOffer[] | undefined;
@@ -405,15 +414,18 @@ export function MatchTable({
   onActivatePermanent?: (object: PlayerObject, origin: DOMRect) => boolean;
   /** Optional direct play/cast callback triggered when dragging a hand card upward onto the table. */
   onHoldingChange?: (cancel: (() => void) | null) => void;
+  kingdomFace?: KingdomFace;
+  onRollPlanarDie?: (() => Promise<unknown>) | undefined;
   onCardPlay?: (
     object: PlayerObject,
     releasePos?: CastOrigin,
   ) => void | undefined;
   /** Inspect a visible opponent hand or source card without attempting a play. */
+  onInspectRole?: (rect: DOMRect) => void;
   onCardInspect?: ((object: PlayerObject, sourceRect: DOMRect) => void) | undefined;
   /** Optional cancel callback triggered by right-clicking empty table space while targeting. */
   onCancelTargeting?: (() => void) | undefined;
-  onPile: (pile: "library" | "graveyard" | "exile", seatId: string, back?: string) => void;
+  onPile: (pile: "library" | "graveyard" | "exile" | "planar" | "scheme", seatId: string, back?: string) => void;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<LiveMatchSceneHandle | null>(null);
@@ -682,6 +694,8 @@ export function MatchTable({
       if (urls.size >= 16) break;
       const url = faceOf(obj);
       if (url) urls.add(url);
+      const overlayUrl = faceDownScryfallUrl(obj.faceDown);
+      if (overlayUrl) urls.add(overlayUrl);
     }
     if (urls.size === 0) {
       if (roomReady && playmatsReady) setArtLoaded(true);
@@ -759,6 +773,11 @@ export function MatchTable({
     setHoveredKey(null);
   }, [view.kind, viewSeatKey]);
 
+  const role = spectating || presentingHand ? undefined : kingdomFace;
+  const showRoleCard = !!role;
+  const planechase = snapshot.planechase;
+  const roll = planechase?.rollsThisTurn ?? planechase?.nextRollCost ?? 0;
+  const rolling = useRef(false);
   const [handOrder, setHandOrder] = useState<HandOrder>();
   const layout = useMemo(
     () =>
@@ -766,7 +785,7 @@ export function MatchTable({
         ? layoutTable(
             snapshot,
             view,
-            { ...stage, handRightInset, handBottomInset },
+            { ...stage, handRightInset, handBottomInset, showRoleCard },
             clearBottom,
             isPlayable,
             handOrder,
@@ -782,12 +801,13 @@ export function MatchTable({
             clearBottom,
             handOrder,
             placements: [],
+            planarDie: undefined,
             playmats: [],
             roomReversed: false,
             focusedSeatId: view.kind === "seat" ? view.seatId : null,
             tilted: view.kind === "seat",
           },
-    [snapshot, view, stage, clearBottom, handRightInset, handBottomInset, isPlayable, handOrder, seatPets, marks, isOffered],
+    [snapshot, view, stage, clearBottom, handRightInset, handBottomInset, showRoleCard, isPlayable, handOrder, seatPets, marks, isOffered],
   );
   useLayoutEffect(() => {
     if (layout.handOrder !== handOrder) setHandOrder(layout.handOrder);
@@ -932,13 +952,18 @@ export function MatchTable({
         object?.identity.kind === "known"
           ? object.identity.characteristics
           : null;
-      const faceUrl =
-        object && kind !== "back" && kind !== "library"
+      const isFaceDownPermanent =
+        zone === "battlefield" && Boolean(object?.faceDown);
+      const faceDownOverlayUrl = isFaceDownPermanent
+        ? faceDownScryfallUrl(object?.faceDown)
+        : undefined;
+      const faceUrl = placement.roleCard ? role?.url :
+        object && kind !== "back" && kind !== "library" && !isFaceDownPermanent
           ? faceOf(object)
           : undefined;
       return {
         key: placement.key,
-        visualIdentity: printed && object && zone !== "pile"
+        visualIdentity: printed && object && zone !== "pile" && !isFaceDownPermanent
           ? JSON.stringify([placement.seatId, zone, object.ownerSeatId, printed.name, faceUrl]) : undefined,
         arrival: zone === "battlefield" && printed && object && entryRect && bounds &&
           resolvingCard?.identity.kind === "known" && resolvingCard.ownerSeatId === object.ownerSeatId &&
@@ -948,9 +973,9 @@ export function MatchTable({
         deck: cosmeticsOverride
           ? undefined
           : seatDecks.get(object?.ownerSeatId ?? placement.seatId),
-        kind,
+        kind: isFaceDownPermanent ? "back" : kind,
         zone: inFan ? "hand" : zone === "pile" ? "pile" : "battlefield",
-        faceDown: zone === "pile" && !object && Boolean(placement.count),
+        faceDown: zone === "pile" && !placement.planar && !object && Boolean(placement.count),
         x: pending
           ? Math.max(stage.width * 0.2, Math.min(stage.width * 0.8, pendingLand.release?.x ?? stage.width / 2))
           : placement.x,
@@ -963,9 +988,12 @@ export function MatchTable({
         count: placement.count,
         thickness: placement.thickness,
         rearRow: placement.rearRow,
-        pileSeatId: zone === "pile" ? placement.seatId : undefined,
+        pileSeatId: zone === "pile" && !placement.planar && !placement.scheme ? placement.seatId : undefined,
         faceUrl,
-        fallback: printed
+        faceDownOverlayUrl,
+        fallback: placement.roleCard && role
+          ? { name: role.name, typeLine: role.typeLine, rulesText: role.oracleText }
+          : printed
           ? {
               name: printed.name,
               typeLine: printed.typeLine,
@@ -991,6 +1019,7 @@ export function MatchTable({
     });
   }, [
     visiblePlacements,
+    role,
     pendingLand,
     stage,
     seatDecks,
@@ -1091,6 +1120,12 @@ export function MatchTable({
       tilted: layout.tilted,
       roomReversed: layout.roomReversed,
       cards: sceneCards,
+      planarDie: layout.planarDie && planechase ? {
+        ...layout.planarDie,
+        key: [snapshot.basis.gameId, snapshot.turn?.number, roll, planechase.lastRoll].join("/"),
+        outcome: planechase.lastRoll,
+        index: roll,
+      } : undefined,
       playmats: scenePlaymats,
       seatSeals,
       seatPets,
@@ -1116,6 +1151,7 @@ export function MatchTable({
     mountedScene,
     stage,
     layout.tilted,
+    layout.planarDie, planechase, roll, snapshot.basis.gameId, snapshot.turn?.number,
     layout.roomReversed,
     scenePlaymats,
     seatSeals,
@@ -1171,8 +1207,13 @@ export function MatchTable({
   const latestProjected =
     projectedRef.current.size > 0 ? projectedRef.current : projected;
 
+  const dieRect = latestProjected.get("plane:die");
+  const rollLabel = planechase?.nextRollCost ? `Roll planar die for ${planechase.nextRollCost} mana` : "Roll planar die for free";
+  const dieTitle = [rollLabel, planechase?.lastRoll && `Last roll · ${planechase.lastRoll}`,
+    !onRollPlanarDie && "Roll in your main phase with priority, an empty stack and enough floating mana."]
+    .filter(Boolean).join("\n");
   const hoverSource = !targetingActive && !freeLook && !cameraDisabled && !cameraDrag && !holding
-    ? visiblePlacements.find((p) => p.key === hoveredKey && p.zone === "battlefield")
+    ? visiblePlacements.find((p) => p.key === hoveredKey && (p.zone === "battlefield" || p.planar || p.scheme))
     : undefined;
   const hoverHandle = hoverSource?.key;
   const [readingKey, setReadingKey] = useState<string>();
@@ -1185,9 +1226,12 @@ export function MatchTable({
     };
   }, [hoverHandle]);
   const reading = hoverSource && readingKey === hoverHandle ? visibleObject(hoverSource) : null;
-  const hoverUrl = reading?.identity.kind === "known" ? faceOf(reading) : null;
+  const hoverUrl = !hoverSource || readingKey !== hoverHandle ? undefined
+    : reading?.identity.kind === "known" ? faceOf(reading) : undefined;
   const hoverRect = hoverHandle && latestProjected.get(hoverHandle);
-  const previewWidth = Math.min(315, stage.height * 0.32, stage.width * 0.36);
+  const previewWidth = hoverSource?.planar
+    ? Math.min(440, stage.height * .55, stage.width * .64 / CARD_RATIO)
+    : Math.min(315, stage.height * 0.32, stage.width * 0.36);
   const previewHeight = previewWidth * CARD_RATIO;
 
   projectionContextRef.current = {
@@ -1217,6 +1261,11 @@ export function MatchTable({
       if (!bounds || !card) return button.getBoundingClientRect();
       return new DOMRect(bounds.left + card.left, bounds.top + card.top, card.width, card.height);
     };
+    const inspectCard = (button: HTMLButtonElement) => {
+      if (!object || targetingActive) return;
+      setHoveredKey(null);
+      onCardInspect?.(object, sourceRect(button));
+    };
     const slot = handSlots.get(placement.key);
     const rect = slot && hoveredKey !== placement.key
       ? undefined
@@ -1241,11 +1290,16 @@ export function MatchTable({
       : undefined;
 
     const name = cardName(object);
-    const owner = seatNames.get(placement.seatId) ?? "";
+    const owner = (seatNames.get(placement.seatId) ?? "").replace(/\s*·\s*Out$/, "");
     const mine = !spectating && placement.seatId === viewerSeat;
     const ownerPossessive = mine ? "Your" : owner ? `${owner}’s` : "";
     const ownerPossessiveLower = mine ? "your" : owner ? `${owner}’s` : "";
-    const label = pile
+    const label = placement.roleCard ? `${role?.name}, Kingdoms role. ${role?.oracleText}`
+      : placement.scheme === "departed" ? `Scheme discard, ${placement.count} cards`
+      : placement.scheme === "deck" ? `Scheme deck, ${placement.count} cards`
+      : placement.scheme ? `${name}, ${placement.scheme} scheme`
+      : placement.planar === "active" ? `${name}, active planar card. ${planechase?.deckSize} in planar deck`
+      : placement.planar === "departed" ? `Planar discard, ${placement.count} cards` : pile
       ? `${ownerPossessive ? ownerPossessive + " " : ""}${kind}`
       : zone === "exile"
         ? `${name}, ${mine ? "playable from exile" : "in exile"}`
@@ -1257,8 +1311,15 @@ export function MatchTable({
             ? `${ownerPossessive ? `${ownerPossessive} ` : ""}commander ${name}, in command zone`
             : `${!mine && owner ? `${owner}’s ` : ""}${name}${object?.tapped ? ", tapped" : ""}`;
     // Identical tokens share a fan. Draw the readout once on the leading copy.
-    const permanent = zone === "battlefield" && !placement.opponentFan && kind === "card" ? object : null;
-    const stats = permanent && battlefieldStats(permanent);
+    const permanent =
+      zone === "battlefield" &&
+      !placement.opponentFan &&
+      (kind === "card" || (kind === "back" && Boolean(object)))
+        ? object
+        : null;
+    const stats =
+      permanent &&
+      battlefieldStats(permanent, reconstructedDescriptors?.get(permanent.handle));
     const counters = permanent && battlefieldCounters(permanent);
     const leading = !placement.group || placement.group[0] === object || !!object?.attachedTo;
     const copies = leading && permanent && placement.group && !placement.landStack &&
@@ -1305,8 +1366,10 @@ export function MatchTable({
           className={s.hitButton}
           data-board-card={inFan ? undefined : placement.seatId}
           data-opponent-fan={placement.opponentFan || undefined}
-          data-pile={pile ? kind : undefined}
-          title={pile ? label : counters?.description || undefined}
+          data-pile={placement.scheme ? "scheme-" + placement.scheme : placement.planar ?? (pile ? kind : undefined)}
+          title={(placement.planar || placement.scheme) && object?.identity.kind === "known"
+            ? `${label}\n${object.identity.characteristics.rulesText}`
+            : pile ? label : counters?.description || undefined}
           data-home-library={mine && kind === "library" ? "" : undefined}
           data-zone={zone === "pile" ? "battlefield" : zone}
           data-playable={
@@ -1427,12 +1490,32 @@ export function MatchTable({
               onCancelTargeting();
               return;
             }
-            if (object && !pile) {
+            if (placement.roleCard) {
               event.preventDefault();
-              if (!targetingActive) onCardInspect?.(object, sourceRect(event.currentTarget));
+              setHoveredKey(null);
+              if (role) onInspectRole?.(sourceRect(event.currentTarget));
+              return;
+            }
+            if (placement.planar || placement.scheme || (object && !pile)) {
+              event.preventDefault();
+              inspectCard(event.currentTarget);
             }
           }}
           onClick={(event) => {
+            if (placement.planar === "departed" || placement.scheme === "departed") {
+              setHoveredKey(null);
+              onPile(placement.scheme ? "scheme" : "planar", placement.seatId);
+              return;
+            }
+            if (placement.planar || placement.scheme) {
+              inspectCard(event.currentTarget);
+              return;
+            }
+            if (placement.roleCard) {
+              setHoveredKey(null);
+              if (role) onInspectRole?.(sourceRect(event.currentTarget));
+              return;
+            }
             if (inFan && skipHandClick.current && event.detail !== 0) {
               skipHandClick.current = false;
               return;
@@ -1488,7 +1571,7 @@ export function MatchTable({
             if (object && placement.opponentFan) {
               if (targetingActive && marks?.has(object.handle))
                 onCard(object, "battlefield", sourceRect(event.currentTarget));
-              else onCardInspect?.(object, sourceRect(event.currentTarget));
+              else inspectCard(event.currentTarget);
               return;
             }
             if (object) onCard(object, zone === "pile" ? "battlefield" : zone, sourceRect(event.currentTarget));
@@ -1497,7 +1580,9 @@ export function MatchTable({
           {leading && (stats || counters?.value) && (
             <span className={s.powerToughness} aria-hidden="true">
               {stats && <StatPair stats={stats} />}
-              {counters?.value}
+              {counters?.valueName === "loyalty" && counters.value !== null
+                ? <LoyaltyBadge value={counters.value} />
+                : counters?.value}
             </span>
           )}
           {copies && <span className={s.copyCount} aria-hidden="true">×{copies}</span>}
@@ -1549,20 +1634,27 @@ export function MatchTable({
           : !spectating && view.seatId === viewerSeat
             ? "Your board"
             : seatNames.get(view.seatId)
-              ? `${seatNames.get(view.seatId)}’s board`
+              ? `${(seatNames.get(view.seatId) ?? "").replace(/\s*·\s*Out$/, "")}’s board`
               : "Board"
       }
     >
       <div ref={host} aria-hidden="true" />
       {hoverUrl && hoverRect && (
         <img alt="" draggable={false} src={hoverUrl} className={s.hoverFace}
+          data-table-preview={hoverSource?.planar ?? hoverSource?.scheme}
           style={{
             width: previewWidth, height: previewHeight,
-            left: hoverRect.left + hoverRect.width + previewWidth + 22 < stage.width
-              ? hoverRect.left + hoverRect.width + 12
-              : Math.max(8, hoverRect.left - previewWidth - 12),
-            top: Math.max(58, Math.min(stage.height - previewHeight - 66,
-              hoverRect.top + (hoverRect.height - previewHeight) / 2)),
+            ...(hoverSource?.planar ? {
+              transform: "translate(-50%, -50%) rotate(90deg)",
+              left: "50%",
+              top: "50%",
+            } : {
+              left: hoverRect.left + hoverRect.width + previewWidth + 22 < stage.width
+                ? hoverRect.left + hoverRect.width + 12
+                : Math.max(8, hoverRect.left - previewWidth - 12),
+              top: Math.max(58, Math.min(stage.height - previewHeight - 66,
+                hoverRect.top + (hoverRect.height - previewHeight) / 2)),
+            }),
           }}
         />
       )}
@@ -1598,6 +1690,25 @@ export function MatchTable({
       {!freeLook && (
         <div ref={hitLayer} className={s.hitLayer}>
           {visiblePlacements.map(hitItem)}
+          {layout.planarDie && planechase && (
+            <div className={s.hitAnchor} style={dieRect && {
+              left: dieRect.left, top: dieRect.top, width: dieRect.width, height: dieRect.height,
+            }} ref={node => {
+              if (node) hitAnchorNodes.current.set("plane:die", node);
+              else hitAnchorNodes.current.delete("plane:die");
+            }}>
+              <button type="button" className={s.hitButton} data-planar-die=""
+                disabled={!onRollPlanarDie}
+                aria-label={rollLabel}
+                title={dieTitle}
+                onClick={async () => {
+                  if (!onRollPlanarDie || rolling.current) return;
+                  rolling.current = true;
+                  try { await onRollPlanarDie(); } finally { rolling.current = false; }
+                }}
+              />
+            </div>
+          )}
           {/* Persistent 3D seat anchors so seat arrows always track each player's actual
               board seat (both on-screen and off-screen) instead of jumping to the top HUD bar. */}
           {snapshot.players.map((player) => {
@@ -1631,7 +1742,7 @@ export function MatchTable({
             if (!proj || !isCrestVisible(proj, stage)) {
               return null;
             }
-            const name = seatNames.get(player.seatId) ?? "";
+            const name = (seatNames.get(player.seatId) ?? "").replace(/\s*·\s*Out$/, "");
             const canTarget = Boolean(
               targetingActive &&
               onTargetSeat &&
@@ -1646,6 +1757,9 @@ export function MatchTable({
               <BoardSeatCrest
                 key={`seat-plate:${player.seatId}`}
                 player={player}
+                visibleObjects={snapshot.visibleObjects}
+                focusedSeatId={view.kind === "seat" ? view.seatId : snapshot.viewerSeatId}
+                seatNames={seatNames}
                 diameter={proj.width}
                 size={
                   view.kind === "overview" || proj.width < 84

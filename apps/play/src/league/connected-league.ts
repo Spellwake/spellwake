@@ -265,7 +265,6 @@ export function useConnectedLeague(format: string | null): LeagueSource {
     return loaded.map((row, index) => ({
       ...row,
       place: places[index]!,
-      record: null,
       isYou: row.playerId === owner?.accountId,
     }));
   }, [loaded, owner?.accountId]);

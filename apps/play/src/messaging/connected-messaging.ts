@@ -127,7 +127,7 @@ export function useConnectedMessaging(
       ].slice(0, 20),
     [rawSummaries],
   );
-  const previewQueries = useQueries({
+  const previewEntries = useQueries({
     queries: conversationIds.map((convId) => ({
       queryKey: ["dm-preview", owner?.accountId, convId],
       enabled: !!owner?.accountId && !!services,
@@ -154,15 +154,19 @@ export function useConnectedMessaging(
       },
     })),
     combine: (results) =>
-      new Map(
-        results.map((r, index) => [
+      results.map(
+        (r, index): readonly [string, string | null] => [
           conversationIds[index]!,
           r.isPending && r.fetchStatus === "fetching"
             ? ("\u00A0" as string)
             : (r.data?.[1] ?? null),
-        ]),
+        ],
       ),
   });
+  const previewQueries = useMemo(
+    () => new Map(previewEntries),
+    [previewEntries],
+  );
 
   const people = useMemo(
     () =>

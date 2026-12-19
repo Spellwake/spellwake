@@ -283,13 +283,22 @@ function CustomCardInspector({
     activeFaceIndex,
     card.currentRevision.faces[activeFaceIndex]?.typeLine ?? "",
   );
-  const baked = useBakedCustomCardState({
+  const bakedFront = useBakedCustomCardState({
     card,
     printing: activePrinting,
     customSet: activeSet,
-    faceIndex: activeFaceIndex,
+    faceIndex: 0,
     apiOrigin,
     bearer,
+  });
+  const bakedBack = useBakedCustomCardState({
+    card,
+    printing: activePrinting,
+    customSet: activeSet,
+    faceIndex: 1,
+    apiOrigin,
+    bearer,
+    enabled: canFlip,
   });
   const serverFrontArtUrl = useAuthenticatedCustomArt(
     apiOrigin,
@@ -300,6 +309,10 @@ function CustomCardInspector({
   const playable = compileReport
     ? compileReport.stage2Playable
     : card.currentRevision.stage2Playable;
+  const combinedTypeLine = card.currentRevision.faces
+    .map((f) => f.typeLine ?? "")
+    .filter(Boolean)
+    .join(" // ");
 
   return (
     <div
@@ -311,12 +324,20 @@ function CustomCardInspector({
       )}
       <InspectorArtStage>
         <CardPreviewStage
-          url={baked.url}
+          url={bakedFront.url}
+          backUrl={canFlip ? bakedBack.url : null}
           name={card.currentRevision.name}
           finish={activePrinting.finish}
-          pending={baked.isPending}
+          layout={card.currentRevision.layout}
+          typeLine={combinedTypeLine}
+          pending={activeFaceIndex === 1 ? bakedBack.isPending : bakedFront.isPending}
           rotation={previewRotation}
           flipped={canFlip && isBack}
+          onFlippedChange={
+            canFlip
+              ? (next) => setFlippedKey(next ? currentFlipKey : null)
+              : undefined
+          }
           size={inDialog ? "dialog" : "default"}
         />
       </InspectorArtStage>

@@ -6,6 +6,7 @@ import {
   type ReactElement,
 } from "react";
 import NumberFlow from "@number-flow/react";
+import { usePageTitle } from "../../atoms/page-title";
 import {
   ArrowLeftRight,
   Check,
@@ -39,9 +40,11 @@ import { SealedPreviewStage, tiltHoverHandlers } from "../../components/stage";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { COIN_ICON_SRC as COIN } from "../../lib/coin-asset";
 import type { ListingItem } from "../../market/listing-sources";
-import { CardFace } from "../cards/CardFace";
 import {
+  CardZoomOverlay,
+  computeCardZoomOrigin,
   computeZoomOrigin,
+  resolveZoomCardRotation,
   StageZoomOverlay,
   type CardZoomOrigin,
 } from "../cards/CardZoomOverlay";
@@ -94,10 +97,11 @@ function toListingItem(asset: TradeAsset): ListingItem | null {
       setName: asset.setName ?? asset.setCode ?? "",
       number: null,
       finish: asset.finish ?? "nonfoil",
+      layout: asset.layout ?? null,
       rarity: null,
       faceUrl: asset.faceUrl ?? asset.artUrl,
       artUrl: asset.artUrl,
-      type: null,
+      type: asset.typeLine ?? null,
       rules: null,
       manaValue: null,
       colors: null,
@@ -220,14 +224,17 @@ function OfferCard({
             aria-label={`Inspect ${line.name}`}
             onClick={(event) => {
               const rect = event.currentTarget.getBoundingClientRect();
+              const isSidewaysCard =
+                listingItem.kind === "card" &&
+                resolveZoomCardRotation({
+                  layout: listingItem.layout,
+                  typeLine: listingItem.type,
+                }) === 90;
               onInspect(
                 listingItem,
-                computeZoomOrigin(
-                  rect,
-                  listingItem.kind === "pack"
-                    ? { aspectRatio: 1, maxWidth: 540 }
-                    : { aspectRatio: 0.717, maxWidth: 440 },
-                ),
+                listingItem.kind === "pack"
+                  ? computeZoomOrigin(rect, { aspectRatio: 1, maxWidth: 540 })
+                  : computeCardZoomOrigin(rect, { rotated: isSidewaysCard }),
               );
             }}
           >
@@ -390,8 +397,17 @@ function Room({
     inventoryListRef.current?.scrollTo({ top: 0 });
   }, [itemFilter, search]);
 
-  const { stage, own, other, partner, pending, countdownEndsAt, unevenTrade } =
-    source;
+  const {
+    stage,
+    own,
+    other,
+    partner,
+    pending,
+    countdownEndsAt,
+    unevenTrade,
+    unevenDirection,
+  } = source;
+  usePageTitle(partner.name?.trim() ? `Trade with ${partner.name.trim()}` : null);
 
   const isCountingDown =
     stage.kind === "open" &&
@@ -555,7 +571,11 @@ function Room({
       "Finalizing trade…"
     )
   ) : unevenTrade ? (
-    "Uneven trade: adjust offers to enable Ready"
+    unevenDirection === "own_short"
+      ? "Your offer is below fair value — add items or coins to balance"
+      : unevenDirection === "partner_short"
+        ? `${partner.name}’s offer is below fair value — ask them to add items or coins`
+        : "Uneven trade: adjust offers to enable Ready"
   ) : missing.length > 0 ? (
     missing.map((m) => m.reason).join(" ")
   ) : (
@@ -1129,31 +1149,35 @@ function Room({
         </aside>
       </div>
 
+      <CardZoomOverlay
+        card={
+          zoomed && zoomed.item.kind === "card"
+            ? {
+                url: zoomed.item.faceUrl,
+                name: zoomed.item.name,
+                finish: zoomed.item.finish,
+                setCode: zoomed.item.setCode,
+                layout: zoomed.item.layout,
+                typeLine: zoomed.item.type,
+              }
+            : null
+        }
+        origin={zoomed && zoomed.item.kind === "card" ? zoomed.origin : null}
+        onClose={() => setZoomed(null)}
+      />
+
       <StageZoomOverlay
-        isOpen={zoomed !== null}
+        isOpen={zoomed !== null && zoomed.item.kind === "pack"}
         ariaLabel={
-          zoomed
-            ? zoomed.item.kind === "card"
-              ? zoomed.item.name
-              : zoomed.item.product
+          zoomed && zoomed.item.kind === "pack"
+            ? zoomed.item.product
             : "Inspect item"
         }
-        origin={zoomed?.origin ?? null}
+        origin={zoomed && zoomed.item.kind === "pack" ? zoomed.origin : null}
         onClose={() => setZoomed(null)}
       >
-        {zoomed ? (
-          zoomed.item.kind === "card" ? (
-            <CardFace
-              url={zoomed.item.faceUrl}
-              name={zoomed.item.name}
-              finish={zoomed.item.finish}
-              setCode={zoomed.item.setCode}
-              interactiveFoil
-              hideFinishTag
-              loading="eager"
-            />
-          ) : (
-            (() => {
+        {zoomed && zoomed.item.kind === "pack"
+          ? (() => {
               const packLine = classifyMtgjsonProductLine(
                 undefined,
                 undefined,
@@ -1176,8 +1200,7 @@ function Room({
                 </div>
               );
             })()
-          )
-        ) : null}
+          : null}
       </StageZoomOverlay>
 
       <ConfirmationDialog

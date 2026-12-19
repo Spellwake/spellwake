@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useState,
   type ComponentProps,
   type ReactNode,
@@ -19,6 +20,10 @@ import type { useTableCameraHotkeys } from "../../match/camera-hotkeys";
 import type { ReadyMatch } from "../../match/match-sources";
 import type { TableView } from "../../match/table-model";
 import { resolveObjectZoneType } from "../../match/action-wiring";
+import {
+  useReconstructedCardFaces,
+  type ReconstructedBattlefieldState,
+} from "../../match/reconstructed-card";
 import { CardInspectOverlay } from "./CardInspectOverlay";
 import { FoldedStackBrowser } from "./FoldedStackBrowser";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
@@ -30,12 +35,53 @@ import { MatchTable } from "./MatchTable";
 import type { TableRoom } from "./RequiredRoom";
 
 /** Camera focus and card inspection belong to the table, independent of who owns priority. */
+const cameraStorageKey = (gameId: string) => `sw-match-camera:${gameId}`;
+
+function readSavedTableView(
+  snapshot: PlayerSnapshot,
+): TableView {
+  const fallback: TableView = { kind: "seat", seatId: snapshot.viewerSeatId };
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.sessionStorage.getItem(cameraStorageKey(snapshot.basis.gameId));
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as unknown;
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      (parsed as { kind?: unknown }).kind === "overview"
+    ) {
+      return { kind: "overview" };
+    }
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      (parsed as { kind?: unknown }).kind === "seat" &&
+      typeof (parsed as { seatId?: unknown }).seatId === "string" &&
+      snapshot.players.some((p) => p.seatId === (parsed as { seatId: string }).seatId)
+    ) {
+      return { kind: "seat", seatId: (parsed as { seatId: string }).seatId };
+    }
+  } catch {
+    // Ignore storage read errors in restricted contexts.
+  }
+  return fallback;
+}
+
 export function useGameView(snapshot: PlayerSnapshot, beforePile?: () => void) {
-  const [entryView] = useState<TableView>({
-    kind: "seat",
-    seatId: snapshot.viewerSeatId,
-  });
-  const [view, setView] = useState(entryView);
+  const [entryView] = useState<TableView>(() => readSavedTableView(snapshot));
+  const [view, setView] = useState<TableView>(entryView);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(
+        cameraStorageKey(snapshot.basis.gameId),
+        JSON.stringify(view),
+      );
+    } catch {
+      // Ignore storage quota/access errors.
+    }
+  }, [snapshot.basis.gameId, view]);
   const [previewView, setPreviewView] = useState<TableView | null>(null);
   const [landing, setLanding] = useState<string | null>(null);
   const tableView: TableView =
@@ -44,8 +90,7 @@ export function useGameView(snapshot: PlayerSnapshot, beforePile?: () => void) {
     snapshot.players.some((p) => p.seatId === view.seatId)
       ? view
       : { kind: "seat", seatId: snapshot.viewerSeatId });
-  const [inspection, setInspection] = useState<{
-    handle: string;
+  const [inspection, setInspection] = useState<({ handle: string; role?: never } | { role: true; handle?: never }) & {
     rect?: DOMRect | undefined;
   } | null>(null);
   const [pile, setPile] = useState<BrowsedPile | null>(null);
@@ -122,6 +167,8 @@ type PlayBindings = {
     | "onCard"
     | "onActivatePermanent"
     | "onCardPlay"
+    | "kingdomFace"
+    | "onRollPlanarDie"
     | "onHoldingChange"
     | "onCancelTargeting"
   >;
@@ -163,6 +210,8 @@ type Props = Pick<
   clearBottom?: number;
   inspected: PlayerObject | null;
   pileView: ReturnType<typeof browsePile> | null;
+  /** Optional pre-computed battlefield reconstruction state shared from MatchPage so secondary sheets/prompts use the same rendered faces without duplicate work. */
+  reconstructed?: ReconstructedBattlefieldState;
   play?: PlayBindings;
 };
 
@@ -186,6 +235,7 @@ export function GameExperience({
   clearBottom = 0,
   inspected,
   pileView,
+  reconstructed: providedReconstructed,
   play,
   leading,
   side,
@@ -211,6 +261,23 @@ export function GameExperience({
     );
   }, []);
   const reading = useStackReading(snapshot);
+  const tableSnapshot = play?.tableSnapshot ?? snapshot;
+  const battlefieldObjects = useMemo(
+    () =>
+      providedReconstructed
+        ? []
+        : tableSnapshot.visibleObjects.filter(
+            (obj) => resolveObjectZoneType(tableSnapshot, obj) === "battlefield",
+          ),
+    [providedReconstructed, tableSnapshot],
+  );
+  const ownedReconstructed = useReconstructedCardFaces(battlefieldObjects, prints);
+  const reconstructed = providedReconstructed ?? ownedReconstructed;
+  const effectiveFaceOf = useCallback(
+    (obj: PlayerObject): string | undefined =>
+      reconstructed.faceUrls.get(obj.handle) ?? faceOf(obj),
+    [reconstructed.faceUrls, faceOf],
+  );
   const inset = Math.max(clearBottom, handBottomInset);
   const follow = [
     tableView.kind === "seat" ? tableView.seatId : "table",
@@ -265,15 +332,16 @@ export function GameExperience({
         trayHeight={trayHeight}
       >
         <MatchTable
-          snapshot={play?.tableSnapshot ?? snapshot}
+          snapshot={tableSnapshot}
           spectating={!!spectating}
           view={tableView}
           seatNames={play?.tableNames ?? seatNames}
           seatBadges={seatBadges}
           seatPets={seatPets}
           seatAppearances={seatAppearances}
-          faceOf={faceOf}
+          faceOf={effectiveFaceOf}
           prints={prints}
+          reconstructedDescriptors={reconstructed.activeDescriptors}
           onChangeView={camera.visit}
           onLanding={view.setLanding}
           onSelectSeat={visit}
@@ -291,6 +359,7 @@ export function GameExperience({
           onReadyChange={setReady}
           onLoadProgress={onProgress}
           onCardInspect={handleCardInspect}
+          onInspectRole={rect => view.setInspection({ role: true, rect })}
           onPile={(zone, seatId, back) => openPile({ zone, seatId, back })}
           {...(play?.table ?? {
             onCard: (obj: PlayerObject, _zone: string, rect: DOMRect) =>
@@ -302,6 +371,8 @@ export function GameExperience({
         <MatchStack
           snapshot={snapshot}
           seatNames={seatNames}
+          // Pass the un-reconstructed `faceOf` so stack ability trigger cards crop
+          // the original Scryfall artwork instead of nesting a reconstructed card frame.
           faceOf={faceOf}
           selectedId={reading.selectedId}
           onSelect={reading.select}
@@ -334,11 +405,15 @@ export function GameExperience({
       </ImmersiveFrame>
       <CardInspectOverlay
         object={inspected}
+        roleCard={inspection?.role ? play?.table.kingdomFace : undefined}
         onBattlefield={!!inspected && resolveObjectZoneType(snapshot, inspected) === "battlefield"}
         sourceRect={inspection?.rect}
         prints={prints}
         fromPile={Boolean(pileView)}
-        artUrl={inspected ? faceOf(inspected) : undefined}
+        artUrl={inspected ? effectiveFaceOf(inspected) : undefined}
+        reconstructedDescriptor={
+          inspected ? reconstructed.activeDescriptors.get(inspected.handle) : undefined
+        }
         {...(play?.inspect ?? {
           hasPriority: false,
           commandPending: false,
@@ -355,8 +430,8 @@ export function GameExperience({
           if (pileView?.shared)
             openPile({ zone, seatId: pileView.shared.seatId });
         }}
-        faceOf={faceOf}
-        inspecting={Boolean(inspected)}
+        faceOf={effectiveFaceOf}
+        inspecting={Boolean(inspection)}
         prints={prints}
         appearances={seatAppearances}
         appearance={

@@ -232,7 +232,7 @@ pub(crate) fn source_jsonb_octets(value: &serde_json::Value) -> Option<usize> {
             .flatten(),
         Value::Bool(value) => Some(if *value { 4 } else { 5 }),
         Value::Null => Some(4),
-        Value::Number(_) => None,
+        Value::Number(n) => (n.is_i64() || n.is_u64()).then(|| n.to_string().len()),
         Value::Array(values) => {
             let separators = values.len().saturating_sub(1).checked_mul(2)?;
             values

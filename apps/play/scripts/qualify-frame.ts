@@ -63,10 +63,6 @@ type Case = {
     | "card-filters"
     | "card-open"
     | "pack-open"
-    /** The lobby's Choose Deck, Game rules and Invite players. */
-    | "lobby-deck"
-    | "lobby-rules"
-    | "lobby-invite"
     /** Trade's Add items, its cancel confirmation, and Edit items on a ready offer. */
     | "trade-picker"
     | "trade-cancel"
@@ -202,8 +198,6 @@ const named = (name: string): Viewport => {
   return found;
 };
 const shelf = "/collection/decks";
-/** The preview lobby, opened with the Open Play shelf's first deck. */
-const LOBBY_PATH = "/open-play/lobby?deck=00000000-0000-4000-8000-000000000001";
 /** Market Supply with the preview supply. */
 const SUPPLY_PATH = "/market/supply";
 /** Market Predictions with the preview questions. */
@@ -270,49 +264,6 @@ const cases: Case[] = [
       state,
     })),
   ),
-  // The lobby on every screen, then its dialogs and states where space is tightest.
-  ...viewports.map((viewport): Case => ({
-    viewport,
-    art: "dark",
-    decks: "six",
-    path: LOBBY_PATH,
-  })),
-  ...(
-    [
-      "phone-small",
-      "phone",
-      "phone-landscape",
-      "tablet-portrait",
-      "desktop",
-    ] as const
-  ).flatMap((name): Case[] => [
-    ...(["lobby-deck", "lobby-rules", "lobby-invite"] as const).map(
-      (state): Case => ({
-        viewport: named(name),
-        art: "dark",
-        decks: "six",
-        path: LOBBY_PATH,
-        state,
-      }),
-    ),
-    ...[
-      "member",
-      "countdown",
-      "starting",
-      "start-unconfirmed",
-      "needs-deck",
-      "close",
-      "closure-unconfirmed",
-      "closed",
-      "invite-link",
-      "invite-both",
-    ].map((probe): Case => ({
-      viewport: named(name),
-      art: "dark",
-      decks: "six",
-      path: `/probe/lobby?state=${probe}`,
-    })),
-  ]),
   // Trade on every screen, then its overlays and states where space is tightest.
   ...viewports.map((viewport): Case => ({
     viewport,
@@ -1472,21 +1423,6 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
     }
     await page.getByRole("heading", { name: "Deck appearance" }).waitFor();
     await page.waitForTimeout(800);
-  }
-  if (state === "lobby-deck") {
-    await page.getByRole("button", { name: /^Your deck: / }).click();
-    await page.getByRole("heading", { name: "Choose Deck" }).waitFor();
-    await page.waitForTimeout(800);
-  }
-  if (state === "lobby-rules") {
-    await page.getByRole("button", { name: "Edit rules" }).click();
-    await page.getByRole("heading", { name: "Game rules" }).waitFor();
-    await page.waitForTimeout(800);
-  }
-  if (state === "lobby-invite") {
-    await page.getByRole("button", { name: "Invite players" }).click();
-    await page.getByRole("heading", { name: "Invite players" }).waitFor();
-    await page.waitForTimeout(1000);
   }
   if (state === "trade-picker") {
     await page.getByRole("button", { name: "Add items" }).click();

@@ -12,12 +12,13 @@ import {
   GlobalUtilityCluster,
 } from "../../components/shell/GlobalUtilityCluster";
 import { lobbyDeck } from "../../match/table-intro";
+import { usePageTitle } from "../../atoms/page-title";
 import { publicLineup } from "../../match/table-lineup";
 import { blocksReadiness } from "./lobby-countdown";
 import { MatchLoadingScreen } from "../match/MatchLoadingScreen";
 import { LobbyLineup } from "./LobbyLineup";
 import { LobbyAllowance } from "./LobbyAllowance";
-import { canUseAdvanced, canUseBasic, hasIncomingMessage } from "./table-lineup";
+import { canUseAdvanced, canUseBasic, hasIncomingMessage, teamIssue } from "./table-lineup";
 import * as c from "./lineup.css";
 import { TableInviteDialog } from "./TableInviteDialog";
 import { TableDeckPicker } from "./TableDeckPicker";
@@ -246,6 +247,7 @@ export function TableLobbyView({
   onAddBot,
   onSetBotTier,
   onKickParticipant,
+  onDesignateEmperor,
   onSwitchTeam,
   onSetLentDecks,
   onSendMessage,
@@ -284,11 +286,13 @@ export function TableLobbyView({
     nextTier: "normal" | "advanced",
   ) => void;
   onKickParticipant: (participantId: string) => void;
+  onDesignateEmperor: (participantId: string) => void;
   onSwitchTeam: (participantId: string, nextTeam: string) => void;
   onSetLentDecks: (participantId: string, deckIds: readonly string[]) => Promise<boolean>;
   onSendMessage: (body: string) => Promise<boolean>;
 }): ReactElement {
   const isHost = table.isHost;
+  usePageTitle(table.title.trim() || null);
   const isSystemFlight = table.origin !== "player";
   const hasGlobalUtilities = useContext(GlobalUtilities) !== null;
   const isConstructed = table.cardSource === "constructed";
@@ -472,19 +476,28 @@ export function TableLobbyView({
       autoStartedForEndMsRef.current = null;
       return;
     }
-    if (busyAction || autoStartedForEndMsRef.current === countdownEndMs) {
+    if (
+      busyAction ||
+      launchFailed ||
+      autoStartedForEndMsRef.current === countdownEndMs
+    ) {
       return;
     }
     // PostgreSQL timestamps have finer precision than the JS millisecond clock.
     const delayMs = Math.max(0, countdownEndMs + 1 - Date.now());
     const timer = window.setTimeout(() => {
       setExpiredDeadline(countdownEndMs);
-      if (!isHost || autoStartedForEndMsRef.current === countdownEndMs) return;
+      if (
+        !isHost ||
+        launchFailed ||
+        autoStartedForEndMsRef.current === countdownEndMs
+      )
+        return;
       autoStartedForEndMsRef.current = countdownEndMs;
       onStartRef.current();
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [busyAction, countdownEndMs, isCountingDown, isHost, table.state]);
+  }, [busyAction, countdownEndMs, isCountingDown, isHost, launchFailed, table.state]);
 
   useEffect(() => {
     if (
@@ -599,6 +612,7 @@ export function TableLobbyView({
 
   const retrying = table.state === "running" && launching && !table.activeMatchId;
   const cancelTable = isHost && !retrying;
+  const isSpectatorViewer = !selfParticipant && !cancelTable;
   const locked =
     Boolean(busyAction) ||
     isCountingDown ||
@@ -675,6 +689,7 @@ export function TableLobbyView({
   const selectingDeck = !selectedDeckRevId && (findingDeck || Boolean(autoDeck));
   const selectedDeck = autoDeck ?? eligibleDecks.find((d) => d.revisionId === selectedDeckRevId);
   const canReadySelf = Boolean(
+    !teamIssue(table.tableProfileKey, participants) &&
     selfParticipant &&
     (!isConstructed || (selectedDeckRevId && !selectedDeck?.hasIssues)),
   );
@@ -683,14 +698,23 @@ export function TableLobbyView({
   const prizePoolCoins = totalPrizePoolCoins(table);
   const hasPrizes = prizeSlots.length > 0 || prizePoolCoins > 0;
 
+  const seenSenderNamesRef = useRef<{ tableId: string; names: Map<string, string> }>({
+    tableId: table.id,
+    names: new Map(),
+  });
   const senderNameByAccountId = useMemo(() => {
-    const map = new Map<string, string>();
-    if (table.hostAccountId) map.set(table.hostAccountId, table.hostUsername);
-    for (const p of participants) {
-      if (p.accountId) map.set(p.accountId, p.username);
+    if (seenSenderNamesRef.current.tableId !== table.id) {
+      seenSenderNamesRef.current = { tableId: table.id, names: new Map() };
     }
-    return map;
-  }, [participants, table.hostAccountId, table.hostUsername]);
+    const cache = seenSenderNamesRef.current.names;
+    if (table.hostAccountId && table.hostUsername) {
+      cache.set(table.hostAccountId, table.hostUsername);
+    }
+    for (const p of participants) {
+      if (p.accountId && p.username) cache.set(p.accountId, p.username);
+    }
+    return new Map(cache);
+  }, [participants, table.id, table.hostAccountId, table.hostUsername]);
 
   function openLendDialog(participant: TableParticipantPreview) {
     setLendTarget(participant);
@@ -724,6 +748,9 @@ export function TableLobbyView({
     }
     // After a failed single-match launch only a bot's loan can be corrected.
     if (table.state !== "lobby") return cmds;
+    if (isHost && table.tableProfileKey === "emperor" && p.teamRef && !p.isEmperor) {
+      cmds.push({ id: "emperor", label: "Make Emperor" });
+    }
     if (showBots && p.controllerKind === "ai") {
       cmds.unshift({
         ...(p.aiTier !== "advanced" && !advanced
@@ -788,7 +815,7 @@ export function TableLobbyView({
     !table.planechaseEnabled &&
     table.rangeOfInfluence === null &&
     !table.hostIsSpectator;
-  const compact = sideTab === "search" || sideTab === "pack";
+  const compact = sideTab !== null;
   const waitingForDraft = isSystemFlight && !isConstructed;
   const visibilityContent = (
     <>
@@ -1008,6 +1035,12 @@ export function TableLobbyView({
       <MatchLoadingScreen
         lineup={publicLineup(table.title, selfAccountId, participants)}
         deck={lobbyDeck(selectedDeck)}
+        {...(!table.activeMatchId
+          ? {
+              onLeave: cancelTable ? onCancel : onLeave,
+              leaveLabel: cancelTable ? "Cancel table" : "Leave table",
+            }
+          : {})}
       />
     );
   }
@@ -1020,10 +1053,10 @@ export function TableLobbyView({
             <button
               type="button"
               className={c.back}
-              onClick={() => setConfirmExit(true)}
+              onClick={() => (isSpectatorViewer ? onLeave() : setConfirmExit(true))}
             >
               <ChevronLeft size={16} />
-              {cancelTable ? "Cancel" : "Leave"}
+              {cancelTable ? "Cancel" : isSpectatorViewer ? "Back" : "Leave"}
             </button>
             <i className={c.divider} />
           </>
@@ -1176,7 +1209,8 @@ export function TableLobbyView({
         commands={commandsForParticipant}
         loans={loanNames}
         onCommand={(p, id) => {
-          if (id === "lend") openLendDialog(p);
+          if (id === "emperor") onDesignateEmperor(p.id);
+          else if (id === "lend") openLendDialog(p);
           else if (id === "toggle-bot-tier")
             onSetBotTier(p, p.aiTier === "advanced" ? "normal" : "advanced");
           else if (id === "kick") onKickParticipant(p.id);
@@ -1416,82 +1450,104 @@ export function TableLobbyView({
           </div>
         )}
 
-        <i className={c.divider} />
-        <div className={c.actions}>
-          {assigned || waitingForDraft ? (
-            <div className={c.waiting} role="status">
-              <strong>
-                {assigned
-                  ? "Draft starting"
-                  : openSeats
-                    ? "Waiting for " +
-                      openSeats +
-                      (openSeats === 1 ? " player" : " players")
-                    : "Starting soon"}
-              </strong>
-              <small>
-                {assigned
-                  ? "Preparing pack 1"
-                  : draft
-                    ? "Pods assigned at start"
-                    : "Sealed pool"}
-              </small>
-            </div>
-          ) : launching ? (
-            isHost ? (
-              <ActionButton
-                emphasis="primary"
-                treatment="form"
-                className={c.ready}
-                pending={busyAction === "start"}
-                disabled={Boolean(busyAction)}
-                onClick={onStart}
-              >
-                {busyAction === "start" ? "Starting…" : launchFailed ? "Retry start" : "Resume start"}
-              </ActionButton>
-            ) : (
-              <span className={s.footerSummary} role="status">
-                Waiting for host…
-              </span>
-            )
-          ) : isCountingDown && countdownEndMs !== null ? (
-            <>
-              <LobbyStartCountdownLabel countdownEndMs={countdownEndMs} />
-              {(selfParticipant || hostStartsBotDuel) && (
+        {(assigned ||
+          waitingForDraft ||
+          launching ||
+          (isCountingDown && countdownEndMs !== null) ||
+          hostStartsBotDuel ||
+          selfParticipant) && (
+          <>
+            <i className={c.divider} />
+            <div className={c.actions}>
+              {assigned || waitingForDraft ? (
+                <div className={c.waiting} role="status">
+                  <strong>
+                    {assigned
+                      ? "Draft starting"
+                      : openSeats
+                        ? "Waiting for " +
+                          openSeats +
+                          (openSeats === 1 ? " player" : " players")
+                        : "Starting soon"}
+                  </strong>
+                  <small>
+                    {assigned
+                      ? "Preparing pack 1"
+                      : draft
+                        ? "Pods assigned at start"
+                        : "Sealed pool"}
+                  </small>
+                </div>
+              ) : launching ? (
+                isHost ? (
+                  <>
+                    <ActionButton
+                      emphasis="primary"
+                      treatment="form"
+                      className={c.ready}
+                      pending={busyAction === "start"}
+                      disabled={Boolean(busyAction)}
+                      onClick={onStart}
+                    >
+                      {busyAction === "start" ? "Starting…" : launchFailed ? "Retry start" : "Resume start"}
+                    </ActionButton>
+                    {launchFailed && table.state === "lobby" && (selfParticipant || hostStartsBotDuel) && (
+                      <ActionButton
+                        treatment="form"
+                        className={c.stop}
+                        disabled={readinessBlocked}
+                        onClick={() => onToggleReady(false)}
+                      >
+                        <span className={c.stopIcon} aria-hidden="true" />
+                        Stop
+                      </ActionButton>
+                    )}
+                  </>
+                ) : (
+                  <span className={s.footerSummary} role="status">
+                    Waiting for host…
+                  </span>
+                )
+              ) : isCountingDown && countdownEndMs !== null ? (
+                <>
+                  <LobbyStartCountdownLabel countdownEndMs={countdownEndMs} />
+                  {(selfParticipant || hostStartsBotDuel) && (
+                    <ActionButton
+                      treatment="form"
+                      className={c.stop}
+                      disabled={readinessBlocked}
+                      onClick={() => onToggleReady(false)}
+                    >
+                      <span className={c.stopIcon} aria-hidden="true" />
+                      Stop
+                    </ActionButton>
+                  )}
+                </>
+              ) : hostStartsBotDuel ? (
                 <ActionButton
                   treatment="form"
-                  className={c.stop}
-                  disabled={readinessBlocked}
-                  onClick={() => onToggleReady(false)}
+                  className={c.ready}
+                  disabled={readinessBlocked || readyIntent !== null}
+                  onClick={() => onToggleReady(true)}
                 >
-                  <span className={c.stopIcon} aria-hidden="true" />
-                  Stop
+                  Start game
                 </ActionButton>
-              )}
-            </>
-          ) : hostStartsBotDuel ? (
-            <ActionButton
-              treatment="form"
-              className={c.ready}
-              disabled={readinessBlocked || readyIntent !== null}
-              onClick={() => onToggleReady(true)}
-            >
-              Start game
-            </ActionButton>
-          ) : selfParticipant ? (
-            <ActionButton
-              treatment="form"
-              className={c.ready}
-              emphasis={selfIsReady ? "neutral" : "primary"}
-              disabled={
-                readinessBlocked || (!canReadySelf && !selfIsReady)
-              }
-              onClick={() => onToggleReady(!selfIsReady)}
-            >
-              {selfIsReady ? "Unready" : "Ready"}
-            </ActionButton>
-          ) : null}
-        </div>
+              ) : selfParticipant ? (
+                <ActionButton
+                  treatment="form"
+                  className={c.ready}
+                  emphasis={selfIsReady ? "neutral" : "primary"}
+                  disabled={
+                    readinessBlocked || (!canReadySelf && !selfIsReady)
+                  }
+                  onClick={() => onToggleReady(!selfIsReady)}
+                >
+                  {selfIsReady ? "Unready" : "Ready"}
+                </ActionButton>
+              ) : null}
+            </div>
+          </>
+        )}
 
         {!launching && isCountingDown && countdownEndMs !== null && (
           <LobbyStartCountdownBar countdownEndMs={countdownEndMs} />
@@ -1617,6 +1673,7 @@ export function TableLobbyView({
               <MessageConversation
                 scrollRef={chatScrollRef}
                 ariaLabel={roomLabel + " chat"}
+                showSenderNames
                 messages={messages.map((msg): ConversationMessage => {
                   const senderName =
                     (msg.senderAccountId
@@ -1964,7 +2021,7 @@ export function TableLobbyView({
                 )}
                 <dl className={s.rulesLedger}>
                   <div className={s.rulesRow}>
-                    <dt className={s.rulesKey}>Mode</dt>
+                    <dt className={s.rulesKey}>Play Mode</dt>
                     <dd className={s.rulesVal}>
                       {table.playMode === "open"
                         ? "Open Play"
@@ -1988,18 +2045,18 @@ export function TableLobbyView({
                         : cardSourceLabel(table.cardSource)}
                     </dd>
                   </div>
+                  {table.tableProfileKey && (
+                    <div className={s.rulesRow}>
+                      <dt className={s.rulesKey}>Game Mode</dt>
+                      <dd className={s.rulesVal}>
+                        {tableProfileLabel(table.tableProfileKey)}
+                      </dd>
+                    </div>
+                  )}
                   <div className={s.rulesRow}>
                     <dt className={s.rulesKey}>Structure</dt>
                     <dd className={s.rulesVal}>
-                      {[
-                        tableProfileLabel(table.tableProfileKey),
-                        structureLabel(
-                          table.tournamentStructure,
-                          table.totalRounds,
-                        ),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
+                      {structureLabel(table.tournamentStructure, table.totalRounds)}
                     </dd>
                   </div>
                   {(table.planechaseEnabled ||
@@ -2126,13 +2183,11 @@ export function TableLobbyView({
         />
       )}
 
-      {zoomedCard && (
-        <CardZoomOverlay
-          card={zoomedCard.card}
-          origin={zoomedCard.origin}
-          onClose={() => setZoomedCard(null)}
-        />
-      )}
+      <CardZoomOverlay
+        card={zoomedCard?.card ?? null}
+        origin={zoomedCard?.origin ?? null}
+        onClose={() => setZoomedCard(null)}
+      />
 
       {zoomedSealed && (
         <StageZoomOverlay

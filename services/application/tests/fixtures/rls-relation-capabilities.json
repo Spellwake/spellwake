@@ -2211,7 +2211,8 @@
         "active_commitment",
         "final_rank",
         "joined_at",
-        "is_ready"
+        "is_ready",
+        "is_emperor"
       ],
       "service_role": [
         "id",
@@ -2238,7 +2239,8 @@
         "payout_operation_id",
         "joined_at",
         "is_ready",
-        "is_system_ai_fill"
+        "is_system_ai_fill",
+        "is_emperor"
       ],
       "supabase_auth_admin": []
     }
@@ -3983,7 +3985,8 @@
         "square_corners",
         "back_image_ref",
         "frame_effects",
-        "full_art"
+        "full_art",
+        "flavor_name"
       ],
       "service_role": [
         "id",
@@ -4004,7 +4007,8 @@
         "back_image_ref",
         "frame_effects",
         "reference_price_usd",
-        "full_art"
+        "full_art",
+        "flavor_name"
       ],
       "supabase_auth_admin": []
     }
@@ -4373,7 +4377,9 @@
         "bracket_intent_notes",
         "launch_event_id",
         "scheduled_event_id",
-        "tournament_event_id"
+        "tournament_event_id",
+        "event_variant",
+        "emperor_seats"
       ],
       "service_role": [
         "id",
@@ -4399,7 +4405,9 @@
         "bracket_intent_notes",
         "launch_event_id",
         "scheduled_event_id",
-        "tournament_event_id"
+        "tournament_event_id",
+        "event_variant",
+        "emperor_seats"
       ],
       "supabase_auth_admin": []
     }

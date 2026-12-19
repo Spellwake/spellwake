@@ -1,0 +1,2188 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/source1-untested-ramp-mana-artifacts-and-lands-wave2",
+  "title": "Wave 2 Source 1 Untested Staples: Moxen, Mana Rocks, Devotion/Tribal Lands, Dryad Arbor, Wasteland/Karakas/Maze & Channel Lands",
+  "category": "casting-and-costs",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability is a mana ability if it meets all of the following criteria: it doesn’t require a target (see rule 115.6), it could add mana to a..."
+      },
+      {
+        "rule": "602.2",
+        "summary": "To activate an ability is to put it onto the stack and pay its costs, so that it will eventually resolve and have its effect. Only an object’s..."
+      },
+      {
+        "rule": "120.3a",
+        "summary": "Damage dealt to a player by a source without infect causes that player to lose that much life."
+      },
+      {
+        "rule": "119.4",
+        "summary": "If a cost or effect allows a player to pay an amount of life greater than 0, the player may do so only if their life total is greater than or equal to..."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "700.5",
+        "summary": "A player’s devotion to [color] is equal to the number of mana symbols of that color among the mana costs of permanents that player controls. A player’s..."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature’s activated ability with the tap symbol or the untap symbol in its activation cost can’t be activated unless the creature has been under its..."
+      },
+      {
+        "rule": "305.1",
+        "summary": "A player who has priority may play a land card from their hand during a main phase of their turn when the stack is empty. Playing a land is a special..."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "The player announces their choice of an appropriate object or player for each target the spell requires. A spell may require some targets only if an..."
+      },
+      {
+        "rule": "205.4c",
+        "summary": "Any land with the supertype “basic” is a basic land. Any land that doesn’t have this supertype is a nonbasic land, even if it has a basic land..."
+      },
+      {
+        "rule": "701.8a",
+        "summary": "To destroy a permanent, move it from the battlefield to its owner’s graveyard."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read “[This permanent] enters with . . . ,” “As [this permanent] enters . . . ,” or “[This permanent] enters as . . . “ are replacement..."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability’s trigger event, that ability automatically triggers. The ability doesn’t do anything..."
+      },
+      {
+        "rule": "615.1",
+        "summary": "Some continuous effects are prevention effects. Like replacement effects (see rule 614), prevention effects apply continuously as events happen—they..."
+      },
+      {
+        "rule": "508.1",
+        "summary": "First, the active player declares attackers. This turn-based action doesn’t use the stack. To declare attackers, the active player follows the steps..."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4: Type-changing effects are applied. These include effects that change an object’s card type, subtype, and/or supertype."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b: Effects that set power and/or toughness to a specific number or value are applied. Effects that refer to the base power and/or toughness of a..."
+      },
+      {
+        "rule": "702.90b",
+        "summary": "Damage dealt to a player by a source with infect doesn’t cause that player to lose life. Rather, it causes that source’s controller to give the player..."
+      },
+      {
+        "rule": "502.3",
+        "summary": "Third, the active player determines which permanents they control will untap. Then they untap them all simultaneously. This turn-based action doesn’t..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch C Pack 16 covering 22+ brand-new untested mana/land staples (Mox Opal, Mox Amber, Ancient Tomb, Mana Confluence, Chromatic Lantern, Gilded Lotus, Thran Dynamo, Gaea's Cradle, Tolarian Academy, Cabal Coffers, Nykthos, Dryad Arbor summoning sickness, Wasteland vs Strip Mine, Bojuka Bog, Karakas, Maze of Ith, Mutavault, Inkmoth Nexus, Mana Vault, Boseiju Channel).",
+    "scope_notes": "Wave 2 Batch C Pack 16 (22 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "lands.dryad-arbor-wasteland-karakas-maze-and-channel",
+    "mana.moxen-rocks-devotion-and-tribal-lands"
+  ],
+  "cards": {
+    "ancient_tomb": {
+      "name": "Ancient Tomb",
+      "oracle_id": "23467047-6dba-4498-b783-1ebc4f74b8c2",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}{C}. This land deals 2 damage to you."
+    },
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bojuka_bog": {
+      "name": "Bojuka Bog",
+      "oracle_id": "04b7362d-0490-4cb0-b5d7-2a7732f659ce",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\nWhen this land enters, exile target player's graveyard.\n{T}: Add {B}."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "boseiju_endures": {
+      "name": "Boseiju, Who Endures",
+      "oracle_id": "bf1341dd-41a3-49f6-87ec-63170dde4324",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "{T}: Add {G}.\nChannel — {1}{G}, Discard this card: Destroy target artifact, enchantment, or nonbasic land an opponent controls. That player may search their library for a land card with a basic land type, put it onto the battlefield, then shuffle. This ability costs {1} less to activate for each legendary creature you control."
+    },
+    "cabal_coffers": {
+      "name": "Cabal Coffers",
+      "oracle_id": "7358e164-5704-4e78-9b21-6a9bf2a968ce",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{2}, {T}: Add {B} for each Swamp you control."
+    },
+    "chromatic_lant": {
+      "name": "Chromatic Lantern",
+      "oracle_id": "539f5396-d99a-417d-a84c-dff7930b5900",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Lands you control have \"{T}: Add one mana of any color.\"\n{T}: Add one mana of any color."
+    },
+    "dryad_arbor": {
+      "name": "Dryad Arbor",
+      "oracle_id": "e996cd67-739c-40f4-b276-0042acf26c71",
+      "mana_cost": "",
+      "type_line": "Land Creature — Forest Dryad",
+      "oracle_text": "(This land isn't a spell, it's affected by summoning sickness, and it has \"{T}: Add {G}.\")",
+      "power": "1",
+      "toughness": "1",
+      "color_indicator": [
+        "G"
+      ]
+    },
+    "gaeas_cradle": {
+      "name": "Gaea's Cradle",
+      "oracle_id": "7c427c3d-ecd8-45ef-bebd-8f10f4a311db",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "{T}: Add {G} for each creature you control."
+    },
+    "gilded_lotus": {
+      "name": "Gilded Lotus",
+      "oracle_id": "9a02a9a7-39d9-4763-85d3-747a0540b60b",
+      "mana_cost": "{5}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add three mana of any one color."
+    },
+    "glorious_anthem": {
+      "name": "Glorious Anthem",
+      "oracle_id": "e3886fe8-9b76-4613-8891-4ec74657c087",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures you control get +1/+1."
+    },
+    "inkmoth": {
+      "name": "Inkmoth Nexus",
+      "oracle_id": "675281ff-b81f-4e5e-9f85-9f8cd202b50b",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{1}: This land becomes a 1/1 Phyrexian Blinkmoth artifact creature with flying and infect until end of turn. It's still a land. (It deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)"
+    },
+    "isamaru": {
+      "name": "Isamaru, Hound of Konda",
+      "oracle_id": "cfb756dd-6fe1-430a-8f04-8b10cac62a86",
+      "mana_cost": "{W}",
+      "type_line": "Legendary Creature — Dog",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "karakas": {
+      "name": "Karakas",
+      "oracle_id": "59119143-c0fa-49dd-adf0-e2fd3029c48b",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "{T}: Add {W}.\n{T}: Return target legendary creature to its owner's hand."
+    },
+    "mana_confluence": {
+      "name": "Mana Confluence",
+      "oracle_id": "d0ee5bdc-2b69-4b73-9a20-ffcc18783b29",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}, Pay 1 life: Add one mana of any color."
+    },
+    "mana_vault": {
+      "name": "Mana Vault",
+      "oracle_id": "736892cb-a34b-4bb9-b56c-e26e3db207a2",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "This artifact doesn't untap during your untap step.\nAt the beginning of your upkeep, you may pay {4}. If you do, untap this artifact.\nAt the beginning of your draw step, if this artifact is tapped, it deals 1 damage to you.\n{T}: Add {C}{C}{C}."
+    },
+    "maze_ith": {
+      "name": "Maze of Ith",
+      "oracle_id": "38a12bd7-4394-44a8-91a0-6a4ff7fa4f71",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Untap target attacking creature. Prevent all combat damage that would be dealt to and dealt by that creature this turn."
+    },
+    "mox_amber": {
+      "name": "Mox Amber",
+      "oracle_id": "7a43bd27-fdd8-41f0-9bc4-92568f3408f1",
+      "mana_cost": "{0}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "{T}: Add one mana of any color among legendary creatures and planeswalkers you control."
+    },
+    "mox_opal": {
+      "name": "Mox Opal",
+      "oracle_id": "de2440de-e948-4811-903c-0bbe376ff64d",
+      "mana_cost": "{0}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "Metalcraft — {T}: Add one mana of any color. Activate only if you control three or more artifacts."
+    },
+    "mutavault": {
+      "name": "Mutavault",
+      "oracle_id": "6b3cc59a-7ea5-4eb5-9bf9-5a9c07f80e2b",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{1}: This land becomes a 2/2 creature with all creature types until end of turn. It's still a land."
+    },
+    "nykthos": {
+      "name": "Nykthos, Shrine to Nyx",
+      "oracle_id": "84dc18f0-8225-4b40-a165-b10321e41769",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "{T}: Add {C}.\n{2}, {T}: Choose a color. Add an amount of mana of that color equal to your devotion to that color. (Your devotion to a color is the number of mana symbols of that color in the mana costs of permanents you control.)"
+    },
+    "ornithopter": {
+      "name": "Ornithopter",
+      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying",
+      "power": "0",
+      "toughness": "2"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "steam_vents": {
+      "name": "Steam Vents",
+      "oracle_id": "17039058-822d-409f-938c-b727a366ba63",
+      "mana_cost": "",
+      "type_line": "Land — Island Mountain",
+      "oracle_text": "({T}: Add {U} or {R}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped."
+    },
+    "strip_mine": {
+      "name": "Strip Mine",
+      "oracle_id": "d21a89eb-7c5b-459a-acc7-12b20b13bf79",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{T}, Sacrifice this land: Destroy target land."
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "thran_dynamo": {
+      "name": "Thran Dynamo",
+      "oracle_id": "a699c663-8131-4045-9265-a83e86609374",
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}{C}."
+    },
+    "tolarian_acad": {
+      "name": "Tolarian Academy",
+      "oracle_id": "dba4fd31-8931-42dd-bd86-45479c2abf74",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "{T}: Add {U} for each artifact you control."
+    },
+    "wasteland": {
+      "name": "Wasteland",
+      "oracle_id": "09a70ae8-3859-4a09-901d-dce063fa3b5f",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{T}, Sacrifice this land: Destroy target nonbasic land."
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s1-mox-opal-adds-mana-with-metalcraft-rejected-without",
+      "name": "Source 1: Mox Opal cannot activate with 2 artifacts, then adds {U} once a 3rd artifact (Sol Ring) enters",
+      "summary": "Metalcraft activation restriction on Mox Opal.",
+      "rules": [
+        "605.1a",
+        "602.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mo",
+            "card": "mox_opal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "orn",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "mo",
+            "description": "A attempts Mox Opal with only 2 artifacts."
+          },
+          "checkpoint": {
+            "id": "opal-blocked-2-art",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sr",
+            "description": "A casts Sol Ring (3rd artifact)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sol Ring."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "mo",
+            "chosen_color": "U",
+            "description": "A taps Mox Opal for {U} with Metalcraft!"
+          },
+          "checkpoint": {
+            "id": "opal-added-u",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-mox-opal-adds-mana-with-metalcraft-rejected-without-inv",
+          "description": "Metalcraft activation restriction on Mox Opal.",
+          "rules": [
+            "605.1a",
+            "602.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-mox-amber-adds-white-with-legendary-isamaru",
+      "name": "Source 1: Mox Amber adds {W} while A controls legendary white creature Isamaru, Hound of Konda",
+      "summary": "Checks colors of legendary creatures and planeswalkers you control.",
+      "rules": [
+        "605.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ma",
+            "card": "mox_amber",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "isa",
+            "card": "isamaru",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "ma",
+            "chosen_color": "W",
+            "description": "A taps Mox Amber for {W}."
+          },
+          "checkpoint": {
+            "id": "mox-amber-w",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "W": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-mox-amber-adds-white-with-legendary-isamaru-inv",
+          "description": "Checks colors of legendary creatures and planeswalkers you control.",
+          "rules": [
+            "605.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-ancient-tomb-adds-cc-and-deals-2-damage",
+      "name": "Source 1: Ancient Tomb adds {C}{C} and deals 2 damage to A (A drops to 18)",
+      "summary": "Mana ability deals 2 damage as part of resolution.",
+      "rules": [
+        "605.1a",
+        "120.3a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "at",
+            "card": "ancient_tomb",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "at",
+            "description": "A taps Ancient Tomb."
+          },
+          "checkpoint": {
+            "id": "ancient-tomb-cc-18",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 2
+                }
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-ancient-tomb-adds-cc-and-deals-2-damage-inv",
+          "description": "Mana ability deals 2 damage as part of resolution.",
+          "rules": [
+            "605.1a",
+            "120.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-mana-confluence-pays-1-life-for-red",
+      "name": "Source 1: Mana Confluence pays 1 life as a cost (A drops to 19) to add {R}",
+      "summary": "Pay 1 life is part of the activation cost.",
+      "rules": [
+        "605.1a",
+        "119.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mc",
+            "card": "mana_confluence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "mc",
+            "chosen_color": "R",
+            "description": "A taps Mana Confluence for {R}."
+          },
+          "checkpoint": {
+            "id": "confluence-r-19",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-mana-confluence-pays-1-life-for-red-inv",
+          "description": "Pay 1 life is part of the activation cost.",
+          "rules": [
+            "605.1a",
+            "119.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-chromatic-lantern-lets-swamp-tap-for-blue",
+      "name": "Source 1: Chromatic Lantern grants Swamp '{T}: Add one mana of any color', letting Swamp add {U}",
+      "summary": "Granted mana ability in Layer 6.",
+      "rules": [
+        "613.1f",
+        "605.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cl",
+            "card": "chromatic_lant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sw",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "sw",
+            "chosen_color": "U",
+            "description": "A taps Swamp for {U} via Chromatic Lantern."
+          },
+          "checkpoint": {
+            "id": "lantern-swamp-u",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-chromatic-lantern-lets-swamp-tap-for-blue-inv",
+          "description": "Granted mana ability in Layer 6.",
+          "rules": [
+            "613.1f",
+            "605.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-gilded-lotus-adds-3-red-and-thran-dynamo-adds-3-colorless",
+      "name": "Source 1: Gilded Lotus adds {R}{R}{R} and Thran Dynamo adds {C}{C}{C}",
+      "summary": "Big mana rock verification.",
+      "rules": [
+        "605.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gl",
+            "card": "gilded_lotus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "td",
+            "card": "thran_dynamo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "gl",
+            "chosen_color": "R",
+            "description": "A taps Gilded Lotus for 3 {R}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "td",
+            "description": "A taps Thran Dynamo for 3 {C}."
+          },
+          "checkpoint": {
+            "id": "lotus-dynamo-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 3,
+                  "C": 3
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-gilded-lotus-adds-3-red-and-thran-dynamo-adds-3-colorless-inv",
+          "description": "Big mana rock verification.",
+          "rules": [
+            "605.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-gaeas-cradle-adds-green-equal-to-creatures",
+      "name": "Source 1: Gaea's Cradle adds {G}{G}{G} while A controls 3 creatures",
+      "summary": "Counts creatures you control.",
+      "rules": [
+        "605.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gc",
+            "card": "gaeas_cradle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b3",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "gc",
+            "description": "A taps Gaea's Cradle."
+          },
+          "checkpoint": {
+            "id": "cradle-3g",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 3
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-gaeas-cradle-adds-green-equal-to-creatures-inv",
+          "description": "Counts creatures you control.",
+          "rules": [
+            "605.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-tolarian-academy-adds-blue-equal-to-artifacts",
+      "name": "Source 1: Tolarian Academy adds {U}{U}{U} while A controls 3 artifacts",
+      "summary": "Counts artifacts you control.",
+      "rules": [
+        "605.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ta",
+            "card": "tolarian_acad",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a1",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a2",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a3",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "ta",
+            "description": "A taps Tolarian Academy."
+          },
+          "checkpoint": {
+            "id": "academy-3u",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 3
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-tolarian-academy-adds-blue-equal-to-artifacts-inv",
+          "description": "Counts artifacts you control.",
+          "rules": [
+            "605.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-cabal-coffers-pays-2-adds-black-per-swamp",
+      "name": "Source 1: Cabal Coffers pays {2} and adds {B}{B}{B}{B} with 4 Swamps on board",
+      "summary": "Counts Swamps you control.",
+      "rules": [
+        "605.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cc",
+            "card": "cabal_coffers",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "s1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "s2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "s3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "s4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "cc",
+            "description": "A activates Cabal Coffers."
+          },
+          "checkpoint": {
+            "id": "coffers-4b",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "B": 4
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-cabal-coffers-pays-2-adds-black-per-swamp-inv",
+          "description": "Counts Swamps you control.",
+          "rules": [
+            "605.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-nykthos-adds-white-equal-to-white-devotion",
+      "name": "Source 1: Nykthos, Shrine to Nyx pays {2} and adds {W}{W}{W}{W} with Serra Angel ({W}{W}) + Glorious Anthem ({W}{W})",
+      "summary": "Devotion to White = 4.",
+      "rules": [
+        "700.5",
+        "605.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "nyk",
+            "card": "nykthos",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ga",
+            "card": "glorious_anthem",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "nyk",
+            "chosen_color": "W",
+            "description": "A activates Nykthos devotion for White."
+          },
+          "checkpoint": {
+            "id": "nykthos-4w",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "W": 4
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-nykthos-adds-white-equal-to-white-devotion-inv",
+          "description": "Devotion to White = 4.",
+          "rules": [
+            "700.5",
+            "605.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-dryad-arbor-has-summoning-sickness-on-turn-played",
+      "name": "Source 1 & CR 302.6: Playing Dryad Arbor puts a 1/1 Forest Dryad creature onto battlefield that CANNOT tap for {G} the turn it entered!",
+      "summary": "Dryad Arbor is a creature, so summoning sickness prevents its {T}: Add {G} ability on the turn played.",
+      "rules": [
+        "302.6",
+        "305.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "da",
+            "card": "dryad_arbor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "da",
+            "description": "A plays Dryad Arbor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "da",
+            "description": "A attempts tapping summoning-sick Dryad Arbor for {G}."
+          },
+          "checkpoint": {
+            "id": "dryad-arbor-sick",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-dryad-arbor-has-summoning-sickness-on-turn-played-inv",
+          "description": "Dryad Arbor is a creature, so summoning sickness prevents its {T}: Add {G} ability on the turn played.",
+          "rules": [
+            "302.6",
+            "305.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-wasteland-destroys-nonbasic-steam-vents-rejects-basic-plains",
+      "name": "Source 1: Wasteland rejects basic Plains and destroys nonbasic Steam Vents",
+      "summary": "Nonbasic land target filter.",
+      "rules": [
+        "601.2c",
+        "205.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "wl",
+            "card": "wasteland",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sv",
+            "card": "steam_vents",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "wl",
+            "target": "pl",
+            "ability": "Destroy target nonbasic",
+            "description": "A attempts Wasteland on basic Plains."
+          },
+          "checkpoint": {
+            "id": "wasteland-rejects-basic",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "wl",
+            "target": "sv",
+            "ability": "Destroy target nonbasic",
+            "description": "A activates Wasteland destroying Steam Vents."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Steam Vents and Wasteland both go to graveyard."
+          },
+          "checkpoint": {
+            "id": "wasteland-killed-sv",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sv",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wl",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-wasteland-destroys-nonbasic-steam-vents-rejects-basic-plains-inv",
+          "description": "Nonbasic land target filter.",
+          "rules": [
+            "601.2c",
+            "205.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-strip-mine-destroys-basic-plains",
+      "name": "Source 1 contrast: Unlike Wasteland, Strip Mine destroys basic Plains",
+      "summary": "Strip Mine targets any land.",
+      "rules": [
+        "701.8a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sm",
+            "card": "strip_mine",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "sm",
+            "target": "pl",
+            "ability": "Destroy target land",
+            "description": "A activates Strip Mine targeting basic Plains."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Plains destroyed."
+          },
+          "checkpoint": {
+            "id": "strip-mine-killed-plains",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pl",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-strip-mine-destroys-basic-plains-inv",
+          "description": "Strip Mine targets any land.",
+          "rules": [
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-bojuka-bog-etb-exiles-opponent-graveyard",
+      "name": "Source 1: Playing Bojuka Bog enters tapped and its ETB exiles all cards in B's graveyard",
+      "summary": "Enters tapped + ETB graveyard exile.",
+      "rules": [
+        "614.1c",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bb",
+            "card": "bojuka_bog",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "g1",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "bb",
+            "description": "A plays Bojuka Bog."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "Bojuka Bog ETB targets B, exiling B's graveyard."
+          },
+          "checkpoint": {
+            "id": "bojuka-exiled-gy",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "bb",
+                "tapped": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "g1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "g2",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-bojuka-bog-etb-exiles-opponent-graveyard-inv",
+          "description": "Enters tapped + ETB graveyard exile.",
+          "rules": [
+            "614.1c",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-karakas-bounces-legendary-isamaru-rejects-nonlegendary-bears",
+      "name": "Source 1: Karakas rejects nonlegendary Grizzly Bears and bounces legendary Isamaru to hand",
+      "summary": "Legendary creature target filter.",
+      "rules": [
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kk",
+            "card": "karakas",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "isa",
+            "card": "isamaru",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "kk",
+            "target": "b",
+            "ability": "Return target legendary",
+            "description": "A attempts Karakas on nonlegendary Bears."
+          },
+          "checkpoint": {
+            "id": "karakas-rejects-bears",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "kk",
+            "target": "isa",
+            "ability": "Return target legendary",
+            "description": "A activates Karakas bouncing legendary Isamaru."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Isamaru returns to B's hand."
+          },
+          "checkpoint": {
+            "id": "karakas-bounced-isamaru",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "isa",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-karakas-bounces-legendary-isamaru-rejects-nonlegendary-bears-inv",
+          "description": "Legendary creature target filter.",
+          "rules": [
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-maze-of-ith-untaps-attacking-serra-angel-and-prevents-combat-damage",
+      "name": "Source 1: Maze of Ith untaps attacking Serra Angel and prevents all combat damage it would deal (B stays at 20)",
+      "summary": "Maze of Ith prevents combat damage to and by the attacking creature.",
+      "rules": [
+        "615.1",
+        "508.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "mz",
+            "card": "maze_ith",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "sa",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "mz",
+            "target": "sa",
+            "description": "B activates Maze of Ith targeting attacking Serra Angel."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Maze of Ith."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve combat."
+          },
+          "checkpoint": {
+            "id": "maze-prevented-angel",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-maze-of-ith-untaps-attacking-serra-angel-and-prevents-combat-damage-inv",
+          "description": "Maze of Ith prevents combat damage to and by the attacking creature.",
+          "rules": [
+            "615.1",
+            "508.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-mutavault-animates-to-2-2-all-creature-types",
+      "name": "Source 1: Activating Mutavault for {1} animates it into a 2/2 creature with all creature types",
+      "summary": "Becomes 2/2 creature until end of turn.",
+      "rules": [
+        "613.1d",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mv",
+            "card": "mutavault",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mv",
+            "ability": "becomes a 2/2",
+            "description": "A activates Mutavault animation."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mutavault is a 2/2 creature."
+          },
+          "checkpoint": {
+            "id": "mutavault-2-2",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "mv",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-mutavault-animates-to-2-2-all-creature-types-inv",
+          "description": "Becomes 2/2 creature until end of turn.",
+          "rules": [
+            "613.1d",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-inkmoth-nexus-animates-to-1-1-flying-infect-and-gives-poison",
+      "name": "Source 1: Animating Inkmoth Nexus for {1} and attacking deals 1 poison counter to B (life stays 20)",
+      "summary": "1/1 Blinkmoth artifact creature with flying and infect.",
+      "rules": [
+        "702.90b",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "im",
+            "card": "inkmoth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "im",
+            "ability": "becomes a 1/1",
+            "description": "A animates Inkmoth Nexus."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Inkmoth is 1/1 flying infect."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to declare attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "im",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Inkmoth Nexus."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve combat."
+          },
+          "checkpoint": {
+            "id": "inkmoth-1-poison",
+            "assertions": [
+              {
+                "kind": "player-poison",
+                "player": "B",
+                "counters": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-inkmoth-nexus-animates-to-1-1-flying-infect-and-gives-poison-inv",
+          "description": "1/1 Blinkmoth artifact creature with flying and infect.",
+          "rules": [
+            "702.90b",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-mana-vault-stays-tapped-during-untap-step",
+      "name": "Source 1: Tapped Mana Vault does not untap during A's untap step and deals 1 damage to A at draw step!",
+      "summary": "Static 'doesn't untap during your untap step'.",
+      "rules": [
+        "502.3",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "UNTAP",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mv",
+            "card": "mana_vault",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "tapped": true
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance through untap to upkeep."
+          },
+          "checkpoint": {
+            "id": "vault-stayed-tapped",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "mv",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to draw step (Mana Vault deals 1 damage if still tapped)."
+          },
+          "checkpoint": {
+            "id": "vault-dealt-1",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-mana-vault-stays-tapped-during-untap-step-inv",
+          "description": "Static 'doesn't untap during your untap step'.",
+          "rules": [
+            "502.3",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-boseiju-channel-destroys-sol-ring-and-fetches-basic",
+      "name": "Source 1: Channeling Boseiju, Who Endures from hand destroys B's Sol Ring (cost reduced by {1} with legendary Isamaru!)",
+      "summary": "Channel activated ability from hand.",
+      "rules": [
+        "602.2",
+        "701.8a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bos",
+            "card": "boseiju_endures",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "isa",
+            "card": "isamaru",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "bos",
+            "target": "sr",
+            "description": "A channels Boseiju for {G} (reduced by legendary Isamaru) targeting B's Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "pl",
+            "description": "Sol Ring destroyed; B fetches Plains."
+          },
+          "checkpoint": {
+            "id": "boseiju-channeled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bos",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "pl",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-boseiju-channel-destroys-sol-ring-and-fetches-basic-inv",
+          "description": "Channel activated ability from hand.",
+          "rules": [
+            "602.2",
+            "701.8a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

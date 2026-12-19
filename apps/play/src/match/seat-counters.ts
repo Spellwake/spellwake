@@ -5,13 +5,112 @@ export type SeatCounterTone =
   | "energy"
   | "experience"
   | "rad"
+  | "commander"
+  | "commander-danger"
   | "neutral";
+
+export type CommanderDamageDirection = "dealt" | "taken";
 
 export interface DisplaySeatCounter {
   readonly key: string;
   readonly label: string;
   readonly count: string;
   readonly tone: SeatCounterTone;
+  readonly direction?: CommanderDamageDirection;
+  readonly detail?: string;
+}
+
+export interface CommanderDamageEntry {
+  readonly handle: string;
+  readonly commanderName: string;
+  readonly ownerSeatId: string;
+  readonly amount: number;
+}
+
+export const COMMANDER_DAMAGE_LETHAL = 21;
+const COMMANDER_DAMAGE_DANGER = 15;
+
+/** Collect all non-zero commander combat damage dealt to `targetSeatId` (optionally filtered to `ownerSeatId`), highest first (CR 903.10a). */
+export function collectCommanderDamage(
+  visibleObjects: readonly PlayerSnapshot["visibleObjects"][number][] | undefined,
+  targetSeatId: string | undefined,
+  ownerSeatId?: string,
+): readonly CommanderDamageEntry[] {
+  if (!visibleObjects?.length || !targetSeatId) return [];
+  const entries: CommanderDamageEntry[] = [];
+  for (const obj of visibleObjects) {
+    if (ownerSeatId && obj.ownerSeatId !== ownerSeatId) continue;
+    const hit = obj.commander?.combatDamage.find((row) => row.seatId === targetSeatId);
+    if (!hit || !isPositiveCount(hit.amount)) continue;
+    const amount = Number(hit.amount);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    const commanderName =
+      obj.identity.kind === "known"
+        ? obj.identity.characteristics.name
+        : "Commander";
+    entries.push({
+      handle: obj.handle,
+      commanderName,
+      ownerSeatId: obj.ownerSeatId,
+      amount,
+    });
+  }
+  entries.sort((a, b) => b.amount - a.amount || a.commanderName.localeCompare(b.commanderName));
+  return entries;
+}
+
+/**
+ * Collect commander combat damage between `seatId` and `focusedSeatId`:
+ * - Focused seat itself renders no ambiguous self-summary (`[]`).
+ * - Every other seat shows damage `focusedSeatId`'s commander dealt to it (`direction: "dealt"`)
+ *   and damage its commander dealt to `focusedSeatId` (`direction: "taken"`).
+ */
+export function collectRelativeCommanderDamage(
+  visibleObjects: readonly PlayerSnapshot["visibleObjects"][number][] | undefined,
+  seatId: string | undefined,
+  focusedSeatId: string | undefined,
+  seatNames?: ReadonlyMap<string, string>,
+): readonly DisplaySeatCounter[] {
+  if (!visibleObjects?.length || !seatId || !focusedSeatId || seatId === focusedSeatId) {
+    return [];
+  }
+  const seatLabel = seatNames?.get(seatId) ?? "Player";
+  const focusedLabel = seatNames?.get(focusedSeatId) ?? "Player";
+  const items: DisplaySeatCounter[] = [];
+
+  const dealtHits = collectCommanderDamage(visibleObjects, seatId, focusedSeatId);
+  if (dealtHits.length > 0) {
+    const highest = dealtHits[0]!.amount;
+    const breakdown = dealtHits
+      .map((entry) => `${entry.commanderName} ${entry.amount}/${COMMANDER_DAMAGE_LETHAL}`)
+      .join(" · ");
+    items.push({
+      key: "commander-dealt",
+      label: "Commander damage dealt",
+      count: `${highest}/${COMMANDER_DAMAGE_LETHAL}`,
+      tone: highest >= COMMANDER_DAMAGE_DANGER ? "commander-danger" : "commander",
+      direction: "dealt",
+      detail: `${focusedLabel} dealt ${breakdown} commander damage to ${seatLabel}`,
+    });
+  }
+
+  const takenHits = collectCommanderDamage(visibleObjects, focusedSeatId, seatId);
+  if (takenHits.length > 0) {
+    const highest = takenHits[0]!.amount;
+    const breakdown = takenHits
+      .map((entry) => `${entry.commanderName} ${entry.amount}/${COMMANDER_DAMAGE_LETHAL}`)
+      .join(" · ");
+    items.push({
+      key: "commander-taken",
+      label: "Commander damage taken",
+      count: `${highest}/${COMMANDER_DAMAGE_LETHAL}`,
+      tone: highest >= COMMANDER_DAMAGE_DANGER ? "commander-danger" : "commander",
+      direction: "taken",
+      detail: `${seatLabel} dealt ${breakdown} commander damage to ${focusedLabel}`,
+    });
+  }
+
+  return items;
 }
 
 const KNOWN_COUNTER_LABELS: Readonly<Record<string, string>> = {
@@ -105,6 +204,7 @@ export const manaSymbols = {
 >;
 
 export interface SeatResources {
+  readonly commanderDamage: readonly DisplaySeatCounter[];
   readonly counters: readonly DisplaySeatCounter[];
   readonly mana: readonly {
     readonly symbol: string;
@@ -115,11 +215,24 @@ export interface SeatResources {
 
 /** The pool already includes restricted mana. Keep exact counts for both the strip and its accessible label. */
 export function collectSeatResources(
-  player: Pick<Seat, "counters" | "poison" | "manaPool" | "eliminated">,
+  player: Pick<Seat, "counters" | "poison" | "manaPool" | "eliminated"> & {
+    readonly seatId?: string;
+  },
+  visibleObjects?: readonly PlayerSnapshot["visibleObjects"][number][],
+  focusedSeatId?: string,
+  seatNames?: ReadonlyMap<string, string>,
 ): SeatResources {
-  if (player.eliminated) return { counters: [], mana: [] };
+  if (player.eliminated) return { commanderDamage: [], counters: [], mana: [] };
+  const counters: DisplaySeatCounter[] = [...collectPlayerCounters(player)];
+  const commanderDamage = collectRelativeCommanderDamage(
+    visibleObjects,
+    player.seatId,
+    focusedSeatId,
+    seatNames,
+  );
   return {
-    counters: collectPlayerCounters(player),
+    commanderDamage,
+    counters,
     mana: player.manaPool
       .filter(({ amount }) => isPositiveCount(amount))
       .map(({ color, amount }) => ({ ...manaSymbols[color], count: amount })),

@@ -1,4 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { dividerTokens } from "@spellwake/ui/dividers";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { glassEdge, navigationGlass } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
@@ -155,6 +156,14 @@ export const copyCount = style([cardInk, {
   fontSize: "clamp(10PX, 13cqi, 15PX)",
 }]);
 
+export const seatCrestDivider = style({
+  width: "100%",
+  minWidth: "34PX",
+  height: "1PX",
+  marginBlock: "1PX",
+  background: dividerTokens.cutAccentX,
+});
+
 // Match the life readout below the portrait. The card and the seal use
 // the same surface, type and contrast preferences at different scales.
 const readout = {
@@ -274,7 +283,7 @@ export const seatLabel = style({
 export const hoverFace = style({
   position: "absolute", zIndex: 620, pointerEvents: "none",
   borderRadius: "5% / 3.6%", boxShadow: t.shadow.modal,
-  "@media": { "(hover: none)": { display: "none" } },
+  "@media": { "(hover: none)": { selectors: { "&:not([data-table-preview])": { display: "none" } } } },
 });
 
 export const carryLayer = style({
@@ -378,10 +387,38 @@ export const seatCrestMana = style([
   crestResources,
   { right: "calc(100% + 3PX)", direction: "rtl" },
 ]);
-export const seatCrestCounters = style([
-  crestResources,
-  { left: "calc(100% + 3PX)" },
-]);
+export const seatCrestCounters = style({
+  "@media": collapseSeatDetails,
+  position: "absolute",
+  top: "50%",
+  left: "calc(100% + 3PX)",
+  transform: "translateY(-50%)",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "flex-start",
+  gap: "4PX",
+  pointerEvents: "none",
+});
+export const seatCrestResourceGroup = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "flex-start",
+  gap: "3PX",
+});
+export const seatCrestCounterGrid = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "flex-start",
+  gap: "3PX",
+  selectors: {
+    "&:has(> :nth-child(4))": {
+      display: "grid",
+      gridAutoFlow: "column",
+      gridTemplateRows: "repeat(3, auto)",
+      justifyItems: "start",
+    },
+  },
+});
 
 export const seatCrestChip = style({
   display: "inline-flex",
@@ -412,6 +449,14 @@ export const seatCrestChip = style({
     '&[data-tone="rad"]': {
       borderColor: t.status.liveBorder,
       color: t.status.liveInk,
+    },
+    '&[data-tone="commander"]': {
+      borderColor: t.ink.gold,
+      color: t.ink.goldBright,
+    },
+    '&[data-tone="commander-danger"]': {
+      borderColor: t.status.dangerBorder,
+      color: t.status.dangerInk,
     },
   },
 });

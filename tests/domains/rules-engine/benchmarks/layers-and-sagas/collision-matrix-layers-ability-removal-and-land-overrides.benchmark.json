@@ -1,0 +1,2563 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/collision-matrix-layers-ability-removal-and-land-overrides",
+  "title": "Collision Matrix (Layers): Humility, Dress Down, Blood Moon, Urborg, Yavimaya, Mycosynth Lattice & Enchanted Evening vs Stateful Mechanics",
+  "category": "layers-and-sagas",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "613.1a",
+        "summary": "Layer 1: Rules and effects that modify copiable values are applied."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b: Effects that set power and/or toughness to a specific number or value are applied. Effects that refer to the base power and/or toughness of a..."
+      },
+      {
+        "rule": "707.2",
+        "summary": "When copying an object, the copy acquires the copiable values of the original object’s characteristics and, for an object on the stack, choices made..."
+      },
+      {
+        "rule": "711.2",
+        "summary": "A level symbol is a keyword ability that represents a static ability. The level symbol includes either a range of numbers, indicated here as “N1-N2,”..."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c: Effects and counters that modify power and/or toughness (but don’t set power and/or toughness to a specific number or value) are applied."
+      },
+      {
+        "rule": "702.103a",
+        "summary": "Bestow represents a static ability that functions in any zone from which you could play the card it’s on. “Bestow [cost]” means “As you cast this..."
+      },
+      {
+        "rule": "702.151b",
+        "summary": "Attaching an Equipment with reconfigure to another creature causes the Equipment to stop being a creature until it becomes unattached from that creature."
+      },
+      {
+        "rule": "718.3b",
+        "summary": "Both a prototyped spell and the permanent it becomes have only its alternative set of power, toughness, and mana cost characteristics. If that mana..."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4: Type-changing effects are applied. These include effects that change an object’s card type, subtype, and/or supertype."
+      },
+      {
+        "rule": "702.176a",
+        "summary": "Impending is a keyword that represents four abilities. The first is a static ability that functions while the spell with impending is on the stack. The..."
+      },
+      {
+        "rule": "614.12",
+        "summary": "Some replacement effects modify how a permanent enters the battlefield. (See rules 614.1c–d.) Such effects may come from the permanent itself if they..."
+      },
+      {
+        "rule": "305.7",
+        "summary": "If an effect sets a land’s subtype to one or more of the basic land types, the land no longer has its old land type. It loses all abilities generated..."
+      },
+      {
+        "rule": "704.5s",
+        "summary": "If the number of lore counters on a Saga permanent with one or more chapter abilities is greater than or equal to its final chapter number and it isn’t..."
+      },
+      {
+        "rule": "714.4",
+        "summary": "If the number of lore counters on a Saga permanent with one or more chapter abilities is greater than or equal to its final chapter number, and it..."
+      },
+      {
+        "rule": "613.8",
+        "summary": "Within a layer or sublayer, determining which order effects are applied in is sometimes done using a dependency system. If a dependency exists, it will..."
+      },
+      {
+        "rule": "300.2",
+        "summary": "Some objects have more than one card type (for example, an artifact creature). Such objects combine the aspects of each of those card types, and are..."
+      },
+      {
+        "rule": "603.6a",
+        "summary": "Enters-the-battlefield abilities trigger when a permanent enters the battlefield. These are written, “When [this object] enters, . . . “ or “Whenever a..."
+      },
+      {
+        "rule": "702.131b",
+        "summary": "Ascend on a permanent represents a static ability. It means “Any time you control ten or more permanents and you don’t have the city’s blessing, you..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Source #14 Combinatorial Mechanic Collision Matrix (Layers Axis): Humility, Dress Down, Blood Moon, Urborg, Yavimaya, Mycosynth Lattice, and Enchanted Evening colliding with Clone, Leveler, Bestow, Reconfigure, Prototype, Impending, Urza's Saga, ETB triggers, and Ascend.",
+    "scope_notes": "Milestone 5B Wave 4 Source #14 Combinatorial Mechanic Collision Matrix pack with paired positive and negative controls."
+  },
+  "required_capabilities": [
+    "layers.ability-removal",
+    "layers.copy-effects",
+    "layers.dependency",
+    "layers.land-type-override",
+    "layers.type-addition",
+    "sba.saga-sacrifice"
+  ],
+  "cards": {
+    "blood_moon": {
+      "name": "Blood Moon",
+      "oracle_id": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Nonbasic lands are Mountains."
+    },
+    "boon_satyr": {
+      "name": "Boon Satyr",
+      "oracle_id": "aedcd2fb-813a-4915-b7b9-ac7479863462",
+      "mana_cost": "{1}{G}{G}",
+      "type_line": "Enchantment Creature — Satyr",
+      "oracle_text": "Flash\nBestow {3}{G}{G} (If you cast this card for its bestow cost, it's an Aura spell with enchant creature. It becomes a creature again if it's not attached.)\nEnchanted creature gets +4/+2.",
+      "power": "4",
+      "toughness": "2"
+    },
+    "centaur_courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "disenchant": {
+      "name": "Disenchant",
+      "oracle_id": "a7e97fa9-4b72-4548-b854-5be5f18a6f1a",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "dress_down": {
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "enchanted_evening": {
+      "name": "Enchanted Evening",
+      "oracle_id": "c56ea5ce-c8de-46c2-a8dd-bdd41467a28c",
+      "mana_cost": "{3}{W/U}{W/U}",
+      "type_line": "Enchantment",
+      "oracle_text": "All permanents are enchantments in addition to their other types."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "humility": {
+      "name": "Humility",
+      "oracle_id": "ed7bdb3e-5c51-4547-9266-76a791e0b2b0",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "All creatures lose all abilities and have base power and toughness 1/1."
+    },
+    "ikiral_outrider": {
+      "name": "Ikiral Outrider",
+      "oracle_id": "4c03e0db-ce26-41f6-a12c-861a919e52fb",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Level up {4} ({4}: Put a level counter on this. Level up only as a sorcery.)\nLEVEL 1-3\n2/6\nVigilance\nLEVEL 4+\n3/10\nVigilance",
+      "power": "1",
+      "toughness": "2",
+      "layout": "leveler"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "lion_sash": {
+      "name": "Lion Sash",
+      "oracle_id": "50330e48-db74-4c5f-a0bc-f9a8607e8f31",
+      "mana_cost": "{1}{W}",
+      "type_line": "Artifact Creature — Equipment Cat",
+      "oracle_text": "{W}: Exile target card from a graveyard. If it was a permanent card, put a +1/+1 counter on this permanent.\nEquipped creature gets +1/+1 for each +1/+1 counter on this Equipment.\nReconfigure {2} ({2}: Attach to target creature you control; or unattach from a creature. Reconfigure only as a sorcery. While attached, this isn't a creature.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "mycosynth_lattice": {
+      "name": "Mycosynth Lattice",
+      "oracle_id": "ae1f2ab5-c6a5-4d49-a746-3cb4668bf805",
+      "mana_cost": "{6}",
+      "type_line": "Artifact",
+      "oracle_text": "All permanents are artifacts in addition to their other types.\nAll cards that aren't on the battlefield, spells, and permanents are colorless.\nPlayers may spend mana as though it were mana of any color."
+    },
+    "naturalize": {
+      "name": "Naturalize",
+      "oracle_id": "bdb3ca68-ec1f-4e16-81cc-d23f8f52c728",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "overlord_hauntwoods": {
+      "name": "Overlord of the Hauntwoods",
+      "oracle_id": "4669e8c7-fc37-4b97-9cb7-8d29b43d9176",
+      "mana_cost": "{3}{G}{G}",
+      "type_line": "Enchantment Creature — Avatar Horror",
+      "oracle_text": "Impending 4—{1}{G}{G} (If you cast this spell for its impending cost, it enters with four time counters and isn't a creature until the last is removed. At the beginning of your end step, remove a time counter from it.)\nWhenever this permanent enters or attacks, create a tapped colorless land token named Everywhere that is every basic land type.",
+      "power": "6",
+      "toughness": "5"
+    },
+    "phyrexian_fleshgorger": {
+      "name": "Phyrexian Fleshgorger",
+      "oracle_id": "d3a5a830-cd14-49da-9412-c50049c74c92",
+      "mana_cost": "{7}",
+      "type_line": "Artifact Creature — Phyrexian Wurm",
+      "oracle_text": "Prototype {1}{B}{B} — 3/3 (You may cast this spell with different mana cost, color, and size. It keeps its abilities and types.)\nMenace, lifelink\nWard—Pay life equal to this creature's power.",
+      "power": "7",
+      "toughness": "5",
+      "layout": "prototype"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "shatter": {
+      "name": "Shatter",
+      "oracle_id": "84d32e68-72b9-432d-a023-7bc6a26b8ad0",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact."
+    },
+    "storm_fleet_swashbuckler": {
+      "name": "Storm Fleet Swashbuckler",
+      "oracle_id": "6640bcfc-4bdc-4380-8b51-61b906f9aee6",
+      "mana_cost": "{1}{R}",
+      "type_line": "Creature — Human Pirate",
+      "oracle_text": "Ascend (If you control ten or more permanents, you get the city's blessing for the rest of the game.)\nThis creature has double strike as long as you have the city's blessing.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "urborg": {
+      "name": "Urborg, Tomb of Yawgmoth",
+      "oracle_id": "db6174d7-211d-4817-b8e4-8384594c83f9",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "Each land is a Swamp in addition to its other land types."
+    },
+    "urzas_saga": {
+      "name": "Urza's Saga",
+      "oracle_id": "4c6a0c30-b547-4eff-8ff4-0ca25803c076",
+      "mana_cost": "",
+      "type_line": "Enchantment Land — Urza's Saga",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — This Saga gains \"{T}: Add {C}.\"\nII — This Saga gains \"{2}, {T}: Create a 0/0 colorless Construct artifact creature token with 'This token gets +1/+1 for each artifact you control.'\"\nIII — Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle.",
+      "layout": "saga"
+    },
+    "wall_of_omens": {
+      "name": "Wall of Omens",
+      "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Wall",
+      "oracle_text": "Defender\nWhen this creature enters, draw a card.",
+      "power": "0",
+      "toughness": "4"
+    },
+    "wind_drake": {
+      "name": "Wind Drake",
+      "oracle_id": "d6ffdaf0-ac08-4de9-bbce-2eab2f86bcca",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Drake",
+      "oracle_text": "Flying",
+      "power": "2",
+      "toughness": "2"
+    },
+    "yavimaya": {
+      "name": "Yavimaya, Cradle of Growth",
+      "oracle_id": "8dd5f5af-d2d8-4356-8617-8381081b930c",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "Each land is a Forest in addition to its other land types."
+    }
+  },
+  "cases": [
+    {
+      "id": "cm-humility-x-clone-614-12-suppresses-etb-copy",
+      "name": "Collision Matrix: Humility suppresses Clone's ETB copy replacement via CR 614.12, so Clone enters as a 1/1 named Clone",
+      "summary": "Clone enters while Humility is on the battlefield; under CR 614.12 Humility removes Clone's copy replacement ability as it enters, so Clone enters as a 1/1 named Clone instead of copying Centaur Courser.",
+      "rules": [
+        "614.12",
+        "613.1f",
+        "613.4b",
+        "707.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hum",
+            "card": "humility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "courser",
+            "card": "centaur_courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone",
+            "description": "A casts Clone."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Clone enters under Humility (CR 614.12 suppresses entry copy choice on creatures under Humility)."
+          },
+          "checkpoint": {
+            "id": "humility-suppresses-clone-etb-copy",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "clone",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "clone",
+                "name": "Clone"
+              },
+              {
+                "kind": "object-stats",
+                "object": "clone",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "humility-x-clone-614-12",
+          "description": "Under Humility, an entering Clone loses its copy replacement effect via CR 614.12 and becomes a 1/1.",
+          "rules": [
+            "614.12",
+            "613.1f",
+            "613.4b",
+            "707.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-clone-before-humility-retains-copied-name-becomes-1-1",
+      "name": "Collision Matrix control: Clone already copying Wind Drake before Humility enters keeps Wind Drake's name/subtypes but loses flying and becomes 1/1",
+      "summary": "Clone copies Wind Drake first, then A casts Humility; Clone stays named Wind Drake (Layer 1) but loses flying (Layer 6) and becomes 1/1 (Layer 7b).",
+      "rules": [
+        "613.1a",
+        "613.1f",
+        "613.4b",
+        "707.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "W": 2,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "drake",
+            "card": "wind_drake",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hum",
+            "card": "humility",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone",
+            "description": "A casts Clone."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": {
+              "copy_donor": "drake"
+            },
+            "description": "Clone enters copying Wind Drake."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hum",
+            "description": "A casts Humility."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Humility."
+          },
+          "checkpoint": {
+            "id": "clone-keeps-name-loses-flying-1-1",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "clone",
+                "name": "Wind Drake"
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "clone",
+                "abilities": [
+                  "Flying"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "clone",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "clone-then-humility-layer1-preserved",
+          "description": "Layer 1 copy values persist when Humility later applies in Layers 6 and 7b.",
+          "rules": [
+            "613.1a",
+            "613.1f",
+            "613.4b",
+            "707.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-humility-x-leveler-removes-level-abilities-sets-1-1",
+      "name": "Collision Matrix: Humility removes Leveler static tier abilities so 4-level Ikiral Outrider is a 1/1 without vigilance",
+      "summary": "Ikiral Outrider with 4 level counters loses its leveler tier abilities in Layer 6 under Humility and becomes a 1/1 without vigilance.",
+      "rules": [
+        "613.1f",
+        "613.4b",
+        "711.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ikiral",
+            "card": "ikiral_outrider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "level": 4
+            }
+          },
+          {
+            "alias": "hum",
+            "card": "humility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Check continuous effects on level-4 Ikiral Outrider under Humility."
+          },
+          "checkpoint": {
+            "id": "humility-leveler-1-1",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "ikiral",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "ikiral",
+                "abilities": [
+                  "Vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "humility-x-leveler-613-1f",
+          "description": "Layer 6 ability removal strips leveler tier abilities, leaving Humility's 1/1 base stats.",
+          "rules": [
+            "613.1f",
+            "613.4b",
+            "711.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-leveler-without-humility-is-3-10-vigilance",
+      "name": "Collision Matrix control: Without Humility, 4-level Ikiral Outrider is a 3/10 with vigilance",
+      "summary": "Paired control verifying 4 level counters make Ikiral Outrider a 3/10 with vigilance when Humility is absent.",
+      "rules": [
+        "711.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ikiral",
+            "card": "ikiral_outrider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "level": 4
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Check continuous effects on level-4 Ikiral Outrider."
+          },
+          "checkpoint": {
+            "id": "leveler-3-10-vigilance",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "ikiral",
+                "power": 3,
+                "toughness": 10
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "ikiral",
+                "abilities": [
+                  "Vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "leveler-control-711-2",
+          "description": "Without ability removal, level 4+ grants 3/10 and vigilance.",
+          "rules": [
+            "711.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-humility-x-bestow-aura-still-pumps-enchanted-creature",
+      "name": "Collision Matrix: Bestowed Boon Satyr is a noncreature Aura so Humility does not remove its +4/+2 buff",
+      "summary": "Boon Satyr cast for bestow targeting Grizzly Bears is an Aura (not a creature); under Humility Bears becomes 1/1 in Layer 7b then +4/+2 in Layer 7c -> 5/3.",
+      "rules": [
+        "613.1f",
+        "613.4b",
+        "613.4c",
+        "702.103a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hum",
+            "card": "humility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "satyr",
+            "card": "boon_satyr",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "satyr",
+            "alternative_cost": "bestow",
+            "target": "bears",
+            "description": "A casts Boon Satyr for bestow targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve bestowed Boon Satyr."
+          },
+          "checkpoint": {
+            "id": "bestow-aura-pumps-under-humility",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "satyr",
+                "target": "bears"
+              },
+              {
+                "kind": "object-types",
+                "object": "satyr",
+                "includes": [
+                  "Enchantment"
+                ],
+                "excludes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 5,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "humility-x-bestow-aura-613-4c",
+          "description": "A bestowed Aura is not a creature, so Humility does not strip its Layer 7c pump.",
+          "rules": [
+            "613.1f",
+            "613.4b",
+            "613.4c",
+            "702.103a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-humility-x-unbestowed-boon-satyr-is-1-1",
+      "name": "Collision Matrix control: Boon Satyr cast normally as a creature becomes 1/1 under Humility",
+      "summary": "Cast for normal {1}{G}{G}, Boon Satyr is a creature and Humility sets it to 1/1.",
+      "rules": [
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hum",
+            "card": "humility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "satyr",
+            "card": "boon_satyr",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "satyr",
+            "description": "A casts Boon Satyr as a creature."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Boon Satyr."
+          },
+          "checkpoint": {
+            "id": "creature-satyr-1-1",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "satyr",
+                "includes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "satyr",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "humility-x-creature-satyr-613-4b",
+          "description": "An unbestowed Boon Satyr is a creature and is reduced to 1/1 by Humility.",
+          "rules": [
+            "613.1f",
+            "613.4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-humility-x-reconfigure-attached-lion-sash-pumps-host",
+      "name": "Collision Matrix: Attached Lion Sash is not a creature, so under Humility it still grants +1/+1 per counter",
+      "summary": "Lion Sash attached to Grizzly Bears with two +1/+1 counters is a noncreature Equipment; under Humility Bears is 1/1 (Layer 7b) + 2/2 (Layer 7c) = 3/3.",
+      "rules": [
+        "613.1f",
+        "613.4b",
+        "613.4c",
+        "702.151b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hum",
+            "card": "humility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sash",
+            "card": "lion_sash",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 2
+            },
+            "attached_to": "bears"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Check continuous effects for attached Lion Sash under Humility."
+          },
+          "checkpoint": {
+            "id": "attached-sash-pumps-under-humility",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "sash",
+                "includes": [
+                  "Artifact"
+                ],
+                "excludes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "humility-x-reconfigure-702-151b",
+          "description": "An attached Reconfigure permanent is not a creature and retains its static Equipment abilities under Humility.",
+          "rules": [
+            "613.1f",
+            "613.4b",
+            "613.4c",
+            "702.151b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-humility-x-unattached-lion-sash-loses-reconfigure",
+      "name": "Collision Matrix control: Unattached Lion Sash is a creature under Humility and cannot activate Reconfigure",
+      "summary": "Unattached Lion Sash is a creature, so Humility strips its Reconfigure ability and sets it to 1/1 (+2/+2 from counters = 3/3).",
+      "rules": [
+        "613.1f",
+        "613.4b",
+        "613.4c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hum",
+            "card": "humility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sash",
+            "card": "lion_sash",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "+1/+1": 2
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "sash",
+            "ability": "reconfigure",
+            "target": "bears",
+            "description": "A attempts to activate Reconfigure on Lion Sash under Humility."
+          },
+          "checkpoint": {
+            "id": "unattached-sash-reconfigure-blocked",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-stats",
+                "object": "sash",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "humility-strips-unattached-reconfigure",
+          "description": "Unattached Lion Sash loses its activated abilities under Humility while keeping Layer 7c counter bonuses.",
+          "rules": [
+            "613.1f",
+            "613.4b",
+            "613.4c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-humility-x-prototype-fleshgorger-becomes-1-1-no-keywords",
+      "name": "Collision Matrix: Prototyped Phyrexian Fleshgorger keeps Black color (Layer 1) while Humility sets 1/1 and strips menace/lifelink",
+      "summary": "Cast as a 3/3 black Prototype under Humility, Phyrexian Fleshgorger keeps Black color from Layer 1 prototype characteristics but becomes a 1/1 without menace or lifelink.",
+      "rules": [
+        "613.1a",
+        "613.1f",
+        "613.4b",
+        "718.3b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "hum",
+            "card": "humility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "gorger",
+            "card": "phyrexian_fleshgorger",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gorger",
+            "ability": "prototype",
+            "description": "A casts Phyrexian Fleshgorger for prototype {1}{B}{B}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve prototyped Phyrexian Fleshgorger under Humility."
+          },
+          "checkpoint": {
+            "id": "prototype-under-humility",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "gorger",
+                "colors": [
+                  "B"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "gorger",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "gorger",
+                "abilities": [
+                  "Menace",
+                  "Lifelink"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "humility-x-prototype-718-3b",
+          "description": "Prototype sets Layer 1 color/mana cost before Humility removes abilities and sets 1/1 in Layers 6/7b.",
+          "rules": [
+            "613.1a",
+            "613.1f",
+            "613.4b",
+            "718.3b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-dress-down-after-impending-noncreature-keeps-end-step-tick",
+      "name": "Collision Matrix: Dress Down entering after impending Overlord cannot strip its abilities because Layer 4 makes it a noncreature first",
+      "summary": "Overlord of the Hauntwoods cast for impending enters with 4 time counters as a noncreature Enchantment; when Dress Down enters afterward, Layer 4 runs before Layer 6 so Overlord stays a noncreature and still removes a time counter at end step.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "702.176a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "overlord",
+            "card": "overlord_hauntwoods",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "overlord",
+            "alternative_cost": "impending",
+            "description": "A casts Overlord of the Hauntwoods for its impending cost."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve impending Overlord (4 time counters, noncreature)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "dd",
+            "description": "B casts Dress Down."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Dress Down."
+          },
+          "checkpoint": {
+            "id": "impending-noncreature-unaffected-by-dress-down",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "overlord",
+                "includes": [
+                  "Enchantment"
+                ],
+                "excludes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "overlord",
+                "counter": "time",
+                "count": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to A's end step."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve end step triggers (Overlord ticks down to 3 time counters)."
+          },
+          "checkpoint": {
+            "id": "impending-ticked-down-under-dress-down",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "overlord",
+                "counter": "time",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dress-down-after-impending-702-176a",
+          "description": "Layer 4 removes Creature from an impending permanent with time counters before Layer 6 Dress Down applies.",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "702.176a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-impending-entering-under-dress-down-enters-as-6-5-creature",
+      "name": "Collision Matrix control: Overlord cast for impending while Dress Down is already on board enters with 0 time counters as a 6/5 Creature (CR 614.12)",
+      "summary": "Under CR 614.12, an impending Overlord entering under existing Dress Down loses its impending replacement ability before receiving time counters, entering as a 6/5 Enchantment Creature with 0 time counters.",
+      "rules": [
+        "614.12",
+        "613.1f",
+        "702.176a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "overlord",
+            "card": "overlord_hauntwoods",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "overlord",
+            "alternative_cost": "impending",
+            "description": "A casts Overlord of the Hauntwoods for impending while Dress Down is already on board."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Overlord under existing Dress Down."
+          },
+          "checkpoint": {
+            "id": "impending-under-dress-down-6-5-creature",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "overlord",
+                "includes": [
+                  "Enchantment",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "overlord",
+                "counter": "time",
+                "count": 0
+              },
+              {
+                "kind": "object-stats",
+                "object": "overlord",
+                "power": 6,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "impending-into-dress-down-614-12",
+          "description": "Under CR 614.12, Dress Down suppresses an entering impending creature's time-counter replacement effect so it enters as a creature with 0 time counters.",
+          "rules": [
+            "614.12",
+            "613.1f",
+            "702.176a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-blood-moon-x-urzas-saga-survives-then-dies-when-moon-leaves",
+      "name": "Collision Matrix: Under 2026-09-25 CR 704.5s/714.4, Blood Moon removes Urza's Saga's chapter abilities so it survives as a Mountain, then dies to SBA once Blood Moon leaves at 3 lore",
+      "summary": "CR 704.5s sacrifices only a Saga 'with one or more chapter abilities'; Blood Moon leaves Urza's Saga with 0 chapter abilities (survives and taps for {R}), and Disenchanting Blood Moon restores chapter abilities causing immediate sacrifice at 3 lore.",
+      "rules": [
+        "305.7",
+        "613.1d",
+        "704.5s",
+        "714.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "saga",
+            "card": "urzas_saga",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "lore": 3
+            }
+          },
+          {
+            "alias": "moon",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dis",
+            "card": "disenchant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "saga",
+            "description": "Urza's Saga survives under Blood Moon and taps for {R}."
+          },
+          "checkpoint": {
+            "id": "urzas-saga-survives-under-blood-moon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "saga",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "saga",
+                "subtypes": [
+                  "Mountain",
+                  "Saga"
+                ]
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1,
+                  "W": 1,
+                  "C": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dis",
+            "target": "moon",
+            "description": "A casts Disenchant destroying Blood Moon."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Disenchant; Urza's Saga regains chapter abilities at 3 lore and dies to CR 704.5s."
+          },
+          "checkpoint": {
+            "id": "urzas-saga-sacrificed-after-moon-leaves",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "moon",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "saga",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "blood-moon-x-urzas-saga-704-5s",
+          "description": "A Saga with zero chapter abilities under Blood Moon is not sacrificed under 2026-09-25 CR 704.5s, but is sacrificed once chapter abilities return at or above final chapter number.",
+          "rules": [
+            "305.7",
+            "613.1d",
+            "704.5s",
+            "714.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-blood-moon-does-not-affect-basic-island",
+      "name": "Collision Matrix control: Blood Moon leaves basic Island untouched so it still taps for {U}",
+      "summary": "Paired negative control: basic lands are unaffected by Blood Moon and keep their basic land type and mana ability.",
+      "rules": [
+        "305.7",
+        "613.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "isl",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "moon",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "isl",
+            "description": "A taps basic Island for {U} under Blood Moon."
+          },
+          "checkpoint": {
+            "id": "basic-island-still-blue",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 1
+                }
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "isl",
+                "subtypes": [
+                  "Island"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "blood-moon-ignores-basics-305-7",
+          "description": "Blood Moon only affects nonbasic lands.",
+          "rules": [
+            "305.7",
+            "613.1d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-blood-moon-x-urborg-dependency-removes-swamp-grant",
+      "name": "Collision Matrix: Urborg depends on Blood Moon (CR 613.8), so even with an earlier timestamp Urborg becomes a Mountain and Island is not a Swamp",
+      "summary": "Even though Urborg has the earlier timestamp (turn 1 vs Blood Moon on turn 2), Urborg's effect depends on Blood Moon's effect under CR 613.8a-b, so Blood Moon applies first and strips Urborg's Swamp-granting ability.",
+      "rules": [
+        "305.7",
+        "613.8"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "urborg",
+            "card": "urborg",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "moon",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2
+          },
+          {
+            "alias": "isl",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Verify Blood Moon applies before earlier-timestamp Urborg because Urborg depends on Blood Moon (CR 613.8)."
+          },
+          "checkpoint": {
+            "id": "blood-moon-beats-urborg",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "urborg",
+                "subtypes": [
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "isl",
+                "subtypes": [
+                  "Island"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "blood-moon-urborg-dependency-613-8",
+          "description": "Because Urborg's effect depends on Blood Moon's Layer 4 override, Blood Moon applies first under CR 613.8 even with a later timestamp.",
+          "rules": [
+            "305.7",
+            "613.8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-urborg-and-yavimaya-additive-land-subtypes",
+      "name": "Collision Matrix control: Urborg and Yavimaya add Swamp and Forest in addition to Island's existing types",
+      "summary": "Without Blood Moon, Urborg + Yavimaya make Island an Island Swamp Forest without removing its blue mana ability.",
+      "rules": [
+        "613.1d",
+        "305.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "urborg",
+            "card": "urborg",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "yav",
+            "card": "yavimaya",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "isl",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Verify additive land subtypes on Island."
+          },
+          "checkpoint": {
+            "id": "island-swamp-forest",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "isl",
+                "subtypes": [
+                  "Island",
+                  "Swamp",
+                  "Forest"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "urborg-yavimaya-additive-613-1d",
+          "description": "Additive land-type effects ('in addition to its other types') preserve existing land subtypes and abilities.",
+          "rules": [
+            "613.1d",
+            "305.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-mycosynth-lattice-allows-shatter-on-creature",
+      "name": "Collision Matrix: Mycosynth Lattice makes Grizzly Bears an Artifact Creature so Shatter legally destroys it",
+      "summary": "Under Mycosynth Lattice, Grizzly Bears gains Artifact in Layer 4 and is legally destroyed by Shatter.",
+      "rules": [
+        "613.1d",
+        "300.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lattice",
+            "card": "mycosynth_lattice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "shatter",
+            "card": "shatter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shatter",
+            "target": "bears",
+            "description": "A casts Shatter targeting Artifact Creature Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shatter."
+          },
+          "checkpoint": {
+            "id": "lattice-shatter-killed-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mycosynth-lattice-artifact-613-1d",
+          "description": "Mycosynth Lattice adds Artifact to all permanents in Layer 4.",
+          "rules": [
+            "613.1d",
+            "300.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-shatter-rejects-creature-without-mycosynth-lattice",
+      "name": "Collision Matrix control: Without Mycosynth Lattice, Shatter cannot target Grizzly Bears",
+      "summary": "Paired negative control confirming Shatter is rejected against a nonartifact creature.",
+      "rules": [
+        "300.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "shatter",
+            "card": "shatter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "shatter",
+            "target": "bears",
+            "description": "A attempts to cast Shatter targeting nonartifact Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "shatter-rejected-no-lattice",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "shatter-requires-artifact",
+          "description": "Shatter cannot target a nonartifact creature.",
+          "rules": [
+            "300.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-enchanted-evening-allows-naturalize-on-creature",
+      "name": "Collision Matrix: Enchanted Evening makes Grizzly Bears an Enchantment Creature so Naturalize legally destroys it",
+      "summary": "Under Enchanted Evening, Grizzly Bears gains Enchantment in Layer 4 and is legally destroyed by Naturalize.",
+      "rules": [
+        "613.1d",
+        "300.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "evening",
+            "card": "enchanted_evening",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "nat",
+            "card": "naturalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "nat",
+            "target": "bears",
+            "description": "A casts Naturalize targeting Enchantment Creature Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Naturalize."
+          },
+          "checkpoint": {
+            "id": "evening-naturalize-killed-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "enchanted-evening-enchantment-613-1d",
+          "description": "Enchanted Evening adds Enchantment to all permanents in Layer 4.",
+          "rules": [
+            "613.1d",
+            "300.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-naturalize-rejects-creature-without-enchanted-evening",
+      "name": "Collision Matrix control: Without Enchanted Evening, Naturalize cannot target Grizzly Bears",
+      "summary": "Paired negative control confirming Naturalize is rejected against a nonartifact, nonenchantment creature.",
+      "rules": [
+        "300.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "nat",
+            "card": "naturalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "nat",
+            "target": "bears",
+            "description": "A attempts to cast Naturalize targeting nonenchantment Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "naturalize-rejected-no-evening",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "naturalize-requires-artifact-or-enchantment",
+          "description": "Naturalize cannot target a creature that is neither an artifact nor an enchantment.",
+          "rules": [
+            "300.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-dress-down-suppresses-wall-of-omens-etb-draw",
+      "name": "Collision Matrix: Dress Down removes Wall of Omens's ETB draw trigger before ETB triggers are checked",
+      "summary": "Under Dress Down, Wall of Omens enters with no abilities so it draws 0 cards (CR 603.6a + 613.1f).",
+      "rules": [
+        "613.1f",
+        "603.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "wall",
+            "card": "wall_of_omens",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wall",
+            "description": "A casts Wall of Omens under Dress Down."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Wall of Omens."
+          },
+          "checkpoint": {
+            "id": "dress-down-suppressed-wall-draw",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "wall",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "l1",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dress-down-suppresses-etb-trigger-603-6a",
+          "description": "Layer 6 ability removal applies as a creature enters, preventing its own ETB trigger from firing.",
+          "rules": [
+            "613.1f",
+            "603.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cm-dress-down-strips-ascended-swashbuckler-double-strike",
+      "name": "Collision Matrix: Dress Down strips double strike from an already-ascended Storm Fleet Swashbuckler",
+      "summary": "A starts with 10 permanents and gains the city's blessing (giving Storm Fleet Swashbuckler double strike); B then casts Dress Down, stripping double strike so Swashbuckler deals only 2 combat damage instead of 4.",
+      "rules": [
+        "613.1f",
+        "702.131b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "swash",
+            "card": "storm_fleet_swashbuckler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "f3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "f4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "f5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "f6",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "f7",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "f8",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "f9",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A controls 10 permanents and gains the city's blessing; Swashbuckler has double strike before Dress Down."
+          },
+          "checkpoint": {
+            "id": "ascended-swashbuckler-has-double-strike",
+            "assertions": [
+              {
+                "kind": "object-abilities-present",
+                "object": "swash",
+                "abilities": [
+                  "double strike"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "dd",
+            "description": "B casts Dress Down after A has already ascended."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Dress Down, stripping double strike from the already-ascended Swashbuckler."
+          },
+          "checkpoint": {
+            "id": "dress-down-stripped-double-strike",
+            "assertions": [
+              {
+                "kind": "object-abilities-absent",
+                "object": "swash",
+                "abilities": [
+                  "double strike"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to declare attackers."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "swash",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Dress Down'd Storm Fleet Swashbuckler."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "B declares no blockers."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve combat damage."
+          },
+          "checkpoint": {
+            "id": "dress-down-removed-double-strike",
+            "assertions": [
+              {
+                "kind": "object-abilities-absent",
+                "object": "swash",
+                "abilities": [
+                  "double strike"
+                ]
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dress-down-x-ascend-613-1f",
+          "description": "Dress Down removes conditional keyword abilities granted by permanent static abilities.",
+          "rules": [
+            "613.1f",
+            "702.131b"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T16:40:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

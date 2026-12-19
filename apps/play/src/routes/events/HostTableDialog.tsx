@@ -52,6 +52,7 @@ export interface TableProfileOption {
   key: string;
   minSeats: number;
   maxSeats: number;
+  hasMatchmaking?: boolean;
 }
 
 export interface FormatOption {
@@ -93,6 +94,8 @@ export interface HostPrizeAssetOption {
   assetKind?: "card" | "sealed_product";
   faceUrl?: string | null;
   finish?: string | null;
+  layout?: string | null;
+  typeLine?: string | null;
   promoTypes?: readonly string[] | null;
   borderColor?: string | null;
   squareCorners?: boolean;
@@ -182,7 +185,6 @@ function profileSupportsRoi(profileKey: string | undefined): boolean {
   return (
     profileKey === "commander_ffa" ||
     profileKey === "free_for_all" ||
-    profileKey === "emperor" ||
     profileKey === "kingdoms"
   );
 }
@@ -356,6 +358,8 @@ function seatOptionsFor(
       return [{ value: "2", label: "2 seats" }];
     case "commander_ffa":
       return [{ value: "4", label: "4 seats" }];
+    case "teams":
+    case "alternating_teams":
     case "free_for_all":
       return [
         { value: "3", label: "3 seats" },
@@ -386,7 +390,7 @@ function defaultSeatValueFor(
   }
   if (
     structure === "single_game" &&
-    profileKey === "free_for_all" &&
+    (profileKey === "free_for_all" || profileKey === "teams" || profileKey === "alternating_teams") &&
     options.some((o) => o.value === "4")
   ) {
     return "4";
@@ -404,6 +408,7 @@ export function HostTableDialog({
   profiles,
   formats,
   initialFormat = null,
+  initialCubeId = null,
   packs,
   cubes,
   hostPrizeAssets = [],
@@ -418,6 +423,8 @@ export function HostTableDialog({
   formats: readonly FormatOption[];
   /** Optional deck format name to pre-select when opened from a deck's Play dialog. */
   initialFormat?: string | null;
+  /** Optional cube ID to pre-select when opened from the Cube Library Host button. */
+  initialCubeId?: string | null;
   packs: readonly LimitedPackOption[];
   cubes: readonly LimitedCubeOption[];
   hostPrizeAssets?: readonly HostPrizeAssetOption[];
@@ -426,10 +433,19 @@ export function HostTableDialog({
   onClose: () => void;
   onCreate: (payload: HostTablePayload) => void;
 }): ReactElement {
-  const selectableProfiles = useMemo(
-    () => profiles.filter((p) => p.key !== "commander_ffa"),
-    [profiles],
-  );
+  const selectableProfiles = useMemo(() => {
+    // Deduplicate by profile key and prefer non-matchmaking custom revisions
+    // (e.g. duel_1v1 v1 over ranked standard-ranked-bo1/bo3 revisions).
+    const byKey = new Map<string, TableProfileOption>();
+    for (const p of profiles) {
+      if (p.key === "commander_ffa") continue;
+      const existing = byKey.get(p.key);
+      if (!existing || (existing.hasMatchmaking && !p.hasMatchmaking)) {
+        byKey.set(p.key, p);
+      }
+    }
+    return Array.from(byKey.values());
+  }, [profiles]);
   const defaultProfile =
     selectableProfiles.find((p) => p.key === "free_for_all") ??
     selectableProfiles[0] ??
@@ -445,9 +461,15 @@ export function HostTableDialog({
     formats[0];
   const defaultPack = packs[0];
 
-  const [topMode, setTopMode] = useState<TopPlayMode>("constructed");
-  const [limitedType, setLimitedType] =
-    useState<LimitedEventType>("booster_draft");
+  const matchedInitialCube = initialCubeId
+    ? cubes.find((c) => c.id === initialCubeId || c.revisionId === initialCubeId)
+    : undefined;
+  const [topMode, setTopMode] = useState<TopPlayMode>(
+    initialCubeId ? "limited" : "constructed",
+  );
+  const [limitedType, setLimitedType] = useState<LimitedEventType>(
+    initialCubeId ? "cube_draft" : "booster_draft",
+  );
   const [title, setTitle] = useState("");
   const [hasCustomTitle, setHasCustomTitle] = useState(false);
   const [visibility, setVisibility] = useState<EventVisibility>("open");
@@ -461,7 +483,10 @@ export function HostTableDialog({
       : String(defaultProfile?.minSeats ?? 4),
   );
   const [packTray, setPackTray] = useState<PackTrayEntry[]>([]);
-  const [selectedCubeRevId, setSelectedCubeRevId] = useState("");
+  const [selectedCubeRevId, setSelectedCubeRevId] = useState(
+    matchedInitialCube?.revisionId ?? "",
+  );
+  const appliedInitialCubeRef = useRef<string | null>(null);
   const [prizeFee, setPrizeFee] = useState("0");
   const [prizeSlots, setPrizeSlots] = useState<DraftPrizeSlot[]>([]);
   const [commanderBracket, setCommanderBracket] = useState("none");
@@ -487,6 +512,10 @@ export function HostTableDialog({
   } | null>(null);
 
   useEffect(() => {
+    if (!open) {
+      appliedInitialCubeRef.current = null;
+      return;
+    }
     if (!profileId && defaultProfile) {
       setProfileId(defaultProfile.id);
       setSeatsValue(
@@ -498,10 +527,55 @@ export function HostTableDialog({
     if (!formatId && defaultFormat) {
       setFormatId(defaultFormat.id);
     }
+    if (
+      initialCubeId &&
+      matchedInitialCube &&
+      appliedInitialCubeRef.current !== initialCubeId
+    ) {
+      appliedInitialCubeRef.current = initialCubeId;
+      setTopMode("limited");
+      setLimitedType("cube_draft");
+      setSelectedCubeRevId(matchedInitialCube.revisionId);
+      const cardsPerSeat = matchedInitialCube.isCommanderCube ? 60 : 45;
+      const maxSeats = Math.max(
+        2,
+        Math.floor(matchedInitialCube.cardCount / cardsPerSeat),
+      );
+      const targetProfileKey = matchedInitialCube.isCommanderCube
+        ? "free_for_all"
+        : "duel_1v1";
+      const targetProfile = profiles.find((p) => p.key === targetProfileKey);
+      if (targetProfile) {
+        setProfileId(targetProfile.id);
+      }
+      const targetStructure: StructureChoice =
+        !matchedInitialCube.isCommanderCube && maxSeats >= 4
+          ? "swiss"
+          : "single_game";
+      const targetOptions = seatOptionsFor(targetProfileKey, targetStructure);
+      const eligibleOptions = targetOptions.filter(
+        (o) => Number(o.value) <= maxSeats,
+      );
+      const preferredDefault = defaultSeatValueFor(
+        targetProfileKey,
+        targetStructure,
+        targetOptions,
+      );
+      const bestSeat =
+        eligibleOptions.find((o) => o.value === preferredDefault)?.value ??
+        eligibleOptions[eligibleOptions.length - 1]?.value ??
+        targetOptions[0]?.value ??
+        "4";
+      setStructure(targetStructure);
+      setSeatsValue(bestSeat);
+    }
   }, [
     defaultFormat,
     defaultProfile,
     formatId,
+    initialCubeId,
+    matchedInitialCube,
+    open,
     profileId,
   ]);
 
@@ -649,8 +723,7 @@ export function HostTableDialog({
     setPackTray((prev) => prev.filter((e) => e.id !== entryId));
   }
 
-  // Keep default table profile aligned with format/cube (Commander/Oathbreaker/PreDH/Commander Cube -> Free-for-All,
-  // 1v1 formats & standard Limited -> 1v1 Duel) unless the host explicitly picked a custom table profile.
+  // Follow the format or cube's default game mode until the host picks one.
   useEffect(() => {
     if (hasCustomProfile || selectableProfiles.length === 0) return;
     const prefersFfa =
@@ -678,14 +751,18 @@ export function HostTableDialog({
   // Default Booster Draft and non-Commander Cube Draft to Swiss (8 seats); Sealed and Constructed to Single Game.
   useEffect(() => {
     if (topMode === "limited") {
+      const cubeSupportsSwiss =
+        !selectedCube ||
+        (!selectedCube.isCommanderCube &&
+          Math.floor(selectedCube.cardCount / 45) >= 4);
       const isStandardDraft =
         limitedType === "booster_draft" ||
-        (limitedType === "cube_draft" && !selectedCube?.isCommanderCube);
+        (limitedType === "cube_draft" && cubeSupportsSwiss);
       setStructure(isStandardDraft ? "swiss" : "single_game");
     } else {
       setStructure("single_game");
     }
-  }, [limitedType, selectedCube?.isCommanderCube, topMode]);
+  }, [limitedType, selectedCube?.cardCount, selectedCube?.isCommanderCube, topMode]);
 
   // Clamp pack tray total (and drop Sealed-only kits if switching to Booster Draft).
   useEffect(() => {
@@ -1079,11 +1156,35 @@ export function HostTableDialog({
 
   useEffect(() => {
     if (!seatOptions.some((o) => o.value === seatsValue) && seatOptions[0]) {
-      setSeatsValue(
-        defaultSeatValueFor(selectedProfile?.key, effectiveStructure, seatOptions),
+      const preferred = defaultSeatValueFor(
+        selectedProfile?.key,
+        effectiveStructure,
+        seatOptions,
       );
+      if (topMode === "limited" && limitedType === "cube_draft" && selectedCube) {
+        const maxCubeSeats = Math.floor(
+          selectedCube.cardCount / (selectedCube.isCommanderCube ? 60 : 45),
+        );
+        const fitting = seatOptions.filter((o) => Number(o.value) <= maxCubeSeats);
+        const cubeBest =
+          fitting.find((o) => o.value === preferred)?.value ??
+          fitting[fitting.length - 1]?.value;
+        if (cubeBest) {
+          setSeatsValue(cubeBest);
+          return;
+        }
+      }
+      setSeatsValue(preferred);
     }
-  }, [effectiveStructure, seatOptions, seatsValue, selectedProfile?.key]);
+  }, [
+    effectiveStructure,
+    limitedType,
+    seatOptions,
+    seatsValue,
+    selectedCube,
+    selectedProfile?.key,
+    topMode,
+  ]);
 
   function handleSubmit() {
     const resolvedProfileId = selectedProfile?.id ?? "";
@@ -1386,7 +1487,7 @@ export function HostTableDialog({
                 transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               >
                 <div className={s.collapsibleInner}>
-              <div className={s.modalFormGrid}>
+              <div className={s.modalFormGrid} data-wide-profile={selectedProfile?.key === "alternating_teams"}>
             {topMode === "constructed" ? (
               <div className={s.modalField}>
                 <span className={s.modalFieldLabel}>Format</span>
@@ -1412,11 +1513,11 @@ export function HostTableDialog({
             )}
 
             <div className={s.modalField}>
-              <span className={s.modalFieldLabel}>Table profile</span>
+              <span className={s.modalFieldLabel}>Game Mode</span>
               <SelectMenu
-                label="Table profile"
+                label="Game Mode"
                 searchable
-                searchPlaceholder="Search profiles…"
+                searchPlaceholder="Search game modes…"
                 value={selectedProfile?.id ?? ""}
                 options={profileOptions}
                 onValueChange={(next) => {
@@ -1909,6 +2010,8 @@ export function HostTableDialog({
                                 url: asset.faceUrl ?? null,
                                 name: itemName,
                                 finish: asset.finish ?? null,
+                                layout: asset.layout ?? null,
+                                typeLine: asset.typeLine ?? null,
                                 promoTypes: asset.promoTypes ?? null,
                                 borderColor: validBorder,
                                 squareCorners: Boolean(asset.squareCorners),

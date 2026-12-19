@@ -8,6 +8,7 @@ import {
   type CardQuery,
   type Rarity,
 } from "../collection/card-sources";
+import { resolveCardDisplayName } from "../data/card-display-name";
 import { stripLeadingSetName } from "../data/sealed-product-name";
 import { isUniversesBeyondSet } from "../data/universes-beyond";
 
@@ -24,11 +25,15 @@ export type ListingCard = {
   /** The card's identity, for search and the filters. */
   cardId: string;
   name: string;
+  /** Optional alternate printing / flavor name (Godzilla reskin or Universes Within title). */
+  flavorName?: string | null;
   setCode: string | null;
   setName: string;
   number: string | null;
   /** Full printing finish & treatment label (e.g. "Galaxy Foil", "Extended Art · Surge Foil", "Nonfoil"). */
   finish: string;
+  /** Optional Scryfall/MTG layout ("normal", "split", "planar", "transform", etc.). */
+  layout?: string | null;
   /** Optional Scryfall/MTGJSON promoTypes for exact WebGL2 foil shader selection. */
   promoTypes?: readonly string[] | null;
   rarity: Rarity | null;
@@ -283,11 +288,13 @@ export type ListingsSource =
 export type ReadyListings = Extract<ListingsSource, { status: "ready" }>;
 
 export const listingName = (item: ListingItem): string =>
-  item.kind === "card" ? item.name : item.product;
+  item.kind === "card"
+    ? resolveCardDisplayName(item.name, item.flavorName).inlineText
+    : item.product;
 /** Product display name when the set name is already rendered alongside it. */
 export const displayListingName = (item: ListingItem): string =>
   item.kind === "card"
-    ? item.name
+    ? resolveCardDisplayName(item.name, item.flavorName).inlineText
     : stripLeadingSetName(item.setName, item.product);
 export const quantityLabel = (item: ListingItem, quantity: number): string =>
   item.kind === "pack"
@@ -488,13 +495,14 @@ export function readWhole(text: string): number | null | "invalid" {
 
 /**
  * Macro v5 Marketplace seller-deducted 3% coin burn:
- * exempt when unit price < 25 coins or total < 34 coins; Direct Trades are 0%.
+ * exempt when unit price < 25 coins; otherwise ceil(total * 3 / 100) matching
+ * app.marketplace_fee_coins(unit_price, order_total). Direct Trades are 0%.
  */
 export function marketplaceFeeCoins(quantity: number, total: number): number {
   if (quantity <= 0 || total <= 0) return 0;
   const unitPrice = Math.floor(total / quantity);
-  if (unitPrice < 25 || total < 34) return 0;
-  return Math.floor((total * 3) / 100);
+  if (unitPrice < 25) return 0;
+  return Math.ceil((total * 3) / 100);
 }
 
 /** What is wrong with a listing's terms, field by field, or nulls when they can be sent. */

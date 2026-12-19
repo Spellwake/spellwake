@@ -141,10 +141,21 @@ pub(super) fn parse_cond_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerR
 }
 
 pub fn parse_condition(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
+    parse_condition_inner(ts, true)
+}
+
+/// Parse a boolean [`ConditionExpr`] without crossing a comma boundary (`, and` / `, or`).
+/// Used inside comma-separated lists like `except ... if <cond>, and it isn't legendary`
+/// (`Spark Double`) so trailing list items are not swallowed as conjuncts of the `if` clause.
+pub fn parse_condition_no_comma(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
+    parse_condition_inner(ts, false)
+}
+
+fn parse_condition_inner(ts: &mut TokenStream<'_>, allow_comma: bool) -> PResult<ConditionExpr> {
     let mut cond = parse_condition_atom(ts)?;
     loop {
         let cp = ts.checkpoint();
-        let had_comma = ts.eat_comma();
+        let had_comma = allow_comma && ts.eat_comma();
         if ts.eat_word("and") {
             let _ = ts.eat_word("if");
             if let Ok(rhs) = try_parse(ts, parse_condition_atom) {

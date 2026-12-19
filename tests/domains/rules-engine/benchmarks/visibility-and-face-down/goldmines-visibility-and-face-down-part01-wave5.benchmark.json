@@ -1,0 +1,3011 @@
+{
+  "schema_version": 1,
+  "id": "visibility-and-face-down/goldmines-visibility-and-face-down-part01-wave5",
+  "title": "Wave 5 Goldmines #8-#13 (visibility-and-face-down, Part 01): Clean-Room Paired Rules Closure",
+  "category": "visibility-and-face-down",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "702.143a",
+        "summary": "Foretell is a keyword that functions while the card with foretell is in a player’s hand. Any time a player has priority during their turn, that player..."
+      },
+      {
+        "rule": "116.2h",
+        "summary": "A player who has a card with foretell in their hand may pay {2} and exile that card face down. This is a special action. A player may take this action..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "702.37c",
+        "summary": "To cast a card using its morph ability, turn it face down and announce that you’re using a morph ability. It becomes a 2/2 face-down creature card with..."
+      },
+      {
+        "rule": "702.37e",
+        "summary": "Any time you have priority, you may turn a face-down permanent you control with a morph ability face up. This is a special action; it doesn’t use the..."
+      },
+      {
+        "rule": "116.2b",
+        "summary": "Turning a face-down creature face up is a special action. A player can take this action any time they have priority. See rule 708, “Face-Down Spells..."
+      },
+      {
+        "rule": "708.2",
+        "summary": "Face-down spells and face-down permanents have no characteristics other than those listed by the ability or rules that allowed the spell or permanent..."
+      },
+      {
+        "rule": "702.168b",
+        "summary": "To cast a card using its disguise ability, turn the card face down and announce that you are using a disguise ability. It becomes a 2/2 face-down..."
+      },
+      {
+        "rule": "702.168d",
+        "summary": "Any time you have priority, you may turn a face-down permanent you control with a disguise ability face up. This is a special action; it doesn’t use..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 5 Goldmines #8-#11 & #13 clean-room paired verification (Phase.rs, XMage rules, OpenGathering/Arcana MIT, RulesGuru metadata-only, Specialty Formats; Wagic CC BY-NC-SA strictly excluded)",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios covering novel Wave 5 discovery-index cards in visibility-and-face-down (part 1)."
+  },
+  "required_capabilities": [
+    "wave5.visibility-and-face-down-goldmines-part-01"
+  ],
+  "cards": {
+    "c_thrashing_mudspawn": {
+      "name": "Thrashing Mudspawn",
+      "oracle_id": "7f67b8e0-fbbd-48ef-989d-690d44b70304",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Whenever this creature is dealt damage, you lose that much life.\nMorph {1}{B}{B} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "c_titanic_bulvox": {
+      "name": "Titanic Bulvox",
+      "oracle_id": "2cc63297-7eb9-422e-838c-a9260756d689",
+      "mana_cost": "{6}{G}{G}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Trample\nMorph {4}{G}{G}{G} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "7",
+      "toughness": "4"
+    },
+    "c_towering_baloth": {
+      "name": "Towering Baloth",
+      "oracle_id": "3607d700-5a05-4e68-8863-3514c68566ef",
+      "mana_cost": "{6}{G}{G}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Morph {6}{G} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "7",
+      "toughness": "6"
+    },
+    "c_treespring_lorian": {
+      "name": "Treespring Lorian",
+      "oracle_id": "6f3ed8a1-ff5f-411b-9d87-0cce52f42344",
+      "mana_cost": "{5}{G}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Morph {5}{G} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "5",
+      "toughness": "4"
+    },
+    "c_undercover_crocodelf": {
+      "name": "Undercover Crocodelf",
+      "oracle_id": "3ba223b7-743f-4f99-836e-869778fb2e99",
+      "mana_cost": "{4}{G}{U}",
+      "type_line": "Creature — Elf Crocodile Detective",
+      "oracle_text": "Whenever this creature deals combat damage to a player, investigate. (Create a Clue token. It's an artifact with \"{2}, Sacrifice this token: Draw a card.\")\nDisguise {3}{G/U}{G/U} (You may cast this card face down for {3} as a 2/2 creature with ward {2}. Turn it face up any time for its disguise cost.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "c_war_behemoth": {
+      "name": "War Behemoth",
+      "oracle_id": "4792a05e-b557-4132-8303-235feefe0d99",
+      "mana_cost": "{5}{W}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Morph {4}{W} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "3",
+      "toughness": "6"
+    },
+    "c_weathered_bodyguards": {
+      "name": "Weathered Bodyguards",
+      "oracle_id": "86d0ba9d-6972-4cbc-871d-3fb413565c45",
+      "mana_cost": "{5}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "As long as this creature is untapped, all combat damage that would be dealt to you by unblocked creatures is dealt to this creature instead.\nMorph {3}{W} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "2",
+      "toughness": "5"
+    },
+    "c_whip_spine_drake": {
+      "name": "Whip-Spine Drake",
+      "oracle_id": "70e165a1-494a-4728-8d7e-1a9f306414db",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Creature — Drake",
+      "oracle_text": "Flying\nMorph {2}{W} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "c_witness_of_the_ages": {
+      "name": "Witness of the Ages",
+      "oracle_id": "afeb9de8-7030-4797-a9c8-5a99de3c410f",
+      "mana_cost": "{6}",
+      "type_line": "Artifact Creature — Golem",
+      "oracle_text": "Morph {5} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "c_woolly_loxodon": {
+      "name": "Woolly Loxodon",
+      "oracle_id": "b588df7a-64d8-449e-b573-13badc8cdf56",
+      "mana_cost": "{5}{G}{G}",
+      "type_line": "Creature — Elephant Warrior",
+      "oracle_text": "Morph {5}{G} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "6",
+      "toughness": "7"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "the_foretold_soldier": {
+      "name": "The Foretold Soldier",
+      "oracle_id": "02a45719-ee4a-49c4-96ec-a140cd6e1547",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Creature — Alien Zombie Soldier",
+      "oracle_text": "This creature must be blocked if able.\nThis creature can't be blocked by more than one creature.\nWhenever this creature deals damage, exile it face down. It becomes foretold.\nForetell {1}{G} (During your turn, you may pay {2} and exile this card from your hand face down. Cast it on a later turn for its foretell cost.)",
+      "power": "6",
+      "toughness": "6"
+    }
+  },
+  "cases": [
+    {
+      "id": "w5-ftell-the-foretold-soldier-exiles-face-down-via-special-action",
+      "name": "The Foretold Soldier positive control: Foretell special action pays {2} to exile face down (CR 702.143a)",
+      "summary": "A pays {2} via Foretell special action to exile The Foretold Soldier face down without using the stack.",
+      "rules": [
+        "702.143a",
+        "116.2h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fc",
+            "card": "the_foretold_soldier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "fc",
+            "ability": "foretell",
+            "description": "A foretells The Foretold Soldier for {2}."
+          },
+          "checkpoint": {
+            "id": "foretold-exile",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "fc",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "fc",
+                "face_down": true
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-ftell-the-foretold-soldier-exiles-face-down-via-special-action-inv",
+          "description": "Foretell exiles The Foretold Soldier face down as a special action.",
+          "rules": [
+            "702.143a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-ftell-the-foretold-soldier-cannot-cast-same-turn-foretold",
+      "name": "The Foretold Soldier negative control: cannot cast foretold The Foretold Soldier on the same turn it was foretold (CR 702.143a)",
+      "summary": "Attempting to cast The Foretold Soldier from exile for its foretell cost on the same turn is rejected.",
+      "rules": [
+        "702.143a",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fc",
+            "card": "the_foretold_soldier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "fc",
+            "ability": "foretell",
+            "description": "A foretells The Foretold Soldier for {2}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "fc",
+            "from_zone": "EXILE",
+            "alternative_cost": "foretell",
+            "description": "A illegally tries to cast foretold The Foretold Soldier same turn."
+          },
+          "checkpoint": {
+            "id": "foretell-same-turn-blocked",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "fc",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-ftell-the-foretold-soldier-cannot-cast-same-turn-foretold-inv",
+          "description": "CR 702.143a forbids casting a foretold card on the same turn.",
+          "rules": [
+            "702.143a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-weathered-bodyguards-cast-face-down-and-flip",
+      "name": "Weathered Bodyguards positive control: cast face-down as 2/2 for {3} then turn face up to 2/5 (CR 702.37c/702.37e)",
+      "summary": "A casts Weathered Bodyguards face down as a 2/2, then uses the turn-face-up special action to restore 2/5.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 6,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_weathered_bodyguards",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Weathered Bodyguards face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Weathered Bodyguards face up for {3}{W}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-weathered-bodyguards-cast-face-down-and-flip-inv",
+          "description": "Weathered Bodyguards casts face-down 2/2 and turns face-up to 2/5.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-weathered-bodyguards-face-down-has-mv-0",
+      "name": "Weathered Bodyguards control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Weathered Bodyguards is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_weathered_bodyguards",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Weathered Bodyguards face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-weathered-bodyguards-face-down-has-mv-0-inv",
+          "description": "Face-down Weathered Bodyguards has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-thrashing-mudspawn-cast-face-down-and-flip",
+      "name": "Thrashing Mudspawn positive control: cast face-down as 2/2 for {3} then turn face up to 4/4 (CR 702.37c/702.37e)",
+      "summary": "A casts Thrashing Mudspawn face down as a 2/2, then uses the turn-face-up special action to restore 4/4.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "B": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_thrashing_mudspawn",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Thrashing Mudspawn face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Thrashing Mudspawn face up for {1}{B}{B}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-thrashing-mudspawn-cast-face-down-and-flip-inv",
+          "description": "Thrashing Mudspawn casts face-down 2/2 and turns face-up to 4/4.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-thrashing-mudspawn-face-down-has-mv-0",
+      "name": "Thrashing Mudspawn control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Thrashing Mudspawn is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_thrashing_mudspawn",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Thrashing Mudspawn face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-thrashing-mudspawn-face-down-has-mv-0-inv",
+          "description": "Face-down Thrashing Mudspawn has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-titanic-bulvox-cast-face-down-and-flip",
+      "name": "Titanic Bulvox positive control: cast face-down as 2/2 for {3} then turn face up to 7/4 (CR 702.37c/702.37e)",
+      "summary": "A casts Titanic Bulvox face down as a 2/2, then uses the turn-face-up special action to restore 7/4.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 7,
+              "G": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_titanic_bulvox",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Titanic Bulvox face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Titanic Bulvox face up for {4}{G}{G}{G}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 7,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-titanic-bulvox-cast-face-down-and-flip-inv",
+          "description": "Titanic Bulvox casts face-down 2/2 and turns face-up to 7/4.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-titanic-bulvox-face-down-has-mv-0",
+      "name": "Titanic Bulvox control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Titanic Bulvox is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_titanic_bulvox",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Titanic Bulvox face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-titanic-bulvox-face-down-has-mv-0-inv",
+          "description": "Face-down Titanic Bulvox has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-towering-baloth-cast-face-down-and-flip",
+      "name": "Towering Baloth positive control: cast face-down as 2/2 for {3} then turn face up to 7/6 (CR 702.37c/702.37e)",
+      "summary": "A casts Towering Baloth face down as a 2/2, then uses the turn-face-up special action to restore 7/6.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 9,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_towering_baloth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Towering Baloth face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Towering Baloth face up for {6}{G}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 7,
+                "toughness": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-towering-baloth-cast-face-down-and-flip-inv",
+          "description": "Towering Baloth casts face-down 2/2 and turns face-up to 7/6.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-towering-baloth-face-down-has-mv-0",
+      "name": "Towering Baloth control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Towering Baloth is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_towering_baloth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Towering Baloth face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-towering-baloth-face-down-has-mv-0-inv",
+          "description": "Face-down Towering Baloth has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-treespring-lorian-cast-face-down-and-flip",
+      "name": "Treespring Lorian positive control: cast face-down as 2/2 for {3} then turn face up to 5/4 (CR 702.37c/702.37e)",
+      "summary": "A casts Treespring Lorian face down as a 2/2, then uses the turn-face-up special action to restore 5/4.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 8,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_treespring_lorian",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Treespring Lorian face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Treespring Lorian face up for {5}{G}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 5,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-treespring-lorian-cast-face-down-and-flip-inv",
+          "description": "Treespring Lorian casts face-down 2/2 and turns face-up to 5/4.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-treespring-lorian-face-down-has-mv-0",
+      "name": "Treespring Lorian control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Treespring Lorian is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_treespring_lorian",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Treespring Lorian face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-treespring-lorian-face-down-has-mv-0-inv",
+          "description": "Face-down Treespring Lorian has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-disguise-undercover-crocodelf-cast-face-down-and-flip",
+      "name": "Undercover Crocodelf positive control: cast face-down as 2/2 for {3} then turn face up to 5/5 (CR 702.168b/702.168d)",
+      "summary": "A casts Undercover Crocodelf face down as a 2/2, then uses the turn-face-up special action to restore 5/5.",
+      "rules": [
+        "702.168b",
+        "702.168d",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 6,
+              "G": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_undercover_crocodelf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "disguise",
+            "description": "A casts Undercover Crocodelf face down via disguise."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "disguise-turn-face-up",
+            "description": "A turns Undercover Crocodelf face up for {3}{G/U}{G/U}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-disguise-undercover-crocodelf-cast-face-down-and-flip-inv",
+          "description": "Undercover Crocodelf casts face-down 2/2 and turns face-up to 5/5.",
+          "rules": [
+            "702.168b",
+            "702.168d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-disguise-undercover-crocodelf-face-down-has-mv-0",
+      "name": "Undercover Crocodelf control: face-down disguise permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Undercover Crocodelf is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.168b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_undercover_crocodelf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "disguise",
+            "description": "A casts Undercover Crocodelf face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-disguise-undercover-crocodelf-face-down-has-mv-0-inv",
+          "description": "Face-down Undercover Crocodelf has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-war-behemoth-cast-face-down-and-flip",
+      "name": "War Behemoth positive control: cast face-down as 2/2 for {3} then turn face up to 3/6 (CR 702.37c/702.37e)",
+      "summary": "A casts War Behemoth face down as a 2/2, then uses the turn-face-up special action to restore 3/6.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 7,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_war_behemoth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts War Behemoth face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns War Behemoth face up for {4}{W}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 3,
+                "toughness": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-war-behemoth-cast-face-down-and-flip-inv",
+          "description": "War Behemoth casts face-down 2/2 and turns face-up to 3/6.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-war-behemoth-face-down-has-mv-0",
+      "name": "War Behemoth control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, War Behemoth is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_war_behemoth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts War Behemoth face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-war-behemoth-face-down-has-mv-0-inv",
+          "description": "Face-down War Behemoth has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-whip-spine-drake-cast-face-down-and-flip",
+      "name": "Whip-Spine Drake positive control: cast face-down as 2/2 for {3} then turn face up to 3/3 (CR 702.37c/702.37e)",
+      "summary": "A casts Whip-Spine Drake face down as a 2/2, then uses the turn-face-up special action to restore 3/3.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 5,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_whip_spine_drake",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Whip-Spine Drake face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Whip-Spine Drake face up for {2}{W}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-whip-spine-drake-cast-face-down-and-flip-inv",
+          "description": "Whip-Spine Drake casts face-down 2/2 and turns face-up to 3/3.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-whip-spine-drake-face-down-has-mv-0",
+      "name": "Whip-Spine Drake control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Whip-Spine Drake is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_whip_spine_drake",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Whip-Spine Drake face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-whip-spine-drake-face-down-has-mv-0-inv",
+          "description": "Face-down Whip-Spine Drake has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-witness-of-the-ages-cast-face-down-and-flip",
+      "name": "Witness of the Ages positive control: cast face-down as 2/2 for {3} then turn face up to 4/4 (CR 702.37c/702.37e)",
+      "summary": "A casts Witness of the Ages face down as a 2/2, then uses the turn-face-up special action to restore 4/4.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_witness_of_the_ages",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Witness of the Ages face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Witness of the Ages face up for {5}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-witness-of-the-ages-cast-face-down-and-flip-inv",
+          "description": "Witness of the Ages casts face-down 2/2 and turns face-up to 4/4.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-witness-of-the-ages-face-down-has-mv-0",
+      "name": "Witness of the Ages control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Witness of the Ages is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_witness_of_the_ages",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Witness of the Ages face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-witness-of-the-ages-face-down-has-mv-0-inv",
+          "description": "Face-down Witness of the Ages has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-woolly-loxodon-cast-face-down-and-flip",
+      "name": "Woolly Loxodon positive control: cast face-down as 2/2 for {3} then turn face up to 6/7 (CR 702.37c/702.37e)",
+      "summary": "A casts Woolly Loxodon face down as a 2/2, then uses the turn-face-up special action to restore 6/7.",
+      "rules": [
+        "702.37c",
+        "702.37e",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 8,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_woolly_loxodon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Woolly Loxodon face down via morph."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 creature enters."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "m",
+            "ability": "morph-turn-face-up",
+            "description": "A turns Woolly Loxodon face up for {5}{G}."
+          },
+          "checkpoint": {
+            "id": "turned-face-up",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 6,
+                "toughness": 7
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-woolly-loxodon-cast-face-down-and-flip-inv",
+          "description": "Woolly Loxodon casts face-down 2/2 and turns face-up to 6/7.",
+          "rules": [
+            "702.37c",
+            "702.37e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-morph-woolly-loxodon-face-down-has-mv-0",
+      "name": "Woolly Loxodon control: face-down morph permanent has mana value 0 and 2/2 stats (CR 708.2)",
+      "summary": "While face down on battlefield, Woolly Loxodon is a colorless 2/2 with no name and mana value 0.",
+      "rules": [
+        "708.2",
+        "702.37c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m",
+            "card": "c_woolly_loxodon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "alternative_cost": "morph",
+            "description": "A casts Woolly Loxodon face down."
+          },
+          "checkpoint": {
+            "id": "face-down-stack-mv-0",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "m",
+                "mana_value": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down 2/2 colorless creature enters battlefield."
+          },
+          "checkpoint": {
+            "id": "face-down-2-2-colorless",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "m",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "m",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "m",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-morph-woolly-loxodon-face-down-has-mv-0-inv",
+          "description": "Face-down Woolly Loxodon has mana value 0 per CR 708.2.",
+          "rules": [
+            "708.2"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

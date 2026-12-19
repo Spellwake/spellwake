@@ -217,6 +217,7 @@ export function PrintingPicker({
       Boolean(choice.collectorNumber) &&
       (duplicateLabelCounts.get(labelKey) ?? 0) > 1;
     const parts = [
+      ...(choice.flavorName ? [choice.flavorName] : []),
       setPart,
       ...(showNumber ? [`#${choice.collectorNumber}`] : []),
       ...(finishText ? [finishText] : []),
@@ -241,6 +242,7 @@ export function PrintingPicker({
           value: choice.printingId,
           label: formatOptionLabel(choice),
           keywords: [
+            choice.flavorName ?? null,
             choice.setCode,
             choice.setName,
             choice.collectorNumber

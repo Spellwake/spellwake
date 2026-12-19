@@ -329,11 +329,50 @@ struct MoxfieldEntry {
 }
 
 #[derive(Deserialize)]
+struct MoxfieldCardFace {
+    name: Option<String>,
+    #[serde(alias = "flavorName")]
+    flavor_name: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct MoxfieldCard {
-    name: String,
+    name: Option<String>,
+    #[serde(alias = "flavorName")]
+    flavor_name: Option<String>,
+    #[serde(alias = "printedName")]
+    printed_name: Option<String>,
+    #[serde(alias = "cardFaces")]
+    card_faces: Option<Vec<MoxfieldCardFace>>,
     set: Option<String>,
     cn: Option<String>,
     collector_number: Option<String>,
+}
+
+fn joined_moxfield_face_flavor(faces: Option<&[MoxfieldCardFace]>) -> Option<String> {
+    let faces = faces?;
+    if !faces.iter().any(|f| {
+        f.flavor_name
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+    }) {
+        return None;
+    }
+    let parts: Vec<&str> = faces
+        .iter()
+        .filter_map(|f| {
+            f.flavor_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .or_else(|| f.name.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+        })
+        .collect();
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" // "))
+    }
 }
 
 fn push_moxfield_entries(
@@ -346,8 +385,7 @@ fn push_moxfield_entries(
     };
     let bucket = target.entry(section).or_default();
     for entry in entries.into_values() {
-        let name = entry.card.name.trim();
-        if entry.quantity == 0 || name.is_empty() {
+        if entry.quantity == 0 {
             continue;
         }
         let cn = entry
@@ -356,6 +394,37 @@ fn push_moxfield_entries(
             .as_deref()
             .or(entry.card.collector_number.as_deref());
         let (set_code, collector_number) = sanitize_printing_hint(entry.card.set.as_deref(), cn);
+        let face_flavor = joined_moxfield_face_flavor(entry.card.card_faces.as_deref());
+        let flavor_name = entry
+            .card
+            .flavor_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or(face_flavor.as_deref());
+        let oracle_name = entry
+            .card
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let printed_name = entry
+            .card
+            .printed_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        // When printing hints are absent, prefer flavor_name so Spellwake resolves the
+        // exact alternate printing; when printing hints are present, canonical name +
+        // (SET) CN already identifies the printing uniquely.
+        let name = if set_code.is_none() || collector_number.is_none() {
+            flavor_name.or(oracle_name).or(printed_name).unwrap_or("")
+        } else {
+            oracle_name.or(flavor_name).or(printed_name).unwrap_or("")
+        };
+        if name.is_empty() {
+            continue;
+        }
         bucket.push(CardLine {
             name: name.to_owned(),
             set_code,
@@ -539,17 +608,6 @@ pub fn parse_archidekt_deck(bytes: &[u8]) -> Result<ResolvedDeckLink, DeckLinkEr
         if entry.quantity == 0 {
             continue;
         }
-        let name = entry
-            .card
-            .oracle_card
-            .as_ref()
-            .and_then(|oracle| oracle.name.as_deref())
-            .or(entry.card.display_name.as_deref())
-            .map(str::trim)
-            .unwrap_or("");
-        if name.is_empty() {
-            continue;
-        }
         let section = classify_archidekt_section(entry, &category_meta);
         let set_code = entry
             .card
@@ -558,6 +616,27 @@ pub fn parse_archidekt_deck(bytes: &[u8]) -> Result<ResolvedDeckLink, DeckLinkEr
             .and_then(|edition| edition.editioncode.as_deref());
         let (set_code, collector_number) =
             sanitize_printing_hint(set_code, entry.card.collector_number.as_deref());
+        let oracle_name = entry
+            .card
+            .oracle_card
+            .as_ref()
+            .and_then(|oracle| oracle.name.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let display_name = entry
+            .card
+            .display_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let name = if set_code.is_none() || collector_number.is_none() {
+            display_name.or(oracle_name).unwrap_or("")
+        } else {
+            oracle_name.or(display_name).unwrap_or("")
+        };
+        if name.is_empty() {
+            continue;
+        }
         sections.entry(section).or_default().push(CardLine {
             name: name.to_owned(),
             set_code,
@@ -746,6 +825,81 @@ mod tests {
         assert_eq!(
             resolved.text,
             "Commander\n1 Hans Eriksson (CMR) 279\n\nCompanion\n1 Kaheera, the Orphanguard (IKO) 224\n\nDeck\n1 Gaea's Gift (BRO) 182\n\nSideboard\n2 Veil of Summer (M20) 198\n\nConsidering\n1 Giant Growth"
+        );
+    }
+
+    #[test]
+    fn preserves_alternate_flavor_names_for_moxfield_and_archidekt_links() {
+        let moxfield = br#"{
+            "name": "Kaiju",
+            "boards": {
+                "mainboard": {
+                    "cards": {
+                        "c1": {
+                            "quantity": 1,
+                            "card": {
+                                "name": "Zilortha, Strength Incarnate",
+                                "flavor_name": "Godzilla, King of the Monsters"
+                            }
+                        },
+                        "c2": {
+                            "quantity": 1,
+                            "card": {
+                                "name": "Rhystic Study",
+                                "flavor_name": "Stay with Me",
+                                "set": "fca",
+                                "cn": "31"
+                            }
+                        },
+                        "c3": {
+                            "quantity": 1,
+                            "card": {
+                                "name": "Innocent Traveler // Malicious Invader",
+                                "card_faces": [
+                                    { "name": "Innocent Traveler", "flavor_name": "Lucy Westenra" },
+                                    { "name": "Malicious Invader", "flavor_name": "Lucy, Arisen Vampire" }
+                                ]
+                            }
+                        }
+                    }
+                }
+            }
+        }"#;
+        let mox = parse_moxfield_deck(moxfield).unwrap();
+        assert_eq!(
+            mox.text,
+            "Deck\n1 Godzilla, King of the Monsters\n1 Lucy Westenra // Lucy, Arisen Vampire\n1 Rhystic Study (FCA) 31"
+        );
+
+        let archidekt = br#"{
+            "name": "Reskins",
+            "cards": [
+                {
+                    "quantity": 1,
+                    "categories": ["Main"],
+                    "companion": false,
+                    "card": {
+                        "oracleCard": { "name": "Rhystic Study" },
+                        "displayName": "Stay with Me"
+                    }
+                },
+                {
+                    "quantity": 1,
+                    "categories": ["Main"],
+                    "companion": false,
+                    "card": {
+                        "oracleCard": { "name": "Cecily, Haunted Mage" },
+                        "displayName": "Eleven, the Mage",
+                        "edition": { "editioncode": "sld" },
+                        "collectorNumber": "343"
+                    }
+                }
+            ]
+        }"#;
+        let arch = parse_archidekt_deck(archidekt).unwrap();
+        assert_eq!(
+            arch.text,
+            "Deck\n1 Cecily, Haunted Mage (SLD) 343\n1 Stay with Me"
         );
     }
 }

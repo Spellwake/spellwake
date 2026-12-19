@@ -1,12 +1,12 @@
 import * as THREE from "three";
 import { buildDice3DAssembly, type CosmeticDice3DSpec } from "./cosmetic-dice-3d";
-import { d20Radius, dieRadii, tablePieces } from "./table-dice-layout";
+import { d6HalfSize, d20Radius, dieRadii, tablePieces } from "./table-dice-layout";
 
 /** The exact same meshes travel from the opening roll into the seat's set. */
 export function buildTableDice(spec: CosmeticDice3DSpec) {
   const set = buildDice3DAssembly(spec, {
     d20Radius,
-    d6HalfSize: 0.34,
+    d6HalfSize,
     coinRadius: 0.39,
     polyhedralScale: 0.77 / 0.86,
     includePolyhedralSet: true,
