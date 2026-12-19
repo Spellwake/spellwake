@@ -305,6 +305,7 @@ impl EffectWindow {
             else {
                 return Err(EffectError::InconsistentProgram);
             };
+            payload.snapshot_body_before_splice();
             payload.body.instructions[frame.instruction()] = Instruction::StackOp(Box::new(
                 crate::toolbox::StackOpSpec::cast_found_spell(spell),
             ));

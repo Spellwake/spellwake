@@ -124,6 +124,7 @@ impl EffectWindow {
                     else {
                         return Err(EffectError::InconsistentProgram);
                     };
+                    payload.snapshot_body_before_splice();
                     let delta = isize::try_from(inserted)
                         .map_err(|_| EffectError::InconsistentProgram)?
                         - 1;
@@ -144,6 +145,7 @@ impl EffectWindow {
                         else {
                             return Err(EffectError::InconsistentProgram);
                         };
+                        payload.snapshot_body_before_splice();
                         let delta = isize::try_from(inserted)
                             .map_err(|_| EffectError::InconsistentProgram)?
                             - 1;

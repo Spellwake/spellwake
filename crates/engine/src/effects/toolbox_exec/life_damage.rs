@@ -1046,6 +1046,7 @@ impl EffectWindow {
             && let Some(crate::effects::StackPayload::Instructions(payload)) =
                 self.payloads.get_mut(&entry_id)
         {
+            payload.snapshot_body_before_splice();
             let insert_at = (index + 1).min(payload.body.instructions.len());
             payload
                 .body
@@ -1160,11 +1161,14 @@ impl EffectWindow {
                 }
                 if let Some(crate::effects::StackPayload::Instructions(payload)) =
                     self.payloads.get_mut(&entry.id())
-                    && let Some(slot) = payload.body.instructions.get_mut(index)
                 {
-                    let mut rewritten = DealDamageSpec::ordered_targets(resolved.clone(), resolved);
-                    rewritten.exile_if_dies = spec.exile_if_dies;
-                    *slot = crate::program::Instruction::DealDamage(Box::new(rewritten));
+                    payload.snapshot_body_before_splice();
+                    if let Some(slot) = payload.body.instructions.get_mut(index) {
+                        let mut rewritten =
+                            DealDamageSpec::ordered_targets(resolved.clone(), resolved);
+                        rewritten.exile_if_dies = spec.exile_if_dies;
+                        *slot = crate::program::Instruction::DealDamage(Box::new(rewritten));
+                    }
                 }
                 let inputs = if let Some((require_trample, excess_rider)) = excess_overflow {
                     let current = self.evaluated_characteristics()?;

@@ -2947,46 +2947,99 @@ impl EffectWindow {
                         Err(_) if entry.targets().targets().is_empty() => return Ok(0.into()),
                         Err(err) => return Err(err),
                     };
-                    if let TargetRef::Stack(sid) = bound.choice().target {
-                        // A counter instruction can remove the targeted creature spell
-                        // before the next instruction reads its power or toughness.
-                        let observed = cursor
-                            .or_else(|| self.resolution_cursor())
-                            .filter(|c| c.results.counter_target_entry == Some(sid))
-                            .and_then(|c| c.results.counter_target_lki.as_deref());
-                        let stats = observed
-                            .and_then(|o| o.power_toughness.as_ref())
-                            .ok_or(EffectError::InconsistentProgram)?;
-                        return Ok(if *stat == ObjectStatKind::Power {
-                            stats.derived.power.clone()
-                        } else {
-                            stats.derived.toughness.clone()
-                        });
-                    }
-                    let TargetRef::Object(id) = bound.choice().target else {
-                        return Err(EffectError::InconsistentProgram);
-                    };
-                    if let Some(stats) = self
-                        .current_characteristics(id)?
-                        .and_then(|value| value.power_toughness)
-                    {
-                        Ok(if *stat == ObjectStatKind::Power {
-                            stats.derived.power
-                        } else {
-                            stats.derived.toughness
-                        })
-                    } else if let Some(lki) = cursor
-                        .or_else(|| self.resolution_cursor())
-                        .and_then(|c| c.results.target_lki.get(&id))
-                    {
-                        let raw = if *stat == ObjectStatKind::Power {
-                            lki.power.as_ref()
-                        } else {
-                            lki.toughness.as_ref()
-                        };
-                        raw.cloned().ok_or(EffectError::InconsistentProgram)
-                    } else {
-                        Err(EffectError::InconsistentProgram)
+                    match bound.choice().target {
+                        TargetRef::Object(id) => {
+                            if let Some(stats) = self
+                                .current_characteristics(id)?
+                                .and_then(|value| value.power_toughness)
+                            {
+                                Ok(if *stat == ObjectStatKind::Power {
+                                    stats.derived.power
+                                } else {
+                                    stats.derived.toughness
+                                })
+                            } else if let Some(lki) = cursor
+                                .or_else(|| self.resolution_cursor())
+                                .and_then(|c| c.results.target_lki.get(&id))
+                            {
+                                let raw = if *stat == ObjectStatKind::Power {
+                                    lki.power.as_ref()
+                                } else {
+                                    lki.toughness.as_ref()
+                                };
+                                raw.cloned().ok_or(EffectError::InconsistentProgram)
+                            } else {
+                                Err(EffectError::InconsistentProgram)
+                            }
+                        }
+                        TargetRef::Stack(sid) => {
+                            // A counter instruction can remove the targeted creature spell
+                            // before the next instruction reads its power or toughness.
+                            // Prefer the captured counter LKI, then fall back to a live
+                            // stack spell (e.g. an uncounterable spell still on the stack)
+                            // or the countered card's characteristics / printed P/T.
+                            let observed = cursor
+                                .or_else(|| self.resolution_cursor())
+                                .filter(|c| c.results.counter_target_entry == Some(sid))
+                                .and_then(|c| c.results.counter_target_lki.as_deref());
+                            if let Some(stats) = observed.and_then(|o| o.power_toughness.as_ref()) {
+                                return Ok(if *stat == ObjectStatKind::Power {
+                                    stats.derived.power.clone()
+                                } else {
+                                    stats.derived.toughness.clone()
+                                });
+                            }
+                            let stack_card = self
+                                .window
+                                .entries()
+                                .iter()
+                                .chain(self.window.resolving())
+                                .find(|e| e.id() == sid)
+                                .and_then(|e| self.window.spell_object(e))
+                                .or_else(|| {
+                                    cursor.or_else(|| self.resolution_cursor()).and_then(|c| {
+                                        (c.results.counter_target_entry == Some(sid))
+                                            .then_some(c.results.counter_target_card)
+                                            .flatten()
+                                    })
+                                });
+                            if let Some(id) = stack_card {
+                                if let Some(stats) = self
+                                    .current_characteristics(id)?
+                                    .and_then(|value| value.power_toughness)
+                                {
+                                    return Ok(if *stat == ObjectStatKind::Power {
+                                        stats.derived.power
+                                    } else {
+                                        stats.derived.toughness
+                                    });
+                                }
+                                if let Some(lki) = cursor
+                                    .or_else(|| self.resolution_cursor())
+                                    .and_then(|c| c.results.target_lki.get(&id))
+                                    && let Some(raw) = if *stat == ObjectStatKind::Power {
+                                        lki.power.as_ref()
+                                    } else {
+                                        lki.toughness.as_ref()
+                                    }
+                                {
+                                    return Ok(raw.clone());
+                                }
+                                if let Some(pt) = self
+                                    .copiable_program(id)
+                                    .and_then(Program::permanent)
+                                    .and_then(|perm| perm.printed_pt.as_ref())
+                                {
+                                    return Ok(if *stat == ObjectStatKind::Power {
+                                        pt.power.baseline()
+                                    } else {
+                                        pt.toughness.baseline()
+                                    });
+                                }
+                            }
+                            Ok(0.into())
+                        }
+                        TargetRef::Player(_) => Err(EffectError::InconsistentProgram),
                     }
                 }
                 (ValueObjectRef::TargetObject, ObjectStatKind::MarkedDamage) => {
@@ -7261,7 +7314,7 @@ impl EffectWindow {
                                     })
                                 }
                             }
-                            _ => return Err(EffectError::InconsistentProgram),
+                            TargetRef::Player(_) => false,
                         }
                     }
                     MatchObjectRef::TriggerSubject => {

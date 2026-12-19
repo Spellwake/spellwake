@@ -719,6 +719,36 @@ impl PromptChoiceSpec {
         ))
     }
 
+    /// Inspect this spec as a dynamic mana payment prompt regardless of chooser selector kind.
+    #[must_use]
+    pub fn as_mana_payment_with_selector(
+        &self,
+    ) -> Option<(
+        &PlayerSelector,
+        &crate::mana::ManaCost,
+        &ValueExpr,
+        usize,
+        usize,
+    )> {
+        let PromptDomain::ManaPayment {
+            fixed,
+            extra_generic,
+            paid_destination,
+            declined_destination,
+            ..
+        } = &self.domain
+        else {
+            return None;
+        };
+        Some((
+            &self.chooser,
+            fixed,
+            extra_generic.as_ref(),
+            *paid_destination,
+            *declined_destination,
+        ))
+    }
+
     /// Mutably borrow the fixed mana cost and jump destinations of a `PromptDomain::ManaPayment` spec.
     #[must_use]
     pub fn as_mana_payment_mut(
