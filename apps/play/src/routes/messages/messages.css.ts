@@ -11,7 +11,6 @@ import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
 import { cssEase, motionLanguage as m } from "../../lib/motion";
 
-const glassSurface = t.glass.elevated;
 const sidebarSurface = t.glass.recessed;
 const glassEdge = t.glass.border;
 const glassEdgeHover = "rgba(255, 255, 255, 0.22)";
@@ -38,16 +37,16 @@ const rise = keyframes({
 /** Anchored obsidian-glass Messages & Notifications panel (Concept B). */
 export const panel = style({
   position: "fixed",
-  zIndex: 40,
-  top: "76px",
+  zIndex: 60,
+  top: "82px",
   right: "24px",
   width: "min(820px, calc(100vw - 32px))",
-  height: "min(740px, calc(100vh - 104px))",
+  height: "min(740px, calc(100vh - 110px))",
   display: "grid",
   gridTemplateColumns: "268px minmax(0, 1fr)",
   border: `1px solid ${glassEdge}`,
   borderRadius: t.radius.xl,
-  backgroundColor: glassSurface,
+  backgroundColor: t.color.surface,
   backdropFilter: t.glass.blurPanel,
   WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: `${t.shadow.modal}, inset 0 1px 0 rgba(255, 255, 255, 0.06)`,

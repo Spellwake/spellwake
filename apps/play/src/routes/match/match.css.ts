@@ -102,19 +102,20 @@ export const decisionList = style({
 
 export const emptyShell = style({
   flex: 1,
-  minHeight: 0,
+  minHeight: "100dvh",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
+  justifyContent: "center",
   padding: 24,
   selectors: {
     "&::before": {
       content: '""',
-      flex: "2 1 0",
+      flex: "1 1 0",
     },
     "&::after": {
       content: '""',
-      flex: "3 1 0",
+      flex: "1 1 0",
     },
   },
 });

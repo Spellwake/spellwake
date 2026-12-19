@@ -1299,6 +1299,30 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               card?.artUrl ??
               null;
             const faceUrl = printingFace ?? card?.faceUrl ?? null;
+            const duplicateName =
+              draft.lines.filter(
+                (other) =>
+                  other.section === entry.section &&
+                  cardKey(other.name) === cardKey(entry.name),
+              ).length > 1;
+            const printingBadge = duplicateName
+              ? [
+                  printingChoiceEntry?.setCode?.toUpperCase() ??
+                    card?.printing?.set?.toUpperCase(),
+                  printingChoiceEntry?.finish &&
+                  printingChoiceEntry.finish !== "nonfoil"
+                    ? printingChoiceEntry.finish
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : "";
+            const baseSubLabel = card?.type ?? "";
+            const subLabel = printingBadge
+              ? baseSubLabel
+                ? `${baseSubLabel} · ${printingBadge}`
+                : printingBadge
+              : baseSubLabel;
             return {
               id: entry.id,
               name: entry.name,
@@ -1315,7 +1339,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               hideStepper: isRole(entry.section),
               artUrl,
               faceUrl,
-              subLabel: card?.type ?? "",
+              subLabel,
               ...(card?.cost ? { cost: card.cost } : {}),
               manaValue: card?.manaValue ?? null,
               invalidMark: invalidMark(entry),

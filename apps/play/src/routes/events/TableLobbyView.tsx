@@ -22,6 +22,7 @@ import { canUseAdvanced, canUseBasic, hasIncomingMessage, teamIssue } from "./ta
 import * as c from "./lineup.css";
 import { TableInviteDialog } from "./TableInviteDialog";
 import { TableDeckPicker } from "./TableDeckPicker";
+import { useNavigate } from "react-router-dom";
 import { parseAsString, useQueryState } from "nuqs";
 import {
   ChevronLeft,
@@ -291,6 +292,7 @@ export function TableLobbyView({
   onSetLentDecks: (participantId: string, deckIds: readonly string[]) => Promise<boolean>;
   onSendMessage: (body: string) => Promise<boolean>;
 }): ReactElement {
+  const navigate = useNavigate();
   const isHost = table.isHost;
   usePageTitle(table.title.trim() || null);
   const isSystemFlight = table.origin !== "player";
@@ -1275,6 +1277,21 @@ export function TableLobbyView({
                   disabled={locked && !(retrying && isHost && table.playMode === "open" && !busyAction)}
                   onChange={onSelectDeck}
                 />
+                {!findingDeck && eligibleDecks.length === 0 && !isSpectatorViewer && (
+                  <ActionButton
+                    treatment="compact-form"
+                    emphasis="neutral"
+                    onClick={() =>
+                      void navigate(
+                        table.playMode === "open"
+                          ? "/open-play/decks"
+                          : "/collection/decks",
+                      )
+                    }
+                  >
+                    Create or import deck
+                  </ActionButton>
+                )}
               </div>
             </div>
           </div>
