@@ -24,6 +24,17 @@ export const frame = style({
   display: "none",
 });
 
+export const tipFrame = style({
+  position: "absolute",
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  overflow: "visible",
+  zIndex: -1,
+  pointerEvents: "none",
+  filter: "drop-shadow(0 12px 26px rgba(0, 0, 0, 0.58))",
+});
+
 export const menu = style([
   surface,
   {
@@ -205,16 +216,11 @@ export const tip = style({
 export const tipBody = style([
   surface,
   {
-    padding: "8px 13px",
+    padding: "7px 12px",
     fontSize: t.type.sm,
     lineHeight: "20px",
     borderRadius: t.radius.md,
-    background: t.glass.elevated,
-    backdropFilter: t.glass.blurPanel,
-    WebkitBackdropFilter: t.glass.blurPanel,
-    border: `1px solid ${t.color.headerEdge}`,
-    boxShadow:
-      "inset 0 1px 0 rgba(250, 238, 214, 0.16), 0 12px 30px rgba(0, 0, 0, 0.54)",
+    background: "transparent",
     overflowWrap: "anywhere",
     whiteSpace: "pre-line",
     textAlign: "left",

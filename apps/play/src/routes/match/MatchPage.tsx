@@ -125,7 +125,6 @@ import {
   isLandObject,
   canPlayNow,
   priorityWaitLabel,
-  priorityWaitTooltip,
   resolveObjectZoneType,
   type DecisionManaSource,
   type SpecialActionItem,
@@ -1969,11 +1968,6 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                     : !declaring && !source.chooseOpening && heartbeat.status === "live"
                       ? priorityWaitLabel(snapshot, seatNames)
                       : null
-                }
-                waitingTooltip={
-                  !watching && !declaring && !source.chooseOpening && heartbeat.status === "live"
-                    ? priorityWaitTooltip(snapshot, seatNames)
-                    : null
                 }
                 skipActive={priorityShortcuts.yieldMode !== "none"}
                 skipShortcut={priorityShortcuts.yieldMode !== "none" ? cancelKey : shortcutLabel("toggle_smart_yield_eot")}

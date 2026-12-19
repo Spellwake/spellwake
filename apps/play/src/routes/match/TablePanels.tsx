@@ -291,6 +291,7 @@ export function TableChat({
                 <Tooltip
                   text={label}
                   placement="bottom-start"
+                  alignOffset={-6}
                   className={inbox.avatarTrigger}
                   aria-label={label}
                 >

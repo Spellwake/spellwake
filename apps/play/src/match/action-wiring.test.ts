@@ -43,7 +43,6 @@ import {
   isPlayableFromZone,
   manaAbilitiesOnPermanent,
   priorityWaitLabel,
-  priorityWaitTooltip,
   resolveObjectZoneType,
   singleBattlefieldAbility,
   requiresSourceTap,
@@ -56,20 +55,17 @@ const OPPONENT_SEAT = "22222222-2222-4222-8222-222222222222";
 const GAME_ID = "33333333-3333-4333-8333-333333333333";
 const CONTEXT_ID = "44444444-4444-4444-8444-444444444444";
 
-test("the Pass slot uses a consistent wait label and names the responder in its hover tooltip", () => {
+test("the Pass slot shows who is thinking when a single opponent holds priority", () => {
   const view = makeSnapshot([]);
   const names = new Map([[OPPONENT_SEAT, "Sapphire Warden"]]);
   expect(priorityWaitLabel(view, names)).toBeNull();
-  expect(priorityWaitTooltip(view, names)).toBeNull();
   view.turn!.prioritySeatIds = [OPPONENT_SEAT];
-  expect(priorityWaitLabel(view, names)).toBe("Waiting for opponent");
-  expect(priorityWaitTooltip(view, names)).toBe("Sapphire Warden is thinking…");
-  expect(priorityWaitLabel(view, new Map())).toBe("Waiting for opponent");
-  expect(priorityWaitTooltip(view, new Map())).toBeNull();
+  expect(priorityWaitLabel(view, names)).toBe("Sapphire Warden is thinking…");
+  expect(priorityWaitLabel(view, new Map())).toBe("Opponent is thinking…");
   view.turn!.prioritySeatIds = [OPPONENT_SEAT, VIEWER_SEAT];
   expect(priorityWaitLabel(view, names)).toBeNull();
   view.turn!.prioritySeatIds = [];
-  expect(priorityWaitLabel(view, names)).toBe("Waiting for play");
+  expect(priorityWaitLabel(view, names)).toBe("Waiting for play…");
   expect(priorityWaitLabel({ ...view, turn: null }, names)).toBeNull();
 });
 

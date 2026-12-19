@@ -7,23 +7,8 @@ import type {
 } from "@spellwake/application-contracts";
 import type { MatchActionCommand } from "./match-sources";
 
-/** Concise, fixed-shape wait label for the bottom-right priority pill. */
+/** Name only a confirmed responder. The active player may not have priority. */
 export function priorityWaitLabel(
-  snapshot: Pick<PlayerSnapshot, "turn" | "decisions" | "viewerSeatId">,
-  _seatNames?: ReadonlyMap<string, string>,
-): string | null {
-  if (!snapshot.turn) return null;
-  const seats = snapshot.decisions.length
-    ? [...new Set(snapshot.decisions.flatMap((d) => d.respondingSeatIds))]
-    : snapshot.turn.prioritySeatIds;
-  if (seats.includes(snapshot.viewerSeatId)) return null;
-  if (seats.length > 1) return "Waiting for players";
-  if (seats.length === 1) return "Waiting for opponent";
-  return "Waiting for play";
-}
-
-/** Hover detail naming who currently holds priority (e.g. "Weathered Chalice is thinking…"). */
-export function priorityWaitTooltip(
   snapshot: Pick<PlayerSnapshot, "turn" | "decisions" | "viewerSeatId">,
   seatNames: ReadonlyMap<string, string>,
 ): string | null {
@@ -32,12 +17,10 @@ export function priorityWaitTooltip(
     ? [...new Set(snapshot.decisions.flatMap((d) => d.respondingSeatIds))]
     : snapshot.turn.prioritySeatIds;
   if (seats.includes(snapshot.viewerSeatId)) return null;
-  const names = seats
-    .map((seatId) => seatNames.get(seatId)?.trim())
-    .filter((name): name is string => Boolean(name));
-  if (names.length === 1) return `${names[0]} is thinking…`;
-  if (names.length > 1) return `${names.join(", ")} are thinking…`;
-  return null;
+  const name = seats.length === 1 && seats[0] && seatNames.get(seats[0])?.trim();
+  if (name) return `${name} is thinking…`;
+  if (seats.length === 1) return "Opponent is thinking…";
+  return seats.length > 1 ? "Waiting for players…" : "Waiting for play…";
 }
 
 export type PlayableZoneKind =
