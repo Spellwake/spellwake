@@ -226,7 +226,7 @@ pub fn effort_for_complexity(
         (AiTier::Advanced, DecisionComplexity::Standard) => ReasoningEffort::High,
         (AiTier::Advanced, DecisionComplexity::Routine) => ReasoningEffort::Medium,
         (AiTier::Normal, DecisionComplexity::Standard) => ReasoningEffort::Medium,
-        (AiTier::Normal, DecisionComplexity::Routine) => ReasoningEffort::Low,
+        (AiTier::Normal, DecisionComplexity::Routine) => ReasoningEffort::Medium,
     };
     if rank(target) <= rank(base_effort) {
         target
@@ -938,7 +938,7 @@ mod tests {
                 ReasoningEffort::Medium,
                 DecisionComplexity::Routine
             ),
-            ReasoningEffort::Low
+            ReasoningEffort::Medium
         );
         // Never escalates past base_effort
         assert_eq!(

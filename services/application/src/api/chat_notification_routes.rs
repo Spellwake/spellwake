@@ -131,6 +131,11 @@ async fn write(state: ApiState, match_id: Option<Uuid>, request: Request) -> Res
         }
         let backend=match BackendConfig::new(&config.base,&config.secret_key).and_then(|c|BackendClient::new(c,"spellwake-chat-notifications",Duration::from_secs(60))){Ok(c)=>c,Err(_)=>return unavailable()};
         let chat=matches!(&input,Intent::Chat(_));
+        let chat_payload_for_ai = match &input {
+            Intent::Chat(i) => match_id.map(|mid| (mid, i.body.as_str().to_owned())),
+            Intent::Read(_) => None,
+        };
+        let ai_runtime = config.ai_runtime();
         let (name,params)=match input {
             Intent::Chat(i)=>("send_game_message_command",json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":i.request_id,"p_match":match_id,"p_body":i.body})),
             Intent::Read(i)=>("mark_notifications_read",json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":i.request_id,"p_notifications":i.notification_ids})),
@@ -138,7 +143,23 @@ async fn write(state: ApiState, match_id: Option<Uuid>, request: Request) -> Res
         let valid_ack=|id:Uuid| !id.is_nil() && (chat || id==owner);
         let response:Result<ApiResponse<CommandResponse>,_>=backend.rpc(name,&params);
         match response {
-            Ok(ApiResponse::Success{data:CommandResponse::Ack(ack)}) if valid_ack(ack.resource_id)=>(StatusCode::ACCEPTED,Json(ApiResponse::Success{data:ack})).into_response(),
+            Ok(ApiResponse::Success{data:CommandResponse::Ack(ack)}) if valid_ack(ack.resource_id)=>{
+                if let (Some((mid, body)), Some(svc)) = (chat_payload_for_ai, ai_runtime) {
+                    let msg = crate::ai_runtime::RawTableChatMessage {
+                        sender: format!("player-{owner}"),
+                        role: "opponent".to_owned(),
+                        format: "match".to_owned(),
+                        alive_players: 2,
+                        turn: None,
+                        body,
+                        recent_sender_history: Vec::new(),
+                    };
+                    std::thread::spawn(move || {
+                        let _ = svc.ingest_match_chat(mid, msg);
+                    });
+                }
+                (StatusCode::ACCEPTED,Json(ApiResponse::Success{data:ack})).into_response()
+            },
             Ok(ApiResponse::Fail{data})=> {
                 if data.len()==1 && data.get("session").is_some_and(|s|s=="unauthorized"){return fail(StatusCode::UNAUTHORIZED,"session","unauthorized");}
                 if known_failure(&data,chat) || (data.len()==1 && data.get("request").is_some_and(|v|matches!(v.as_str(),"invalid"|"conflict"))){(StatusCode::CONFLICT,Json(ApiResponse::<Value>::Fail{data})).into_response()}else{unavailable()}

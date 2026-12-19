@@ -13,9 +13,13 @@ use super::{
         PriorityAffordances, auto_tap_plan_with_affordances, diagnose_rejection, fallback_command,
         mana_color_name,
     },
+    chat_guard::{
+        ChatGuard, MAX_RAW_CHAT_CHARS, MatchChatInbox, RawTableChatMessage, SanitizedChatEntry,
+        layer0_hygiene,
+    },
     compact::{
-        AiActionPlan, QueuedFollowUp, compact_prompt_with_knowledge,
-        compact_reply_schema_for_boundary, resolve_queued_follow_up,
+        AiActionPlan, QueuedFollowUp, compact_prompt_with_knowledge_and_chat,
+        compact_reply_schema_for_boundary_with_chat, resolve_queued_follow_up,
     },
     knowledge::SeatKnowledgeView,
     langfuse::{
@@ -71,6 +75,8 @@ pub struct AiRuntimeService {
     registry: Arc<AiControllerRegistry>,
     provider: Arc<dyn AiDecisionProvider>,
     triage_gate: Option<JevTriageGate>,
+    chat_guard: Arc<ChatGuard>,
+    match_chats: Mutex<HashMap<Uuid, MatchChatInbox>>,
     tier_catalog: AiTierCatalog,
     dynamic_effort: bool,
     local_mulligan: bool,
@@ -92,6 +98,7 @@ impl AiRuntimeService {
     ) -> Self {
         let langfuse_config = LangfuseConfig::from_env(&config.runner_label);
         let triage_gate = JevTriageGate::from_env(Arc::clone(&provider));
+        let chat_guard = Arc::new(ChatGuard::from_env(Some(Arc::clone(&provider))));
         let tier_catalog = AiTierCatalog::from_env();
         let dynamic_effort = dynamic_effort_enabled();
         let local_mulligan = matches!(
@@ -115,6 +122,8 @@ impl AiRuntimeService {
             registry,
             provider,
             triage_gate,
+            chat_guard,
+            match_chats: Mutex::new(HashMap::new()),
             tier_catalog,
             dynamic_effort,
             local_mulligan,
@@ -125,6 +134,55 @@ impl AiRuntimeService {
             active_tasks: Mutex::new(HashMap::new()),
             wake: Arc::new(Notify::new()),
         }
+    }
+
+    /// Screen an incoming human/peer table-chat message through Spellwake's two-stage
+    /// `ChatGuard` (Layer 0 hygiene + `jev-1.16.0` classifier + quarantined `gemini-helium`
+    /// sanitizer & Layer 2b second-order verifier) and deliver the sanitized entry to the
+    /// match's AI inbox.
+    pub fn ingest_match_chat(
+        &self,
+        match_id: Uuid,
+        mut msg: RawTableChatMessage,
+    ) -> SanitizedChatEntry {
+        let sender = msg.sender.clone();
+        if msg.recent_sender_history.is_empty()
+            && let Ok(map) = self.match_chats.lock()
+            && let Some(inbox) = map.get(&match_id)
+        {
+            msg.recent_sender_history = inbox.sender_history(&sender);
+        }
+        let normalized_raw = layer0_hygiene(&msg.body, MAX_RAW_CHAT_CHARS).normalized;
+        let (verdict, entry) = self.chat_guard.process(&msg);
+        tracing::info!(
+            match_id = %match_id,
+            sender = %sender,
+            jev_flagged = verdict.flagged,
+            category = verdict.category.as_str(),
+            p_flagged = ?verdict.flagged_probability,
+            jev_latency_ms = verdict.latency_ms,
+            rewritten = entry.was_rewritten,
+            second_order_blocked = entry.second_order_blocked,
+            "Screened incoming table chat message for AI seats"
+        );
+        if let Ok(mut map) = self.match_chats.lock() {
+            map.entry(match_id).or_default().record_screened(
+                &sender,
+                normalized_raw,
+                entry.clone(),
+            );
+        }
+        entry
+    }
+
+    /// Snapshot the current screened `table_chat` entries for `match_id`.
+    #[must_use]
+    pub fn recent_match_chat(&self, match_id: Uuid) -> Vec<SanitizedChatEntry> {
+        self.match_chats
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&match_id).map(MatchChatInbox::recent_entries))
+            .unwrap_or_default()
     }
 
     fn resolve_opening_command(&self, snapshot: &PlayerSnapshot) -> Option<PlayerCommand> {
@@ -479,12 +537,15 @@ impl AiRuntimeService {
             let svc = self.clone();
             let state_map = schedulers.clone();
             let outcome = tokio::task::spawn_blocking(move || {
-                svc.step_game_seats(game.id, context_id, &seats, &state_map)
+                svc.step_game_seats(game.match_id, game.id, context_id, &seats, &state_map)
             })
             .await;
 
             let sleep_duration = match outcome {
                 Ok(DriverStep::Finished) => {
+                    if let Ok(mut chats) = self.match_chats.lock() {
+                        chats.remove(&game.match_id);
+                    }
                     tracing::info!(game = %game.id, "AI game driver finished");
                     break;
                 }
@@ -532,6 +593,7 @@ impl AiRuntimeService {
 
     fn step_game_seats(
         &self,
+        match_id: Uuid,
         game_id: Uuid,
         context_id: Uuid,
         seats: &[ActiveAiSeatRow],
@@ -862,6 +924,7 @@ impl AiRuntimeService {
                 .unwrap_or_default();
 
             return if self.execute_model_turn(
+                match_id,
                 &repository,
                 &proof,
                 seat,
@@ -1042,6 +1105,7 @@ impl AiRuntimeService {
                     .unwrap_or_default();
 
                 if self.execute_model_turn(
+                    match_id,
                     &repository,
                     &proof,
                     seat,
@@ -1189,6 +1253,7 @@ impl AiRuntimeService {
     #[allow(clippy::too_many_arguments)]
     fn execute_model_turn(
         &self,
+        match_id: Uuid,
         repository: &NativeSourceRepository,
         proof: &crate::controller_possession::PossessedController,
         seat: &ActiveAiSeatRow,
@@ -1200,7 +1265,12 @@ impl AiRuntimeService {
         complexity_hint: Option<DecisionComplexity>,
         state_map: &Mutex<HashMap<Uuid, SeatDriverState>>,
     ) -> bool {
-        let schema = compact_reply_schema_for_boundary(snapshot, affordances);
+        let table_chat = self.recent_match_chat(match_id);
+        let schema = compact_reply_schema_for_boundary_with_chat(
+            snapshot,
+            affordances,
+            !table_chat.is_empty(),
+        );
         let cache_key = format!(
             "spellwake:{}:{}:{}",
             seat.ai_tier.as_str(),
@@ -1237,11 +1307,12 @@ impl AiRuntimeService {
 
         let boundary_started = std::time::Instant::now();
         for attempt in 0..MAX_RETRIES_PER_BOUNDARY {
-            let Ok((prompt, codec)) = compact_prompt_with_knowledge(
+            let Ok((prompt, codec)) = compact_prompt_with_knowledge_and_chat(
                 snapshot,
                 affordances,
                 Some(knowledge),
                 own_recent,
+                &table_chat,
                 feedback.as_deref(),
             ) else {
                 return false;
@@ -1415,6 +1486,22 @@ impl AiRuntimeService {
                             committed_action: Some(action_summary.clone()),
                             delegate_pass: Some(expanded.delegate_pass),
                         });
+                    }
+                    if let Some(reply) = expanded.chat_reply.as_deref() {
+                        tracing::info!(
+                            match_id = %match_id,
+                            game = %snapshot.basis.game_id,
+                            seat = %seat.seat_id,
+                            chat_reply = %reply,
+                            "AI seat emitted table chat reply"
+                        );
+                        if let Ok(mut chats) = self.match_chats.lock() {
+                            chats.entry(match_id).or_default().record_ai_reply(
+                                format!("seat-{}", seat.seat_id),
+                                turn_number.and_then(|t| u32::try_from(t).ok()),
+                                reply.to_owned(),
+                            );
+                        }
                     }
                     let has_follow_up = !expanded.follow_up.is_empty();
                     let need_post_snap =

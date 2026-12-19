@@ -108,6 +108,7 @@ pub struct ApiConfig {
     custom_compiler: Arc<crate::custom_cards::CustomCardCompilerPool>,
     codex_vision: Option<Arc<crate::ai_runtime::CodexVisionClient>>,
     ai_wake: Option<Arc<tokio::sync::Notify>>,
+    ai_runtime: Option<Arc<crate::ai_runtime::AiRuntimeService>>,
 }
 impl ApiConfig {
     pub fn new(
@@ -174,6 +175,7 @@ impl ApiConfig {
             ),
             codex_vision: None,
             ai_wake: None,
+            ai_runtime: None,
         })
     }
 
@@ -343,6 +345,18 @@ impl ApiConfig {
     pub fn with_ai_wake(mut self, wake: Arc<tokio::sync::Notify>) -> Self {
         self.ai_wake = Some(wake);
         self
+    }
+
+    /// Attach the co-located `AiRuntimeService` so incoming match chat messages are
+    /// screened through `ChatGuard` and delivered to active AI seats alongside wakeups.
+    pub fn with_ai_runtime(mut self, svc: Arc<crate::ai_runtime::AiRuntimeService>) -> Self {
+        self.ai_wake = Some(svc.wake_handle());
+        self.ai_runtime = Some(svc);
+        self
+    }
+
+    pub(super) fn ai_runtime(&self) -> Option<Arc<crate::ai_runtime::AiRuntimeService>> {
+        self.ai_runtime.clone()
     }
 
     pub(super) fn wake_ai_runtime(&self) -> bool {

@@ -28,9 +28,10 @@ pub use affordances::{
 };
 pub use chat_guard::{
     ChatGuard, ChatThreatCategory, DEFAULT_CHAT_MIN_CLEAN_CONFIDENCE, DEFAULT_CHAT_SANITIZER_MODEL,
-    JevChatVerdict, Layer0Hygiene, LegitimateProposalKind, MAX_RAW_CHAT_CHARS,
-    MAX_SANITIZED_GIST_CHARS, RawTableChatMessage, SanitizedChatEntry,
-    build_chat_sanitizer_request, build_jev_chat_request, layer0_hygiene,
+    JevChatVerdict, Layer0Hygiene, LegitimateProposalKind, MAX_MATCH_CHAT_ENTRIES,
+    MAX_RAW_CHAT_CHARS, MAX_SANITIZED_GIST_CHARS, MAX_SENDER_HISTORY_WINDOW, MatchChatInbox,
+    RawTableChatMessage, SanitizedChatEntry, build_chat_sanitizer_request, build_jev_chat_request,
+    layer0_hygiene,
 };
 pub use codex_app_server::{CodexAppServerConfig, CodexAppServerProvider, HOSTED_CODEX_EXECUTABLE};
 pub use codex_vision::{
