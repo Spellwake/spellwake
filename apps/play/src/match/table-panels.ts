@@ -142,3 +142,31 @@ export function hasUnseen(
   if (lastSeenId !== null && from < 0) return false;
   return messages.slice(from + 1).some((message) => !message.isMine);
 }
+
+/**
+ * Canonical native AI game-chat author format emitted by `app.send_native_ai_game_message`
+ * (`AI_Bot_<seat>` / `AI_Advanced_<seat>`).
+ */
+export interface ParsedAiChatAuthor {
+  aiTier: "normal" | "advanced";
+  seatNumber: number;
+  displayName: string;
+}
+
+const AI_CHAT_AUTHOR_RE = /^AI_(Advanced|Bot)_([1-9]\d*)$/;
+
+/** Recognizes native AI seat authors in table chat for bot portraits and display labels. */
+export function parseAiChatAuthor(
+  author: string | null | undefined,
+): ParsedAiChatAuthor | null {
+  if (!author) return null;
+  const match = AI_CHAT_AUTHOR_RE.exec(author.trim());
+  if (!match) return null;
+  const aiTier = match[1] === "Advanced" ? "advanced" : "normal";
+  const seatNumber = Number(match[2]);
+  const displayName =
+    aiTier === "advanced"
+      ? `Advanced AI (Seat ${seatNumber})`
+      : `AI Bot (Seat ${seatNumber})`;
+  return { aiTier, seatNumber, displayName };
+}

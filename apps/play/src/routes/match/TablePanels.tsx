@@ -57,6 +57,7 @@ import {
   devSceneOptionsAtom,
   isDeveloperToolsEnabled,
   matchPreferences,
+  parseAiChatAuthor,
   readPreferences,
   settleDraft,
   type DevSceneOptions,
@@ -115,14 +116,24 @@ export function TableChat({
   } | null>(null);
   const newest = messages.at(-1);
 
+  const aiSenderTierById = new Map<string, "normal" | "advanced">();
+  for (const m of messages) {
+    const ai = parseAiChatAuthor(m.senderName);
+    if (ai && m.senderId) {
+      aiSenderTierById.set(m.senderId, ai.aiTier);
+    }
+  }
+
   const chatSenderIds = new Set(
-    messages.filter((m) => !m.isMine && Boolean(m.senderId)).map((m) => m.senderId),
+    messages
+      .filter((m) => !m.isMine && Boolean(m.senderId) && !parseAiChatAuthor(m.senderName))
+      .map((m) => m.senderId),
   );
   const reportableSenders = Array.from(
     (() => {
       const acc = new Map<string, string>();
       for (const m of messages) {
-        if (!m.isMine && m.senderId && !acc.has(m.senderId)) {
+        if (!m.isMine && m.senderId && !parseAiChatAuthor(m.senderName) && !acc.has(m.senderId)) {
           acc.set(m.senderId, m.senderName || "Player");
         }
       }
@@ -229,14 +240,17 @@ export function TableChat({
                 node.scrollHeight - node.scrollTop - node.clientHeight < AT_END;
               if (atEnd.current && newest) onSeen(newest.id);
             }}
-            messages={messages.map((message): ConversationMessage => ({
-              id: message.id,
-              body: message.body,
-              createdAt: message.sentAt,
-              senderKey: message.senderId,
-              senderName: message.senderName,
-              isMine: message.isMine,
-            }))}
+            messages={messages.map((message): ConversationMessage => {
+              const ai = parseAiChatAuthor(message.senderName);
+              return {
+                id: message.id,
+                body: message.body,
+                createdAt: message.sentAt,
+                senderKey: message.senderId,
+                senderName: ai ? ai.displayName : message.senderName,
+                isMine: message.isMine,
+              };
+            })}
             empty={
               <div className={inbox.empty}>
                 <EmptyState
@@ -249,13 +263,19 @@ export function TableChat({
                 />
               </div>
             }
-            renderAvatar={(msg) => (
-              <TableSeatAvatar
-                accountId={msg.senderKey || null}
-                isBot={false}
-                diameter={30}
-              />
-            )}
+            renderAvatar={(msg) => {
+              const botTier = msg.senderKey
+                ? (aiSenderTierById.get(msg.senderKey) ?? null)
+                : null;
+              return (
+                <TableSeatAvatar
+                  accountId={botTier ? null : msg.senderKey || null}
+                  isBot={botTier !== null}
+                  aiTier={botTier}
+                  diameter={30}
+                />
+              );
+            }}
             composer={
               watching || !send
                 ? null
