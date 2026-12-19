@@ -61,6 +61,8 @@ ACTION EXAMPLES:\n\
 - Cast targeted spell on creature (pump/removal/aura): {\"kind\":\"cast-targeted\",\"source\":\"h1\",\"target\":\"e1\",\"payment\":null}\n\
 - Cast targeted spell on opponent (burn): {\"kind\":\"cast-targeted\",\"source\":\"h1\",\"target\":\"opp\",\"payment\":null}\n\
 - Cast counterspell on stack: {\"kind\":\"cast-targeted\",\"source\":\"h1\",\"target\":\"st1\",\"payment\":null}\n\
+- Activate untargeted ability (e.g. draw/equip/token/fetch in can_activate): {\"kind\":\"activate-untargeted-ability\",\"source\":\"b1\",\"ability\":\"a1\",\"payment\":null}\n\
+- Activate targeted ability (e.g. graveyard hate/tapper/redirect in can_activate): {\"kind\":\"activate-ability\",\"source\":\"b1\",\"ability\":\"a1\",\"target\":\"eg1\",\"payment\":null}\n\
 - Choose option (mulligan/optional): {\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"option\",\"option\":\"opt1\"}}\n\
 - Choose objects (bottom/discard/sacrifice): {\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"objects\",\"objects\":[\"h1\"]}}\n\
 - Declare attackers (ONLY creatures listed in decisions[0].domain): {\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"attackers\",\"assignments\":[{\"attacker\":\"b3\",\"defender\":\"opp\"}]}}\n\
@@ -425,9 +427,43 @@ impl HandleCodec {
                 Ok(Value::Array(out))
             }
             Value::Object(map) => {
+                let kind_str = map.get("kind").and_then(Value::as_str);
+                let is_ordering_choice =
+                    kind_str == Some("ordering") && !map.contains_key("ordered");
+                let has_non_null_target = map.get("target").is_some_and(|v| !v.is_null());
+                let normalized_activate_kind = match kind_str {
+                    Some("activate") => Some(if has_non_null_target {
+                        "activate-ability"
+                    } else {
+                        "activate-untargeted-ability"
+                    }),
+                    Some("activate-ability") if !has_non_null_target => {
+                        Some("activate-untargeted-ability")
+                    }
+                    _ => None,
+                };
                 let mut out = Map::new();
                 for (k, v) in map {
-                    out.insert(k.clone(), self.expand_value_to_native(v, Some(k.as_str()))?);
+                    if normalized_activate_kind == Some("activate-untargeted-ability")
+                        && k == "target"
+                        && v.is_null()
+                    {
+                        continue;
+                    }
+                    if k == "kind"
+                        && let Some(new_kind) = normalized_activate_kind
+                    {
+                        out.insert(k.clone(), Value::String(new_kind.to_owned()));
+                        continue;
+                    }
+                    let out_key = if is_ordering_choice && matches!(k.as_str(), "objects" | "order")
+                    {
+                        "ordered".to_owned()
+                    } else {
+                        k.clone()
+                    };
+                    let expanded = self.expand_value_to_native(v, Some(out_key.as_str()))?;
+                    out.insert(out_key, expanded);
                 }
                 Ok(Value::Object(out))
             }
@@ -3616,6 +3652,122 @@ mod tests {
                 assert!(source == card_native);
             }
             _ => panic!("expected raw native CastUntargeted"),
+        }
+    }
+
+    #[test]
+    fn normalizes_ordering_choice_aliases_objects_and_order_to_ordered() {
+        let mut codec = HandleCodec::default();
+        let d_native = h(9101);
+        let x1_native = h(9102);
+        let x2_native = h(9103);
+        codec
+            .short_to_native
+            .insert("d1".into(), d_native.as_str().into());
+        codec
+            .short_to_native
+            .insert("x1".into(), x1_native.as_str().into());
+        codec
+            .short_to_native
+            .insert("x2".into(), x2_native.as_str().into());
+        let basis = PlayerBasis {
+            game_id: Uuid::from_u128(1),
+            context_id: Uuid::from_u128(2),
+            epoch: 0u64.into(),
+            revision: 1u64.into(),
+        };
+
+        for alias in ["objects", "order", "ordered"] {
+            let reply = json!({
+                "action": {
+                    "kind": "choose",
+                    "decision": "d1",
+                    "response": { "kind": "ordering", alias: ["x2", "x1"] }
+                },
+                "delegate_pass": false,
+                "wake": [],
+                "max_skips": 0
+            })
+            .to_string();
+            let expanded = codec
+                .expand_reply(&reply, &basis)
+                .expect("ordering alias should expand cleanly");
+            match expanded.plan {
+                AiActionPlan::Single(cmd) => match cmd.action {
+                    PlayerAction::Choose {
+                        decision,
+                        response: crate::player_wire::PlayerChoice::Ordering { ordered },
+                    } => {
+                        assert!(decision == d_native);
+                        assert!(ordered == vec![x2_native.clone(), x1_native.clone()]);
+                    }
+                    _ => panic!("expected Ordering choice for alias {alias}"),
+                },
+                _ => panic!("expected Single plan for alias {alias}"),
+            }
+        }
+    }
+
+    #[test]
+    fn normalizes_activate_ability_shorthands_targeted_and_untargeted() {
+        let mut codec = HandleCodec::default();
+        let src_native = h(9201);
+        let ab_native = h(9202);
+        let tgt_native = h(9203);
+        codec
+            .short_to_native
+            .insert("b1".into(), src_native.as_str().into());
+        codec
+            .short_to_native
+            .insert("a1".into(), ab_native.as_str().into());
+        codec
+            .short_to_native
+            .insert("eg1".into(), tgt_native.as_str().into());
+        let basis = PlayerBasis {
+            game_id: Uuid::from_u128(1),
+            context_id: Uuid::from_u128(2),
+            epoch: 0u64.into(),
+            revision: 1u64.into(),
+        };
+
+        for raw in [
+            json!({"action":{"kind":"activate","source":"b1","ability":"a1","payment":null},"delegate_pass":false,"wake":[],"max_skips":0}),
+            json!({"action":{"kind":"activate-ability","source":"b1","ability":"a1","payment":null},"delegate_pass":false,"wake":[],"max_skips":0}),
+            json!({"action":{"kind":"activate-ability","source":"b1","ability":"a1","target":null,"payment":null},"delegate_pass":false,"wake":[],"max_skips":0}),
+        ] {
+            let expanded = codec
+                .expand_reply(&raw.to_string(), &basis)
+                .expect("untargeted activate shorthand should expand");
+            match expanded.plan {
+                AiActionPlan::Single(cmd) => assert!(matches!(
+                    cmd.action,
+                    PlayerAction::ActivateUntargetedAbility { source, ability, .. }
+                        if source == src_native && ability == ab_native
+                )),
+                _ => panic!("expected Single ActivateUntargetedAbility"),
+            }
+        }
+
+        let targeted = json!({
+            "action": {"kind":"activate","source":"b1","ability":"a1","target":"eg1","payment":null},
+            "delegate_pass": false,
+            "wake": [],
+            "max_skips": 0
+        });
+        let expanded = codec
+            .expand_reply(&targeted.to_string(), &basis)
+            .expect("targeted activate shorthand should expand");
+        match expanded.plan {
+            AiActionPlan::Single(cmd) => assert!(matches!(
+                cmd.action,
+                PlayerAction::ActivateAbility {
+                    source,
+                    ability,
+                    target: crate::player_wire::PlayerTarget::Object { handle },
+                    ..
+                } if source == src_native && ability == ab_native && handle == tgt_native
+            )),
+            _ => panic!("expected Single ActivateAbility"),
         }
     }
 }

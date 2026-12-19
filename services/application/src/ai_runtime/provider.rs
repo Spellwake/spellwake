@@ -1123,8 +1123,8 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
         None if worker_url_set => AiProviderKind::CloudflareWorker,
         None => AiProviderKind::ChatGpt,
     };
-    // When routing to Gemini or Antigravity without explicit model overrides, default to
-    // the verified Gemini 4 lineup (`gemini-4-neon` for Advanced, `gemini-4-hydrogen` for Normal).
+    // When routing to Gemini or Antigravity without explicit model/effort overrides, default to
+    // the verified Gemini lineup (`gemini-4-neon` medium for Advanced, `gemini-helium` medium for Normal).
     if matches!(kind, AiProviderKind::Gemini | AiProviderKind::Antigravity) {
         if std::env::var("SPELLWAKE_AI_ADVANCED_MODEL")
             .ok()
@@ -1132,11 +1132,17 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
         {
             catalog.advanced.model = "gemini-4-neon".to_owned();
         }
+        if std::env::var("SPELLWAKE_AI_ADVANCED_EFFORT")
+            .ok()
+            .is_none_or(|v| v.trim().is_empty())
+        {
+            catalog.advanced.effort = ReasoningEffort::Medium;
+        }
         if std::env::var("SPELLWAKE_AI_NORMAL_MODEL")
             .ok()
             .is_none_or(|v| v.trim().is_empty())
         {
-            catalog.normal.model = "gemini-4-hydrogen".to_owned();
+            catalog.normal.model = "gemini-helium".to_owned();
         }
     }
     match kind {
