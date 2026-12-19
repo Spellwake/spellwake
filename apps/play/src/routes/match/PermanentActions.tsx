@@ -279,31 +279,47 @@ function ManaWheel({
           height || window.innerHeight,
         )}
       >
-        {manaSectors(options).map(({ option, clipPath, left, top }) => (
-          <button
-            type="button"
-            key={option.handle}
-            disabled={pending}
-            aria-label={option.label}
-            className={s.color}
-            data-symbol={option.symbol}
-            style={{ clipPath }}
-            onClick={() => {
-              if (actions.kind === "color")
-                return actions.choose(option.handle);
-              const ability = actions.abilities.find(
-                (item) => item.handle === option.handle,
-              );
-              if (ability) actions.choose(ability);
-            }}
-          >
-            <img
-              alt=""
-              src={`/mana-symbols/${option.symbol}.svg`}
-              style={{ left, top }}
-            />
-          </button>
-        ))}
+        {manaSectors(options).map(({ option, clipPath, left, top }, index, list) => {
+          const splitHalf = list.length === 2;
+          return (
+            <button
+              type="button"
+              key={option.handle}
+              disabled={pending}
+              aria-label={option.label}
+              className={s.color}
+              data-symbol={option.symbol}
+              style={
+                splitHalf
+                  ? {
+                      clipPath: "none",
+                      left: index === 0 ? "0" : "50%",
+                      right: index === 0 ? "50%" : "0",
+                      width: "50%",
+                    }
+                  : { clipPath }
+              }
+              onClick={() => {
+                if (actions.kind === "color")
+                  return actions.choose(option.handle);
+                const ability = actions.abilities.find(
+                  (item) => item.handle === option.handle,
+                );
+                if (ability) actions.choose(ability);
+              }}
+            >
+              <img
+                alt=""
+                src={`/mana-symbols/${option.symbol}.svg`}
+                style={
+                  splitHalf
+                    ? { left: index === 0 ? "42%" : "58%", top: "50%" }
+                    : { left, top }
+                }
+              />
+            </button>
+          );
+        })}
         {options.length > 1 && (
           <span aria-hidden="true" className={s.hub}>
             {tap && <img alt="" src={tap} />}

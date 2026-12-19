@@ -642,7 +642,7 @@ function CardRichTextEditorMounted({
     if (!editor) return;
     editor
       .chain()
-      .focus()
+      .focus(editor.isFocused ? undefined : "end")
       .insertContent({ type: "manaSymbol", attrs: { token } })
       .run();
   };
@@ -892,6 +892,29 @@ export function ManaCostEditor({
         }
         return false;
       },
+      handlePaste: (view, event) => {
+        const plain = event.clipboardData?.getData("text/plain")?.trim();
+        if (!plain) return false;
+        const normalized = normalizeShorthandManaCost(plain.replace(/\r?\n/g, ""));
+        const tokens = Array.from(
+          normalized.matchAll(/\{([^}]+)\}/g),
+          (m) => m[1]?.trim() ?? "",
+        ).filter(Boolean);
+        if (tokens.length === 0) return false;
+        const nodeType = view.state.schema.nodes["manaSymbol"];
+        if (!nodeType) return false;
+        event.preventDefault();
+        const nodes = tokens.map((token) => nodeType.create({ token }));
+        const { from, to } = view.state.selection;
+        let tr = view.state.tr.delete(from, to);
+        let pos = from;
+        for (const node of nodes) {
+          tr = tr.insert(pos, node);
+          pos += node.nodeSize;
+        }
+        view.dispatch(tr.scrollIntoView());
+        return true;
+      },
     },
     onUpdate: ({ editor: activeEditor }) => {
       const next = tiptapDocToMarkup(activeEditor.getJSON()).replace(/\r?\n/g, "");
@@ -927,7 +950,7 @@ export function ManaCostEditor({
     if (!editor) return;
     editor
       .chain()
-      .focus()
+      .focus(editor.isFocused ? undefined : "end")
       .insertContent({ type: "manaSymbol", attrs: { token } })
       .run();
   };

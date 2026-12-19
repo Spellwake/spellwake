@@ -61,15 +61,28 @@ export function CardCostPips({
   cost: readonly string[] | undefined;
 }): ReactElement {
   if (!cost || cost.length === 0) return <span className={s.cost} />;
+  const ariaCost = cost
+    .map((symbol) => (symbol === "//" ? " // " : `{${symbol}}`))
+    .join("");
   return (
     <span
       className={s.cost}
       role="img"
-      aria-label={`Mana cost ${cost.map((symbol) => `{${symbol}}`).join("")}`}
+      aria-label={`Mana cost ${ariaCost}`}
     >
-      {cost.map((symbol, index) => (
-        <img key={index} src={manaSymbolUrl(symbol)} alt="" />
-      ))}
+      {cost.map((symbol, index) =>
+        symbol === "//" ? (
+          <span
+            key={index}
+            aria-hidden="true"
+            style={{ fontSize: "0.72rem", opacity: 0.55, margin: "0 1px" }}
+          >
+            //
+          </span>
+        ) : (
+          <img key={index} src={manaSymbolUrl(symbol)} alt="" />
+        ),
+      )}
     </span>
   );
 }

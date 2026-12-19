@@ -1294,12 +1294,13 @@ export function MatchTable({
     const mine = !spectating && placement.seatId === viewerSeat;
     const ownerPossessive = mine ? "Your" : owner ? `${owner}’s` : "";
     const ownerPossessiveLower = mine ? "your" : owner ? `${owner}’s` : "";
+    const cardCount = (n: number | undefined) => `${n} ${n === 1 ? "card" : "cards"}`;
     const label = placement.roleCard ? `${role?.name}, Kingdoms role. ${role?.oracleText}`
-      : placement.scheme === "departed" ? `Scheme discard, ${placement.count} cards`
-      : placement.scheme === "deck" ? `Scheme deck, ${placement.count} cards`
+      : placement.scheme === "departed" ? `Scheme discard, ${cardCount(placement.count)}`
+      : placement.scheme === "deck" ? `Scheme deck, ${cardCount(placement.count)}`
       : placement.scheme ? `${name}, ${placement.scheme} scheme`
       : placement.planar === "active" ? `${name}, active planar card. ${planechase?.deckSize} in planar deck`
-      : placement.planar === "departed" ? `Planar discard, ${placement.count} cards` : pile
+      : placement.planar === "departed" ? `Planar discard, ${cardCount(placement.count)}` : pile
       ? `${ownerPossessive ? ownerPossessive + " " : ""}${kind}`
       : zone === "exile"
         ? `${name}, ${mine ? "playable from exile" : "in exile"}`

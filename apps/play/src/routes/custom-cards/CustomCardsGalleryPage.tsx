@@ -388,7 +388,7 @@ function CustomCardInspector({
                 />
                 {numPart && (
                   <>
-                    <span aria-hidden="true">·</span>
+                    {setCode && <span aria-hidden="true">·</span>}
                     <span>{numPart}</span>
                   </>
                 )}
