@@ -27,8 +27,8 @@ use super::{
     provider::{AiDecisionProvider, AiModelRequest, AiTierCatalog},
     scheduler::{AiScheduler, ScheduleDecision, StateSummary, WakeCondition},
     triage::{
-        DecisionComplexity, JevTriageConfig, JevTriageGate, TriageDecision,
-        classify_boundary_complexity, dynamic_effort_enabled, effort_for_complexity,
+        DecisionComplexity, JevTriageGate, TriageDecision, classify_boundary_complexity,
+        dynamic_effort_enabled, effort_for_complexity,
     },
 };
 use crate::{
@@ -91,8 +91,7 @@ impl AiRuntimeService {
         provider: Arc<dyn AiDecisionProvider>,
     ) -> Self {
         let langfuse_config = LangfuseConfig::from_env(&config.runner_label);
-        let triage_gate =
-            JevTriageConfig::from_env().map(|cfg| JevTriageGate::new(Arc::clone(&provider), cfg));
+        let triage_gate = JevTriageGate::from_env(Arc::clone(&provider));
         let tier_catalog = AiTierCatalog::from_env();
         let dynamic_effort = dynamic_effort_enabled();
         let local_mulligan = matches!(

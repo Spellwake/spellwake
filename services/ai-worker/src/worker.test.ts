@@ -564,11 +564,11 @@ describe("spellwake ai-worker (ai-worker-v2)", () => {
     });
     expect(requiredJson.scheduling).toBeUndefined();
     expect(requiredJson.telemetry?.model).toBe("gpt-6.3-astra");
-    expect(requiredJson.telemetry?.effort).toBe("xhigh");
+    expect(requiredJson.telemetry?.effort).toBe("high");
     expect(requiredJson.telemetry?.cachedInputTokens).toBe(2900);
 
     expect(capturedCalls[1]?.body.model).toBe("gpt-6.3-astra");
-    expect(capturedCalls[1]?.body.reasoning).toEqual({ effort: "xhigh" });
+    expect(capturedCalls[1]?.body.reasoning).toEqual({ effort: "high" });
     expect(capturedCalls[1]?.body.prompt_cache_key).toBe(
       `custom-cache:${GAME_ID}:${SEAT_ID}`,
     );

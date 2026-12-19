@@ -79,7 +79,8 @@ COMPETITIVE PLAY PRINCIPLES (ADAPT TO ARCHETYPE, MATCHUP & TABLE):\n\
 \n\
 PRIORITY DELEGATION:\n\
 - If you plan to take another action immediately (without queuing it in \"follow_up\"), set \"delegate_pass\": false.\n\
-- Otherwise set \"delegate_pass\": true with \"max_skips\": 8 and surgical \"wake\" triggers from: \"own_main\", \"stack_changed\", \"opponent_cast\", \"board_changed\", \"opponent_action\", \"combat\", \"declare_attackers\", \"declare_blockers\", \"opponent_end_step\", \"upkeep\", \"hand_changed\", \"life_changed\".\n\
+- Otherwise set \"delegate_pass\": true with \"max_skips\": 24 and surgical \"wake\" triggers from: \"own_main\", \"stack_changed\", \"opponent_cast\", \"board_changed\", \"opponent_action\", \"combat\", \"declare_attackers\", \"declare_blockers\", \"opponent_end_step\", \"upkeep\", \"hand_changed\", \"life_changed\".\n\
+- Required decisions (declaring attackers/blockers, combat damage, scry, etc.) always wake you automatically; only add \"combat\" if you specifically want beginning-of-combat priority.\n\
 - Pure land taps for mana do not falsely trigger \"board_changed\"; non-land taps, new permanents, P/T/damage/counter changes, and any stack/combat/end-step triggers always wake you when requested.";
 
 /// Errors produced when compacting a snapshot or expanding an AI reply.

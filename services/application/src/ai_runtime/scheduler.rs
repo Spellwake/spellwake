@@ -266,19 +266,22 @@ impl AiScheduler {
         if grant.used_skips >= grant.max_skips {
             return ScheduleDecision::CallModel(WakeReason::SkipCapReached);
         }
-        // Allow delegation to skip empty upkeep/draw windows at the start of a new turn
-        // when the stack is empty UNLESS the model explicitly asked to wake on upkeep.
+        // Allow delegation to sleep cleanly across the opponent's turn until a requested
+        // wake condition triggers (e.g. `opponent_cast`, `board_changed`, `declare_attackers`,
+        // `opponent_end_step`). Only force `TurnChanged` once it becomes this seat's own new
+        // turn (past empty upkeep/draw unless `upkeep` was explicitly requested).
+        let is_own_turn = current.active_seat_ids.contains(&snapshot.viewer_seat_id);
         let wants_upkeep = grant.wake.contains(&WakeCondition::Upkeep);
         let in_empty_beginning = current.phase == "\"beginning\"" && current.stack_sig.is_empty();
-        if current.turn_number != grant.turn_number && (!in_empty_beginning || wants_upkeep) {
+        if current.turn_number != grant.turn_number
+            && is_own_turn
+            && (!in_empty_beginning || wants_upkeep)
+        {
             return ScheduleDecision::CallModel(WakeReason::TurnChanged);
         }
         // Defer non-stack wakes during own empty upkeep/draw until own precombat main
         // unless the seat explicitly requested `upkeep`.
-        if in_empty_beginning
-            && !wants_upkeep
-            && current.active_seat_ids.contains(&snapshot.viewer_seat_id)
-        {
+        if in_empty_beginning && !wants_upkeep && is_own_turn {
             return ScheduleDecision::DelegatePass;
         }
         for &cond in &grant.wake {
@@ -314,12 +317,14 @@ impl AiScheduler {
                 }
                 WakeCondition::Combat => current.is_combat() && !grant.baseline.is_combat(),
                 WakeCondition::DeclareAttackers => {
-                    current.is_step("declare-attackers")
+                    current.has_creatures
+                        && current.is_step("declare-attackers")
                         && (!grant.baseline.is_step("declare-attackers")
                             || current.turn_number != grant.turn_number)
                 }
                 WakeCondition::DeclareBlockers => {
-                    current.is_step("declare-blockers")
+                    current.has_creatures
+                        && current.is_step("declare-blockers")
                         && (!grant.baseline.is_step("declare-blockers")
                             || current.turn_number != grant.turn_number)
                 }
@@ -440,5 +445,121 @@ mod tests {
         };
         assert!(opp_end.is_opponent_end_step(viewer));
         assert!(!opp_end.is_opponent_end_step(opp));
+    }
+
+    #[test]
+    fn cross_turn_grant_sleeps_through_quiet_opponent_main_and_wakes_on_own_turn_or_threat() {
+        let viewer = Uuid::from_u128(1);
+        let opp = Uuid::from_u128(2);
+        let make_snap = |turn: &str,
+                         phase: &str,
+                         step: &str,
+                         active: Uuid,
+                         stack: serde_json::Value|
+         -> PlayerSnapshot {
+            serde_json::from_value(serde_json::json!({
+                "basis": {
+                    "gameId": Uuid::from_u128(10),
+                    "contextId": Uuid::from_u128(11),
+                    "epoch": "0",
+                    "revision": "5"
+                },
+                "viewerSeatId": viewer,
+                "throughEventSequence": "5",
+                "turn": {
+                    "number": turn,
+                    "phase": phase,
+                    "step": step,
+                    "activeSeatIds": [active],
+                    "prioritySeatIds": [viewer]
+                },
+                "players": [],
+                "zones": [],
+                "visibleObjects": [],
+                "stack": stack,
+                "decisions": []
+            }))
+            .expect("valid snapshot")
+        };
+
+        let mut sched = AiScheduler::new();
+        let t1_main = make_snap(
+            "1",
+            "precombat-main",
+            "precombat-main",
+            viewer,
+            serde_json::json!([]),
+        );
+        let wake = BTreeSet::from([
+            WakeCondition::OpponentCast,
+            WakeCondition::OpponentEndStep,
+            WakeCondition::DeclareAttackers,
+            WakeCondition::OwnMain,
+        ]);
+        sched.record_model_acceptance(true, wake, 24, &t1_main);
+
+        // Opponent's quiet precombat main (empty stack) stays delegated.
+        let t2_opp_main = make_snap(
+            "2",
+            "precombat-main",
+            "precombat-main",
+            opp,
+            serde_json::json!([]),
+        );
+        assert_eq!(sched.evaluate(&t2_opp_main), ScheduleDecision::DelegatePass);
+
+        // Empty-board declare-attackers stays delegated (no creatures exist).
+        let t2_opp_atk = make_snap(
+            "2",
+            "combat",
+            "declare-attackers",
+            opp,
+            serde_json::json!([]),
+        );
+        assert_eq!(sched.evaluate(&t2_opp_atk), ScheduleDecision::DelegatePass);
+
+        // Opponent casts a spell -> wakes immediately on OpponentCast!
+        let t2_opp_cast = make_snap(
+            "2",
+            "precombat-main",
+            "precombat-main",
+            opp,
+            serde_json::json!([{
+                "handle": format!("n1.{}", Uuid::from_u128(99)),
+                "controllerSeatId": opp,
+                "sourceObject": null,
+                "label": "Grizzly Bears",
+                "targets": [],
+                "unavailableTargets": "0"
+            }]),
+        );
+        assert_eq!(
+            sched.evaluate(&t2_opp_cast),
+            ScheduleDecision::CallModel(WakeReason::ConditionTriggered(
+                WakeCondition::OpponentCast
+            ))
+        );
+
+        // Opponent end step -> wakes immediately on OpponentEndStep!
+        let t2_opp_end = make_snap("2", "ending", "end", opp, serde_json::json!([]));
+        assert_eq!(
+            sched.evaluate(&t2_opp_end),
+            ScheduleDecision::CallModel(WakeReason::ConditionTriggered(
+                WakeCondition::OpponentEndStep
+            ))
+        );
+
+        // Next own turn precombat main -> wakes immediately on TurnChanged!
+        let t3_own_main = make_snap(
+            "3",
+            "precombat-main",
+            "precombat-main",
+            viewer,
+            serde_json::json!([]),
+        );
+        assert_eq!(
+            sched.evaluate(&t3_own_main),
+            ScheduleDecision::CallModel(WakeReason::TurnChanged)
+        );
     }
 }

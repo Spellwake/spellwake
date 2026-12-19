@@ -39,8 +39,8 @@ pub const HOSTED_CODEX_EXECUTABLE: &str =
     "/opt/spellwake-codex/package/vendor/x86_64-unknown-linux-musl/bin/codex";
 
 /// Rotate a seat's ephemeral app-server thread after this many turns so context
-/// stays compact while maximizing prompt-cache reuse within a game.
-const MAX_TURNS_PER_THREAD: u32 = 18;
+/// stays compact while maximizing prompt-cache reuse across an entire match.
+const MAX_TURNS_PER_THREAD: u32 = 32;
 
 /// Bound retained seat thread handles in long-lived server processes.
 const MAX_TRACKED_SEAT_THREADS: usize = 256;

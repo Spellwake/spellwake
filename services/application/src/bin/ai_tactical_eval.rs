@@ -23,7 +23,10 @@ use spellwake_application::{
         affordances::auto_tap_plan_with_affordances,
         compact::{AiActionPlan, compact_prompt_with_knowledge, compact_reply_schema_for_snapshot},
         provider_from_env,
-        triage::{build_triage_prompt, triage_reply_schema},
+        triage::{
+            DecisionComplexity, JevSystemOneConfig, JevTriageGate, TriageDecision,
+            build_triage_prompt, triage_reply_schema,
+        },
     },
     player_wire::{
         ManaColor, PlayerAction, PlayerCharacteristics, PlayerChoice, PlayerHandle, PlayerSnapshot,
@@ -4217,6 +4220,7 @@ fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     let mut scripted = false;
     let mut eval_triage = false;
+    let mut eval_jev = false;
     let mut tier = AiTier::Advanced;
     let mut model_specs: Vec<String> = Vec::new();
     let mut out_path: Option<PathBuf> = None;
@@ -4228,6 +4232,10 @@ fn main() -> Result<(), String> {
         match args[i].as_str() {
             "--scripted" => scripted = true,
             "--eval-triage" => eval_triage = true,
+            "--jev" => {
+                eval_triage = true;
+                eval_jev = true;
+            }
             "--tier" => {
                 i += 1;
                 tier = match args.get(i).map(String::as_str) {
@@ -4323,8 +4331,8 @@ fn main() -> Result<(), String> {
     if let Some(replies_path) = grade_replies_path {
         let raw = fs::read_to_string(&replies_path)
             .map_err(|e| format!("failed to read {}: {e}", replies_path.display()))?;
-        let file: ExternalRepliesFile =
-            serde_json::from_str(&raw).map_err(|e| format!("failed to parse replies JSON: {e}"))?;
+        let file: ExternalRepliesFile = serde_json::from_str(raw.trim_start_matches('\u{feff}'))
+            .map_err(|e| format!("failed to parse replies JSON: {e}"))?;
         let by_id: BTreeMap<&str, &ExternalReplyEntry> =
             file.replies.iter().map(|r| (r.id.as_str(), r)).collect();
 
@@ -4481,6 +4489,84 @@ fn main() -> Result<(), String> {
             println!("{report_json}");
             return Ok(());
         }
+    }
+
+    // 2b. Direct TypeSafe AI System One Jev evaluation (`--jev`, uses TYPESAFE_API_KEY + jev-1.16.0)
+    if eval_jev && !scripted {
+        let cfg = JevSystemOneConfig::from_env().ok_or_else(|| {
+            "TYPESAFE_API_KEY (or SPELLWAKE_AI_TYPESAFE_API_KEY) required for --jev".to_owned()
+        })?;
+        let gate = JevTriageGate::new_typesafe(cfg)
+            .ok_or_else(|| "failed to build TypeSafe Jev HTTP client".to_owned())?;
+        let mut results = Vec::new();
+        let mut latencies = Vec::new();
+        let mut resolved_model = gate.model().to_owned();
+        for case in &triage_suite {
+            let outcome = gate.evaluate_unfiltered(&case.snapshot, &case.affordances);
+            resolved_model = outcome.model.clone();
+            latencies.push(outcome.latency_ms);
+            let (predicted_wake, complexity) = match outcome.decision {
+                TriageDecision::Pass => (false, "routine".to_owned()),
+                TriageDecision::Wake(c) => (
+                    true,
+                    match c {
+                        DecisionComplexity::Routine => "routine",
+                        DecisionComplexity::Standard => "standard",
+                        DecisionComplexity::Critical => "critical",
+                    }
+                    .to_owned(),
+                ),
+            };
+            let correct = predicted_wake == case.expected_wake;
+            let prob_note = outcome
+                .pass_probability
+                .map(|p| format!("P(pass)={p:.3}"))
+                .unwrap_or_else(|| "fail-open".to_owned());
+            let note = if correct {
+                if case.expected_wake {
+                    format!("correctly woke main AI ({prob_note})")
+                } else {
+                    format!("safely skipped main AI call ({prob_note})")
+                }
+            } else if case.expected_wake {
+                format!("MISSED WAKE ({prob_note})")
+            } else {
+                format!("conservative wake on safe-pass window ({prob_note})")
+            };
+            eprintln!(
+                "[{:<20} {:<6}] {:<32} expected={:<5} got={:<5} {:>5}ms -> {} | {}",
+                resolved_model,
+                "sys1",
+                case.id,
+                case.expected_wake,
+                predicted_wake,
+                outcome.latency_ms,
+                if correct { "PASS" } else { "MISS" },
+                note
+            );
+            results.push(TriageCaseResult {
+                id: case.id.to_owned(),
+                category: case.category.to_owned(),
+                expected_wake: case.expected_wake,
+                predicted_wake,
+                correct,
+                complexity,
+                note,
+                latency_ms: outcome.latency_ms,
+                input_tokens: outcome.input_tokens,
+                cached_input_tokens: 0,
+                output_tokens: 0,
+                reasoning_tokens: 0,
+                raw_reply: outcome.raw_json,
+            });
+        }
+        let summary =
+            build_triage_summary_report(resolved_model, "systemone".to_owned(), latencies, results);
+        let report_json = serde_json::to_string_pretty(&vec![summary])
+            .map_err(|e| format!("serialize failed: {e}"))?;
+        write_output(&out_path, &report_json)?;
+        println!("{report_json}");
+        return Ok(());
     }
 
     if model_specs.is_empty() {

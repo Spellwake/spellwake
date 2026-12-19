@@ -151,7 +151,7 @@ export function selectTierConfig(
     tier === "advanced"
       ? {
           model: env.AI_MODEL_ADVANCED?.trim() || DEFAULT_AI_MODEL_ADVANCED,
-          effort: "xhigh",
+          effort: "high",
         }
       : {
           model: env.AI_MODEL_NORMAL?.trim() || DEFAULT_AI_MODEL_NORMAL,

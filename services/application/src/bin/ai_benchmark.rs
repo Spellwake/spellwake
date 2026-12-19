@@ -1700,13 +1700,17 @@ fn run_benchmark_main() -> Result<(), String> {
         Arc::new(app_srv)
     };
 
-    let triage_gate = triage_model
-        .map(|model| JevTriageConfig {
-            model,
-            effort: triage_effort,
-        })
-        .or_else(JevTriageConfig::from_env)
-        .map(|cfg| JevTriageGate::new(Arc::clone(&provider), cfg));
+    let triage_gate = if let Some(model) = triage_model {
+        Some(JevTriageGate::new(
+            Arc::clone(&provider),
+            JevTriageConfig {
+                model,
+                effort: triage_effort,
+            },
+        ))
+    } else {
+        JevTriageGate::from_env(Arc::clone(&provider))
+    };
 
     let cfg0 = BenchSeatConfig {
         tier: tier0,

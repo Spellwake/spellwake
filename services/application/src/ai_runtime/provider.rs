@@ -76,7 +76,7 @@ impl Default for AiTierCatalog {
             },
             advanced: AiTierModelConfig {
                 model: "gpt-6.3-astra".to_owned(),
-                effort: ReasoningEffort::XHigh,
+                effort: ReasoningEffort::High,
                 timeout: Duration::from_secs(105),
             },
         }
@@ -85,7 +85,7 @@ impl Default for AiTierCatalog {
 
 impl AiTierCatalog {
     /// Load tier model/effort overrides from environment variables, falling back to
-    /// the verified two-tier defaults (`gpt-6.1-terra` medium / `gpt-6.3-astra` xhigh).
+    /// the verified two-tier defaults (`gpt-6.1-terra` medium / `gpt-6.3-astra` high).
     pub fn from_env() -> Self {
         let mut catalog = Self::default();
         if let Ok(model) = std::env::var("SPELLWAKE_AI_NORMAL_MODEL")
@@ -958,7 +958,7 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
     if explicit.is_none() && !enabled && !worker_url_set {
         return Ok(None);
     }
-    let catalog = AiTierCatalog::from_env();
+    let mut catalog = AiTierCatalog::from_env();
     let kind = match explicit {
         Some(raw) => AiProviderKind::parse(&raw).ok_or(AiProviderError::Configuration(
             "SPELLWAKE_AI_PROVIDER must be 'chatgpt', 'codex', 'openai', 'gemini', 'antigravity', or 'cloudflare-worker'",
@@ -966,6 +966,22 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
         None if worker_url_set => AiProviderKind::CloudflareWorker,
         None => AiProviderKind::ChatGpt,
     };
+    // When routing to Gemini or Antigravity without explicit model overrides, default to
+    // the latest Gemini 4 lineup (`gemini-4-neon` high for Advanced, `gemini-4-carbon` medium for Normal).
+    if matches!(kind, AiProviderKind::Gemini | AiProviderKind::Antigravity) {
+        if std::env::var("SPELLWAKE_AI_ADVANCED_MODEL")
+            .ok()
+            .is_none_or(|v| v.trim().is_empty())
+        {
+            catalog.advanced.model = "gemini-4-neon".to_owned();
+        }
+        if std::env::var("SPELLWAKE_AI_NORMAL_MODEL")
+            .ok()
+            .is_none_or(|v| v.trim().is_empty())
+        {
+            catalog.normal.model = "gemini-4-carbon".to_owned();
+        }
+    }
     match kind {
         AiProviderKind::ChatGpt => {
             let cfg = super::codex_app_server::CodexAppServerConfig::from_env(catalog)?;
@@ -1079,7 +1095,7 @@ mod tests {
         assert_eq!(defaults.normal.model, "gpt-6.1-terra");
         assert_eq!(defaults.normal.effort, ReasoningEffort::Medium);
         assert_eq!(defaults.advanced.model, "gpt-6.3-astra");
-        assert_eq!(defaults.advanced.effort, ReasoningEffort::XHigh);
+        assert_eq!(defaults.advanced.effort, ReasoningEffort::High);
     }
 
     #[test]
