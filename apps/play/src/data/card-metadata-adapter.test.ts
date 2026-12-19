@@ -93,4 +93,18 @@ describe("card-metadata-adapter", () => {
     expect(gcCard.isGameChanger).toBe(true);
     expect(gcCard.isUniversesBeyond).toBe(true);
   });
+
+  test("derives backUrl for DFC/Battle layouts and forwards flavorName", () => {
+    const battle = builderCardFromMetadata({
+      ...SAMPLE_META,
+      name: "Invasion of Ikoria // Zilortha, Apex of Ikoria",
+      flavorName: "Stay with Me",
+      layout: "transform",
+    });
+    expect(battle.flavorName).toBe("Stay with Me");
+    expect(battle.backUrl).toBe(
+      "https://cards.scryfall.io/normal/back/f/2/f29ba16f-c8fb-42fe-aabf-87089cb214a7.jpg",
+    );
+    expect(builderCardFromMetadata(SAMPLE_META).backUrl).toBeUndefined();
+  });
 });

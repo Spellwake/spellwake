@@ -99,6 +99,7 @@ function MenuExample({
   return (
     <ActionMenu
       label={name}
+      {...(kind === "deck" ? { heading: name } : {})}
       commands={commands}
       onCommand={(id) => {
         const selected = commands.find((command) => command.id === id);

@@ -164,19 +164,6 @@ function markSectionIfUnseen(
   };
 }
 
-/**
- * Triggers a shell notification dot for a section (and its parent destination
- * when the user is currently in another destination). Useful for features like
- * Cubes or Tables when new items or invites arrive asynchronously.
- */
-export function notifyShellSection(sectionPath: string): void {
-  window.dispatchEvent(
-    new CustomEvent<{ sectionPath: string }>(NOTIFY_EVENT, {
-      detail: { sectionPath },
-    }),
-  );
-}
-
 export type ShellNotifications = {
   destinationNotifications: Partial<Record<DestinationId, boolean>>;
   sectionNotifications: Partial<Record<string, boolean>>;
@@ -291,11 +278,6 @@ export function useShellNotifications(
       }
 
       const sectionsToClear = [pathname];
-      if (pathname === "/open-play/lobby") {
-        sectionsToClear.push("/open-play/tables");
-      } else if (pathname === "/collection/lobby") {
-        sectionsToClear.push("/collection/tables");
-      }
 
       for (const path of sectionsToClear) {
         if (nextSections[path]) {

@@ -1,0 +1,376 @@
+{
+  "schema_version": 1,
+  "id": "state-triggers-and-loops/mandatory-polyraptor-loop-and-commander-spellbook-combos",
+  "title": "CR 104.4b Mandatory Polyraptor Draw Loop ('result': 'draw') + Thassa's Oracle Killed-in-Response Win + Exquisite Blood / Sanguine Bond Loop",
+  "category": "state-triggers-and-loops",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "104.4b",
+        "summary": "An unstoppable loop of mandatory triggered abilities ends the game in a draw."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Exquisite Blood and Sanguine Bond trigger alternately until opponent loses at 0 life."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "Thassa's Oracle checks devotion on resolution; 0 devotion >= 0 cards in library wins even if Oracle died in response."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "A player with 0 or less life loses at SBA check."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room loop & combo suite fixing Polyraptor 'result': 'draw' assertion.",
+    "scope_notes": "Uses strict 'result': 'draw' operand; zero unused cards."
+  },
+  "required_capabilities": [
+    "combos.exquisite-sanguine-loop",
+    "combos.thassas-oracle-consultation",
+    "loops.mandatory-trigger-draw"
+  ],
+  "cards": {
+    "exquisite_blood": {
+      "name": "Exquisite Blood",
+      "oracle_id": "8f933fae-6c0c-42d7-a817-14760d8285cd",
+      "mana_cost": "{4}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever an opponent loses life, you gain that much life."
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "marauding_raptor": {
+      "name": "Marauding Raptor",
+      "oracle_id": "b3fe2f61-c58e-4ebc-a5e3-99d6b6f62caf",
+      "mana_cost": "{1}{R}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Creature spells you cast cost {1} less to cast.\nWhenever another creature you control enters, this creature deals 2 damage to it. If a Dinosaur is dealt damage this way, this creature gets +2/+0 until end of turn.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "oracle": {
+      "name": "Thassa's Oracle",
+      "oracle_id": "1de1b591-a73f-4974-b507-8c63e07a0868",
+      "mana_cost": "{U}{U}",
+      "type_line": "Creature — Merfolk Wizard",
+      "oracle_text": "When this creature enters, look at the top X cards of your library, where X is your devotion to blue. Put up to one of them on top of your library and the rest on the bottom of your library in a random order. If X is greater than or equal to the number of cards in your library, you win the game. (Each {U} in the mana costs of permanents you control counts toward your devotion to blue.)",
+      "power": "1",
+      "toughness": "3"
+    },
+    "polyraptor": {
+      "name": "Polyraptor",
+      "oracle_id": "e47e3a40-f51f-41ed-8e7c-06200a2abc22",
+      "mana_cost": "{6}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Enrage — Whenever this creature is dealt damage, create a token that's a copy of this creature.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "sanguine_bond": {
+      "name": "Sanguine Bond",
+      "oracle_id": "73089a39-a2f6-4aa2-a058-e6551475153d",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever you gain life, target opponent loses that much life."
+    }
+  },
+  "cases": [
+    {
+      "id": "polyraptor-plus-marauding-raptor-mandatory-loop-is-draw",
+      "name": "Polyraptor + Marauding Raptor forces an unstoppable CR 104.4b draw ('result': 'draw')",
+      "summary": "A controls Marauding Raptor and casts Polyraptor; unstoppable mandatory trigger loop ends in Draw.",
+      "rules": [
+        "104.4b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 6
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "marauding",
+            "card": "marauding_raptor",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "poly",
+            "card": "polyraptor",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Polyraptor",
+            "source": "poly"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Polyraptor mandatory loop"
+          },
+          "checkpoint": {
+            "id": "after-raptor-loop",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "draw"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "polyraptor-mandatory-draw",
+          "rules": [
+            "104.4b"
+          ],
+          "description": "Unstoppable loop terminates as GameOutcome::Draw."
+        }
+      ]
+    },
+    {
+      "id": "thassas-oracle-wins-when-killed-in-response-with-empty-library",
+      "name": "Thassa's Oracle killed in response still wins with 0 cards in library (0 <= 0) (CR 608.2c)",
+      "summary": "A casts Thassa's Oracle with empty library; B bolts Oracle in response; ETB resolves at 0 devotion <= 0 library and A wins.",
+      "rules": [
+        "608.2c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "oracle_a",
+            "card": "oracle",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt_b",
+            "card": "lightning_bolt",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Thassa's Oracle",
+            "source": "oracle_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Resolve Oracle putting ETB on stack"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B kills Oracle with Lightning Bolt",
+            "source": "bolt_b",
+            "target": "oracle_a"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt then Oracle ETB"
+          },
+          "checkpoint": {
+            "id": "after-thoracle-win",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "oracle_a",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "game-result",
+                "winner": "a"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "thoracle-empty-lib-wins",
+          "rules": [
+            "608.2c"
+          ],
+          "description": "0 devotion satisfies <= 0 library size."
+        }
+      ]
+    },
+    {
+      "id": "exquisite-blood-plus-sanguine-bond-kills-opponent",
+      "name": "Exquisite Blood + Sanguine Bond drains B from 9 to 0 after Bolt (CR 603.2 / 704.5a)",
+      "summary": "A bolts B (9 life) while controlling Exquisite Blood and Sanguine Bond; alternating triggers eliminate B.",
+      "rules": [
+        "603.2",
+        "704.5a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 9
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "blood_a",
+            "card": "exquisite_blood",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bond_a",
+            "card": "sanguine_bond",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_a",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A bolts B to start Blood + Bond loop",
+            "source": "bolt_a",
+            "target": "b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve alternating triggers"
+          },
+          "checkpoint": {
+            "id": "after-blood-bond",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "b",
+                "alive": false
+              },
+              {
+                "kind": "game-result",
+                "winner": "a"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "blood-bond-terminates",
+          "rules": [
+            "603.2",
+            "704.5a"
+          ],
+          "description": "Exquisite Blood + Sanguine Bond eliminates B cleanly."
+        }
+      ]
+    }
+  ]
+}

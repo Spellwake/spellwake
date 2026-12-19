@@ -35,6 +35,7 @@ import {
   StageZoomOverlay,
   computeCardZoomOrigin,
   computeZoomOrigin,
+  resolveZoomCardRotation,
   type CardZoomOrigin,
 } from "../cards/CardZoomOverlay";
 import { OpeningStage } from "./OpeningStage";
@@ -613,7 +614,16 @@ export function PackOpening({
       if (candidate && revealed.has(candidate.key)) {
         const slotElement = list.current?.querySelectorAll("[data-card-slot]")[nextIndex];
         if (slotElement) {
-          setInspectOrigin(computeCardZoomOrigin(slotElement.getBoundingClientRect()));
+          const isSideways =
+            resolveZoomCardRotation({
+              layout: candidate.layout,
+              typeLine: candidate.typeLine,
+            }) === 90;
+          setInspectOrigin(
+            computeCardZoomOrigin(slotElement.getBoundingClientRect(), {
+              rotated: isSideways,
+            }),
+          );
         }
         setLiftedIndex(nextIndex);
         setInspectedIndex(nextIndex);
@@ -808,7 +818,14 @@ export function PackOpening({
                     setRevealed((current) => new Set(current).add(card.key));
                   }}
                   onInspect={(rect) => {
-                    setInspectOrigin(computeCardZoomOrigin(rect));
+                    const isSideways =
+                      resolveZoomCardRotation({
+                        layout: card.layout,
+                        typeLine: card.typeLine,
+                      }) === 90;
+                    setInspectOrigin(
+                      computeCardZoomOrigin(rect, { rotated: isSideways }),
+                    );
                     setLiftedIndex(index);
                     setInspectedIndex(index);
                   }}
@@ -890,6 +907,7 @@ export function PackOpening({
                 finish: inspectedCard.finish,
                 setCode: inspectedCard.setCode,
                 layout: inspectedCard.layout,
+                typeLine: inspectedCard.typeLine,
                 collectorNumber: inspectedCard.collectorNumber,
                 promoTypes: inspectedCard.promoTypes,
                 neonColor: inspectedCard.neonColor,

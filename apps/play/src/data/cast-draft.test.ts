@@ -16,6 +16,7 @@ import {
   canSharePlus,
   castAction,
   castTargets,
+  chooseCastCostOption,
   chooseCastMode,
   chooseCastTarget,
   confirmCastModes,
@@ -1033,5 +1034,123 @@ describe("the preview's two-mode, two-target and divided spells", () => {
       2,
     );
     expect(printedModes({ set: "KTK", number: "97" })?.regions).toEqual([]);
+  });
+});
+
+describe("multi-target slotTargets and additional-cost costOptions", () => {
+  test("a BodyTarget::MultiTarget spell submits slotTargets in slot order", () => {
+    const biteDown: CastOffer = {
+      source: "bite-down",
+      targets: null,
+      slots: [
+        { ask: "Choose a creature you control", targets: [elf, grizzly] },
+        { ask: "Choose a creature or planeswalker an opponent controls", targets: [angel] },
+      ],
+      useSlotTargets: true,
+      cost: "{1}{G}",
+      payment: "automatic",
+      paySources: [],
+    };
+    const first = draftOf(beginCast([biteDown], "bite-down"));
+    expect(first).toMatchObject({ stage: "target", step: 0 });
+    const second = draftOf(chooseCastTarget([biteDown], first, elf));
+    expect(second).toMatchObject({ stage: "target", step: 1, targets: [elf, null] });
+    const step = chooseCastTarget([biteDown], second, angel);
+    expect(step).toMatchObject({
+      kind: "submit",
+      action: {
+        kind: "cast-with-resources",
+        source: "bite-down",
+        slotTargets: [[elf], [angel]],
+      },
+    });
+    expect(accepted(step)).toBe(true);
+  });
+
+  test("an additional-cost spell prompts for costOptions before targets and submits exact resources", () => {
+    const eatenAlive: CastOffer = {
+      source: "eaten-alive",
+      targets: [angel],
+      costOptions: [
+        {
+          id: "sacrifice:elf",
+          label: "Sacrifice Llanowar Elves",
+          cost: "{B}",
+          resources: [{ kind: "sacrifice-for-spell", source: "elf" }],
+          targets: [angel],
+          paySources: [],
+        },
+        {
+          id: "pay-mana:{3}{B}",
+          label: "Pay {3}{B}",
+          cost: "{3}{B}{B}",
+          resources: [],
+          targets: [angel],
+          paySources: [],
+        },
+      ],
+      cost: "{B}",
+      payment: "automatic",
+      paySources: [],
+    };
+
+    const choosing = draftOf(beginCast([eatenAlive], "eaten-alive"));
+    expect(choosing).toMatchObject({ stage: "cost-option" });
+
+    const targeting = draftOf(chooseCastCostOption([eatenAlive], choosing, "sacrifice:elf"));
+    expect(targeting).toMatchObject({ stage: "target", costOptionId: "sacrifice:elf" });
+    expect(canGoBack(targeting)).toBe(true);
+    expect(draftOf(backCast(targeting))).toMatchObject({ stage: "cost-option" });
+    expect(reconcileCast([eatenAlive], targeting)).toBe(targeting);
+    expect(
+      reconcileCast(
+        [{ ...eatenAlive, costOptions: [eatenAlive.costOptions![1]!] }],
+        targeting,
+      ),
+    ).toBeNull();
+
+    const step = chooseCastTarget([eatenAlive], targeting, angel);
+    expect(step).toMatchObject({
+      kind: "submit",
+      action: {
+        kind: "cast-with-resources",
+        source: "eaten-alive",
+        target: angel,
+        resources: [{ kind: "sacrifice-for-spell", source: "elf" }],
+      },
+    });
+    expect(accepted(step)).toBe(true);
+
+    // Untargeted additional-cost spell (e.g., Thrill of Possibility / Delve) submits immediately upon choosing costOption.
+    const thrill: CastOffer = {
+      source: "thrill",
+      targets: null,
+      costOptions: [
+        {
+          id: "discard:island",
+          label: "Discard Island",
+          cost: "{1}{R}",
+          resources: [{ kind: "discard-for-spell", source: "island" }],
+          targets: null,
+          paySources: [],
+        },
+      ],
+      cost: "{1}{R}",
+      payment: "automatic",
+      paySources: [],
+    };
+    const thrillDraft = draftOf(beginCast([thrill], "thrill"));
+    expect(thrillDraft.stage).toBe("cost-option");
+    const thrillSubmit = chooseCastCostOption([thrill], thrillDraft, "discard:island");
+    expect(thrillSubmit).toMatchObject({
+      kind: "submit",
+      action: {
+        kind: "cast-with-resources",
+        source: "thrill",
+        target: null,
+        resources: [{ kind: "discard-for-spell", source: "island" }],
+      },
+    });
+    expect(accepted(thrillSubmit)).toBe(true);
   });
 });

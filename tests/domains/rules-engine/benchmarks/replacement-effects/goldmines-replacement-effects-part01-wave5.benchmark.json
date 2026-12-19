@@ -1,0 +1,2538 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/goldmines-replacement-effects-part01-wave5",
+  "title": "Wave 5 Goldmines #8-#13 (replacement-effects, Part 01): Clean-Room Paired Rules Closure",
+  "category": "replacement-effects",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read “[This permanent] enters with . . . ,” “As [this permanent] enters . . . ,” or “[This permanent] enters as . . . “ are replacement..."
+      },
+      {
+        "rule": "305.1",
+        "summary": "A player who has priority may play a land card from their hand during a main phase of their turn when the stack is empty. Playing a land is a special..."
+      },
+      {
+        "rule": "614.12",
+        "summary": "Some replacement effects modify how a permanent enters the battlefield. (See rules 614.1c–d.) Such effects may come from the permanent itself if they..."
+      },
+      {
+        "rule": "305.7",
+        "summary": "If an effect sets a land’s subtype to one or more of the basic land types, the land no longer has its old land type. It loses all abilities generated..."
+      },
+      {
+        "rule": "122.6",
+        "summary": "Some spells and abilities refer to counters being put on an object. This refers to putting counters on that object while it’s on the battlefield and..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "If a creature has toughness 0 or less, it’s put into its owner’s graveyard. Regeneration can’t replace this event."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 5 Goldmines #8-#11 & #13 clean-room paired verification (Phase.rs, XMage rules, OpenGathering/Arcana MIT, RulesGuru metadata-only, Specialty Formats; Wagic CC BY-NC-SA strictly excluded)",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios covering novel Wave 5 discovery-index cards in replacement-effects (part 1)."
+  },
+  "required_capabilities": [
+    "wave5.replacement-effects-goldmines-part-01"
+  ],
+  "cards": {
+    "blood_moon": {
+      "name": "Blood Moon",
+      "oracle_id": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Nonbasic lands are Mountains."
+    },
+    "city_of_ass": {
+      "name": "City of Ass",
+      "oracle_id": "e043a795-6936-4d7e-9a77-e0175a27c8f5",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add one and one-half mana of any one color."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "solemnity": {
+      "name": "Solemnity",
+      "oracle_id": "f0b4331b-ddd3-4f11-ba16-67c651c8954c",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands."
+    },
+    "subterranean_hangar": {
+      "name": "Subterranean Hangar",
+      "oracle_id": "0bbd5a04-c281-4afb-98a1-657b4eca102c",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Put a storage counter on this land.\n{T}, Remove any number of storage counters from this land: Add {B} for each storage counter removed this way."
+    },
+    "surtland_frostpyre": {
+      "name": "Surtland Frostpyre",
+      "oracle_id": "965aa666-3919-4053-8584-b773bdd54f0b",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {R}.\n{2}{U}{U}{R}, {T}, Sacrifice this land: Scry 2. This land deals 2 damage to each creature. Activate only as a sorcery."
+    },
+    "susur_secundi_void_altar": {
+      "name": "Susur Secundi, Void Altar",
+      "oracle_id": "50d6cadc-07e4-479e-90f4-e3a20f769bab",
+      "mana_cost": "",
+      "type_line": "Land — Planet",
+      "oracle_text": "This land enters tapped.\n{T}: Add {B}.\nStation (Tap another creature you control: Put charge counters equal to its power on this Planet. Station only as a sorcery.)\n12+ | {1}{B}, {T}, Pay 2 life, Sacrifice a creature: Draw cards equal to the sacrificed creature's power. Activate only as a sorcery."
+    },
+    "swarm_of_bloodflies": {
+      "name": "Swarm of Bloodflies",
+      "oracle_id": "767e4aa9-527f-425f-bffb-6d842e1fbb74",
+      "mana_cost": "{4}{B}",
+      "type_line": "Creature — Insect",
+      "oracle_text": "Flying\nThis creature enters with two +1/+1 counters on it.\nWhenever another creature dies, put a +1/+1 counter on this creature.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "teferi_s_isle": {
+      "name": "Teferi's Isle",
+      "oracle_id": "ce55657d-d82f-4528-a83e-5cad7de111fd",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "Phasing (This phases in or out before you untap during each of your untap steps. While it's phased out, it's treated as though it doesn't exist.)\nTeferi's Isle enters tapped.\n{T}: Add {U}{U}."
+    },
+    "the_autonomous_furnace": {
+      "name": "The Autonomous Furnace",
+      "oracle_id": "e2dd05d5-312e-47f1-873e-c0741ee6ef4a",
+      "mana_cost": "",
+      "type_line": "Land — Sphere",
+      "oracle_text": "This land enters tapped.\n{T}: Add {R}.\n{1}{R}, {T}, Sacrifice this land: Draw a card."
+    },
+    "tomb_fortress": {
+      "name": "Tomb Fortress",
+      "oracle_id": "986f510c-e2ec-423e-a443-51a169939558",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {B}.\n{2}{B}{B}{B}, {T}, Exile this land: Mill four cards, then return a creature card from your graveyard to the battlefield. Activate only as a sorcery."
+    },
+    "untaidake_the_cloud_keeper": {
+      "name": "Untaidake, the Cloud Keeper",
+      "oracle_id": "362f25a6-01ff-4c53-be52-c6346a9b0065",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "Untaidake enters tapped.\n{T}, Pay 2 life: Add {C}{C}. Spend this mana only to cast legendary spells."
+    },
+    "urban_retreat": {
+      "name": "Urban Retreat",
+      "oracle_id": "18290c4b-cff6-4ee5-a487-fe0d5706d3de",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {G}, {W}, or {U}.\n{2}, Return a tapped creature you control to its owner's hand: Put this card from your hand onto the battlefield. Activate only as a sorcery."
+    },
+    "vebulid": {
+      "name": "Vebulid",
+      "oracle_id": "a887def5-c9e1-4cbb-8b08-79b7bd808deb",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Phyrexian Horror",
+      "oracle_text": "This creature enters with a +1/+1 counter on it.\nAt the beginning of your upkeep, you may put a +1/+1 counter on this creature.\nWhen this creature attacks or blocks, destroy it at end of combat.",
+      "power": "0",
+      "toughness": "0"
+    }
+  },
+  "cases": [
+    {
+      "id": "w5-tapland-subterranean-hangar-enters-tapped",
+      "name": "Subterranean Hangar positive control: nonbasic land enters the battlefield tapped (CR 614.1c)",
+      "summary": "Playing Subterranean Hangar puts it onto the battlefield tapped.",
+      "rules": [
+        "614.1c",
+        "305.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "subterranean_hangar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays Subterranean Hangar."
+          },
+          "checkpoint": {
+            "id": "land-entered-tapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-subterranean-hangar-enters-tapped-inv",
+          "description": "Subterranean Hangar enters tapped per CR 614.1c.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-subterranean-hangar-enters-untapped-under-blood-moon",
+      "name": "Subterranean Hangar control: under Blood Moon (CR 614.12 / 305.7), Subterranean Hangar loses enters-tapped and enters untapped",
+      "summary": "With Blood Moon on battlefield, Subterranean Hangar is a Mountain as it enters and enters untapped.",
+      "rules": [
+        "614.12",
+        "305.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "subterranean_hangar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays Subterranean Hangar under Blood Moon."
+          },
+          "checkpoint": {
+            "id": "land-untapped-blood-moon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-subterranean-hangar-enters-untapped-under-blood-moon-inv",
+          "description": "Blood Moon removes enters-tapped on Subterranean Hangar per CR 614.12.",
+          "rules": [
+            "614.12",
+            "305.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-city-of-ass-enters-tapped",
+      "name": "City of Ass positive control: nonbasic land enters the battlefield tapped (CR 614.1c)",
+      "summary": "Playing City of Ass puts it onto the battlefield tapped.",
+      "rules": [
+        "614.1c",
+        "305.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "city_of_ass",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays City of Ass."
+          },
+          "checkpoint": {
+            "id": "land-entered-tapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-city-of-ass-enters-tapped-inv",
+          "description": "City of Ass enters tapped per CR 614.1c.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-city-of-ass-enters-untapped-under-blood-moon",
+      "name": "City of Ass control: under Blood Moon (CR 614.12 / 305.7), City of Ass loses enters-tapped and enters untapped",
+      "summary": "With Blood Moon on battlefield, City of Ass is a Mountain as it enters and enters untapped.",
+      "rules": [
+        "614.12",
+        "305.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "city_of_ass",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays City of Ass under Blood Moon."
+          },
+          "checkpoint": {
+            "id": "land-untapped-blood-moon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-city-of-ass-enters-untapped-under-blood-moon-inv",
+          "description": "Blood Moon removes enters-tapped on City of Ass per CR 614.12.",
+          "rules": [
+            "614.12",
+            "305.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-surtland-frostpyre-enters-tapped",
+      "name": "Surtland Frostpyre positive control: nonbasic land enters the battlefield tapped (CR 614.1c)",
+      "summary": "Playing Surtland Frostpyre puts it onto the battlefield tapped.",
+      "rules": [
+        "614.1c",
+        "305.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "surtland_frostpyre",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays Surtland Frostpyre."
+          },
+          "checkpoint": {
+            "id": "land-entered-tapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-surtland-frostpyre-enters-tapped-inv",
+          "description": "Surtland Frostpyre enters tapped per CR 614.1c.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-surtland-frostpyre-enters-untapped-under-blood-moon",
+      "name": "Surtland Frostpyre control: under Blood Moon (CR 614.12 / 305.7), Surtland Frostpyre loses enters-tapped and enters untapped",
+      "summary": "With Blood Moon on battlefield, Surtland Frostpyre is a Mountain as it enters and enters untapped.",
+      "rules": [
+        "614.12",
+        "305.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "surtland_frostpyre",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays Surtland Frostpyre under Blood Moon."
+          },
+          "checkpoint": {
+            "id": "land-untapped-blood-moon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-surtland-frostpyre-enters-untapped-under-blood-moon-inv",
+          "description": "Blood Moon removes enters-tapped on Surtland Frostpyre per CR 614.12.",
+          "rules": [
+            "614.12",
+            "305.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-susur-secundi-void-altar-enters-tapped",
+      "name": "Susur Secundi, Void Altar positive control: nonbasic land enters the battlefield tapped (CR 614.1c)",
+      "summary": "Playing Susur Secundi, Void Altar puts it onto the battlefield tapped.",
+      "rules": [
+        "614.1c",
+        "305.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "susur_secundi_void_altar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays Susur Secundi, Void Altar."
+          },
+          "checkpoint": {
+            "id": "land-entered-tapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-susur-secundi-void-altar-enters-tapped-inv",
+          "description": "Susur Secundi, Void Altar enters tapped per CR 614.1c.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-susur-secundi-void-altar-enters-untapped-under-blood-moon",
+      "name": "Susur Secundi, Void Altar control: under Blood Moon (CR 614.12 / 305.7), Susur Secundi, Void Altar loses enters-tapped and enters untapped",
+      "summary": "With Blood Moon on battlefield, Susur Secundi, Void Altar is a Mountain as it enters and enters untapped.",
+      "rules": [
+        "614.12",
+        "305.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "susur_secundi_void_altar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays Susur Secundi, Void Altar under Blood Moon."
+          },
+          "checkpoint": {
+            "id": "land-untapped-blood-moon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-susur-secundi-void-altar-enters-untapped-under-blood-moon-inv",
+          "description": "Blood Moon removes enters-tapped on Susur Secundi, Void Altar per CR 614.12.",
+          "rules": [
+            "614.12",
+            "305.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-etbcnt-swarm-of-bloodflies-enters-with-2-plus1-counters",
+      "name": "Swarm of Bloodflies positive control: enters with 2 +1/+1 counter(s) at 2/2 (CR 614.1c)",
+      "summary": "Casting Swarm of Bloodflies puts it onto the battlefield with 2 +1/+1 counter(s), making it 2/2.",
+      "rules": [
+        "614.1c",
+        "122.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "swarm_of_bloodflies",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Swarm of Bloodflies."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Swarm of Bloodflies enters with 2 +1/+1 counter(s)."
+          },
+          "checkpoint": {
+            "id": "entered-with-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "c",
+                "counter_type": "+1/+1",
+                "count": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "c",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-etbcnt-swarm-of-bloodflies-enters-with-2-plus1-counters-inv",
+          "description": "Swarm of Bloodflies enters with 2 +1/+1 counter(s) per CR 614.1c.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-etbcnt-swarm-of-bloodflies-blocked-by-solemnity",
+      "name": "Swarm of Bloodflies negative control: Solemnity prevents entry +1/+1 counters (CR 614.1c / 101.2)",
+      "summary": "Under Solemnity, Swarm of Bloodflies enters with 0 +1/+1 counters (dies to 0 toughness SBA).",
+      "rules": [
+        "614.1c",
+        "101.2",
+        "704.5f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "swarm_of_bloodflies",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Swarm of Bloodflies under Solemnity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Solemnity prevents +1/+1 counters on Swarm of Bloodflies."
+          },
+          "checkpoint": {
+            "id": "solemnity-zero-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-etbcnt-swarm-of-bloodflies-blocked-by-solemnity-inv",
+          "description": "Solemnity prevents Swarm of Bloodflies from entering with +1/+1 counters.",
+          "rules": [
+            "614.1c",
+            "101.2",
+            "704.5f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-teferi-s-isle-enters-tapped",
+      "name": "Teferi's Isle positive control: nonbasic land enters the battlefield tapped (CR 614.1c)",
+      "summary": "Playing Teferi's Isle puts it onto the battlefield tapped.",
+      "rules": [
+        "614.1c",
+        "305.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "teferi_s_isle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays Teferi's Isle."
+          },
+          "checkpoint": {
+            "id": "land-entered-tapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-teferi-s-isle-enters-tapped-inv",
+          "description": "Teferi's Isle enters tapped per CR 614.1c.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-teferi-s-isle-enters-untapped-under-blood-moon",
+      "name": "Teferi's Isle control: under Blood Moon (CR 614.12 / 305.7), Teferi's Isle loses enters-tapped and enters untapped",
+      "summary": "With Blood Moon on battlefield, Teferi's Isle is a Mountain as it enters and enters untapped.",
+      "rules": [
+        "614.12",
+        "305.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "teferi_s_isle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays Teferi's Isle under Blood Moon."
+          },
+          "checkpoint": {
+            "id": "land-untapped-blood-moon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-teferi-s-isle-enters-untapped-under-blood-moon-inv",
+          "description": "Blood Moon removes enters-tapped on Teferi's Isle per CR 614.12.",
+          "rules": [
+            "614.12",
+            "305.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-the-autonomous-furnace-enters-tapped",
+      "name": "The Autonomous Furnace positive control: nonbasic land enters the battlefield tapped (CR 614.1c)",
+      "summary": "Playing The Autonomous Furnace puts it onto the battlefield tapped.",
+      "rules": [
+        "614.1c",
+        "305.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "the_autonomous_furnace",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays The Autonomous Furnace."
+          },
+          "checkpoint": {
+            "id": "land-entered-tapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-the-autonomous-furnace-enters-tapped-inv",
+          "description": "The Autonomous Furnace enters tapped per CR 614.1c.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-the-autonomous-furnace-enters-untapped-under-blood-moon",
+      "name": "The Autonomous Furnace control: under Blood Moon (CR 614.12 / 305.7), The Autonomous Furnace loses enters-tapped and enters untapped",
+      "summary": "With Blood Moon on battlefield, The Autonomous Furnace is a Mountain as it enters and enters untapped.",
+      "rules": [
+        "614.12",
+        "305.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "the_autonomous_furnace",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays The Autonomous Furnace under Blood Moon."
+          },
+          "checkpoint": {
+            "id": "land-untapped-blood-moon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-the-autonomous-furnace-enters-untapped-under-blood-moon-inv",
+          "description": "Blood Moon removes enters-tapped on The Autonomous Furnace per CR 614.12.",
+          "rules": [
+            "614.12",
+            "305.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-tomb-fortress-enters-tapped",
+      "name": "Tomb Fortress positive control: nonbasic land enters the battlefield tapped (CR 614.1c)",
+      "summary": "Playing Tomb Fortress puts it onto the battlefield tapped.",
+      "rules": [
+        "614.1c",
+        "305.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "tomb_fortress",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays Tomb Fortress."
+          },
+          "checkpoint": {
+            "id": "land-entered-tapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-tomb-fortress-enters-tapped-inv",
+          "description": "Tomb Fortress enters tapped per CR 614.1c.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-tomb-fortress-enters-untapped-under-blood-moon",
+      "name": "Tomb Fortress control: under Blood Moon (CR 614.12 / 305.7), Tomb Fortress loses enters-tapped and enters untapped",
+      "summary": "With Blood Moon on battlefield, Tomb Fortress is a Mountain as it enters and enters untapped.",
+      "rules": [
+        "614.12",
+        "305.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "tomb_fortress",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays Tomb Fortress under Blood Moon."
+          },
+          "checkpoint": {
+            "id": "land-untapped-blood-moon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-tomb-fortress-enters-untapped-under-blood-moon-inv",
+          "description": "Blood Moon removes enters-tapped on Tomb Fortress per CR 614.12.",
+          "rules": [
+            "614.12",
+            "305.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-untaidake-the-cloud-keeper-enters-tapped",
+      "name": "Untaidake, the Cloud Keeper positive control: nonbasic land enters the battlefield tapped (CR 614.1c)",
+      "summary": "Playing Untaidake, the Cloud Keeper puts it onto the battlefield tapped.",
+      "rules": [
+        "614.1c",
+        "305.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "untaidake_the_cloud_keeper",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays Untaidake, the Cloud Keeper."
+          },
+          "checkpoint": {
+            "id": "land-entered-tapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-untaidake-the-cloud-keeper-enters-tapped-inv",
+          "description": "Untaidake, the Cloud Keeper enters tapped per CR 614.1c.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-untaidake-the-cloud-keeper-enters-untapped-under-blood-moon",
+      "name": "Untaidake, the Cloud Keeper control: under Blood Moon (CR 614.12 / 305.7), Untaidake, the Cloud Keeper loses enters-tapped and enters untapped",
+      "summary": "With Blood Moon on battlefield, Untaidake, the Cloud Keeper is a Mountain as it enters and enters untapped.",
+      "rules": [
+        "614.12",
+        "305.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "untaidake_the_cloud_keeper",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays Untaidake, the Cloud Keeper under Blood Moon."
+          },
+          "checkpoint": {
+            "id": "land-untapped-blood-moon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-untaidake-the-cloud-keeper-enters-untapped-under-blood-moon-inv",
+          "description": "Blood Moon removes enters-tapped on Untaidake, the Cloud Keeper per CR 614.12.",
+          "rules": [
+            "614.12",
+            "305.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-urban-retreat-enters-tapped",
+      "name": "Urban Retreat positive control: nonbasic land enters the battlefield tapped (CR 614.1c)",
+      "summary": "Playing Urban Retreat puts it onto the battlefield tapped.",
+      "rules": [
+        "614.1c",
+        "305.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "urban_retreat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays Urban Retreat."
+          },
+          "checkpoint": {
+            "id": "land-entered-tapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-urban-retreat-enters-tapped-inv",
+          "description": "Urban Retreat enters tapped per CR 614.1c.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-tapland-urban-retreat-enters-untapped-under-blood-moon",
+      "name": "Urban Retreat control: under Blood Moon (CR 614.12 / 305.7), Urban Retreat loses enters-tapped and enters untapped",
+      "summary": "With Blood Moon on battlefield, Urban Retreat is a Mountain as it enters and enters untapped.",
+      "rules": [
+        "614.12",
+        "305.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lnd",
+            "card": "urban_retreat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bm",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lnd",
+            "description": "A plays Urban Retreat under Blood Moon."
+          },
+          "checkpoint": {
+            "id": "land-untapped-blood-moon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lnd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lnd",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-tapland-urban-retreat-enters-untapped-under-blood-moon-inv",
+          "description": "Blood Moon removes enters-tapped on Urban Retreat per CR 614.12.",
+          "rules": [
+            "614.12",
+            "305.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-etbcnt-vebulid-enters-with-1-plus1-counters",
+      "name": "Vebulid positive control: enters with 1 +1/+1 counter(s) at 1/1 (CR 614.1c)",
+      "summary": "Casting Vebulid puts it onto the battlefield with 1 +1/+1 counter(s), making it 1/1.",
+      "rules": [
+        "614.1c",
+        "122.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "vebulid",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Vebulid."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Vebulid enters with 1 +1/+1 counter(s)."
+          },
+          "checkpoint": {
+            "id": "entered-with-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "c",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "c",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-etbcnt-vebulid-enters-with-1-plus1-counters-inv",
+          "description": "Vebulid enters with 1 +1/+1 counter(s) per CR 614.1c.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-etbcnt-vebulid-blocked-by-solemnity",
+      "name": "Vebulid negative control: Solemnity prevents entry +1/+1 counters (CR 614.1c / 101.2)",
+      "summary": "Under Solemnity, Vebulid enters with 0 +1/+1 counters (dies to 0 toughness SBA).",
+      "rules": [
+        "614.1c",
+        "101.2",
+        "704.5f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "vebulid",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Vebulid under Solemnity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Solemnity prevents +1/+1 counters on Vebulid."
+          },
+          "checkpoint": {
+            "id": "solemnity-zero-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-etbcnt-vebulid-blocked-by-solemnity-inv",
+          "description": "Solemnity prevents Vebulid from entering with +1/+1 counters.",
+          "rules": [
+            "614.1c",
+            "101.2",
+            "704.5f"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

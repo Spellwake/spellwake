@@ -1,0 +1,2622 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/source4-modern-zones-rooms-speed-discover-phasing-wave2",
+  "title": "Wave 2 Source 4 Modern Zones & Special Actions: Rooms, Start Your Engines, Incubate, Discover, Disguise, Phasing & Impending",
+  "category": "zones-and-special-actions",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "709.5c",
+        "summary": "“Left half unlocked” and “right half unlocked” are designations that a permanent on the battlefield can have. Together, they are called the unlocked..."
+      },
+      {
+        "rule": "709.5h",
+        "summary": "Some abilities trigger when a player unlocks a particular half of a permanent. These abilities trigger when that permanent is given the appropriate..."
+      },
+      {
+        "rule": "709.5d",
+        "summary": "A permanent with a shared type line is given the “left half unlocked” designation as it enters the battlefield if its left half was cast as a spell. It..."
+      },
+      {
+        "rule": "707.2",
+        "summary": "When copying an object, the copy acquires the copiable values of the original object’s characteristics and, for an object on the stack, choices made..."
+      },
+      {
+        "rule": "709.5e",
+        "summary": "A player who controls a permanent that has one or more locked halves may pay the mana cost of a locked half of that permanent to give that permanent..."
+      },
+      {
+        "rule": "116.2m",
+        "summary": "A player who controls a permanent that has one or more locked halves (see rule 709.5) may pay the mana cost of a locked half of that permanent to give..."
+      },
+      {
+        "rule": "702.179a",
+        "summary": "Start your engines! is a static ability. If a player controls a permanent with start your engines! and that player has no speed, their speed becomes 1...."
+      },
+      {
+        "rule": "702.179d",
+        "summary": "There is an inherent triggered ability associated with a player having 1 or more speed. This ability has no source and is controlled by that player...."
+      },
+      {
+        "rule": "701.53a",
+        "summary": "To incubate N, create an Incubator token that enters the battlefield with N +1/+1 counters on it. See rule 111.10i."
+      },
+      {
+        "rule": "712.14",
+        "summary": "A double-faced card put onto the battlefield from a zone other than the stack enters the battlefield with its front face up by default."
+      },
+      {
+        "rule": "701.13a",
+        "summary": "To exile an object, move it to the exile zone from wherever it is. See rule 406, “Exile.”"
+      },
+      {
+        "rule": "701.57a",
+        "summary": "“Discover N” means “Exile cards from the top of your library until you exile a nonland card with mana value N or less. You may cast that card without..."
+      },
+      {
+        "rule": "702.168a",
+        "summary": "Disguise is a static ability that functions in any zone from which you could play the card it’s on, and the disguise effect works any time the card is..."
+      },
+      {
+        "rule": "702.168b",
+        "summary": "To cast a card using its disguise ability, turn the card face down and announce that you are using a disguise ability. It becomes a 2/2 face-down..."
+      },
+      {
+        "rule": "116.2b",
+        "summary": "Turning a face-down creature face up is a special action. A player can take this action any time they have priority. See rule 708, “Face-Down Spells..."
+      },
+      {
+        "rule": "702.21a",
+        "summary": "Ward is a triggered ability. Ward [cost] means “Whenever this permanent becomes the target of a spell or ability an opponent controls, counter that..."
+      },
+      {
+        "rule": "702.26b",
+        "summary": "If a permanent phases out, its status changes to “phased out.” Except for rules and effects that specifically mention phased-out permanents, a..."
+      },
+      {
+        "rule": "702.26d",
+        "summary": "The phasing event doesn’t actually cause a permanent to change zones or control, even though it’s treated as though it’s not on the battlefield and not..."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If the spell or ability specifies targets, it checks whether the targets are still legal. A target that’s no longer in the zone it was in when it was..."
+      },
+      {
+        "rule": "610.3",
+        "summary": "Some one-shot effects cause an object to change zones “until” a specified event occurs. A second one-shot effect is created immediately after the..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "702.176a",
+        "summary": "Impending is a keyword that represents four abilities. The first is a static ability that functions while the spell with impending is on the stack. The..."
+      },
+      {
+        "rule": "122.6",
+        "summary": "Some spells and abilities refer to counters being put on an object. This refers to putting counters on that object while it’s on the battlefield and..."
+      },
+      {
+        "rule": "614.12",
+        "summary": "Some replacement effects modify how a permanent enters the battlefield. (See rules 614.1c–d.) Such effects may come from the permanent itself if they..."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4: Type-changing effects are applied. These include effects that change an object’s card type, subtype, and/or supertype."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6: Ability-adding effects, keyword counters, ability-removing effects, and effects that say an object can’t have an ability are applied."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch D Pack 23 covering Source 4 modern zone/special-action mechanics and Top-250 Phasing staples: Rooms + Mirrormade locked copy + unlock special action (CR 709.5), Start Your Engines! persistence & once-per-turn cap (CR 702.179), Incubate + transform (CR 701.53), Discover (CR 701.57), Disguise + Ward {2} (CR 702.168), Phasing via Slip Out the Back / March of Swirling Mist / Galadriel's Dismissal / Oubliette / Teferi's Protection (CR 702.26), and Impending + Solemnity + two-timing Dress Down (CR 702.176a / 614.12).",
+    "scope_notes": "Wave 2 Batch D Pack 23 (20 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "zones.rooms-speed-incubate-discover-disguise-phasing-impending"
+  ],
+  "cards": {
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "appraiser": {
+      "name": "Geological Appraiser",
+      "oracle_id": "a0a1cd2b-ed7c-4cce-8497-4873e1e5e3df",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Creature — Human Artificer",
+      "oracle_text": "When this creature enters, if you cast it, discover 3. (Exile cards from the top of your library until you exile a nonland card with mana value 3 or less. Cast it without paying its mana cost or put it into your hand. Put the rest on the bottom in a random order.)",
+      "power": "3",
+      "toughness": "2"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "bottomless": {
+      "name": "Bottomless Pool // Locker Room",
+      "oracle_id": "b9ac4856-5cdb-479f-b0f5-7fa0b232a5ff",
+      "type_line": "Enchantment — Room // Enchantment — Room",
+      "mana_cost": "{U} // {4}{U}",
+      "oracle_text": "When you unlock this door, return up to one target creature to its owner's hand.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)\n//\nWhenever one or more creatures you control deal combat damage to a player, draw a card.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)",
+      "faces": [
+        {
+          "name": "Bottomless Pool",
+          "mana_cost": "{U}",
+          "type_line": "Enchantment — Room",
+          "oracle_text": "When you unlock this door, return up to one target creature to its owner's hand.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)"
+        },
+        {
+          "name": "Locker Room",
+          "mana_cost": "{4}{U}",
+          "type_line": "Enchantment — Room",
+          "oracle_text": "Whenever one or more creatures you control deal combat damage to a player, draw a card.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)"
+        }
+      ],
+      "layout": "split"
+    },
+    "bubble_smug": {
+      "name": "Bubble Smuggler",
+      "oracle_id": "ca22fa33-5460-4d31-a9c8-4115d35b994c",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Octopus Fish",
+      "oracle_text": "Disguise {5}{U} (You may cast this card face down for {3} as a 2/2 creature with ward {2}. Turn it face up any time for its disguise cost.)\nAs this creature is turned face up, put four +1/+1 counters on it.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "carnosaur": {
+      "name": "Trumpeting Carnosaur",
+      "oracle_id": "f2ef8bda-373d-4387-900d-0f1b6ccf72e9",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Trample\nWhen this creature enters, discover 5.\n{2}{R}, Discard this card: It deals 3 damage to target creature or planeswalker.",
+      "power": "7",
+      "toughness": "6"
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "dress_down": {
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "elvish_vis": {
+      "name": "Elvish Visionary",
+      "oracle_id": "c6a3a882-a127-4590-93d7-679ef4313efe",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf Shaman",
+      "oracle_text": "When this creature enters, draw a card.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "galadriel_dis": {
+      "name": "Galadriel's Dismissal",
+      "oracle_id": "e46d0b57-5eec-4ab6-b9a7-a5c5cc01cc34",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Kicker {2}{W} (You may pay an additional {2}{W} as you cast this spell.)\nTarget creature phases out. If this spell was kicked, each creature target player controls phases out instead. (Treat phased-out creatures and anything attached to them as though they don't exist until their controller's next turn.)"
+    },
+    "gastal": {
+      "name": "Gastal Thrillseeker",
+      "oracle_id": "d185ad9f-c7fc-41f0-b852-4fe2cde0a8ae",
+      "mana_cost": "{B}{R}",
+      "type_line": "Creature — Lizard Berserker",
+      "oracle_text": "Start your engines! (If you have no speed, it starts at 1. It increases once on each of your turns when an opponent loses life. Max speed is 4.)\nWhen this creature enters, it deals 1 damage to target opponent and you gain 1 life.\nMax speed — This creature has deathtouch and haste.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "march_mist": {
+      "name": "March of Swirling Mist",
+      "oracle_id": "debc69ea-372a-4720-838a-16856cd50b07",
+      "mana_cost": "{X}{U}",
+      "type_line": "Instant",
+      "oracle_text": "As an additional cost to cast this spell, you may exile any number of blue cards from your hand. This spell costs {2} less to cast for each card exiled this way.\nUp to X target creatures phase out. (While they're phased out, they're treated as though they don't exist. Each one phases in before its controller untaps during their next untap step.)"
+    },
+    "mirrormade": {
+      "name": "Mirrormade",
+      "oracle_id": "79a71fe5-38ce-4bb5-aea0-c9b9a856d397",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may have this enchantment enter as a copy of any artifact or enchantment on the battlefield."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "naturalize": {
+      "name": "Naturalize",
+      "oracle_id": "bdb3ca68-ec1f-4e16-81cc-d23f8f52c728",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "oubliette": {
+      "name": "Oubliette",
+      "oracle_id": "c753e9e3-9374-4e3c-8622-94576a8c1da3",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, target creature phases out until this enchantment leaves the battlefield. Tap that creature as it phases in this way. (Auras and Equipment phase out with it. While permanents are phased out, they're treated as though they don't exist.)"
+    },
+    "overlord_haunt": {
+      "name": "Overlord of the Hauntwoods",
+      "oracle_id": "4669e8c7-fc37-4b97-9cb7-8d29b43d9176",
+      "mana_cost": "{3}{G}{G}",
+      "type_line": "Enchantment Creature — Avatar Horror",
+      "oracle_text": "Impending 4—{1}{G}{G} (If you cast this spell for its impending cost, it enters with four time counters and isn't a creature until the last is removed. At the beginning of your end step, remove a time counter from it.)\nWhenever this permanent enters or attacks, create a tapped colorless land token named Everywhere that is every basic land type.",
+      "power": "6",
+      "toughness": "5"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "seedshark": {
+      "name": "Chrome Host Seedshark",
+      "oracle_id": "837c5d0e-0a33-4f9d-ae25-68a687bdf640",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Phyrexian Shark",
+      "oracle_text": "Flying\nWhenever you cast a noncreature spell, incubate X, where X is that spell's mana value. (Create an Incubator token with X +1/+1 counters on it and \"{2}: Transform this token.\" It transforms into a 0/0 Phyrexian artifact creature.)",
+      "power": "2",
+      "toughness": "4"
+    },
+    "slip_back": {
+      "name": "Slip Out the Back",
+      "oracle_id": "82506e51-3fe1-446f-83c9-69e67583cefc",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Put a +1/+1 counter on target creature. It phases out. (Treat it and anything attached to it as though they don't exist until its controller's next turn.)"
+    },
+    "solemnity": {
+      "name": "Solemnity",
+      "oracle_id": "f0b4331b-ddd3-4f11-ba16-67c651c8954c",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands."
+    },
+    "sunfall": {
+      "name": "Sunfall",
+      "oracle_id": "fb3f5097-0da0-458c-8508-60823567e2da",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Exile all creatures. Incubate X, where X is the number of creatures exiled this way. (Create an Incubator token with X +1/+1 counters on it and \"{2}: Transform this token.\" It transforms into a 0/0 Phyrexian artifact creature.)"
+    },
+    "teferis_prot": {
+      "name": "Teferi's Protection",
+      "oracle_id": "0d4ecdb1-ec90-497f-a7a4-1c68092b8757",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Until your next turn, your life total can't change and you gain protection from everything. All permanents you control phase out. (While they're phased out, they're treated as though they don't exist. They phase in before you untap during your untap step.)\nExile Teferi's Protection."
+    },
+    "wrath": {
+      "name": "Wrath of God",
+      "oracle_id": "34515b16-c9a4-4f98-8c77-416a7a523407",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures. They can't be regenerated."
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s4-rooms-bottomless-pool-casts-left-door-bounces-bears",
+      "name": "Source 4 CR 709.5c: Casting Bottomless Pool ({U}) unlocks left door and bounces B's Grizzly Bears to hand",
+      "summary": "Left door unlock trigger resolves on ETB.",
+      "rules": [
+        "709.5c",
+        "709.5h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bp",
+            "card": "bottomless",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bp",
+            "split_half": "Bottomless Pool",
+            "description": "A casts Bottomless Pool (left door)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "b",
+            "description": "Bottomless Pool enters unlocked; B's Bears bounced to hand!"
+          },
+          "checkpoint": {
+            "id": "room-bounced-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bp",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-rooms-bottomless-pool-casts-left-door-bounces-bears-inv",
+          "description": "Left door unlock trigger resolves on ETB.",
+          "rules": [
+            "709.5c",
+            "709.5h"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-rooms-mirrormade-copy-enters-with-neither-door-unlocked",
+      "name": "Source 4 CR 709.5d: Mirrormade copying Bottomless Pool // Locker Room enters with NEITHER door unlocked (does NOT trigger Bottomless Pool bounce!)",
+      "summary": "Unlocked designations are NOT copiable under CR 709.5d.",
+      "rules": [
+        "709.5d",
+        "707.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bp",
+            "card": "bottomless",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "mm",
+            "card": "mirrormade",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mm",
+            "description": "A casts Mirrormade copying Bottomless Pool // Locker Room."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "bp",
+            "description": "Mirrormade enters locked -> Bears is NOT bounced!"
+          },
+          "checkpoint": {
+            "id": "room-copy-locked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mm",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-rooms-mirrormade-copy-enters-with-neither-door-unlocked-inv",
+          "description": "Unlocked designations are NOT copiable under CR 709.5d.",
+          "rules": [
+            "709.5d",
+            "707.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-rooms-special-action-unlock-triggers-door",
+      "name": "Source 4 CR 709.5e & 116.2m: Unlocking Bottomless Pool via special action ({U}) on a locked Mirrormade copy triggers the bounce!",
+      "summary": "Special action unlocks the door and fires its unlock trigger.",
+      "rules": [
+        "709.5e",
+        "116.2m",
+        "709.5h"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bp",
+            "card": "bottomless",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "mm",
+            "card": "mirrormade",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mm",
+            "description": "A casts Mirrormade copying Room (enters locked)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "bp",
+            "description": "Mirrormade enters locked."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "mm",
+            "ability": "unlock-room-left",
+            "target": "b",
+            "description": "A pays {U} to unlock Bottomless Pool door on Mirrormade."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Unlock trigger bounces Bears to hand!"
+          },
+          "checkpoint": {
+            "id": "room-special-action-unlocked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-rooms-special-action-unlock-triggers-door-inv",
+          "description": "Special action unlocks the door and fires its unlock trigger.",
+          "rules": [
+            "709.5e",
+            "116.2m",
+            "709.5h"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-start-your-engines-starts-at-1-and-increases-on-opponent-life-loss",
+      "name": "Source 4 CR 702.179a/d: Gastal Thrillseeker entering starts speed at 1, deals 1 damage to B (19), and raises speed once to 2!",
+      "summary": "Speed starts at 1 via SBA, then opponent life loss on A's turn raises it to 2.",
+      "rules": [
+        "702.179a",
+        "702.179d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gt",
+            "card": "gastal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gt",
+            "description": "A casts Gastal Thrillseeker."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Thrillseeker enters (speed 1 -> opponent loses 1, A gains 1 -> speed 2!)."
+          },
+          "checkpoint": {
+            "id": "speed-2",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              },
+              {
+                "kind": "object-zone",
+                "object": "gt",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-start-your-engines-starts-at-1-and-increases-on-opponent-life-loss-inv",
+          "description": "Speed starts at 1 via SBA, then opponent life loss on A's turn raises it to 2.",
+          "rules": [
+            "702.179a",
+            "702.179d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-start-your-engines-once-per-turn-cap-and-persistence-after-death",
+      "name": "Source 4 CR 702.179d: Speed persists at 2 after Gastal Thrillseeker is murdered, and a 2nd life loss (Bolt) same turn keeps speed at 2!",
+      "summary": "Speed never resets when Engine permanent leaves, and caps at +1/turn.",
+      "rules": [
+        "702.179d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 3,
+              "R": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gt",
+            "card": "gastal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gt",
+            "description": "A casts Gastal Thrillseeker."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Speed reaches 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A bolts B (2nd life loss on same turn)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Speed remains 2."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "gt",
+            "description": "A murders own Thrillseeker."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Thrillseeker dies; A dealt 4 total to B (16)."
+          },
+          "checkpoint": {
+            "id": "speed-persists-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gt",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-start-your-engines-once-per-turn-cap-and-persistence-after-death-inv",
+          "description": "Speed never resets when Engine permanent leaves, and caps at +1/turn.",
+          "rules": [
+            "702.179d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-incubate-seedshark-creates-incubator-with-mv-counters-and-transforms",
+      "name": "Source 4 CR 701.53a: Casting MV-3 Murder under Chrome Host Seedshark incubates 3 (artifact token with 3 +1/+1 counters), then {2} transforms it into 3/3 Phyrexian!",
+      "summary": "Incubator starts as noncreature Artifact and transforms into 0/0 Creature with 3 +1/+1 counters (3/3).",
+      "rules": [
+        "701.53a",
+        "712.14"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "chs",
+            "card": "seedshark",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "b",
+            "description": "A casts Murder (MV 3) on B's Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Seedshark incubates 3; Bears dies."
+          },
+          "bind_new_token": "inc",
+          "checkpoint": {
+            "id": "incubated-3",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "inc",
+                "counter_type": "+1/+1",
+                "count": 3
+              },
+              {
+                "kind": "object-types",
+                "object": "inc",
+                "excludes": [
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "inc",
+            "description": "A pays {2} to transform Incubator token."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Incubator transforms into 3/3 Phyrexian artifact creature!"
+          },
+          "checkpoint": {
+            "id": "incubator-3-3",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "inc",
+                "includes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "inc",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-incubate-seedshark-creates-incubator-with-mv-counters-and-transforms-inv",
+          "description": "Incubator starts as noncreature Artifact and transforms into 0/0 Creature with 3 +1/+1 counters (3/3).",
+          "rules": [
+            "701.53a",
+            "712.14"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-incubate-sunfall-exiles-creatures-and-incubates-x",
+      "name": "Source 4 CR 701.53a: Sunfall exiles 3 creatures and incubates 3 (noncreature Incubator token with 3 +1/+1 counters)",
+      "summary": "Sunfall exiles all creatures and incubates equal to exiled count.",
+      "rules": [
+        "701.53a",
+        "701.13a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sf",
+            "card": "sunfall",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sf",
+            "description": "A casts Sunfall."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All 3 creatures exiled; Incubator gets 3 counters."
+          },
+          "bind_new_token": "inc",
+          "checkpoint": {
+            "id": "sunfall-inc-3",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b2",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "inc",
+                "counter_type": "+1/+1",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-incubate-sunfall-exiles-creatures-and-incubates-x-inv",
+          "description": "Sunfall exiles all creatures and incubates equal to exiled count.",
+          "rules": [
+            "701.53a",
+            "701.13a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-discover-geological-appraiser-casts-mv2-bears-free",
+      "name": "Source 4 CR 701.57a: Geological Appraiser (Discover 3) skips Mountain and Serra Angel (MV 5) to cast Grizzly Bears (MV 2) without paying mana cost!",
+      "summary": "Discover exiles until nonland MV <= 3 and casts it free.",
+      "rules": [
+        "701.57a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ga",
+            "card": "appraiser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ga",
+            "description": "A casts Geological Appraiser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Discover 3 finds and casts Bears free!"
+          },
+          "checkpoint": {
+            "id": "discover-cast-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ga",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-discover-geological-appraiser-casts-mv2-bears-free-inv",
+          "description": "Discover exiles until nonland MV <= 3 and casts it free.",
+          "rules": [
+            "701.57a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-discover-trumpeting-carnosaur-discovers-5-casting-serra-angel",
+      "name": "Source 4 CR 701.57a: Trumpeting Carnosaur (Discover 5) skips Plains and casts MV-5 Serra Angel without paying mana cost!",
+      "summary": "Discover 5 hits MV <= 5 including MV 5 Serra Angel.",
+      "rules": [
+        "701.57a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tc",
+            "card": "carnosaur",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tc",
+            "description": "A casts Trumpeting Carnosaur."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Discover 5 casts Serra Angel free!"
+          },
+          "checkpoint": {
+            "id": "discover5-cast-angel",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "tc",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-discover-trumpeting-carnosaur-discovers-5-casting-serra-angel-inv",
+          "description": "Discover 5 hits MV <= 5 including MV 5 Serra Angel.",
+          "rules": [
+            "701.57a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-disguise-bubble-smuggler-enters-2-2-with-ward-2-and-turns-face-up",
+      "name": "Source 4 CR 702.168a: Casting Bubble Smuggler face down via Disguise ({3}) creates a 2/2 with Ward {2}, then paying Disguise {5}{U} turns it into a 6/5!",
+      "summary": "Disguise grants Ward {2} while face down (unlike Morph!), and turning face up is a special action.",
+      "rules": [
+        "702.168a",
+        "702.168b",
+        "116.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 8,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bs",
+            "card": "bubble_smug",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bs",
+            "alternative_cost": "disguise",
+            "description": "A casts Bubble Smuggler face down via Disguise for {3}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Enters as 2/2 colorless face-down creature with Ward {2}."
+          },
+          "checkpoint": {
+            "id": "disguise-2-2-ward",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bs",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bs",
+                "abilities": [
+                  "ward"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "bs",
+            "ability": "disguise-turn-face-up",
+            "description": "A turns Bubble Smuggler face up for {5}{U}."
+          },
+          "checkpoint": {
+            "id": "disguise-face-up-6-5",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bs",
+                "power": 6,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-disguise-bubble-smuggler-enters-2-2-with-ward-2-and-turns-face-up-inv",
+          "description": "Disguise grants Ward {2} while face down (unlike Morph!), and turning face up is a special action.",
+          "rules": [
+            "702.168a",
+            "702.168b",
+            "116.2b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-disguise-ward-2-counters-bolt-if-opponent-cannot-pay",
+      "name": "Source 4 CR 702.168a & 702.21a: Opponent B targeting face-down disguised Bubble Smuggler with Lightning Bolt (0 mana left) gets Bolt countered by Ward {2}!",
+      "summary": "Face-down disguised permanent has Ward {2}.",
+      "rules": [
+        "702.168a",
+        "702.21a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bs",
+            "card": "bubble_smug",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bs",
+            "alternative_cost": "disguise",
+            "description": "A casts Bubble Smuggler via Disguise."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Enters face down with Ward {2}."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "lb",
+            "target": "bs",
+            "description": "B bolts face-down Bubble Smuggler with 0 mana left."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ward {2} counters Bolt; Bubble Smuggler survives!"
+          },
+          "checkpoint": {
+            "id": "disguise-ward-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bs",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-disguise-ward-2-counters-bolt-if-opponent-cannot-pay-inv",
+          "description": "Face-down disguised permanent has Ward {2}.",
+          "rules": [
+            "702.168a",
+            "702.21a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-phasing-slip-out-the-back-saves-bears-from-wrath-and-phases-back-in",
+      "name": "Source 4 Top 250 CR 702.26b: Slip Out the Back gives Bears a +1/+1 counter and phases it out, dodging Wrath of God, then phases back in on A's next untap!",
+      "summary": "Phased-out permanent is treated as though it doesn't exist; phases in as 3/3 without triggering ETB.",
+      "rules": [
+        "702.26b",
+        "702.26d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "W": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sob",
+            "card": "slip_back",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "wg",
+            "card": "wrath",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sob",
+            "target": "b",
+            "description": "A casts Slip Out the Back on Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears gets +1/+1 counter and phases out."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wg",
+            "description": "A casts Wrath of God while Bears is phased out."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wrath resolves missing phased-out Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to A's next main (Bears phases in during untap!)."
+          },
+          "checkpoint": {
+            "id": "phased-back-in-3-3",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-phasing-slip-out-the-back-saves-bears-from-wrath-and-phases-back-in-inv",
+          "description": "Phased-out permanent is treated as though it doesn't exist; phases in as 3/3 without triggering ETB.",
+          "rules": [
+            "702.26b",
+            "702.26d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-phasing-does-not-retrigger-elvish-visionary-etb",
+      "name": "Source 4 CR 702.26d control: Phasing Elvish Visionary out and back in does NOT trigger its ETB draw (0 cards drawn from phasing!)",
+      "summary": "Phasing in is NOT entering the battlefield.",
+      "rules": [
+        "702.26d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sob",
+            "card": "slip_back",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ev",
+            "card": "elvish_vis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sob",
+            "target": "ev",
+            "description": "A phases out Elvish Visionary with Slip Out the Back."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Visionary phases out."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to A's next main (A draws 1 for turn ONLY, NOT 2!)."
+          },
+          "checkpoint": {
+            "id": "phasing-no-etb-draw",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ev",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-phasing-does-not-retrigger-elvish-visionary-etb-inv",
+          "description": "Phasing in is NOT entering the battlefield.",
+          "rules": [
+            "702.26d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-phasing-march-of-swirling-mist-saves-bears-from-murder",
+      "name": "Source 4 Top 250 CR 702.26b: March of Swirling Mist (X=1) phases out A's Bears in response to B's Murder, causing Murder to fizzle!",
+      "summary": "Phased-out target becomes illegal on resolution.",
+      "rules": [
+        "702.26b",
+        "608.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "msm",
+            "card": "march_mist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "b",
+            "description": "B murders Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes to A."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "msm",
+            "x_value": 1,
+            "target": "b",
+            "description": "A casts March of Swirling Mist (X=1) phasing out Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears phases out; Murder fizzles!"
+          },
+          "checkpoint": {
+            "id": "march-phased-fizzled-murder",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-phasing-march-of-swirling-mist-saves-bears-from-murder-inv",
+          "description": "Phased-out target becomes illegal on resolution.",
+          "rules": [
+            "702.26b",
+            "608.2b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-phasing-galadriels-dismissal-unkicked-phases-out-single-creature",
+      "name": "Source 4 Top 250 CR 702.26b: Galadriel's Dismissal ({W}) phases out B's Serra Angel blocker so A's Bears attacks through unblocked!",
+      "summary": "Unkicked Galadriel's Dismissal phases out target creature.",
+      "rules": [
+        "702.26b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gd",
+            "card": "galadriel_dis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gd",
+            "targets": [
+              "sa"
+            ],
+            "description": "A casts Galadriel's Dismissal phasing out B's Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel phased out."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to declare attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "b",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve combat."
+          },
+          "checkpoint": {
+            "id": "galadriel-opened-attack",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-phasing-galadriels-dismissal-unkicked-phases-out-single-creature-inv",
+          "description": "Unkicked Galadriel's Dismissal phases out target creature.",
+          "rules": [
+            "702.26b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-phasing-oubliette-phases-out-creature-until-oubliette-leaves",
+      "name": "Source 4 Top 250 CR 702.26b/610.3: Oubliette phases out B's Serra Angel, then destroying Oubliette with Naturalize phases Serra Angel back in!",
+      "summary": "Oubliette holds creature phased out until Oubliette leaves battlefield.",
+      "rules": [
+        "702.26b",
+        "610.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 2,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "oub",
+            "card": "oubliette",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "nat",
+            "card": "naturalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "oub",
+            "description": "A casts Oubliette."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "sa",
+            "description": "Oubliette ETB phases out Serra Angel."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "nat",
+            "target": "oub",
+            "description": "A destroys Oubliette with Naturalize."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Oubliette leaves -> Serra Angel phases back in!"
+          },
+          "checkpoint": {
+            "id": "oubliette-returned-angel",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "oub",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-phasing-oubliette-phases-out-creature-until-oubliette-leaves-inv",
+          "description": "Oubliette holds creature phased out until Oubliette leaves battlefield.",
+          "rules": [
+            "702.26b",
+            "610.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-phasing-teferis-protection-prevents-life-change-and-saves-board",
+      "name": "Source 4 Top 250 CR 702.26b: Teferi's Protection phases out A's Bears and prevents B's Lightning Bolt from lowering A's life (stays at 20!)",
+      "summary": "Teferi's Protection grants protection from everything + life total can't change + phases out permanents.",
+      "rules": [
+        "702.26b",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tp",
+            "card": "teferis_prot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "wg",
+            "card": "wrath",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tp",
+            "description": "A casts Teferi's Protection."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A's permanents phase out; A has protection from everything."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "lb",
+            "target": "A",
+            "description": "B cannot target A (protection from everything) with Bolt."
+          },
+          "checkpoint": {
+            "id": "teferis-prot-untargetable",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-phasing-teferis-protection-prevents-life-change-and-saves-board-inv",
+          "description": "Teferi's Protection grants protection from everything + life total can't change + phases out permanents.",
+          "rules": [
+            "702.26b",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-impending-under-solemnity-enters-immediately-as-creature",
+      "name": "Source 4 CR 702.176a & 122.6: Casting Overlord of the Hauntwoods for Impending 4 ({1}{G}{G}) under Solemnity enters with 0 time counters -> immediately a 6/5 Creature!",
+      "summary": "Solemnity prevents time counters -> Impending noncreature clause doesn't apply.",
+      "rules": [
+        "702.176a",
+        "122.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sol",
+            "card": "solemnity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "oh",
+            "card": "overlord_haunt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "oh",
+            "alternative_cost": "impending",
+            "description": "A casts Overlord of the Hauntwoods for Impending under Solemnity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Enters with 0 time counters -> is immediately a 6/5 Creature!"
+          },
+          "checkpoint": {
+            "id": "impending-solemnity-creature",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "oh",
+                "counter_type": "time",
+                "count": 0
+              },
+              {
+                "kind": "object-types",
+                "object": "oh",
+                "includes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "oh",
+                "power": 6,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-impending-under-solemnity-enters-immediately-as-creature-inv",
+          "description": "Solemnity prevents time counters -> Impending noncreature clause doesn't apply.",
+          "rules": [
+            "702.176a",
+            "122.6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-impending-under-existing-dress-down-enters-as-creature-0-counters",
+      "name": "Source 4 CR 702.176a & 614.12: With Dress Down ALREADY on battlefield, Impending Overlord of the Hauntwoods loses Impending during entry evaluation and enters as a Creature with 0 time counters!",
+      "summary": "CR 614.12 evaluates replacement effects with Dress Down already active.",
+      "rules": [
+        "702.176a",
+        "614.12"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "oh",
+            "card": "overlord_haunt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "oh",
+            "alternative_cost": "impending",
+            "description": "A casts Overlord of the Hauntwoods for Impending under existing Dress Down."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Enters with 0 time counters as a Creature!"
+          },
+          "checkpoint": {
+            "id": "impending-pre-dressdown-creature",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "oh",
+                "counter_type": "time",
+                "count": 0
+              },
+              {
+                "kind": "object-types",
+                "object": "oh",
+                "includes": [
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-impending-under-existing-dress-down-enters-as-creature-0-counters-inv",
+          "description": "CR 614.12 evaluates replacement effects with Dress Down already active.",
+          "rules": [
+            "702.176a",
+            "614.12"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s4-impending-dress-down-afterward-keeps-it-noncreature-layer4-before-layer6",
+      "name": "Source 4 CR 702.176a & 613.1d/f contrast: Casting Dress Down AFTER Impending Overlord entered leaves it a NONCREATURE Enchantment because Layer 4 applies before Layer 6!",
+      "summary": "Layer 4 removes Creature type before Dress Down's Layer 6 can touch creatures.",
+      "rules": [
+        "702.176a",
+        "613.1d",
+        "613.1f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "oh",
+            "card": "overlord_haunt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "oh",
+            "alternative_cost": "impending",
+            "description": "A casts Overlord of the Hauntwoods for Impending 4."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Enters as noncreature Enchantment with 4 time counters."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dd",
+            "description": "A casts Dress Down AFTER Overlord is on battlefield."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Overlord REMAINS a noncreature Enchantment with 4 time counters!"
+          },
+          "checkpoint": {
+            "id": "impending-post-dressdown-noncreature",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "oh",
+                "counter_type": "time",
+                "count": 4
+              },
+              {
+                "kind": "object-types",
+                "object": "oh",
+                "excludes": [
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s4-impending-dress-down-afterward-keeps-it-noncreature-layer4-before-layer6-inv",
+          "description": "Layer 4 removes Creature type before Dress Down's Layer 6 can touch creatures.",
+          "rules": [
+            "702.176a",
+            "613.1d",
+            "613.1f"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

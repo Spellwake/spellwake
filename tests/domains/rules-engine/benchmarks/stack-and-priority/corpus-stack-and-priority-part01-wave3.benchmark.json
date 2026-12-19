@@ -1,0 +1,2214 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/corpus-stack-and-priority-part01-wave3",
+  "title": "Wave 3 External Corpus (stack-and-priority, Part 01): Clean-Room Paired Rules Verification",
+  "category": "stack-and-priority",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "602.2",
+        "summary": "To activate an ability is to put it onto the stack and pay its costs, so that it will eventually resolve and have its effect. Only an object’s..."
+      },
+      {
+        "rule": "120.3a",
+        "summary": "Damage dealt to a player by a source without infect causes that player to lose that much life."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature’s activated ability with the tap symbol or the untap symbol in its activation cost can’t be activated unless the creature has been under its..."
+      },
+      {
+        "rule": "602.5a",
+        "summary": "A creature’s activated ability with the tap symbol ({T}) or the untap symbol ({Q}) in its activation cost can’t be activated unless the creature has..."
+      },
+      {
+        "rule": "121.1",
+        "summary": "A player draws a card by putting the top card of their library into their hand. This is done as a turn-based action during each player’s draw step. It..."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      },
+      {
+        "rule": "121.6",
+        "summary": "Some effects replace card draws."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "701.6a",
+        "summary": "To counter a spell or ability means to cancel it, removing it from the stack. It doesn’t resolve and none of its effects occur. A countered spell is..."
+      },
+      {
+        "rule": "405.5",
+        "summary": "When all players pass in succession, the top (last-added) spell or ability on the stack resolves. If the stack is empty when all players pass, the..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 3 4-Engine External Corpus clean-room paired verification (Forge, XMage, Argentum, Magarena, Forge Puzzles)",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios exercising printed card mechanics from novel Wave 3 corpus cards in stack-and-priority (part 1)."
+  },
+  "required_capabilities": [
+    "wave3.stack-and-priority-corpus-part-01"
+  ],
+  "cards": {
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_brilliant_plan": {
+      "name": "Brilliant Plan",
+      "oracle_id": "d83e1a42-11d1-412a-b66c-850c7a528777",
+      "mana_cost": "{4}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw three cards."
+    },
+    "c_cancel": {
+      "name": "Cancel",
+      "oracle_id": "7d00fb28-ea6c-49a9-b4af-ffb38860a9a7",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "c_counsel_of_the_soratami": {
+      "name": "Counsel of the Soratami",
+      "oracle_id": "62ddc5ae-ced9-4319-854c-1a114c6afc3f",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards."
+    },
+    "c_force_spike": {
+      "name": "Force Spike",
+      "oracle_id": "896ea218-3019-47e4-b0a0-2487335872bb",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell unless its controller pays {1}."
+    },
+    "c_harmonize": {
+      "name": "Harmonize",
+      "oracle_id": "7eff84f1-f772-497a-b350-bbc93d0230f7",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw three cards."
+    },
+    "c_jace_s_ingenuity": {
+      "name": "Jace's Ingenuity",
+      "oracle_id": "ce588fd3-642e-4df9-8061-6fcfc6e81270",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Draw three cards."
+    },
+    "c_remove_soul": {
+      "name": "Remove Soul",
+      "oracle_id": "b13c0f76-fbda-4911-9442-c3d7e97f1aac",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target creature spell."
+    },
+    "c_rootwater_hunter": {
+      "name": "Rootwater Hunter",
+      "oracle_id": "8e42ed82-8b56-46ad-a1ca-e29689a9d030",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Merfolk",
+      "oracle_text": "{T}: This creature deals 1 damage to any target.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "carnage_tyrant": {
+      "name": "Carnage Tyrant",
+      "oracle_id": "8c411f4e-a091-447c-9450-d895b10b4985",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "This spell can't be countered.\nTrample, hexproof",
+      "power": "7",
+      "toughness": "6"
+    },
+    "narset": {
+      "name": "Narset, Parter of Veils",
+      "oracle_id": "ab26fbe2-e808-48b9-8d0d-3fbb6c3d554f",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Legendary Planeswalker — Narset",
+      "oracle_text": "Each opponent can't draw more than one card each turn.\n−2: Look at the top four cards of your library. You may reveal a noncreature, nonland card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.",
+      "loyalty": "5"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "w3-ping-rootwater-hunter-deals-1-damage",
+      "name": "Rootwater Hunter positive control: tap ability deals 1 damage to opponent B (CR 602.2)",
+      "summary": "Turn-1 Rootwater Hunter activates its tap ability dealing 1 damage to B.",
+      "rules": [
+        "602.2",
+        "120.3a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "p",
+            "card": "c_rootwater_hunter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "p",
+            "target": "B",
+            "description": "A taps Rootwater Hunter targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B takes 1 damage."
+          },
+          "checkpoint": {
+            "id": "ping-resolved",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "object-tapped",
+                "object": "p",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-ping-rootwater-hunter-deals-1-damage-inv",
+          "description": "Rootwater Hunter tap ability deals 1 damage.",
+          "rules": [
+            "602.2",
+            "120.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-ping-rootwater-hunter-summoning-sick-blocked",
+      "name": "Rootwater Hunter negative control: summoning sickness blocks tap ability on turn entered (CR 302.6)",
+      "summary": "Cast on turn 3, Rootwater Hunter cannot activate its {T} ability on turn 3.",
+      "rules": [
+        "302.6",
+        "602.5a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "p",
+            "card": "c_rootwater_hunter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "p",
+            "description": "A casts Rootwater Hunter."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rootwater Hunter enters turn 3 with summoning sickness."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "p",
+            "target": "B",
+            "description": "A illegally tries to tap summoning-sick Rootwater Hunter."
+          },
+          "checkpoint": {
+            "id": "ping-sick-blocked",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-ping-rootwater-hunter-summoning-sick-blocked-inv",
+          "description": "Summoning sickness blocks Rootwater Hunter tap ability.",
+          "rules": [
+            "302.6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-draw-harmonize-draws-3",
+      "name": "Harmonize draws 3 cards",
+      "summary": "Casting Harmonize draws 3 cards from A's library.",
+      "rules": [
+        "121.1",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "G": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_harmonize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Harmonize."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 3 cards."
+          },
+          "checkpoint": {
+            "id": "drew-cards",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-draw-harmonize-draws-3-inv",
+          "description": "Harmonize draws 3 cards.",
+          "rules": [
+            "121.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-draw-harmonize-capped-by-narset",
+      "name": "Harmonize control: opponent's Narset, Parter of Veils caps draw at 1 card",
+      "summary": "With B's Narset on battlefield, Harmonize can only draw A's 1st card this turn.",
+      "rules": [
+        "121.6",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "G": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_harmonize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "nar",
+            "card": "narset",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 5
+            }
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Harmonize under B's Narset."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Narset caps A's draws to 1."
+          },
+          "checkpoint": {
+            "id": "narset-capped",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-draw-harmonize-capped-by-narset-inv",
+          "description": "Narset caps Harmonize to at most 1 card drawn.",
+          "rules": [
+            "121.6",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-counter-remove-soul-counters-spell",
+      "name": "Remove Soul positive control: counters target creature spell on the stack (CR 701.6a)",
+      "summary": "A counters B's Grizzly Bears, sending it directly to graveyard without resolving.",
+      "rules": [
+        "701.6a",
+        "405.5"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_remove_soul",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sp",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sp",
+            "description": "B casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "sp",
+            "description": "A casts Remove Soul targeting B's spell."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's spell is countered and goes to graveyard."
+          },
+          "checkpoint": {
+            "id": "spell-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-counter-remove-soul-counters-spell-inv",
+          "description": "Remove Soul counters target creature spell.",
+          "rules": [
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-counter-remove-soul-fails-on-uncounterable",
+      "name": "Remove Soul negative control: cannot counter uncounterable Carnage Tyrant (CR 101.2)",
+      "summary": "Remove Soul resolves on Carnage Tyrant, which cannot be countered and still enters battlefield.",
+      "rules": [
+        "101.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 4
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_remove_soul",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ct",
+            "card": "carnage_tyrant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ct",
+            "description": "B casts Carnage Tyrant."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "ct",
+            "description": "A casts Remove Soul targeting Carnage Tyrant."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Carnage Tyrant ignores counter and enters battlefield."
+          },
+          "checkpoint": {
+            "id": "uncounterable-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ct",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-counter-remove-soul-fails-on-uncounterable-inv",
+          "description": "Carnage Tyrant cannot be countered by Remove Soul.",
+          "rules": [
+            "101.2",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-draw-counsel-of-the-soratami-draws-2",
+      "name": "Counsel of the Soratami draws 2 cards",
+      "summary": "Casting Counsel of the Soratami draws 2 cards from A's library.",
+      "rules": [
+        "121.1",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_counsel_of_the_soratami",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Counsel of the Soratami."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 2 cards."
+          },
+          "checkpoint": {
+            "id": "drew-cards",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-draw-counsel-of-the-soratami-draws-2-inv",
+          "description": "Counsel of the Soratami draws 2 cards.",
+          "rules": [
+            "121.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-draw-counsel-of-the-soratami-capped-by-narset",
+      "name": "Counsel of the Soratami control: opponent's Narset, Parter of Veils caps draw at 1 card",
+      "summary": "With B's Narset on battlefield, Counsel of the Soratami can only draw A's 1st card this turn.",
+      "rules": [
+        "121.6",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_counsel_of_the_soratami",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "nar",
+            "card": "narset",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 5
+            }
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Counsel of the Soratami under B's Narset."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Narset caps A's draws to 1."
+          },
+          "checkpoint": {
+            "id": "narset-capped",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-draw-counsel-of-the-soratami-capped-by-narset-inv",
+          "description": "Narset caps Counsel of the Soratami to at most 1 card drawn.",
+          "rules": [
+            "121.6",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-draw-brilliant-plan-draws-3",
+      "name": "Brilliant Plan draws 3 cards",
+      "summary": "Casting Brilliant Plan draws 3 cards from A's library.",
+      "rules": [
+        "121.1",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_brilliant_plan",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Brilliant Plan."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 3 cards."
+          },
+          "checkpoint": {
+            "id": "drew-cards",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-draw-brilliant-plan-draws-3-inv",
+          "description": "Brilliant Plan draws 3 cards.",
+          "rules": [
+            "121.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-draw-brilliant-plan-capped-by-narset",
+      "name": "Brilliant Plan control: opponent's Narset, Parter of Veils caps draw at 1 card",
+      "summary": "With B's Narset on battlefield, Brilliant Plan can only draw A's 1st card this turn.",
+      "rules": [
+        "121.6",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_brilliant_plan",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "nar",
+            "card": "narset",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 5
+            }
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Brilliant Plan under B's Narset."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Narset caps A's draws to 1."
+          },
+          "checkpoint": {
+            "id": "narset-capped",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-draw-brilliant-plan-capped-by-narset-inv",
+          "description": "Narset caps Brilliant Plan to at most 1 card drawn.",
+          "rules": [
+            "121.6",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-counter-cancel-counters-spell",
+      "name": "Cancel positive control: counters target spell on the stack (CR 701.6a)",
+      "summary": "A counters B's Grizzly Bears, sending it directly to graveyard without resolving.",
+      "rules": [
+        "701.6a",
+        "405.5"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_cancel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sp",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sp",
+            "description": "B casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "sp",
+            "description": "A casts Cancel targeting B's spell."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's spell is countered and goes to graveyard."
+          },
+          "checkpoint": {
+            "id": "spell-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-counter-cancel-counters-spell-inv",
+          "description": "Cancel counters target spell.",
+          "rules": [
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-counter-cancel-fails-on-uncounterable",
+      "name": "Cancel negative control: cannot counter uncounterable Carnage Tyrant (CR 101.2)",
+      "summary": "Cancel resolves on Carnage Tyrant, which cannot be countered and still enters battlefield.",
+      "rules": [
+        "101.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 4
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_cancel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ct",
+            "card": "carnage_tyrant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ct",
+            "description": "B casts Carnage Tyrant."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "ct",
+            "description": "A casts Cancel targeting Carnage Tyrant."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Carnage Tyrant ignores counter and enters battlefield."
+          },
+          "checkpoint": {
+            "id": "uncounterable-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ct",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-counter-cancel-fails-on-uncounterable-inv",
+          "description": "Carnage Tyrant cannot be countered by Cancel.",
+          "rules": [
+            "101.2",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-draw-jace-s-ingenuity-draws-3",
+      "name": "Jace's Ingenuity draws 3 cards",
+      "summary": "Casting Jace's Ingenuity draws 3 cards from A's library.",
+      "rules": [
+        "121.1",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_jace_s_ingenuity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Jace's Ingenuity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 3 cards."
+          },
+          "checkpoint": {
+            "id": "drew-cards",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-draw-jace-s-ingenuity-draws-3-inv",
+          "description": "Jace's Ingenuity draws 3 cards.",
+          "rules": [
+            "121.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-draw-jace-s-ingenuity-capped-by-narset",
+      "name": "Jace's Ingenuity control: opponent's Narset, Parter of Veils caps draw at 1 card",
+      "summary": "With B's Narset on battlefield, Jace's Ingenuity can only draw A's 1st card this turn.",
+      "rules": [
+        "121.6",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_jace_s_ingenuity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "nar",
+            "card": "narset",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 5
+            }
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Jace's Ingenuity under B's Narset."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Narset caps A's draws to 1."
+          },
+          "checkpoint": {
+            "id": "narset-capped",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-draw-jace-s-ingenuity-capped-by-narset-inv",
+          "description": "Narset caps Jace's Ingenuity to at most 1 card drawn.",
+          "rules": [
+            "121.6",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-counter-force-spike-counters-spell",
+      "name": "Force Spike positive control: counters target spell on the stack (CR 701.6a)",
+      "summary": "A counters B's Grizzly Bears, sending it directly to graveyard without resolving.",
+      "rules": [
+        "701.6a",
+        "405.5"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_force_spike",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sp",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sp",
+            "description": "B casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "sp",
+            "description": "A casts Force Spike targeting B's spell."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's spell is countered and goes to graveyard."
+          },
+          "checkpoint": {
+            "id": "spell-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sp",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-counter-force-spike-counters-spell-inv",
+          "description": "Force Spike counters target spell.",
+          "rules": [
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-counter-force-spike-fails-on-uncounterable",
+      "name": "Force Spike negative control: cannot counter uncounterable Carnage Tyrant (CR 101.2)",
+      "summary": "Force Spike resolves on Carnage Tyrant, which cannot be countered and still enters battlefield.",
+      "rules": [
+        "101.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 4
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cnt",
+            "card": "c_force_spike",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ct",
+            "card": "carnage_tyrant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ct",
+            "description": "B casts Carnage Tyrant."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cnt",
+            "target": "ct",
+            "description": "A casts Force Spike targeting Carnage Tyrant."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Carnage Tyrant ignores counter and enters battlefield."
+          },
+          "checkpoint": {
+            "id": "uncounterable-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ct",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-counter-force-spike-fails-on-uncounterable-inv",
+          "description": "Carnage Tyrant cannot be countered by Force Spike.",
+          "rules": [
+            "101.2",
+            "701.6a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

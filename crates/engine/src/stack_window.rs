@@ -324,6 +324,7 @@ pub struct StackWindow {
     next_entry: u64,
     order: Vec<SeatId>,
     original_order: Vec<SeatId>,
+    pub(crate) allies: Vec<SeatId>,
     active: SeatId,
     cards: GameObjects,
     stack: Vec<StackEntry>,
@@ -333,6 +334,9 @@ pub struct StackWindow {
     /// Saved priority round to restore when an immediate non-stack mana ability finishes
     /// resolving (CR 605.3b / CR 605.4a).
     immediate_mana_restore: Option<PriorityRound>,
+    /// Shared-team seat assignments (empty for individual-turn variants; populated for 2HG / 3HG
+    /// CR 805 / 810 shared turns and CR 805.6 team priority).
+    shared_team_seats: BTreeMap<SeatId, crate::variants::TeamId>,
 }
 
 /// One local draw call, borrowing its unchanged accepted basis. It is never
@@ -608,6 +612,7 @@ impl StackWindow {
             revision: 0,
             next_entry: 1,
             original_order: order.clone(),
+            allies: Vec::new(),
             order,
             active,
             cards,
@@ -616,7 +621,27 @@ impl StackWindow {
             copies: BTreeMap::new(),
             status: Status::Priority(round),
             immediate_mana_restore: None,
+            shared_team_seats: BTreeMap::new(),
         })
+    }
+
+    fn open_priority_round(&self, first: SeatId) -> Result<PriorityRound, PriorityError> {
+        PriorityRound::new_with_teams(self.order.clone(), first, 0, self.shared_team_seats.clone())
+    }
+
+    /// Configure CR 805 / 810 shared-team seat assignments during game setup.
+    pub(crate) fn set_shared_teams(
+        &mut self,
+        seat_teams: BTreeMap<SeatId, crate::variants::TeamId>,
+    ) -> Result<(), StackWindowError> {
+        self.shared_team_seats = seat_teams;
+        if let Status::Priority(round) = &self.status
+            && let PriorityPhase::RequiresChecks { candidate }
+            | PriorityPhase::Ready { holder: candidate } = round.phase()
+        {
+            self.status = Status::Priority(self.open_priority_round(candidate)?);
+        }
+        Ok(())
     }
     pub fn revision(&self) -> u64 {
         self.revision
@@ -649,9 +674,82 @@ impl StackWindow {
     pub fn active_player(&self) -> SeatId {
         self.active
     }
+    /// Whether `seat` is active on the current turn (CR 805.4 shared team turns and Archenemy allies).
+    #[must_use]
+    pub fn is_active(&self, seat: SeatId) -> bool {
+        self.active == seat || self.is_active_seat(seat)
+    }
     /// The rules-active participant, absent for the rest of a departed player's turn.
     pub fn active_participant(&self) -> Option<SeatId> {
         self.order.contains(&self.active).then_some(self.active)
+    }
+    /// Whether `seat` is a living active player on the current turn (CR 805.4: in shared-team
+    /// variants and Archenemy, every living teammate on the active team is an active player).
+    #[must_use]
+    pub fn is_active_seat(&self, seat: SeatId) -> bool {
+        if !self.order.contains(&seat) {
+            return false;
+        }
+        if !self.shared_team_seats.is_empty() {
+            crate::variants::are_teammates(&self.shared_team_seats, self.active, seat)
+        } else if self.allies.contains(&self.active) && self.allies.contains(&seat) {
+            true
+        } else {
+            seat == self.active
+        }
+    }
+    /// All living seats on the active side for the current turn, in seating order.
+    #[must_use]
+    pub fn active_seats(&self) -> Vec<SeatId> {
+        if !self.shared_team_seats.is_empty() || self.allies.contains(&self.active) {
+            self.order
+                .iter()
+                .copied()
+                .filter(|&seat| self.is_active_seat(seat))
+                .collect()
+        } else {
+            self.active_participant().into_iter().collect()
+        }
+    }
+    /// Whether `seat` currently holds priority (CR 117.3 / CR 805.6).
+    #[must_use]
+    pub fn has_priority(&self, seat: SeatId) -> bool {
+        match &self.status {
+            Status::Priority(round) => round.has_priority(seat),
+            _ => false,
+        }
+    }
+    /// All living seats currently holding priority (singleton in FFA; full priority team in 2HG/3HG).
+    #[must_use]
+    pub fn priority_holders(&self) -> Vec<SeatId> {
+        match &self.status {
+            Status::Priority(round) => round.priority_holders(),
+            _ => Vec::new(),
+        }
+    }
+    /// Priority holders who have not yet passed during the current team priority window.
+    #[must_use]
+    pub fn unpassed_priority_holders(&self) -> Vec<SeatId> {
+        match &self.status {
+            Status::Priority(round) => round.unpassed_priority_holders(),
+            _ => Vec::new(),
+        }
+    }
+    /// Whether `seat` has already passed in the current CR 805.6 team priority window.
+    #[must_use]
+    pub fn has_passed_in_team_priority(&self, seat: SeatId) -> bool {
+        match &self.status {
+            Status::Priority(round) => round.has_passed_in_team(seat),
+            _ => false,
+        }
+    }
+    /// Number of consecutive completed passes (per player or per team in CR 805.5) in the current priority round.
+    #[must_use]
+    pub fn consecutive_priority_passes(&self) -> usize {
+        match &self.status {
+            Status::Priority(round) => round.consecutive_passes(),
+            _ => 0,
+        }
     }
     /// Fixed turn order, including departed seats, for rotation and result provenance.
     pub fn original_participants(&self) -> &[SeatId] {
@@ -722,8 +820,15 @@ impl StackWindow {
     pub(crate) fn remove_departed_owners(
         &mut self,
         players: &BTreeSet<SeatId>,
+        shared_deck: Option<&crate::variants::PlanechaseState>,
     ) -> Result<(), StackWindowError> {
-        self.cards.remove_departed_owners(players)?;
+        let survivor = self
+            .order
+            .iter()
+            .copied()
+            .find(|seat| !players.contains(seat));
+        self.cards
+            .remove_departed_owners(players, shared_deck.zip(survivor))?;
         Ok(())
     }
 
@@ -778,24 +883,49 @@ impl StackWindow {
         *self = next;
         Ok(changes)
     }
-    /// Actual stable individual-turn participant order, starting at the active
-    /// player. Placement and simultaneous graveyard grouping share this traversal.
-    pub(crate) fn apnap_players(
-        &self,
-    ) -> Result<impl Iterator<Item = SeatId> + '_, StackWindowError> {
+    /// Actual stable participant order starting at the active player (or active team in shared-team
+    /// games, CR 805.7, so an extra turn granted to a non-lead teammate never splits their team
+    /// across nonactive teams in APNAP order).
+    pub(crate) fn apnap_players(&self) -> Result<std::vec::IntoIter<SeatId>, StackWindowError> {
         let first = self.step_priority_candidate()?;
         let start = self
             .order
             .iter()
             .position(|player| *player == first)
             .ok_or(StackWindowError::UnknownPlayer)?;
-        Ok(self
-            .order
-            .iter()
-            .cycle()
-            .skip(start)
-            .take(self.order.len())
-            .copied())
+        if self.shared_team_seats.is_empty() {
+            let ordered: Vec<SeatId> = self
+                .order
+                .iter()
+                .cycle()
+                .skip(start)
+                .take(self.order.len())
+                .copied()
+                .collect();
+            return Ok(ordered.into_iter());
+        }
+        let mut team_order = Vec::new();
+        for seat in self.order.iter().cycle().skip(start).take(self.order.len()) {
+            if let Some(&team) = self.shared_team_seats.get(seat)
+                && !team_order.contains(&team)
+            {
+                team_order.push(team);
+            }
+        }
+        let mut ordered = Vec::with_capacity(self.order.len());
+        for team in team_order {
+            for &seat in &self.order {
+                if self.shared_team_seats.get(&seat) == Some(&team) {
+                    ordered.push(seat);
+                }
+            }
+        }
+        for seat in self.order.iter().cycle().skip(start).take(self.order.len()) {
+            if !ordered.contains(seat) {
+                ordered.push(*seat);
+            }
+        }
+        Ok(ordered.into_iter())
     }
     pub(crate) fn phase_out(
         &mut self,
@@ -827,8 +957,9 @@ impl StackWindow {
         attachments: &BTreeMap<ObjectId, TargetRef>,
         allow_phase_in: bool,
     ) -> Result<(Vec<ObjectId>, Vec<ObjectId>), StackWindowError> {
+        let active_seats = self.active_seats();
         Ok(self.cards.phase_at_untap(
-            self.active,
+            &active_seats,
             roots,
             skipped_turns,
             locked,
@@ -972,6 +1103,7 @@ impl StackWindow {
             next_entry: self.next_entry,
             order: self.order.clone(),
             original_order: self.original_order.clone(),
+            allies: self.allies.clone(),
             active: self.active,
             cards,
             stack: self.stack.clone(),
@@ -979,6 +1111,7 @@ impl StackWindow {
             copies: self.copies.clone(),
             status: self.status.clone(),
             immediate_mana_restore: self.immediate_mana_restore.clone(),
+            shared_team_seats: self.shared_team_seats.clone(),
         }
     }
     /// Apply one already-evaluated battlefield control cut. All validation and
@@ -1057,7 +1190,7 @@ impl StackWindow {
             } else {
                 self.next_participant_after(active)?
             };
-            Status::Priority(PriorityRound::new(self.order.clone(), first, 0)?)
+            Status::Priority(self.open_priority_round(first)?)
         } else {
             Status::TurnWork
         };
@@ -1075,14 +1208,17 @@ impl StackWindow {
         {
             return Err(StackWindowError::NotInTurnWork);
         }
-        if !self.order.contains(&self.active) {
+        let active_seats = self.active_seats();
+        if active_seats.is_empty() {
             return Err(StackWindowError::UnknownPlayer);
+        }
+        let mut cards = self.cards.clone();
+        for seat in active_seats {
+            cards = cards.record_turn_start(cards.revision(), seat)?;
         }
         Ok(Self {
             revision,
-            cards: self
-                .cards
-                .record_turn_start(self.cards.revision(), self.active)?,
+            cards,
             ..self.clone()
         })
     }
@@ -1345,7 +1481,8 @@ impl StackWindow {
             .cards
             .iter()
             .filter(|object| {
-                (object.controller() == Some(self.active) || additional.contains(&object.id()))
+                (object.controller().is_some_and(|c| self.is_active_seat(c))
+                    || additional.contains(&object.id()))
                     && object.tapped() == Some(true)
                     && !excluded.contains(&object.id())
             })
@@ -1390,7 +1527,7 @@ impl StackWindow {
             return Err(StackWindowError::NotInTurnWork);
         }
         self.validate_player(actor)?;
-        if require_active && actor != self.active {
+        if require_active && !self.is_active_seat(actor) {
             return Err(StackWindowError::WrongController);
         }
         for &object in objects {
@@ -1401,7 +1538,9 @@ impl StackWindow {
             if card.zone() != ObjectZone::Battlefield {
                 return Err(ObjectIdentityError::NotPermanent.into());
             }
-            if card.controller() != Some(actor) {
+            if card.controller() != Some(actor)
+                && !(require_active && card.controller().is_some_and(|seat| self.is_active(seat)))
+            {
                 return Err(StackWindowError::WrongController);
             }
             if card.tapped() != Some(false) {
@@ -1418,7 +1557,7 @@ impl StackWindow {
         actor: SeatId,
         taps: &[crate::combat::AttackTap],
     ) -> Result<Self, StackWindowError> {
-        if self.active != actor || self.phase() != WindowPhase::TurnWork {
+        if !self.is_active_seat(actor) || self.phase() != WindowPhase::TurnWork {
             return Err(StackWindowError::NotInTurnWork);
         }
         let objects = taps
@@ -2392,7 +2531,11 @@ impl StackWindow {
             || !matches!(admitted.kind(), StackKind::ActivatedAbility { source: origin } if origin.id() == source)
             || !matches!(
                 destination,
-                ObjectDestination::Graveyard | ObjectDestination::Exile | ObjectDestination::Hand
+                ObjectDestination::Graveyard
+                    | ObjectDestination::Exile
+                    | ObjectDestination::Hand
+                    | ObjectDestination::LibraryTop
+                    | ObjectDestination::LibraryBottom
             )
         {
             return Err(StackWindowError::InconsistentStack);
@@ -2403,7 +2546,8 @@ impl StackWindow {
             .ok_or(ObjectIdentityError::UnknownObject)?;
         if !(card.zone() == ObjectZone::Battlefield
             && (card.controller() == Some(actor) || destination == ObjectDestination::Exile)
-            || card.zone() == ObjectZone::Graveyard(actor))
+            || card.zone() == ObjectZone::Graveyard(actor)
+            || card.zone() == ObjectZone::Hand(actor))
         {
             return Err(StackWindowError::WrongController);
         }
@@ -2538,6 +2682,42 @@ impl StackWindow {
             return Ok((self.clone(), Vec::new()));
         }
         self.apply_recorded_zone_moves(self.next_revision(self.revision)?, &actual)
+    }
+    /// Processing moves an opponent's exiled card to its owner's graveyard.
+    /// The caller checks the team relationship before this movement cut.
+    pub(crate) fn pay_processor_cost(
+        &self,
+        entry: StackEntryId,
+        actor: SeatId,
+        id: ObjectId,
+    ) -> Result<(Self, Vec<ObjectMovement>), StackWindowError> {
+        if !self.stack.last().is_some_and(|top| {
+            top.id() == entry
+                && top.controller() == actor
+                && matches!(
+                    top.kind(),
+                    StackKind::ActivatedAbility { .. }
+                        | StackKind::CardSpell(_)
+                        | StackKind::SpellCopy { .. }
+                        | StackKind::Emblem { .. }
+                )
+        }) {
+            return Err(StackWindowError::InconsistentStack);
+        }
+        let object = self
+            .cards
+            .get(id)
+            .ok_or(ObjectIdentityError::UnknownObject)?;
+        if object.zone() != ObjectZone::Exile
+            || object.owner() == actor
+            || object.card_id().is_none()
+        {
+            return Err(StackWindowError::InvalidResolutionMove);
+        }
+        self.apply_recorded_zone_moves(
+            self.next_revision(self.revision)?,
+            &[(id, ObjectDestination::Graveyard)],
+        )
     }
     /// Commit validated selected activation-cost departures as one movement cut.
     pub(crate) fn pay_selected_activation_costs(
@@ -2788,6 +2968,7 @@ impl StackWindow {
     pub(crate) fn mark_cast_with_madness(&mut self, id: StackEntryId) {
         if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
             entry.cast_summary.cast_with_madness = true;
+            entry.cast_summary.paid_alternative = true;
         }
     }
     pub(crate) fn mark_cast_with_escape(&mut self, id: StackEntryId) {
@@ -4020,7 +4201,7 @@ impl StackWindow {
         let entry = next.allocate(actor, StackKind::Speed)?;
         let id = entry.id();
         next.push_stack_entry(entry);
-        next.status = Status::Priority(PriorityRound::new(self.order.clone(), candidate, 0)?);
+        next.status = Status::Priority(self.open_priority_round(candidate)?);
         next.revision = self.next_revision(self.revision)?;
         Ok((next, id))
     }
@@ -4038,7 +4219,7 @@ impl StackWindow {
         let entry = next.allocate(actor, StackKind::DelayedCopy { original })?;
         let id = entry.id();
         next.push_stack_entry(entry);
-        next.status = Status::Priority(PriorityRound::new(self.order.clone(), candidate, 0)?);
+        next.status = Status::Priority(self.open_priority_round(candidate)?);
         next.revision = self.next_revision(self.revision)?;
         Ok((next, id))
     }
@@ -4055,7 +4236,7 @@ impl StackWindow {
         let entry = next.allocate(actor, StackKind::Monarch)?;
         let id = entry.id();
         next.push_stack_entry(entry);
-        next.status = Status::Priority(PriorityRound::new(self.order.clone(), candidate, 0)?);
+        next.status = Status::Priority(self.open_priority_round(candidate)?);
         next.revision = self.next_revision(self.revision)?;
         Ok((next, id))
     }
@@ -4073,7 +4254,7 @@ impl StackWindow {
         let entry = next.allocate(actor, StackKind::Emblem { emblem })?;
         let id = entry.id();
         next.push_stack_entry(entry);
-        next.status = Status::Priority(PriorityRound::new(self.order.clone(), candidate, 0)?);
+        next.status = Status::Priority(self.open_priority_round(candidate)?);
         next.revision = self.next_revision(self.revision)?;
         Ok((next, id))
     }
@@ -4106,7 +4287,7 @@ impl StackWindow {
             entries.push(entry.id());
             next.push_stack_entry(entry);
         }
-        next.status = Status::Priority(PriorityRound::new(self.order.clone(), candidate, 0)?);
+        next.status = Status::Priority(self.open_priority_round(candidate)?);
         next.revision = revision;
         Ok(OrderedTriggerReceipt {
             window: next,
@@ -4383,7 +4564,7 @@ impl StackWindow {
             return Err(StackWindowError::NotInTurnWork);
         }
         self.validate_player(player)?;
-        if player != self.active {
+        if !self.is_active_seat(player) {
             return Err(StackWindowError::WrongController);
         }
         let mut selected = BTreeSet::new();
@@ -4756,11 +4937,7 @@ impl StackWindow {
             }
         }
         next.stack.clear();
-        next.status = Status::Priority(PriorityRound::new(
-            self.order.clone(),
-            self.step_priority_candidate()?,
-            0,
-        )?);
+        next.status = Status::Priority(self.open_priority_round(self.step_priority_candidate()?)?);
         next.revision = revision;
         Ok((next, exits))
     }
@@ -4892,11 +5069,7 @@ impl StackWindow {
         next.status = if let Some(saved_round) = next.immediate_mana_restore.take() {
             Status::Priority(saved_round)
         } else {
-            Status::Priority(PriorityRound::new(
-                self.order.clone(),
-                self.step_priority_candidate()?,
-                0,
-            )?)
+            Status::Priority(self.open_priority_round(self.step_priority_candidate()?)?)
         };
         next.revision = revision;
         Ok((next, receipt))

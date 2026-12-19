@@ -21,16 +21,6 @@ export type CosmeticKind =
   | "sleeve_effect"
   | "playmat_effect"
   | "pet";
-export const COSMETIC_KINDS: readonly CosmeticKind[] = [
-  "sleeve",
-  "back",
-  "dice",
-  "playmat",
-  "card_effect",
-  "sleeve_effect",
-  "playmat_effect",
-  "pet",
-];
 
 /** How an item is drawn: live 3D sleeve/back, live 3D dice set, artwork, a playmat surface, a procedural wear effect, or a pattern painted in code. */
 export type CosmeticLook =

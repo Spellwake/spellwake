@@ -11,6 +11,10 @@ import {
   type Page,
 } from "@playwright/test";
 import { build, preview } from "vite";
+import {
+  interruptedAndroidAsset,
+  waitForAndroidNetwork,
+} from "./pwa-android.ts";
 import { safari } from "./pwa-safari.ts";
 
 const target = process.argv[2] ?? "profiles";
@@ -67,7 +71,18 @@ async function check() {
       errors.push(error.message);
       console.error(platform, "page error:", error.message);
     });
+    let networkChanged = false;
     page.on("requestfailed", (request) => {
+      if (
+        interruptedAndroidAsset(
+          origin,
+          request.url(),
+          request.resourceType(),
+          request.failure()?.errorText,
+        )
+      ) {
+        networkChanged = true;
+      }
       if (
         ["document", "script", "stylesheet"].includes(request.resourceType())
       ) {
@@ -90,7 +105,54 @@ async function check() {
       await mobileExpect(signIn).toBeVisible({ timeout: launchMs });
       console.log(`${platform} /${path} ready in ${Date.now() - start}ms`);
     }
-    await launch("sign-in");
+    if (target === "android") {
+      const ready = async () => {
+        const start = Date.now();
+        await waitForAndroidNetwork(async () => {
+          try {
+            const response = await page.goto(
+              origin + "favicon-32x32.png?probe=" + Date.now(),
+              {
+                waitUntil: "load",
+                timeout: 5000,
+              },
+            );
+            assert(
+              response?.ok(),
+              `Android network probe returned ${response?.status()}`,
+            );
+            return await page.evaluate(() => navigator.onLine);
+          } catch (error) {
+            if (
+              /net::ERR_(NETWORK_CHANGED|INTERNET_DISCONNECTED)\b/.test(
+                String(error),
+              )
+            )
+              return false;
+            throw error;
+          }
+        });
+        console.info(
+          `Android loopback and network ready after ${Date.now() - start}ms`,
+        );
+        networkChanged = false;
+      };
+      await ready();
+      try {
+        await launch("sign-in");
+      } catch (error) {
+        // Only the first navigation, before any interaction. Never clear page
+        // errors, repeat an assertion-only failure, or retry a later flow.
+        if (!networkChanged || errors.length) throw error;
+        console.warn(
+          "Network changed during initial Android asset load. Rechecking connectivity.",
+        );
+        await ready();
+        await launch("sign-in");
+      }
+    } else {
+      await launch("sign-in");
+    }
     await fits(page);
     const ua = await page.evaluate(() => navigator.userAgent);
     assert(ua.includes(platform), ua);

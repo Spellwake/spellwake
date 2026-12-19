@@ -334,6 +334,12 @@ describe("the search an account has running", () => {
     ).toBe(id(2));
     expect(activeEntry(queueEntries([entry(1, "reserved")]), null)).toBeNull();
   });
+
+  test("ignores claimed entries whose room was already dismissed as closed or stale", () => {
+    const entries = queueEntries([entry(2, "claimed")]);
+    expect(activeEntry(entries, null, new Set([id(80)]))).toBeNull();
+    expect(activeEntry(entries, id(70), new Set([id(80)]))).toBeNull();
+  });
 });
 
 describe("the dialog's words", () => {

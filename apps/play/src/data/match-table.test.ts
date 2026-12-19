@@ -191,13 +191,88 @@ describe("on-board player seat counters", () => {
       { symbol: "C", label: "Colorless mana", count: "12" },
     ]);
     expect(collectSeatResources({ ...player, manaPool: [] })).toEqual({
+      commanderDamage: [],
       counters: mixed.counters,
       mana: [],
     });
     expect(collectSeatResources({ ...player, eliminated: true })).toEqual({
+      commanderDamage: [],
       counters: [],
       mana: [],
     });
+  });
+
+  test("commander damage is strictly relative to the focused seat and hidden on the focused seat itself", () => {
+    const seatNames = new Map([
+      ["seat-1", "KieranVex"],
+      ["seat-2", "RhysticDevon"],
+    ]);
+    const objects = [
+      {
+        ...snapshot.visibleObjects[0]!,
+        handle: "cmd-1",
+        ownerSeatId: "seat-1",
+        identity: {
+          kind: "known" as const,
+          definitionId: null,
+          printingId: null,
+          currentNames: ["Urza, Lord High Artificer"],
+          characteristics: {
+            name: "Urza, Lord High Artificer",
+            manaCost: "{2}{U}{U}",
+            typeLine: "Legendary Creature — Human Artificer",
+            rulesText: "",
+            printedPower: "1",
+            printedToughness: "4",
+            printedLoyalty: null,
+          },
+        },
+        commander: {
+          commandZoneCasts: "0",
+          combatDamage: [{ seatId: "seat-2", amount: "17" }],
+        },
+      },
+      {
+        ...snapshot.visibleObjects[0]!,
+        handle: "cmd-2",
+        ownerSeatId: "seat-2",
+        identity: {
+          kind: "known" as const,
+          definitionId: null,
+          printingId: null,
+          currentNames: ["Tatyova, Benthic Druid"],
+          characteristics: {
+            name: "Tatyova, Benthic Druid",
+            manaCost: "{3}{G}{U}",
+            typeLine: "Legendary Creature — Merfolk Druid",
+            rulesText: "",
+            printedPower: "3",
+            printedToughness: "3",
+            printedLoyalty: null,
+          },
+        },
+        commander: {
+          commandZoneCasts: "0",
+          combatDamage: [{ seatId: "seat-1", amount: "12" }],
+        },
+      },
+    ];
+    const p1 = { ...snapshot.players[0]!, seatId: "seat-1", eliminated: false, poison: "0", counters: [], manaPool: [] };
+    const p2 = { ...snapshot.players[0]!, seatId: "seat-2", eliminated: false, poison: "0", counters: [], manaPool: [] };
+
+    // Focused on seat-1: seat-1 itself has no chip; seat-2 shows dealt (17/21 danger) + taken (12/21)
+    expect(collectSeatResources(p1, objects, "seat-1", seatNames).commanderDamage).toEqual([]);
+    expect(collectSeatResources(p2, objects, "seat-1", seatNames).commanderDamage).toEqual([
+      expect.objectContaining({ key: "commander-dealt", count: "17/21", tone: "commander-danger", direction: "dealt" }),
+      expect.objectContaining({ key: "commander-taken", count: "12/21", tone: "commander", direction: "taken" }),
+    ]);
+
+    // Focused on seat-2: seat-2 itself has no chip; seat-1 flips to dealt (12/21) + taken (17/21 danger)
+    expect(collectSeatResources(p2, objects, "seat-2", seatNames).commanderDamage).toEqual([]);
+    expect(collectSeatResources(p1, objects, "seat-2", seatNames).commanderDamage).toEqual([
+      expect.objectContaining({ key: "commander-dealt", count: "12/21", tone: "commander", direction: "dealt" }),
+      expect.objectContaining({ key: "commander-taken", count: "17/21", tone: "commander-danger", direction: "taken" }),
+    ]);
   });
 
   test("merges poison and custom player counters without duplicates and skips zeros", () => {

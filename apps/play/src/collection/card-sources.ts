@@ -140,6 +140,8 @@ export function matchesCardFinish(
 /** One owned printing of a card: where it is from, its finish and how many copies. */
 export type OwnedPrinting = {
   id: string;
+  /** Optional alternate printing / flavor name (Godzilla reskin or Universes Within title). */
+  flavorName?: string | null;
   /** The set's code, such as "M11", or null when the catalogue has none. */
   setCode: string | null;
   setName: string;

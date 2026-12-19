@@ -2,10 +2,15 @@ import { describe, expect, test } from "bun:test";
 import {
   FOIL_FINISH_SPECS,
   FOIL_ONLY_FINISHES,
+  inspectionLayout,
   layoutRotationStep,
   originalFoilFrame,
   parseCardTreatment,
+  resolveBackFaceUrl,
+  splitFaceNames,
   visibleFinishLabel,
+  zoomAutoRotation,
+  zoomRotationStep,
 } from "./card-foils";
 
 describe("original portrait foils", () => {
@@ -148,7 +153,117 @@ describe("18-shader card foil treatment mapper", () => {
     expect(layoutRotationStep("split")).toBe(90);
     expect(layoutRotationStep("planar")).toBe(90);
     expect(layoutRotationStep("normal", "Battle - Siege")).toBe(90);
+    expect(
+      layoutRotationStep(
+        "transform",
+        "Battle — Siege // Legendary Creature — Dinosaur",
+        false,
+      ),
+    ).toBe(90);
+    expect(
+      layoutRotationStep(
+        "transform",
+        "Battle — Siege // Legendary Creature — Dinosaur",
+        true,
+      ),
+    ).toBeNull();
     expect(layoutRotationStep("normal", "Instant")).toBeNull();
+  });
+
+  test("resolveBackFaceUrl and splitFaceNames handle official DFCs, Battles, and custom backs", () => {
+    expect(
+      resolveBackFaceUrl({
+        layout: "transform",
+        externalPrintingRef: "scryfall:0f7585c8-9e21-4eef-afc1-2852de23db2f",
+      }),
+    ).toBe(
+      "https://cards.scryfall.io/normal/back/0/f/0f7585c8-9e21-4eef-afc1-2852de23db2f.jpg",
+    );
+    expect(
+      resolveBackFaceUrl({
+        layout: "modal_dfc",
+        imageUrl:
+          "https://cards.scryfall.io/normal/front/a/b/ab7585c8-9e21-4eef-afc1-2852de23db2f.jpg?123",
+      }),
+    ).toBe(
+      "https://cards.scryfall.io/normal/back/a/b/ab7585c8-9e21-4eef-afc1-2852de23db2f.jpg?123",
+    );
+    expect(
+      resolveBackFaceUrl({
+        backImageRef: "blob:custom-back",
+        layout: "normal",
+      }),
+    ).toBe("blob:custom-back");
+    expect(
+      resolveBackFaceUrl({
+        layout: "normal",
+        externalPrintingRef: "scryfall:0f7585c8-9e21-4eef-afc1-2852de23db2f",
+      }),
+    ).toBeNull();
+    expect(splitFaceNames("Invasion of Ikoria // Zilortha, Apex of Ikoria")).toEqual({
+      front: "Invasion of Ikoria",
+      back: "Zilortha, Apex of Ikoria",
+    });
+    expect(splitFaceNames("Rhystic Study")).toEqual({
+      front: "Rhystic Study",
+      back: null,
+    });
+  });
+
+  test("planes and phenomena zoom in landscape without a manual rotation control", () => {
+    for (const typeLine of ["Plane — Innistrad", "Phenomenon"]) {
+      for (const layout of ["planar", undefined]) {
+        expect(zoomAutoRotation({ layout, typeLine })).toBe(90);
+        expect(zoomRotationStep(layout, typeLine)).toBeNull();
+      }
+    }
+  });
+
+  test("Battle previews follow the visible face without offering manual rotation", () => {
+    const typeLine = "Battle — Siege // Creature — Elemental";
+    for (const layout of ["battle", "transform"]) {
+      expect(zoomAutoRotation({ layout, typeLine })).toBe(90);
+      expect(zoomAutoRotation({ layout, typeLine, flipped: true })).toBe(0);
+      expect(zoomRotationStep(layout, typeLine)).toBeNull();
+      expect(zoomRotationStep(layout, typeLine, true)).toBeNull();
+    }
+  });
+
+  test("mixed reading directions retain manual rotation in zoom", () => {
+    expect(zoomAutoRotation({ layout: "aftermath", typeLine: "Sorcery // Sorcery" })).toBe(0);
+    const layout = inspectionLayout("split", "First half.\n//\nAftermath (Cast from your graveyard.)");
+    expect(layout).toBe("aftermath");
+    expect(zoomAutoRotation({ layout })).toBe(0);
+    expect(zoomRotationStep(layout, "Sorcery // Sorcery")).toBe(270);
+    expect(inspectionLayout("split", "First half.\n//\nSecond half.")).toBe("split");
+    expect(zoomRotationStep("split")).toBe(90);
+    expect(zoomRotationStep("flip")).toBe(180);
+  });
+
+  test("zoomAutoRotation rotates sideways layouts 90 degrees and keeps upright faces at 0", () => {
+    expect(zoomAutoRotation({ layout: "planar", typeLine: "Plane — Lorwyn" })).toBe(90);
+    expect(zoomAutoRotation({ layout: "planar", typeLine: "Phenomenon" })).toBe(90);
+    expect(zoomAutoRotation({ layout: "split", typeLine: "Instant // Instant" })).toBe(90);
+    expect(zoomAutoRotation({ layout: "split", typeLine: "Enchantment — Room // Enchantment — Room" })).toBe(90);
+    expect(zoomAutoRotation({ layout: "room" })).toBe(90);
+    expect(
+      zoomAutoRotation({
+        layout: "transform",
+        typeLine: "Battle — Siege // Legendary Creature — Dinosaur",
+        flipped: false,
+      }),
+    ).toBe(90);
+    expect(
+      zoomAutoRotation({
+        layout: "transform",
+        typeLine: "Battle — Siege // Legendary Creature — Dinosaur",
+        flipped: true,
+      }),
+    ).toBe(0);
+    expect(zoomAutoRotation({ layout: "flip", typeLine: "Creature — Rat Rogue" })).toBe(0);
+    expect(zoomAutoRotation({ layout: "aftermath", typeLine: "Sorcery // Sorcery" })).toBe(0);
+    expect(zoomAutoRotation({ layout: "normal", typeLine: "Legendary Planeswalker — Jace" })).toBe(0);
+    expect(zoomAutoRotation({ layout: "normal", typeLine: "Land" })).toBe(0);
   });
 
   test("visibleFinishLabel hides plain Nonfoil and preserves foils and treatments", () => {
@@ -163,4 +278,16 @@ describe("18-shader card foil treatment mapper", () => {
       "Extended Art · Surge Foil",
     );
   });
+});
+
+test("sparse previews keep the same orientation as the full card", () => {
+  expect(inspectionLayout("split", undefined, "Cut // Ribbons")).toBe("aftermath");
+  const layout = inspectionLayout("transform", undefined, "Invasion of Alara // Awaken the Maelstrom");
+  expect(layout).toBe("transform-battle");
+  expect(zoomAutoRotation({ layout })).toBe(90);
+  expect(zoomAutoRotation({ layout, flipped: true })).toBe(0);
+  for (const kind of ["plane", "phenomenon"]) {
+    expect(zoomAutoRotation({ layout: kind })).toBe(90);
+    expect(zoomRotationStep(kind)).toBeNull();
+  }
 });

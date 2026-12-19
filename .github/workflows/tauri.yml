@@ -43,12 +43,12 @@ jobs:
       - id: scope
         run: python3 scripts/ci_scope.py
 
-  validate:
+  release-inputs:
     needs: scope
     if: >-
       needs.scope.outputs.web_validate == 'true' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    name: Shared source and release preflight
+    name: Check release policy, configuration and version
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -64,9 +64,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-spellwake
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          assets-token: ${{ secrets.SPELLWAKE_ASSETS_TOKEN }}
+          bun-version: 1.3.11
       - name: Validate release inputs
         if: github.event_name == 'workflow_dispatch' || env.SIGNED_RELEASE == 'true'
         env:
@@ -95,14 +95,52 @@ jobs:
       - name: Read canonical release version
         id: version
         run: bun run release:config
+
+  # Keep this required check red if the release policy fails, even though
+  # the desktop packages can now build in parallel with browser qualification.
+  validate:
+    needs: [scope, release-inputs]
+    if: >-
+      !cancelled() &&
+      needs.scope.outputs.web_validate == 'true' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    name: Shared source and release preflight
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ needs.release-inputs.outputs.version }}
+    steps:
+      - name: Require successful input validation
+        if: needs.release-inputs.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-spellwake
+        with:
+          assets-token: ${{ secrets.SPELLWAKE_ASSETS_TOKEN }}
       - run: bun run release:test
       - run: bun run play:check
       - run: bun run play:test
       - run: bun run web:build
+      - name: Typecheck and build the spellwake.com landing site
+        env:
+          SPELLWAKE_ASSETS_TOKEN: ${{ secrets.SPELLWAKE_ASSETS_TOKEN }}
+          RELEASE_ASSETS_APPROVED: "true"
+        run: |
+          bun run tsc --noEmit -p apps/site
+          bun run site:release:media
+          bun run site:build
+          test -s apps/site/dist/index.html
+          test -s apps/site/dist/crucible/index.html
       - name: Set up Node.js for browser qualification
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
+      - name: Cache the locked Playwright browsers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-ubuntu24-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - name: Install Chromium and WebKit for browser qualification
         run: bunx playwright install --with-deps chromium webkit
       - name: Verify sign-in, installation, offline recovery and safe updates
@@ -167,7 +205,7 @@ jobs:
 
   desktop:
     name: Desktop ${{ matrix.name }}
-    needs: [scope, validate]
+    needs: [scope, release-inputs]
     if: needs.scope.outputs.desktop_packages == 'true'
     permissions:
       contents: read
@@ -187,11 +225,11 @@ jobs:
           - name: macos-arm64
             os: macos-15
             target: aarch64-apple-darwin
-            bundles: app,dmg
+            bundles: app
           - name: macos-x64
             os: macos-15-intel
             target: x86_64-apple-darwin
-            bundles: app,dmg
+            bundles: app
           - name: windows-x64
             os: windows-2022
             target: x86_64-pc-windows-msvc
@@ -219,6 +257,10 @@ jobs:
           workspaces: src-tauri
           shared-key: tauri-${{ matrix.name }}-v1
           cache-on-failure: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: runner.os == 'macOS'
+        with:
+          node-version: "24"
       - name: Install Linux native dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf libfuse2t64 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools
@@ -292,7 +334,7 @@ jobs:
           SPELLWAKE_UPDATER_PUBLIC_KEY: ${{ env.SIGNED_RELEASE == 'true' && vars.SPELLWAKE_UPDATER_PUBLIC_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ env.SIGNED_RELEASE == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.SIGNED_RELEASE == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+          RELEASE_VERSION: ${{ needs.release-inputs.outputs.version }}
           APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && env.SIGNED_RELEASE == 'true' && secrets.APPLE_CERTIFICATE || '' }}
           APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && env.SIGNED_RELEASE == 'true' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
           APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && env.SIGNED_RELEASE == 'true' && secrets.APPLE_SIGNING_IDENTITY || '-' }}
@@ -316,6 +358,28 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: python3 scripts/diagnose-macos-notarization.py 'src-tauri/target/${{ matrix.target }}/release/bundle/macos'
+      # Tauri skips Finder automation on CI. Write the layout directly into
+      # the disk image, leaving the signed app and its updater archive intact.
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        if: runner.os == 'macOS'
+        with:
+          python-version: "3.12"
+      - name: Build light and dark Mac disk images
+        if: runner.os == 'macOS'
+        run: |
+          tools=apps/play/scripts/macos
+          python3 -m venv "$RUNNER_TEMP/dmg-tools"
+          "$RUNNER_TEMP/dmg-tools/bin/pip" install --only-binary=:all: --require-hashes -r "$tools/requirements.txt"
+          bun x --no-install playwright install chromium --only-shell
+          node "$tools/background.mjs" "$RUNNER_TEMP/dmg-art"
+          "$RUNNER_TEMP/dmg-tools/bin/python" "$tools/installer.py" build '${{ matrix.target }}' "$RUNNER_TEMP/dmg-art"
+      - name: Sign the Mac installer
+        if: runner.os == 'macOS' && env.SIGNED_RELEASE == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: bash apps/play/scripts/macos/sign-dmg.sh src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
       - name: Notarize and verify the Mac installer
         if: runner.os == 'macOS' && env.SIGNED_RELEASE == 'true'
         env:
@@ -335,20 +399,35 @@ jobs:
             echo 'No Mac installer was produced.' >&2
             exit 1
           fi
-      - name: Install and launch the Mac disk image on its target CPU
+      - name: Verify both Finder layouts and launch their shared Mac app
         if: runner.os == 'macOS'
         env:
-          VERSION: ${{ needs.validate.outputs.version }}
+          VERSION: ${{ needs.release-inputs.outputs.version }}
         run: |
           shopt -s nullglob
           images=(src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
-          test "${#images[@]}" -eq 1
+          test "${#images[@]}" -eq 2
           scratch=$(mktemp -d "$RUNNER_TEMP/spellwake-check.XXXXXX")
           mount="$scratch/disk"
           app="$scratch/Spellwake.app"
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${images[0]}"
-          trap 'hdiutil detach "$mount"' EXIT
-          ditto "$mount/Spellwake.app" "$app"
+          for image in "${images[@]}"; do
+            hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$image"
+            trap 'hdiutil detach "$mount"' EXIT
+            "$RUNNER_TEMP/dmg-tools/bin/python" apps/play/scripts/macos/installer.py verify "$mount"
+            codesign --verify --strict "$mount/Spellwake.app"
+            if [[ -d "$app" ]]; then
+              diff -qr "$mount/Spellwake.app" "$app"
+              if cmp -s "$mount/.background.tiff" "$scratch/first.tiff"; then
+                echo 'Mac installer backgrounds must differ.' >&2
+                exit 1
+              fi
+            else
+              ditto "$mount/Spellwake.app" "$app"
+              cp "$mount/.background.tiff" "$scratch/first.tiff"
+            fi
+            hdiutil detach "$mount"
+            trap - EXIT
+          done
           info="$app/Contents/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw "$info")" = "com.spellwake.client"
           test "$(plutil -extract CFBundleShortVersionString raw "$info")" = "$VERSION"

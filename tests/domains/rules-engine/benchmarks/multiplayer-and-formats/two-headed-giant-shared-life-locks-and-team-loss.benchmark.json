@@ -1,0 +1,935 @@
+{
+  "schema_version": 1,
+  "id": "multiplayer-and-formats/two-headed-giant-shared-life-locks-and-team-loss",
+  "title": "Two-Headed Giant Shared Life (CR 810.4), Each-Opponent Drain, Single-Head Life-Gain Lock (CR 810.9g), and Team Can't-Lose",
+  "category": "multiplayer-and-formats",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "810.4",
+        "summary": "Each team in Two-Headed Giant begins with a shared starting life total of 30."
+      },
+      {
+        "rule": "810.8a",
+        "summary": "Players win and lose the game only as a team, not as individuals; a can't-lose effect on one head saves the team."
+      },
+      {
+        "rule": "810.8c",
+        "summary": "If a team's shared life total is 0 or less, the team loses the game as a state-based action."
+      },
+      {
+        "rule": "810.8d",
+        "summary": "If a team has fifteen or more poison counters, that team loses the game as a state-based action."
+      },
+      {
+        "rule": "810.9",
+        "summary": "Damage, loss of life, and gaining life happen to each player individually and modify the team's shared life total."
+      },
+      {
+        "rule": "810.9a",
+        "summary": "If a cost or effect needs an individual player's life total, it uses the team's shared life total."
+      },
+      {
+        "rule": "810.9g",
+        "summary": "If an effect states a single player can't gain life, neither teammate can raise the shared life total."
+      },
+      {
+        "rule": "810.10",
+        "summary": "Effects that cause players to get poison counters happen individually, and the poison counters are shared by the team."
+      },
+      {
+        "rule": "810.10a",
+        "summary": "If an effect needs an individual player's poison counter count, it uses the team's shared poison counter count."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room CR 810 Two-Headed Giant suite inspired by Argentum TwoHeadedGiantSharedLifeTest / TwoHeadedGiantTeamLossTest.",
+    "scope_notes": "Validates CR 810 shared life math, single-head Stigma Lasher lock with explicit Plains activation (CR 500.5 compliant), 14-vs-15 shared poison threshold (CR 810.8d/810.10), and Platinum Angel team save."
+  },
+  "required_capabilities": [
+    "multiplayer.shared-team-life",
+    "multiplayer.two-headed-giant",
+    "sba.team-cant-lose",
+    "sba.two-headed-giant-poison"
+  ],
+  "cards": {
+    "blightsteel_colossus": {
+      "name": "Blightsteel Colossus",
+      "oracle_id": "e80772e2-8623-4094-81a2-70828b2b151c",
+      "mana_cost": "{12}",
+      "type_line": "Artifact Creature — Phyrexian Golem",
+      "oracle_text": "Trample, infect, indestructible\nIf Blightsteel Colossus would be put into a graveyard from anywhere, reveal Blightsteel Colossus and shuffle it into its owner's library instead.",
+      "power": "11",
+      "toughness": "11"
+    },
+    "contentious_plan": {
+      "name": "Contentious Plan",
+      "oracle_id": "2fc6de19-9d04-422b-90bc-eee2f9f8c84c",
+      "mana_cost": "{1}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)\nDraw a card."
+    },
+    "glistener_elf": {
+      "name": "Glistener Elf",
+      "oracle_id": "9d95d173-5c7f-4e0c-bcdc-9b90fcd7339b",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Phyrexian Elf Warrior",
+      "oracle_text": "Infect (This creature deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "healing_salve": {
+      "name": "Healing Salve",
+      "oracle_id": "8da8644c-75a1-4fe9-8e94-900d948d631c",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Target player gains 3 life.\n• Prevent the next 3 damage that would be dealt to any target this turn."
+    },
+    "ichorclaw_myr": {
+      "name": "Ichorclaw Myr",
+      "oracle_id": "8462a2fa-944b-4fff-a161-10345690b56f",
+      "mana_cost": "{2}",
+      "type_line": "Artifact Creature — Phyrexian Myr",
+      "oracle_text": "Infect (This creature deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)\nWhenever this creature becomes blocked, it gets +2/+2 until end of turn.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "plague_stinger": {
+      "name": "Plague Stinger",
+      "oracle_id": "047e761e-7bbe-403b-86d7-cb9fb0b20b21",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Phyrexian Insect Horror",
+      "oracle_text": "Flying\nInfect (This creature deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "platinum_angel": {
+      "name": "Platinum Angel",
+      "oracle_id": "b148578c-c0bf-4785-b97c-4b6f83028008",
+      "mana_cost": "{7}",
+      "type_line": "Artifact Creature — Angel",
+      "oracle_text": "Flying\nYou can't lose the game and your opponents can't win the game.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "stigma_lasher": {
+      "name": "Stigma Lasher",
+      "oracle_id": "7e4a1286-cac6-491f-a32d-64fb98d35de2",
+      "mana_cost": "{R}{R}",
+      "type_line": "Creature — Elemental Shaman",
+      "oracle_text": "Wither (This deals damage to creatures in the form of -1/-1 counters.)\nWhenever this creature deals damage to a player, that player can't gain life for the rest of the game.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "syphon_soul": {
+      "name": "Syphon Soul",
+      "oracle_id": "d47e55a6-7a16-4ed9-a94b-f1575588ee9e",
+      "mana_cost": "{2}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Syphon Soul deals 2 damage to each other player. You gain life equal to the damage dealt this way."
+    }
+  },
+  "cases": [
+    {
+      "id": "syphon-soul-drains-all-three-other-heads-and-nets-team-zero-plus-four",
+      "name": "Syphon Soul drains teammate B (-2) and opposing heads C & D (-4 total) while healing A (+6), leaving Team 0 at 34 and Team 1 at 26",
+      "summary": "Head A casts Syphon Soul in 2HG (30-30): B, C, and D each lose 2 life (Team 0 -2, Team 1 -4) and A gains 6 life (Team 0 +6 -> 34; Team 1 -> 26).",
+      "rules": [
+        "810.4",
+        "810.9",
+        "810.9a"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "players": [
+          {
+            "id": "a",
+            "life": 30,
+            "starting_life": 30,
+            "mana_pool": {
+              "B": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "c",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "d",
+            "life": 30,
+            "starting_life": 30
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "syphon",
+            "card": "syphon_soul",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Syphon Soul",
+            "source": "syphon"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Syphon Soul across both 2HG teams"
+          },
+          "checkpoint": {
+            "id": "after-syphon",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 34
+              },
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 34
+              },
+              {
+                "kind": "player-life",
+                "player": "c",
+                "life": 26
+              },
+              {
+                "kind": "player-life",
+                "player": "d",
+                "life": 26
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "syphon-2hg-both-teams",
+          "rules": [
+            "810.9",
+            "810.9a"
+          ],
+          "description": "Team 0 loses 2 from B and gains 6 from A (+4 net -> 34); Team 1 loses 4 from C and D (-> 26)."
+        }
+      ]
+    },
+    {
+      "id": "single-head-stigma-lasher-lock-prevents-teammate-lifegain",
+      "name": "Stigma Lasher damaging head A locks out teammate B's Healing Salve life gain under CR 810.9g",
+      "summary": "Opposing head C deals combat damage to head A with Stigma Lasher (only A 'can't gain life for the rest of the game'); teammate B then casts Healing Salve (explicit life-gain mode targeting B) and Team 0 remains at 28 life.",
+      "rules": [
+        "810.9a",
+        "810.9g"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "players": [
+          {
+            "id": "a",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "b",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "c",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "d",
+            "life": 30,
+            "starting_life": 30
+          }
+        ],
+        "active_player": "c",
+        "turn_number": 3,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "lasher_c",
+            "card": "stigma_lasher",
+            "owner": "c",
+            "controller": "c",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "salve_b",
+            "card": "healing_salve",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "plains_b",
+            "card": "plains",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "c",
+            "description": "C attacks opposing head A with Stigma Lasher",
+            "attackers": [
+              {
+                "attacker": "lasher_c",
+                "target": "a"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "a",
+            "description": "Team 0 declares 0 blockers",
+            "blockers": []
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "game",
+            "description": "Assign Stigma Lasher combat damage to A"
+          },
+          "checkpoint": {
+            "id": "after-lasher-hit",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 28
+              },
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 28
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Stigma Lasher's combat-damage trigger locking A out of life gain"
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "b",
+            "description": "Teammate B taps Plains for {W} after Stigma Lasher trigger resolves",
+            "source": "plains_b"
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "Teammate B casts Healing Salve choosing mode 0 (gain 3 life) targeting B",
+            "source": "salve_b",
+            "target": "b",
+            "mode": 0
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Healing Salve under CR 810.9g"
+          },
+          "checkpoint": {
+            "id": "after-locked-salve",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 28
+              },
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 28
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "single-head-lock-propagates-to-partner",
+          "rules": [
+            "810.9g"
+          ],
+          "description": "A life-gain lock on head A alone prevents teammate B from raising the shared life total."
+        }
+      ]
+    },
+    {
+      "id": "cant-lose-on-one-head-saves-team-vs-negative-control-without-angel",
+      "name": "Platinum Angel on head D keeps Team 1 alive at 0 shared life after Lightning Bolt hits head C (CR 810.8a)",
+      "summary": "Team 1 drops to 0 shared life from Lightning Bolt on C while D controls Platinum Angel; both heads survive and the game remains ongoing.",
+      "rules": [
+        "810.8a",
+        "810.8c"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "players": [
+          {
+            "id": "a",
+            "life": 30,
+            "starting_life": 30,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "c",
+            "life": 3,
+            "starting_life": 30
+          },
+          {
+            "id": "d",
+            "life": 3,
+            "starting_life": 30
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "angel",
+            "card": "platinum_angel",
+            "owner": "d",
+            "controller": "d",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lightning Bolt targeting C",
+            "source": "bolt",
+            "target": "c"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt and run SBAs"
+          },
+          "checkpoint": {
+            "id": "after-bolt-angel",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "c",
+                "life": 0
+              },
+              {
+                "kind": "player-alive",
+                "player": "c",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "d",
+                "alive": true
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "angel-saves-whole-team",
+          "rules": [
+            "810.8a",
+            "810.8c"
+          ],
+          "description": "Platinum Angel on teammate D prevents Team 1 from losing at 0 shared life."
+        }
+      ]
+    },
+    {
+      "id": "zero-shared-life-without-angel-loses-both-teammates",
+      "name": "Paired control: without Platinum Angel, Lightning Bolt dropping head C to 0 loses the entire Team 1",
+      "summary": "Identical setup without Platinum Angel: Lightning Bolt reduces Team 1 to 0 shared life and both C and D lose immediately.",
+      "rules": [
+        "810.8a",
+        "810.8c"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "players": [
+          {
+            "id": "a",
+            "life": 30,
+            "starting_life": 30,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "c",
+            "life": 3,
+            "starting_life": 30
+          },
+          {
+            "id": "d",
+            "life": 3,
+            "starting_life": 30
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lightning Bolt targeting C",
+            "source": "bolt",
+            "target": "c"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt and run SBAs"
+          },
+          "checkpoint": {
+            "id": "after-bolt-team-loss",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "c",
+                "life": 0
+              },
+              {
+                "kind": "player-alive",
+                "player": "c",
+                "alive": false
+              },
+              {
+                "kind": "player-alive",
+                "player": "d",
+                "alive": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "zero-life-loses-team",
+          "rules": [
+            "810.8a",
+            "810.8c"
+          ],
+          "description": "Without Platinum Angel, reaching 0 shared life eliminates both teammates."
+        }
+      ]
+    },
+    {
+      "id": "two-headed-giant-survives-14-poison-and-loses-at-15-poison",
+      "name": "In 2HG, Team 1 survives 14 infect poison counters and loses immediately on proliferating to 15 (CR 810.8d / 810.10)",
+      "summary": "A attacks head C unblocked for 14 infect damage (Blightsteel 11 + Glistener Elf 1 + Plague Stinger 1 + Ichorclaw Myr 1): Team 1 survives at 14 shared poison (ongoing); in Postcombat Main A taps Island + Plains and casts Contentious Plan proliferating C to 15 poison, losing Team 1.",
+      "rules": [
+        "810.8a",
+        "810.8d",
+        "810.10",
+        "810.10a"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "a": 0,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "players": [
+          {
+            "id": "a",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "b",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "c",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "d",
+            "life": 30,
+            "starting_life": 30
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "bsc_a",
+            "card": "blightsteel_colossus",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "elf_a",
+            "card": "glistener_elf",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "stinger_a",
+            "card": "plague_stinger",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "myr_a",
+            "card": "ichorclaw_myr",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "isl_a",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "pln_a",
+            "card": "plains",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "plan_a",
+            "card": "contentious_plan",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "a",
+            "description": "A attacks head C with 14 total infect power",
+            "attackers": [
+              {
+                "attacker": "bsc_a",
+                "target": "c"
+              },
+              {
+                "attacker": "elf_a",
+                "target": "c"
+              },
+              {
+                "attacker": "stinger_a",
+                "target": "c"
+              },
+              {
+                "attacker": "myr_a",
+                "target": "c"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "c",
+            "description": "Team 1 declares 0 blockers",
+            "blockers": []
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "game",
+            "description": "Resolve 14 infect damage to head C"
+          },
+          "checkpoint": {
+            "id": "after-14-poison-alive",
+            "assertions": [
+              {
+                "kind": "player-poison",
+                "player": "c",
+                "counters": 14
+              },
+              {
+                "kind": "player-poison",
+                "player": "d",
+                "counters": 14
+              },
+              {
+                "kind": "player-alive",
+                "player": "c",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "d",
+                "alive": true
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "description": "Advance to Postcombat Main",
+            "phase": "POSTCOMBAT_MAIN"
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "a",
+            "description": "A taps Island for {U} in Postcombat Main",
+            "source": "isl_a"
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "a",
+            "description": "A taps Plains for {W} to pay generic {1}",
+            "source": "pln_a"
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Contentious Plan choosing head C for Proliferate",
+            "source": "plan_a",
+            "choices": {
+              "proliferate": [
+                "c"
+              ]
+            }
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Contentious Plan pushing Team 1 to 15 shared poison"
+          },
+          "checkpoint": {
+            "id": "after-15-poison-loss",
+            "assertions": [
+              {
+                "kind": "player-poison",
+                "player": "c",
+                "counters": 15
+              },
+              {
+                "kind": "player-poison",
+                "player": "d",
+                "counters": 15
+              },
+              {
+                "kind": "player-alive",
+                "player": "c",
+                "alive": false
+              },
+              {
+                "kind": "player-alive",
+                "player": "d",
+                "alive": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "2hg-poison-threshold-15",
+          "rules": [
+            "810.8a",
+            "810.8d",
+            "810.10",
+            "810.10a"
+          ],
+          "description": "In 2HG, 14 shared poison does not lose the game, while 15 shared poison eliminates both teammates."
+        }
+      ]
+    }
+  ]
+}

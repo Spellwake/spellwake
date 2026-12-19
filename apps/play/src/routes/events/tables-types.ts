@@ -18,6 +18,7 @@ export interface TableParticipantPreview {
   controllerKind: "human" | "ai";
   aiTier: "normal" | "advanced" | null;
   teamRef: string | null;
+  isEmperor?: boolean;
   accountId: string | null;
   username: string;
   isSelf: boolean;
@@ -202,6 +203,7 @@ export function parseParticipant(raw: Record<string, unknown>): TableParticipant
     controllerKind,
     aiTier,
     teamRef: nullableStr(raw.team_ref),
+    isEmperor: bool(raw.is_emperor, false),
     accountId: nullableStr(raw.account_id),
     username,
     isSelf: bool(raw.is_self, false),
@@ -493,6 +495,28 @@ export function structureLabel(structure: EventTournamentStructure, totalRounds:
   }
 }
 
+/** Translate the lobby API's validation messages into the terms used by Create table. */
+export function gameModeErrorMessage(message: string): string {
+  switch (message) {
+    case "table profile unavailable":
+      return "This game mode is unavailable.";
+    case "table profile is not supported by the rules engine":
+      return "The rules engine doesn’t support this game mode yet.";
+    case "targetSeats outside profile seat bounds":
+      return "Choose a seat count supported by this game mode.";
+    case "table profile does not support two-sided multi-round tournaments":
+      return "This game mode doesn’t support two-sided multi-round tournaments.";
+    case "multiplayer_pods requires a solo FFA profile with at least 4 seats":
+      return "Multiplayer pods require Free-for-All mode with at least 4 seats.";
+    case "table profile does not support planechase":
+      return "This game mode doesn’t support Planechase.";
+    case "range of influence requires a supported 4+ seat profile":
+      return "Range of influence requires a compatible game mode and at least 4 seats.";
+    default:
+      return message;
+  }
+}
+
 export function tableProfileLabel(key: string | null): string {
   switch (key) {
     case "duel_1v1":
@@ -503,6 +527,10 @@ export function tableProfileLabel(key: string | null): string {
       return "Two-Headed Giant";
     case "three_headed_giant":
       return "Three-Headed Giant";
+    case "teams":
+      return "Team vs. Team";
+    case "alternating_teams":
+      return "Alternating Teams";
     case "archenemy":
       return "Archenemy";
     case "emperor":
@@ -885,14 +913,4 @@ export function lobbyExpiryMs(table: TableSummary): number | null {
     if (Number.isFinite(parsed)) return parsed;
   }
   return null;
-}
-
-export function initialsOf(name: string): string {
-  const cleaned = name.trim();
-  if (!cleaned) return "SW";
-  const parts = cleaned.split(/\s+/);
-  if (parts.length >= 2) {
-    return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
-  }
-  return cleaned.slice(0, 2).toUpperCase();
 }

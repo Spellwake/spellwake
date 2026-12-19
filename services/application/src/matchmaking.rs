@@ -122,12 +122,6 @@ impl EnqueueAck {
     }
 }
 pub type EnqueueDisposition = CommandDisposition<EnqueueAck>;
-#[derive(Deserialize)]
-#[serde(untagged)]
-pub(crate) enum EnqueueResponse {
-    Ack(EnqueueAck),
-    Disposition(EnqueueDisposition),
-}
 /// Safe owner status excludes claim receipts and normalized qualification metadata.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

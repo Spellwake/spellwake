@@ -42,7 +42,7 @@ import {
   createDefaultPrintingFromRevision,
 } from "../routes/custom-cards/custom-sets-store";
 import type { StudioDraftFace } from "../custom-cards/studio-draft";
-import type { CastOffer } from "./cast-draft";
+import { mapCastOffers } from "./cast-draft";
 import {
   gameResult,
   gameRow,
@@ -260,6 +260,13 @@ export function useConnectedMatch(
   const [lastServerSyncAtMs, setLastServerSyncAtMs] = useState(Date.now);
   const [connectionState, setConnectionState] =
     useState<MatchConnectionState>("connecting");
+  const [reconnectEpoch, setReconnectEpoch] = useState(0);
+  const reconnect = useCallback(() => {
+    cursorRef.current = null;
+    setCommandError(null);
+    setConnectionState("reconnecting");
+    setReconnectEpoch((epoch) => epoch + 1);
+  }, []);
   const connectionStateRef = useRef<MatchConnectionState>("connecting");
   connectionStateRef.current = connectionState;
   const [sending, setSending] = useState(false);
@@ -590,7 +597,7 @@ export function useConnectedMatch(
       stopped = true;
       abort.abort();
     };
-  }, [owner, services, target, finished, receiveSnapshot, readResult]);
+  }, [owner, services, target, finished, receiveSnapshot, readResult, reconnectEpoch]);
 
   // A stream can stay open but miss the bot's reply between a command read
   // and the next event. Recover from the authoritative player view without
@@ -772,13 +779,21 @@ export function useConnectedMatch(
     ReadonlyMap<string, string>
   >(() => new Map());
   const customFaceBlobsRef = useRef<Map<string, string>>(new Map());
+  const customMetadata = useRef(new Map<string, { layout: string; typeLine: string }>());
   const customFinishes = useRef(new Map<string, string>());
   const prints = useMemo(() => {
     if (!customFaceByRevisionId.size) return cataloguePrints;
     const combined = new Map(cataloguePrints);
     for (const [id, url] of customFaceByRevisionId) {
+      if (id.endsWith(":1")) continue;
       const finish = customFinishes.current.get(id);
-      if (finish) combined.set("custom:" + id, customMatchPrint(finish, url));
+      const backUrl = customFaceByRevisionId.get(`${id}:1`) ?? null;
+      if (finish || backUrl || customMetadata.current.has(id)) {
+        combined.set(
+          "custom:" + id,
+          customMatchPrint(finish ?? "nonfoil", url, backUrl, customMetadata.current.get(id)),
+        );
+      }
     }
     return combined;
   }, [cataloguePrints, customFaceByRevisionId]);
@@ -795,6 +810,7 @@ export function useConnectedMatch(
       // drop match-local references without revoking shared cached URLs.
       customFaceBlobsRef.current.clear();
       customFinishes.current.clear();
+      customMetadata.current.clear();
       customFaceLoadingRef.current.clear();
     };
   }, [target?.gameId, target?.contextId]);
@@ -830,6 +846,10 @@ export function useConnectedMatch(
           const rev: CustomCardRevisionView = metaRes.data;
           const frontFace = rev.faces[0];
           if (!frontFace) return;
+          customMetadata.current.set(revId, {
+            layout: rev.layout,
+            typeLine: rev.faces.map(face => face.typeLine).join(" // "),
+          });
           const backFace = rev.faces[1] ?? null;
           const hasFlippableBack = Boolean(
             backFace && isFlippableTwoFaceLayout(rev.layout),
@@ -1068,16 +1088,8 @@ export function useConnectedMatch(
   );
 
   const autoTap = readPreferences(useAtomValue(matchPreferences)).autoTap;
-  const castOffers = useMemo((): readonly CastOffer[] | undefined => {
-    if (!snapshot || snapshot.castOffers === undefined) return undefined;
-    return snapshot.castOffers.map((offer) => ({
-      source: offer.source,
-      targets: offer.targets ?? null,
-      cost: offer.cost,
-      payment: autoTap ? "automatic" : "paused",
-      paySources: offer.paySources ?? [],
-    }));
-  }, [snapshot, autoTap]);
+  const castOffers = useMemo(() => snapshot?.castOffers
+    ? mapCastOffers(snapshot.castOffers, autoTap) : undefined, [snapshot, autoTap]);
 
   const searchChoices = useCallback(
     async (request: PlayerChoiceQuery, text: string, signal: AbortSignal) => {
@@ -1173,16 +1185,48 @@ export function useConnectedMatch(
         };
         let finalAction: MatchActionCommand = action;
 
+        const extra = current.actionOffers?.find(o => o.action === action);
+        if (extra?.taps?.length) {
+          if (!autoTap || extra.taps.some(t => t.chosenColor)) {
+            setCommandError("Choose your mana sources before paying.");
+            return;
+          }
+          const batch: import("@spellwake/application-contracts").PlayerCommand[] = extra.taps.map(({ source, ability }) => ({
+            requestId: crypto.randomUUID(), basis: current.basis,
+            action: { kind: "activate-mana", source, ability },
+          }));
+          batch.push({ requestId: crypto.randomUUID(), basis: current.basis, action });
+          const result = await services.api.gameCastBatch(bearer, target.gameId, batch);
+          if (result.status === "success") {
+            onAccepted?.();
+            await refreshTable(result.data.basis, result.data.snapshot);
+          } else {
+            setCommandError("The action changed. Check the table before trying again.");
+            await refreshTable();
+          }
+          return;
+        }
         // Accepted taps are real commands. Never replay a tap after a lost response.
         if (
           (action.kind === "cast-untargeted" ||
             action.kind === "cast-targeted" ||
             action.kind === "cast-with-resources" ||
             action.kind === "activate-untargeted-ability" ||
-            action.kind === "activate-ability") &&
+            action.kind === "activate-ability" ||
+            action.kind === "activate-permanent-targets" ||
+            action.kind === "activate-with-cost-objects" ||
+            action.kind === "activate-untargeted-x" ||
+            action.kind === "activate-loyalty-x" ||
+            action.kind === "cycle" ||
+            action.kind === "transmute" ||
+            action.kind === "ninjutsu") &&
           action.payment === null
         ) {
           const offer = paymentOffer(current, action);
+          if (!offer && action.kind === "cast-with-resources" && current.castOffers !== undefined) {
+            setCommandError("The casting choices changed. Choose how to cast again.");
+            return;
+          }
           if (offer) {
             const taps = paymentTaps(current, offer);
             if (!taps || (taps.length && !autoTap && "ability" in action)) {
@@ -1263,7 +1307,6 @@ export function useConnectedMatch(
                 return;
               }
               if (tapRes.status === "error" || !refreshed ||
-                  current.basis.revision !== tapRes.data.basis.revision ||
                   !coversBasis(current, tapRes.data.basis)) {
                 setCommandError("Spellwake couldn’t confirm the mana tap.");
                 return;
@@ -1272,7 +1315,10 @@ export function useConnectedMatch(
                 const prompt = current.decisions[0]!;
                 const answer = plannedColor(prompt, tap);
                 if (!answer || current.decisions.length !== 1 ||
-                    !prompt.respondingSeatIds.includes(current.viewerSeatId)) return;
+                    !prompt.respondingSeatIds.includes(current.viewerSeatId)) {
+                  setCommandError("Choose a mana color to finish paying.");
+                  return;
+                }
                 const choice = await services.api.gameCommand(bearer, target.gameId, {
                   requestId: crypto.randomUUID(), basis: current.basis, action: answer,
                 });
@@ -1281,8 +1327,10 @@ export function useConnectedMatch(
                   choice.status === "success" ? choice.data.snapshot : undefined,
                 );
                 if (choice.status !== "success" || !updated || current.decisions.length ||
-                    current.basis.revision !== choice.data.basis.revision ||
-                    !coversBasis(current, choice.data.basis)) return;
+                    !coversBasis(current, choice.data.basis)) {
+                  setCommandError("Spellwake couldn’t confirm the mana choice.");
+                  return;
+                }
               }
               const resumed = continuePayment(snapshot, current, action);
               if (!resumed) {
@@ -1408,16 +1456,23 @@ export function useConnectedMatch(
   if (reservation && sessionMatch) {
     const viewer = seatsQuery.data?.find(s => s["accountId"] === state.session.accountId);
     const seatId = viewer?.["seatId"] ?? viewer?.["id"];
+    const baseOpening = lineup ? lobbyOpening(reservation, lineup.seats) : reservation;
     return {
       status: "opening",
       structure: matchMetaQuery.data?.structure,
       formatName,
       matchId: sessionMatch,
+      seatNames,
       seatBadges,
       viewerSeatId: typeof seatId === "string" ? seatId : reservation.seats.find(seat =>
         !seat.aiTier && !!viewerName && seat.name === viewerName
       )?.seatId,
-      opening: lineup ? lobbyOpening(reservation, lineup.seats) : reservation,
+      opening: {
+        ...baseOpening,
+        seats: baseOpening.seats.map((seat) => seat.aiTier
+          ? { ...seat, name: seatNames.get(seat.seatId) ?? seat.name }
+          : seat),
+      },
       refresh: () => {
         void activeSessionQuery.refetch();
         if (target) void standingQuery.refetch();
@@ -1469,6 +1524,7 @@ export function useConnectedMatch(
     ...(customFaceByRevisionId.size > 0 ? { customFaceByRevisionId } : {}),
     ...(castOffers !== undefined ? { castOffers } : {}),
     connectionState,
+    reconnect,
     result: target.matchId && !standingQuery.data ? null : result,
     series,
     commandPending: commandPending || connectionState === "reconnecting" || connectionState === "ended",

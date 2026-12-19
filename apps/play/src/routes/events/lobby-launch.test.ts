@@ -176,3 +176,24 @@ test("alternating choice and setup cannot extend the absolute deadline", async (
   await elapse(171_000);
   expect((await launch)?.status).toBe("fail");
 });
+
+test("pre-commit constructed preparing response resumes start while lobby stays in lobby state", async () => {
+  const preCommit = { status: "success", data: { state: "preparing", preparing: true } } as const;
+  const lobby: ActiveSessionResponse = {
+    activeSyncEvent: { ...running.activeSyncEvent!, state: "lobby" },
+    activeMatch: null,
+  };
+  let calls = 0;
+  const launch = followLaunch(preCommit, {
+    eventId: "table",
+    signal: new AbortController().signal,
+    session: async () => (calls === 0 ? lobby : running),
+    start: async () => {
+      calls++;
+      return opened;
+    },
+  });
+  await elapse(2_000);
+  expect(await launch).toEqual(opened);
+  expect(calls).toBe(1);
+});

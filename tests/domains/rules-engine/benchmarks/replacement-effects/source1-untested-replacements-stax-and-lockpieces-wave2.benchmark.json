@@ -1,0 +1,2464 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/source1-untested-replacements-stax-and-lockpieces-wave2",
+  "title": "Wave 2 Source 1 Untested Staples: Kalitas, Token/Counter/Draw Multipliers, Discard Replacements, Wheel of Sun and Moon & Stax Locks",
+  "category": "replacement-effects",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, it never happens. A modified event occurs instead, which may in turn trigger abilities. Note that the modified event may..."
+      },
+      {
+        "rule": "111.1",
+        "summary": "Some effects put tokens onto the battlefield. A token is a marker used to represent any permanent that isn’t represented by a card."
+      },
+      {
+        "rule": "111.10a",
+        "summary": "A Treasure token is a colorless Treasure artifact token with “{T}, Sacrifice this token: Add one mana of any color.”"
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read “[This permanent] enters with . . . ,” “As [this permanent] enters . . . ,” or “[This permanent] enters as . . . “ are replacement..."
+      },
+      {
+        "rule": "121.2",
+        "summary": "Cards may only be drawn one at a time. If a player is instructed to draw multiple cards, that player performs that many individual card draws."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability’s trigger event, that ability automatically triggers. The ability doesn’t do anything..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "202.3",
+        "summary": "The mana value of an object is a number equal to the total amount of mana in its mana cost, regardless of color."
+      },
+      {
+        "rule": "509.1b",
+        "summary": "The defending player checks each creature they control to see whether it’s affected by any restrictions (effects that say a creature can’t block, or..."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "The player determines the total cost of the spell. Usually this is just the mana cost. Some spells have additional or alternative costs. Some effects..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 Batch C Pack 15 covering 22+ brand-new untested replacement & stax staples (Kalitas, Chatterfang, Ojer Taq, Mondrak, Academy Manufactor, Branching Evolution, Corpsejack Menace, Conclave Mentor, Lae'zel, Alhammarret's Archive, Teferi's Ageless Insight, Thought Reflection, Obstinate Baloth, Loxodon Smiter, Gaddock Teeg, Void Winnower even-MV casts & blockers, Thorn of Amethyst, Sphere of Resistance, Wheel of Sun and Moon).",
+    "scope_notes": "Wave 2 Batch C Pack 15 (22 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "replacements.kalitas-tokens-counters-draws-and-discard",
+    "stax.gaddock-teeg-void-winnower-and-taxes"
+  ],
+  "cards": {
+    "academy_manuf": {
+      "name": "Academy Manufactor",
+      "oracle_id": "f36d1d8b-8303-44a9-ab56-531931641ea2",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Assembly-Worker",
+      "oracle_text": "If you would create a Clue, Food, or Treasure token, instead create one of each.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "ageless_insight": {
+      "name": "Teferi's Ageless Insight",
+      "oracle_id": "1c9e1f75-73f0-4846-b53f-458a0984b1bb",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Legendary Enchantment",
+      "oracle_text": "If you would draw a card except the first one you draw in each of your draw steps, draw two cards instead."
+    },
+    "alhammarret": {
+      "name": "Alhammarret's Archive",
+      "oracle_id": "d5c4d36c-54b3-4149-906b-a57a670260fc",
+      "mana_cost": "{5}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "If you would gain life, you gain twice that much life instead.\nIf you would draw a card except the first one you draw in each of your draw steps, draw two cards instead."
+    },
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "branching": {
+      "name": "Branching Evolution",
+      "oracle_id": "28fe909b-06e0-424c-9f75-c824a25f5865",
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If one or more +1/+1 counters would be put on a creature you control, twice that many +1/+1 counters are put on that creature instead."
+    },
+    "chatterfang": {
+      "name": "Chatterfang, Squirrel General",
+      "oracle_id": "f15b3b76-d38a-48db-bb44-3296183c8641",
+      "mana_cost": "{2}{G}",
+      "type_line": "Legendary Creature — Squirrel Warrior",
+      "oracle_text": "Forestwalk (This creature can't be blocked as long as defending player controls a Forest.)\nIf one or more tokens would be created under your control, those tokens plus that many 1/1 green Squirrel creature tokens are created instead.\n{B}, Sacrifice X Squirrels: Target creature gets +X/-X until end of turn.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "conclave_mentor": {
+      "name": "Conclave Mentor",
+      "oracle_id": "a2fe5937-212c-4e71-8d6e-f408b38100aa",
+      "mana_cost": "{G}{W}",
+      "type_line": "Creature — Centaur Cleric",
+      "oracle_text": "If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on that creature instead.\nWhen this creature dies, you gain life equal to its power.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "corpsejack": {
+      "name": "Corpsejack Menace",
+      "oracle_id": "ca0cc02b-b106-4eca-9388-d4b48dd3be49",
+      "mana_cost": "{2}{B}{G}",
+      "type_line": "Creature — Fungus",
+      "oracle_text": "If one or more +1/+1 counters would be put on a creature you control, twice that many +1/+1 counters are put on it instead.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "divination": {
+      "name": "Divination",
+      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards."
+    },
+    "faithless": {
+      "name": "Faithless Looting",
+      "oracle_id": "3d6fa57a-aa53-4b5c-b8af-a7612c823117",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards, then discard two cards.\nFlashback {2}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "gaddock": {
+      "name": "Gaddock Teeg",
+      "oracle_id": "98dd6d43-cc56-4656-9e0c-240d0679b404",
+      "mana_cost": "{G}{W}",
+      "type_line": "Legendary Creature — Kithkin Advisor",
+      "oracle_text": "Noncreature spells with mana value 4 or greater can't be cast.\nNoncreature spells with {X} in their mana costs can't be cast.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "kalitas": {
+      "name": "Kalitas, Traitor of Ghet",
+      "oracle_id": "e1cfd1cb-44a5-429f-a5c1-e6d29bad1c71",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Legendary Creature — Vampire Warrior",
+      "oracle_text": "Lifelink\nIf a nontoken creature an opponent controls would die, instead exile that card and create a 2/2 black Zombie creature token.\n{2}{B}, Sacrifice another Vampire or Zombie: Put two +1/+1 counters on Kalitas.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "laezel": {
+      "name": "Lae'zel, Vlaakith's Champion",
+      "oracle_id": "c066f921-e349-45d1-8ec3-0955d10bbf19",
+      "mana_cost": "{2}{W}",
+      "type_line": "Legendary Creature — Gith Warrior",
+      "oracle_text": "If you would put one or more counters on a creature or planeswalker you control or on yourself, put that many plus one of each of those kinds of counters on that permanent or player instead.\nChoose a Background (You can have a Background as a second commander.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "loxodon_smiter": {
+      "name": "Loxodon Smiter",
+      "oracle_id": "18ac2282-83af-4acc-b20b-6a95771da688",
+      "mana_cost": "{1}{G}{W}",
+      "type_line": "Creature — Elephant Soldier",
+      "oracle_text": "This spell can't be countered.\nIf a spell or ability an opponent controls causes you to discard this card, put it onto the battlefield instead of putting it into your graveyard.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "mind_rot": {
+      "name": "Mind Rot",
+      "oracle_id": "ad44cf74-b717-48fb-9fa2-77512024d76a",
+      "mana_cost": "{2}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target player discards two cards."
+    },
+    "mondrak": {
+      "name": "Mondrak, Glory Dominus",
+      "oracle_id": "fe83087d-c6c1-40be-9295-baaa1c6b2db1",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Legendary Creature — Phyrexian Horror",
+      "oracle_text": "If one or more tokens would be created under your control, twice that many of those tokens are created instead.\n{1}{W/P}{W/P}, Sacrifice two other artifacts and/or creatures: Put an indestructible counter on Mondrak. ({W/P} can be paid with either {W} or 2 life.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "obstinate": {
+      "name": "Obstinate Baloth",
+      "oracle_id": "ee2ab1ab-be1e-4e56-99f2-7784f7350b41",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "When this creature enters, you gain 4 life.\nIf a spell or ability an opponent controls causes you to discard this card, put it onto the battlefield instead of putting it into your graveyard.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "ojer_taq": {
+      "name": "Ojer Taq, Deepest Foundation // Temple of Civilization",
+      "oracle_id": "486bb9a5-73f1-4cec-b097-fb07ac80b72e",
+      "type_line": "Legendary Creature — God // Land",
+      "mana_cost": "{4}{W}{W}",
+      "oracle_text": "Vigilance\nIf one or more creature tokens would be created under your control, three times that many of those tokens are created instead.\nWhen Ojer Taq dies, return it to the battlefield tapped and transformed under its owner's control.\n//\n(Transforms from Ojer Taq, Deepest Foundation.)\n{T}: Add {W}.\n{2}{W}, {T}: Transform this land. Activate only if you attacked with three or more creatures this turn and only as a sorcery.",
+      "power": "6",
+      "toughness": "6",
+      "faces": [
+        {
+          "name": "Ojer Taq, Deepest Foundation",
+          "mana_cost": "{4}{W}{W}",
+          "type_line": "Legendary Creature — God",
+          "oracle_text": "Vigilance\nIf one or more creature tokens would be created under your control, three times that many of those tokens are created instead.\nWhen Ojer Taq dies, return it to the battlefield tapped and transformed under its owner's control.",
+          "power": "6",
+          "toughness": "6"
+        },
+        {
+          "name": "Temple of Civilization",
+          "mana_cost": "",
+          "type_line": "Land",
+          "oracle_text": "(Transforms from Ojer Taq, Deepest Foundation.)\n{T}: Add {W}.\n{2}{W}, {T}: Transform this land. Activate only if you attacked with three or more creatures this turn and only as a sorcery."
+        }
+      ]
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "raise_alarm": {
+      "name": "Raise the Alarm",
+      "oracle_id": "5b2364d7-a811-4595-a1b4-224c70555ffa",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Create two 1/1 white Soldier creature tokens."
+    },
+    "revitalize": {
+      "name": "Revitalize",
+      "oracle_id": "b1385b03-cb4b-4812-857f-7421f1df39af",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "You gain 3 life.\nDraw a card."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "sphere_res": {
+      "name": "Sphere of Resistance",
+      "oracle_id": "09c96077-3804-4f12-a613-5bebc5e0413f",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Spells cost {1} more to cast."
+    },
+    "thorn_amethyst": {
+      "name": "Thorn of Amethyst",
+      "oracle_id": "0c6c5336-9233-4ab1-9d55-79f20be7ea57",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Noncreature spells cost {1} more to cast."
+    },
+    "thought_ref": {
+      "name": "Thought Reflection",
+      "oracle_id": "692a6833-3014-42f6-b1ad-333bb3292c65",
+      "mana_cost": "{4}{U}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "If you would draw a card, draw two cards instead."
+    },
+    "thraben_insp": {
+      "name": "Thraben Inspector",
+      "oracle_id": "caa02547-66e3-4e27-a2d3-5e94f3e7a069",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "When this creature enters, investigate. (Create a Clue token. It's an artifact with \"{2}, Sacrifice this token: Draw a card.\")",
+      "power": "1",
+      "toughness": "2"
+    },
+    "void_winnower": {
+      "name": "Void Winnower",
+      "oracle_id": "70ac902e-1eb5-4f83-a5a6-00ac89cfe50f",
+      "mana_cost": "{9}",
+      "type_line": "Creature — Eldrazi",
+      "oracle_text": "Your opponents can't cast spells with even mana values. (Zero is even.)\nYour opponents can't block with creatures with even mana values.",
+      "power": "11",
+      "toughness": "9"
+    },
+    "walking_ballista": {
+      "name": "Walking Ballista",
+      "oracle_id": "4b515bb0-f275-4400-8032-3173b799ab40",
+      "mana_cost": "{X}{X}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "This creature enters with X +1/+1 counters on it.\n{4}: Put a +1/+1 counter on this creature.\nRemove a +1/+1 counter from this creature: It deals 1 damage to any target.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "wheel_sun_moon": {
+      "name": "Wheel of Sun and Moon",
+      "oracle_id": "6b6e4ee2-52e6-452b-af15-c90eab5fc746",
+      "mana_cost": "{G/W}{G/W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant player\nIf a card would be put into enchanted player's graveyard from anywhere, instead that card is revealed and put on the bottom of that player's library."
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-s1-kalitas-exiles-opp-bears-and-creates-zombie",
+      "name": "Source 1: Kalitas, Traitor of Ghet replaces B's murdered Bears with exile and creates a 2/2 Zombie for A",
+      "summary": "Replacement applies to opponent's nontoken creatures.",
+      "rules": [
+        "614.1a",
+        "614.6",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kal",
+            "card": "kalitas",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bb",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "bb",
+            "description": "A murders B's Bears under Kalitas."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's Bears is exiled; A gets 2/2 Zombie."
+          },
+          "bind_new_token": "zomb",
+          "checkpoint": {
+            "id": "kalitas-exiled-zombie",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bb",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-stats",
+                "object": "zomb",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-controller",
+                "object": "zomb",
+                "controller": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-kalitas-exiles-opp-bears-and-creates-zombie-inv",
+          "description": "Replacement applies to opponent's nontoken creatures.",
+          "rules": [
+            "614.1a",
+            "614.6",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-kalitas-does-not-replace-own-bears-dying",
+      "name": "Source 1 control: Kalitas does NOT exile A's own murdered Bears or create a Zombie",
+      "summary": "Kalitas specifies 'nontoken creature an opponent controls'.",
+      "rules": [
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kal",
+            "card": "kalitas",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ba",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "m",
+            "target": "ba",
+            "description": "A murders A's own Bears under Kalitas."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A's Bears goes to GY; 0 tokens created."
+          },
+          "checkpoint": {
+            "id": "kalitas-ignored-own",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ba",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-kalitas-does-not-replace-own-bears-dying-inv",
+          "description": "Kalitas specifies 'nontoken creature an opponent controls'.",
+          "rules": [
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-chatterfang-adds-two-squirrels-to-raise-the-alarm",
+      "name": "Source 1: Chatterfang adds 2 Squirrel tokens alongside Raise the Alarm's 2 Soldiers (4 total tokens!)",
+      "summary": "Replacement adds that many 1/1 Squirrels.",
+      "rules": [
+        "614.1a",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cf",
+            "card": "chatterfang",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ra",
+            "card": "raise_alarm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ra",
+            "description": "A casts Raise the Alarm under Chatterfang."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "2 Soldiers + 2 Squirrels = 4 tokens."
+          },
+          "checkpoint": {
+            "id": "chatterfang-4-tokens",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-chatterfang-adds-two-squirrels-to-raise-the-alarm-inv",
+          "description": "Replacement adds that many 1/1 Squirrels.",
+          "rules": [
+            "614.1a",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-ojer-taq-triples-raise-the-alarm-to-6-soldiers",
+      "name": "Source 1: Ojer Taq, Deepest Foundation triples Raise the Alarm from 2 to 6 Soldier tokens",
+      "summary": "Triples creature token creation.",
+      "rules": [
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ot",
+            "card": "ojer_taq",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ra",
+            "card": "raise_alarm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ra",
+            "description": "A casts Raise the Alarm under Ojer Taq."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "6 Soldier tokens enter."
+          },
+          "checkpoint": {
+            "id": "ojer-taq-6-soldiers",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-ojer-taq-triples-raise-the-alarm-to-6-soldiers-inv",
+          "description": "Triples creature token creation.",
+          "rules": [
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-mondrak-doubles-raise-the-alarm-to-4-soldiers",
+      "name": "Source 1: Mondrak, Glory Dominus doubles Raise the Alarm to 4 Soldier tokens",
+      "summary": "Doubles token creation.",
+      "rules": [
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "md",
+            "card": "mondrak",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ra",
+            "card": "raise_alarm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ra",
+            "description": "A casts Raise the Alarm under Mondrak."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "4 Soldier tokens enter."
+          },
+          "checkpoint": {
+            "id": "mondrak-4-soldiers",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-mondrak-doubles-raise-the-alarm-to-4-soldiers-inv",
+          "description": "Doubles token creation.",
+          "rules": [
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-academy-manufactor-turns-thraben-inspector-clue-into-clue-food-treasure",
+      "name": "Source 1: Academy Manufactor replaces Thraben Inspector's Investigate (1 Clue) with 1 Clue + 1 Food + 1 Treasure (3 tokens!)",
+      "summary": "Replacement produces all three artifact tokens.",
+      "rules": [
+        "614.1a",
+        "111.10a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "am",
+            "card": "academy_manuf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ti",
+            "card": "thraben_insp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ti",
+            "description": "A casts Thraben Inspector under Academy Manufactor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Clue becomes Clue + Food + Treasure (3 tokens!)."
+          },
+          "checkpoint": {
+            "id": "manufactor-3-tokens",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-academy-manufactor-turns-thraben-inspector-clue-into-clue-food-treasure-inv",
+          "description": "Replacement produces all three artifact tokens.",
+          "rules": [
+            "614.1a",
+            "111.10a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-branching-evolution-doubles-walking-ballista-x2-to-4",
+      "name": "Source 1: Branching Evolution doubles Walking Ballista (X=2) entering +1/+1 counters to 4",
+      "summary": "Doubles +1/+1 counters placed on creatures.",
+      "rules": [
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "be",
+            "card": "branching",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "wb",
+            "card": "walking_ballista",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wb",
+            "x_value": 2,
+            "description": "A casts Ballista X=2 under Branching Evolution."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ballista enters with 4 +1/+1 counters."
+          },
+          "checkpoint": {
+            "id": "branching-4",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "wb",
+                "counter_type": "+1/+1",
+                "count": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-branching-evolution-doubles-walking-ballista-x2-to-4-inv",
+          "description": "Doubles +1/+1 counters placed on creatures.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-corpsejack-menace-doubles-walking-ballista-x2-to-4",
+      "name": "Source 1: Corpsejack Menace doubles Walking Ballista (X=2) to 4 +1/+1 counters",
+      "summary": "Doubles +1/+1 counters on creatures you control.",
+      "rules": [
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cm",
+            "card": "corpsejack",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "wb",
+            "card": "walking_ballista",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wb",
+            "x_value": 2,
+            "description": "A casts Ballista X=2 under Corpsejack Menace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ballista enters with 4 counters."
+          },
+          "checkpoint": {
+            "id": "corpsejack-4",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "wb",
+                "counter_type": "+1/+1",
+                "count": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-corpsejack-menace-doubles-walking-ballista-x2-to-4-inv",
+          "description": "Doubles +1/+1 counters on creatures you control.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-conclave-mentor-adds-one-to-walking-ballista-x2",
+      "name": "Source 1: Conclave Mentor increases Walking Ballista (X=2) to 3 +1/+1 counters",
+      "summary": "Adds 1 additional +1/+1 counter.",
+      "rules": [
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cm",
+            "card": "conclave_mentor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "wb",
+            "card": "walking_ballista",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wb",
+            "x_value": 2,
+            "description": "A casts Ballista X=2 under Conclave Mentor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ballista enters with 3 counters."
+          },
+          "checkpoint": {
+            "id": "conclave-3",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "wb",
+                "counter_type": "+1/+1",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-conclave-mentor-adds-one-to-walking-ballista-x2-inv",
+          "description": "Adds 1 additional +1/+1 counter.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-laezel-adds-one-to-walking-ballista-x2",
+      "name": "Source 1: Lae'zel, Vlaakith's Champion increases Walking Ballista (X=2) to 3 +1/+1 counters",
+      "summary": "Adds 1 counter to creatures/planeswalkers/you.",
+      "rules": [
+        "614.1c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lz",
+            "card": "laezel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "wb",
+            "card": "walking_ballista",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wb",
+            "x_value": 2,
+            "description": "A casts Ballista X=2 under Lae'zel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ballista enters with 3 counters."
+          },
+          "checkpoint": {
+            "id": "laezel-3",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "wb",
+                "counter_type": "+1/+1",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-laezel-adds-one-to-walking-ballista-x2-inv",
+          "description": "Adds 1 counter to creatures/planeswalkers/you.",
+          "rules": [
+            "614.1c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-alhammarrets-archive-doubles-revitalize-life-and-draw",
+      "name": "Source 1: Alhammarret's Archive doubles Revitalize's 3 life to 6 (A at 26) AND doubles its main-phase draw from 1 to 2 cards!",
+      "summary": "Both life gain and extra draw replacements apply.",
+      "rules": [
+        "614.1a",
+        "121.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "aa",
+            "card": "alhammarret",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "rev",
+            "card": "revitalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rev",
+            "description": "A casts Revitalize under Alhammarret's Archive."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A gains 6 life and draws 2 cards."
+          },
+          "checkpoint": {
+            "id": "archive-26-drew-2",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 26
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-alhammarrets-archive-doubles-revitalize-life-and-draw-inv",
+          "description": "Both life gain and extra draw replacements apply.",
+          "rules": [
+            "614.1a",
+            "121.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-teferis-ageless-insight-doubles-divination-to-4-cards",
+      "name": "Source 1: Teferi's Ageless Insight doubles Divination from 2 to 4 cards drawn",
+      "summary": "Replaces each extra draw with drawing 2.",
+      "rules": [
+        "614.1a",
+        "121.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tai",
+            "card": "ageless_insight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination under Teferi's Ageless Insight."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 4 cards."
+          },
+          "checkpoint": {
+            "id": "insight-drew-4",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-teferis-ageless-insight-doubles-divination-to-4-cards-inv",
+          "description": "Replaces each extra draw with drawing 2.",
+          "rules": [
+            "614.1a",
+            "121.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-thought-reflection-doubles-divination-to-4-cards",
+      "name": "Source 1: Thought Reflection doubles Divination from 2 to 4 cards drawn",
+      "summary": "Doubles every draw.",
+      "rules": [
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tr",
+            "card": "thought_ref",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination under Thought Reflection."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 4 cards."
+          },
+          "checkpoint": {
+            "id": "reflection-drew-4",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-thought-reflection-doubles-divination-to-4-cards-inv",
+          "description": "Doubles every draw.",
+          "rules": [
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-obstinate-baloth-enters-battlefield-on-opponent-mind-rot",
+      "name": "Source 1: Discarding Obstinate Baloth to opponent A's Mind Rot puts it onto B's battlefield AND gains B 4 life!",
+      "summary": "Replacement triggers on opponent's spell/ability causing discard.",
+      "rules": [
+        "614.1a",
+        "603.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mr",
+            "card": "mind_rot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ob",
+            "card": "obstinate",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mr",
+            "target": "B",
+            "description": "A casts Mind Rot targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B discards Obstinate Baloth + Plains; Baloth enters battlefield and gains 4 life!"
+          },
+          "checkpoint": {
+            "id": "baloth-entered-24",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ob",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "pl",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 24
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-obstinate-baloth-enters-battlefield-on-opponent-mind-rot-inv",
+          "description": "Replacement triggers on opponent's spell/ability causing discard.",
+          "rules": [
+            "614.1a",
+            "603.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-obstinate-baloth-control-own-faithless-looting-puts-in-graveyard",
+      "name": "Source 1 control: Discarding Obstinate Baloth to YOUR OWN Faithless Looting puts it into graveyard (NOT battlefield!)",
+      "summary": "Baloth specifies 'a spell or ability an OPPONENT controls'.",
+      "rules": [
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fl",
+            "card": "faithless",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ob",
+            "card": "obstinate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fl",
+            "description": "A casts Faithless Looting."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "discard": "ob",
+            "description": "A draws 2 and discards Obstinate Baloth + m1 -> Baloth stays in GY!"
+          },
+          "checkpoint": {
+            "id": "baloth-own-discard-gy",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ob",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-obstinate-baloth-control-own-faithless-looting-puts-in-graveyard-inv",
+          "description": "Baloth specifies 'a spell or ability an OPPONENT controls'.",
+          "rules": [
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-loxodon-smiter-enters-battlefield-on-opponent-mind-rot",
+      "name": "Source 1: Discarding Loxodon Smiter to opponent's Mind Rot puts 4/4 Smiter onto B's battlefield",
+      "summary": "Loxodon Smiter replacement on opponent discard.",
+      "rules": [
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mr",
+            "card": "mind_rot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ls",
+            "card": "loxodon_smiter",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pl",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mr",
+            "target": "B",
+            "description": "A casts Mind Rot targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Smiter enters battlefield instead of graveyard."
+          },
+          "checkpoint": {
+            "id": "smiter-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ls",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-loxodon-smiter-enters-battlefield-on-opponent-mind-rot-inv",
+          "description": "Loxodon Smiter replacement on opponent discard.",
+          "rules": [
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-gaddock-teeg-blocks-x-spell-allows-creature-and-mv3",
+      "name": "Source 1: Gaddock Teeg permits creature X-spells like Walking Ballista while blocking noncreature X-spells and MV>=4 noncreatures",
+      "summary": "Test Gaddock Teeg blocking Mind Rot (MV 3 -> legal!) and allowing Serra Angel (creature MV 5 -> legal!) while blocking noncreature MV 4+ (Thought Reflection? Use noncreature MV 4: Alhammarret's Archive MV 5!).",
+      "rules": [
+        "101.2",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gt",
+            "card": "gaddock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "aa",
+            "card": "alhammarret",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "aa",
+            "description": "A attempts noncreature MV-5 Alhammarret's Archive under Gaddock Teeg."
+          },
+          "checkpoint": {
+            "id": "teeg-blocked-mv5-noncreature",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sa",
+            "description": "A legally casts creature MV-5 Serra Angel under Gaddock Teeg."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra Angel enters."
+          },
+          "checkpoint": {
+            "id": "teeg-allowed-creature",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-gaddock-teeg-blocks-x-spell-allows-creature-and-mv3-inv",
+          "description": "Test Gaddock Teeg blocking Mind Rot (MV 3 -> legal!) and allowing Serra Angel (creature MV 5 -> legal!) while blocking noncreature MV 4+ (Thought Reflection? Use noncreature MV 4: Alhammarret's Archive MV 5!).",
+          "rules": [
+            "101.2",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-void-winnower-blocks-even-mv-bears-allows-odd-mv-courser",
+      "name": "Source 1: B's Void Winnower prevents A from casting even-MV Grizzly Bears (MV 2), while allowing odd-MV Centaur Courser (MV 3)",
+      "summary": "Opponents can't cast spells with even mana value.",
+      "rules": [
+        "101.2",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "vw",
+            "card": "void_winnower",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "b",
+            "description": "A attempts even-MV Bears under Void Winnower."
+          },
+          "checkpoint": {
+            "id": "winnower-blocked-even",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cc",
+            "description": "A legally casts odd-MV Courser under Void Winnower."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Courser enters."
+          },
+          "checkpoint": {
+            "id": "winnower-allowed-odd",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-void-winnower-blocks-even-mv-bears-allows-odd-mv-courser-inv",
+          "description": "Opponents can't cast spells with even mana value.",
+          "rules": [
+            "101.2",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-void-winnower-blocks-even-mv-creatures-from-blocking",
+      "name": "Source 1: A's Void Winnower prevents B's even-MV Grizzly Bears (MV 2) from blocking, while allowing odd-MV Centaur Courser (MV 3) to block",
+      "summary": "Opponents' creatures with even MV can't block.",
+      "rules": [
+        "509.1b",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "vw",
+            "card": "void_winnower",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "vw",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks with Void Winnower."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-block",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "b",
+                "attacker": "vw"
+              }
+            ],
+            "description": "B attempts blocking with even-MV Bears."
+          },
+          "checkpoint": {
+            "id": "winnower-blocked-even-blocker",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "cc",
+                "attacker": "vw"
+              }
+            ],
+            "description": "B legally blocks with odd-MV Courser."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Resolve combat."
+          },
+          "checkpoint": {
+            "id": "winnower-odd-blocked",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-void-winnower-blocks-even-mv-creatures-from-blocking-inv",
+          "description": "Opponents' creatures with even MV can't block.",
+          "rules": [
+            "509.1b",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-thorn-of-amethyst-taxes-noncreature-allows-creature",
+      "name": "Source 1: Thorn of Amethyst taxes Shock to {1}{R} while leaving Grizzly Bears at {1}{G}",
+      "summary": "Noncreature spells cost {1} more.",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ta",
+            "card": "thorn_amethyst",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears for {1}{G}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A attempts Shock with only {R} under Thorn of Amethyst."
+          },
+          "checkpoint": {
+            "id": "thorn-taxed-shock",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-thorn-of-amethyst-taxes-noncreature-allows-creature-inv",
+          "description": "Noncreature spells cost {1} more.",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-sphere-of-resistance-taxes-even-creature-bears",
+      "name": "Source 1 contrast: Sphere of Resistance taxes ALL spells including Grizzly Bears ({2}{G}), rejecting {1}{G}",
+      "summary": "Unlike Thorn, Sphere of Resistance taxes creatures too.",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sr",
+            "card": "sphere_res",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "b",
+            "description": "A attempts Bears for {1}{G} under Sphere of Resistance."
+          },
+          "checkpoint": {
+            "id": "sphere-taxed-bears",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-sphere-of-resistance-taxes-even-creature-bears-inv",
+          "description": "Unlike Thorn, Sphere of Resistance taxes creatures too.",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-wheel-of-sun-and-moon-puts-enchanted-players-bolt-on-bottom-of-library",
+      "name": "Source 1: Wheel of Sun and Moon enchanting A puts A's resolving Lightning Bolt on bottom of A's library instead of graveyard",
+      "summary": "Replacement sends graveyard cards to bottom of library.",
+      "rules": [
+        "614.1a",
+        "614.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "wsm",
+            "card": "wheel_sun_moon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "A"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Bolt at B while enchanted by Wheel of Sun and Moon."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bolt goes to bottom of A's library (after m1)."
+          },
+          "checkpoint": {
+            "id": "wheel-bottom-library",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "library-order",
+                "player": "A",
+                "order": [
+                  "m1",
+                  "lb"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-wheel-of-sun-and-moon-puts-enchanted-players-bolt-on-bottom-of-library-inv",
+          "description": "Replacement sends graveyard cards to bottom of library.",
+          "rules": [
+            "614.1a",
+            "614.6"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

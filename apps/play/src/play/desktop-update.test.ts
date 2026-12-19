@@ -77,9 +77,6 @@ test("a waiting release preserves only the player's existing tournament", async 
     expect((await api.setEventReady("token", eventId, true)).status).toBe(
       "success",
     );
-    expect((await api.triggerEventCountdown("token", eventId)).status).toBe(
-      "success",
-    );
     activeSyncEvent = {
       ...tournament,
       isHost: true,
@@ -105,7 +102,7 @@ test("a waiting release preserves only the player's existing tournament", async 
       expect(await api.setEventReady("token", eventId, true)).toEqual(blocked);
     }
     expect(writes).toEqual(
-      ["ready", "countdown", "start"].map(
+      ["ready", "start"].map(
         (action) => `/v1/events/${eventId}/${action}`,
       ),
     );
@@ -257,18 +254,12 @@ test("failed installation releases resources and never loops or relaunches", asy
 test("new matchmaking is distinct from resuming, leaving and finishing a seat", () => {
   for (const path of [
     "queue",
-    "open-play/quick-test",
-    "rooms/a/join",
-    "rooms/a/force-start",
-    "rooms/a/draft/start",
     "events",
     "events/a/join",
     "events/a/start",
     "events/limited/a/enroll",
     "events/swiss/a/register",
     "events/a/ready",
-    "events/a/countdown",
-    "rooms/commands",
   ]) {
     expect(
       isNewAdmission("POST", "/v1/" + path, { kind: "create", ready: true }),
@@ -278,10 +269,6 @@ test("new matchmaking is distinct from resuming, leaving and finishing a seat", 
   for (const path of [
     "queue/a/cancel",
     "rooms/a/ready",
-    "rooms/a/unready",
-    "rooms/commands",
-    "rooms/a/draft/pick",
-    "events/a/countdown",
     "events/a/ready",
     "events/a/leave",
     "games/a/commands",

@@ -136,7 +136,7 @@ export function ActionSheet({
   onSubmit: (action: MatchActionCommand) => void;
   onClose: () => void;
 }): ReactElement | null {
-  const [chosenX, setChosenX] = useState(0);
+  const [xIndex, setXIndex] = useState(0);
   const [selectedTargets, setSelectedTargets] = useState<PlayerTarget[]>([]);
   const [selectedHandles, setSelectedHandles] = useState<string[]>([]);
   const [selectedColor, setSelectedColor] = useState<EntryManaColor | null>(
@@ -145,7 +145,7 @@ export function ActionSheet({
   const [normal, setNormal] = useState(false);
 
   useEffect(() => {
-    setChosenX(0);
+    setXIndex(0);
     setSelectedTargets([]);
     setSelectedHandles([]);
     setSelectedColor(null);
@@ -253,6 +253,10 @@ export function ActionSheet({
     onClose();
   };
 
+  const choices = "ability" in request ? request.ability.activation?.xChoices : undefined;
+  const chosen = choices?.[xIndex];
+  const chosenX = chosen?.x ?? xIndex;
+  const validX = !choices || chosen !== undefined;
   let title = "Choose action";
   let subtitle = "ability" in request ? abilityRulesText(request.ability) : "";
   let canConfirm = false;
@@ -260,9 +264,10 @@ export function ActionSheet({
 
   if (request.kind === "target") {
     title = cardTitle(request.object);
-    canConfirm = selectedTargets.length > 0;
+    const optionalTargets = request.multi && /\bup to\b/i.test(subtitle);
+    canConfirm = optionalTargets || selectedTargets.length > 0;
     onConfirm = () => {
-      if (selectedTargets.length === 0) return;
+      if (!optionalTargets && selectedTargets.length === 0) return;
       if (request.multi) {
         submitAndClose(
           buildActivatePermanentTargetsAction(
@@ -283,7 +288,7 @@ export function ActionSheet({
     };
   } else if (request.kind === "cycle-x") {
     title = cardTitle(request.object);
-    canConfirm = chosenX >= 0;
+    canConfirm = validX;
     onConfirm = () =>
       submitAndClose(
         buildCycleAction(
@@ -294,7 +299,7 @@ export function ActionSheet({
       );
   } else if (request.kind === "untargeted-x") {
     title = cardTitle(request.object);
-    canConfirm = chosenX >= 0;
+    canConfirm = validX;
     onConfirm = () =>
       submitAndClose(
         buildActivateUntargetedXAction(
@@ -305,7 +310,9 @@ export function ActionSheet({
       );
   } else if (request.kind === "loyalty-x") {
     title = cardTitle(request.object);
-    canConfirm = chosenX >= 0 && selectedTargets.length > 0;
+    canConfirm = validX && selectedTargets.length > 0 &&
+      (!chosen?.targets || chosen.targets.some(t =>
+        playerTargetKey(t) === playerTargetKey(selectedTargets[0]!)));
     onConfirm = () => {
       if (selectedTargets.length === 0) return;
       submitAndClose(
@@ -400,17 +407,55 @@ export function ActionSheet({
         )
       : zoneObjects.myCreatures;
 
-  const costObjectCandidates =
-    request.kind === "cost-objects"
-      ? [
-          ...zoneObjects.myBattlefield,
-          ...zoneObjects.myHand,
-          ...zoneObjects.myGraveyard,
-        ].filter(
-          (obj, idx, arr) =>
-            arr.findIndex((o) => o.handle === obj.handle) === idx,
-        )
-      : [];
+  const costObjectCandidates = (() => {
+    if (request.kind !== "cost-objects") return [];
+    const costPrefix = subtitle.split(":")[0]?.toLowerCase() ?? "";
+    const dedupe = (items: PlayerObject[]) =>
+      items.filter(
+        (obj, idx, arr) =>
+          arr.findIndex((o) => o.handle === obj.handle) === idx,
+      );
+    if (/\bdiscard\b/.test(costPrefix)) {
+      const hand = zoneObjects.myHand.filter(
+        (o) => o.handle !== request.object.handle,
+      );
+      if (hand.length > 0) return dedupe(hand);
+    }
+    if (/\bexile\b/.test(costPrefix) && /\bgraveyard\b/.test(costPrefix)) {
+      const gy = zoneObjects.myGraveyard.filter(
+        (o) => o.handle !== request.object.handle,
+      );
+      if (gy.length > 0) return dedupe(gy);
+    }
+    if (/\bsacrifice\b/.test(costPrefix)) {
+      const excludeSelf = /\banother\b/.test(costPrefix);
+      const pool = /\bcreature\b/.test(costPrefix)
+        ? zoneObjects.myCreatures
+        : zoneObjects.myBattlefield;
+      const filtered = excludeSelf
+        ? pool.filter((o) => o.handle !== request.object.handle)
+        : pool;
+      if (filtered.length > 0) return dedupe(filtered);
+    }
+    if (/\btap\b/.test(costPrefix)) {
+      const untapped = zoneObjects.myBattlefield.filter(
+        (o) => !o.tapped && o.handle !== request.object.handle,
+      );
+      if (untapped.length > 0) return dedupe(untapped);
+    }
+    return dedupe([
+      ...zoneObjects.myBattlefield,
+      ...zoneObjects.myHand,
+      ...zoneObjects.myGraveyard,
+    ]);
+  })();
+
+  const targetCandidates = chosen?.targets ?? (
+    "ability" in request &&
+    request.ability.activation?.targets &&
+    request.ability.activation.targets.length > 0
+      ? request.ability.activation.targets
+      : allTargets);
 
   const revealCandidates =
     request.kind === "land-entry-reveal"
@@ -443,10 +488,14 @@ export function ActionSheet({
         <Stepper
           label="Value of X"
           value={chosenX}
-          most={Number.MAX_SAFE_INTEGER}
-          canAdd
+          least={choices?.[0]?.x ?? 0}
+          most={choices?.at(-1)?.x ?? Number.MAX_SAFE_INTEGER}
+          canAdd={!choices || xIndex + 1 < choices.length}
           disabled={pending}
-          onStep={(delta) => setChosenX((value) => value + delta)}
+          onStep={(delta) => {
+            setXIndex((value) => value + delta);
+            setSelectedTargets([]);
+          }}
         />
       )}
       {(request.kind === "creatures" ||
@@ -523,11 +572,11 @@ export function ActionSheet({
           <span className={s.sheetLabel}>
             {request.kind === "target" && request.multi ? "Targets" : "Target"}
           </span>
-          {allTargets.length === 0 ? (
+          {targetCandidates.length === 0 ? (
             <p className={s.emptyNote}>No visible targets.</p>
           ) : (
             <div className={s.optionList}>
-              {allTargets.map((target) => {
+              {targetCandidates.map((target) => {
                 const key = playerTargetKey(target);
                 const selected = selectedTargets.some(
                   (entry) => playerTargetKey(entry) === key,

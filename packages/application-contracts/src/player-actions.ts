@@ -70,7 +70,7 @@ const playerManaPredicateSchema = z.strictObject({
   spellClauses: z.array(playerSpellManaClauseSchema).max(32).optional(),
   allowAnyAbility: z.boolean().optional(),
   abilityClauses: z.array(playerAbilityManaClauseSchema).max(32).optional(),
-  specialActions: z.array(z.enum(["foretell", "turn-face-up", "turn-creature-face-up", "unlock-door", "cumulative-upkeep"])).max(8).optional(),
+  specialActions: z.array(z.enum(["foretell", "turn-face-up", "turn-creature-face-up", "unlock-door", "cumulative-upkeep", "temporary-instant-action"])).max(8).optional(),
   makesSpellUncounterable: z.boolean().optional(),
   disallowGeneric: z.boolean().optional(),
   allowCostContainingColorless: z.boolean().optional(),
@@ -188,6 +188,18 @@ const handles = z
   .max(PLAYER_ITEMS)
   .refine((xs) => uniquePlayerValues(xs, (x) => x));
 const playerCastResource = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("exile-graveyard-creature-for-spell"), source: playerHandleSchema }),
+  z.strictObject({ kind: z.literal("exile-graveyard-card-for-spell"), source: playerHandleSchema }),
+  z.strictObject({ kind: z.literal("exile-hand-for-alternative"), source: playerHandleSchema }),
+  z.strictObject({ kind: z.literal("tap-creature-for-spell"), source: playerHandleSchema }),
+  z.strictObject({ kind: z.literal("extra-cost"), source: playerHandleSchema }),
+  z.strictObject({ kind: z.literal("offering"), source: playerHandleSchema }),
+  z.strictObject({ kind: z.literal("casualty"), source: playerHandleSchema }),
+  z.strictObject({
+    kind: z.literal("remove-counter-for-reduction"),
+    source: playerHandleSchema,
+    count: z.number().int().positive().max(4294967295),
+  }),
   z.strictObject({kind:z.literal("splice"), source:playerHandleSchema, target:playerTargetSchema.optional()}),
   z.strictObject({
     kind: z.literal("convoke"),
@@ -400,7 +412,40 @@ export const developerChangeSchema = z.discriminatedUnion("kind", [
 ]);
 export type DeveloperChange = z.infer<typeof developerChangeSchema>;
 
+const offeredActions = [
+  z.strictObject({
+    kind: z.literal("activate-modal-ability"),
+    source: playerHandleSchema,
+    ability: playerHandleSchema,
+    modes: z.array(z.strictObject({
+      mode: z.number().int().min(0).max(255),
+      target: playerTargetSchema.nullable(),
+      targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
+    })).min(1).max(PLAYER_ITEMS),
+    payment: playerPaymentSchema.nullable(),
+  }),
+  z.strictObject({
+    kind: z.literal("pay-to-ignore-static"),
+    source: playerHandleSchema,
+    ability: z.number().int().nonnegative().safe(),
+    payment: playerPaymentSchema.nullable(),
+  }),
+  z.strictObject({ kind: z.literal("reveal-companion"), card: playerHandleSchema }),
+  z.strictObject({
+    kind: z.literal("companion-put-into-hand"),
+    card: playerHandleSchema,
+    payment: playerPaymentSchema.nullable(),
+  }),
+  z.strictObject({
+    kind: z.literal("augment"),
+    source: playerHandleSchema,
+    host: playerHandleSchema,
+    payment: playerPaymentSchema.nullable(),
+  }),
+] as const;
+export const offeredActionSchema = z.discriminatedUnion("kind", offeredActions);
 export const playerActionSchema = z.discriminatedUnion("kind", [
+  ...offeredActions,
   z.strictObject({ kind: z.literal("developer"), change: developerChangeSchema }),
   z.strictObject({kind:z.literal("cast-face-down"),source:playerHandleSchema,appearance:z.enum(["morph","disguise"]),payment:playerPaymentSchema.nullable()}),
   z.strictObject({kind:z.literal("turn-face-up"),source:playerHandleSchema,ability:z.number().int().min(0).max(65535),payment:playerPaymentSchema.nullable(),selectedObjects:handles.optional()}),
@@ -520,6 +565,7 @@ export const playerActionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("play-land"), source: playerHandleSchema }),
   z.strictObject({ kind: z.literal("play-land-with-entry-color"), source: playerHandleSchema, color: playerManaColorSchema.exclude(["colourless"]) }),
   z.strictObject({ kind: z.literal("play-land-with-entry-reveal"), source: playerHandleSchema, reveal: playerHandleSchema.nullable() }),
+  z.strictObject({ kind: z.literal("roll-planar-die") }),
   z.strictObject({ kind: z.literal("discard-special-action"), source: playerHandleSchema }),
   z.strictObject({ kind: z.literal("pass") }),
   z.strictObject({
@@ -534,6 +580,8 @@ export const playerCommandSchema = z.strictObject({
   basis: playerBasisSchema,
   action: playerActionSchema,
 });
+export const playerCastResourceSchema = playerCastResource;
+export type PlayerCastResource = z.infer<typeof playerCastResource>;
 export type PlayerCommand = z.infer<typeof playerCommandSchema>;
 export type PlayerChoice = z.infer<typeof playerChoiceSchema>;
 export type PlayerPayment = z.infer<typeof playerPaymentSchema>;

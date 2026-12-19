@@ -870,7 +870,7 @@ pub(crate) fn evaluate(
                             .state
                             .active_ongoing_schemes
                             .as_ref()
-                            .is_none_or(|active| active.contains(&physical.id())))
+                            .is_none_or(|active| active.contains_key(&physical.id())))
                     || world.active_planes.contains(&physical.id()));
             if command_static_active {
                 for ability in program
@@ -892,7 +892,10 @@ pub(crate) fn evaluate(
                     };
                     let timestamp = world
                         .state
-                        .object_timestamp(physical.id())
+                        .active_ongoing_schemes
+                        .as_ref()
+                        .and_then(|schemes| schemes.get(&physical.id()).copied())
+                        .or_else(|| world.state.object_timestamp(physical.id()))
                         .unwrap_or(CharacteristicTimestamp(0));
                     instances.insert(
                         key,
@@ -1356,7 +1359,12 @@ pub(crate) fn evaluate(
                             Some(world.state),
                             Some(world.cards),
                         ) {
-                            tokenify_targets.insert(id);
+                            if objects
+                                .get(&id)
+                                .is_some_and(|o| object_within_roi(&world, src_ctrl, o))
+                            {
+                                tokenify_targets.insert(id);
+                            }
                         }
                     }
                 }
@@ -1381,7 +1389,12 @@ pub(crate) fn evaluate(
                         Some(world.state),
                         Some(world.cards),
                     ) {
-                        tokenify_targets.insert(id);
+                        if objects
+                            .get(&id)
+                            .is_some_and(|o| object_within_roi(&world, temp.controller, o))
+                        {
+                            tokenify_targets.insert(id);
+                        }
                     }
                 }
             }
@@ -1428,7 +1441,12 @@ pub(crate) fn evaluate(
                                 Some(world.state),
                                 Some(world.cards),
                             ) {
-                                all_names_targets.insert(id);
+                                if objects
+                                    .get(&id)
+                                    .is_some_and(|o| object_within_roi(&world, src_ctrl, o))
+                                {
+                                    all_names_targets.insert(id);
+                                }
                             }
                         }
                     }
@@ -2341,7 +2359,7 @@ pub(crate) fn evaluate(
                 }
                 _ => return,
             };
-            let affected = select_affected(
+            let mut affected = select_affected(
                 selector,
                 source_id,
                 ctrl,
@@ -2352,6 +2370,13 @@ pub(crate) fn evaluate(
                 Some(world.state),
                 Some(world.cards),
             );
+            if world.state.range_of_influence.is_some() {
+                affected.retain(|id| {
+                    objects
+                        .get(id)
+                        .is_some_and(|o| object_within_roi(&world, ctrl, o))
+                });
+            }
             for target_id in affected {
                 let flag = match kind {
                     RestrictionFlag::IgnoreHexproof {
@@ -2599,12 +2624,14 @@ pub(crate) fn evaluate(
             }
         }
     }
-    // CR 701.60a: A suspected creature has menace and "This creature can't block."
+    // CR 701.60c + CR 613.1f: A suspected permanent has menace and "This creature can't block"
+    // unless Layer 6 ability-removal (e.g. Dress Down / Humility) removed all abilities.
     for (&suspect_id, count) in &world.state.suspect_counters {
         if count.is_positive()
             && let Some(creature) = objects.get_mut(&suspect_id)
             && creature.zone == ObjectZone::Battlefield
             && creature.is_creature()
+            && !creature.abilities.layer6_all_removed
         {
             if !creature
                 .suppressed_keywords
@@ -3251,6 +3278,21 @@ fn selector_subtype_matches(sub: SelectorSubtype, object: &ObjectCharacteristics
 }
 
 // Private selector helper passes borrowed evaluation context slices directly to avoid allocating a wrapper struct on hot layer sweeps.
+#[allow(clippy::too_many_arguments)]
+fn object_within_roi(
+    world: &CharacteristicWorld<'_>,
+    controller: SeatId,
+    obj: &ObjectCharacteristics,
+) -> bool {
+    world.state.object_within_roi(
+        world.participants,
+        controller,
+        obj.object,
+        obj.controller,
+        obj.owner,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn select_affected(
     selector: &PermanentSelector,
@@ -4259,6 +4301,7 @@ fn numeric(
             name_rules,
             world.combat,
             Some(world.state),
+            Some(world.participants),
         )
         .times(multiplier)
         .plus(offset),
@@ -4297,13 +4340,18 @@ fn numeric(
                     .filter(|card| {
                         matches!(card.zone, ObjectZone::Graveyard(_))
                             && types.matches_any(&card.current_types)
+                            && object_within_roi(&world, controller, card)
                     })
                     .count(),
             ),
             StaticZone::AnyBattlefield => RulesInteger::from_usize(
                 battlefield
                     .iter()
-                    .filter(|id| types.matches_any(&objects[id].current_types))
+                    .filter(|id| {
+                        let card = &objects[id];
+                        types.matches_any(&card.current_types)
+                            && object_within_roi(&world, controller, card)
+                    })
                     .count(),
             ),
             StaticZone::OwnExile => RulesInteger::from_usize(
@@ -4320,7 +4368,9 @@ fn numeric(
                 objects
                     .values()
                     .filter(|card| {
-                        card.zone == ObjectZone::Exile && types.matches_any(&card.current_types)
+                        card.zone == ObjectZone::Exile
+                            && types.matches_any(&card.current_types)
+                            && object_within_roi(&world, controller, card)
                     })
                     .count(),
             ),
@@ -4494,7 +4544,11 @@ fn numeric(
                         .participants
                         .iter()
                         .copied()
-                        .filter(|player| *player != controller)
+                        .filter(|player| {
+                            world
+                                .state
+                                .is_opponent_of(world.participants, controller, *player)
+                        })
                         .filter_map(|player| life.get(player))
                         .max()
                 })
@@ -4566,7 +4620,9 @@ fn numeric(
         .times(multiplier),
         NumericExpression::ConditionalBonus { condition, bonus } => {
             let active = match condition {
-                StaticBonusCondition::DuringControllersTurn => controller == world.active_player,
+                StaticBonusCondition::DuringControllersTurn => {
+                    world.state.is_active_seat(world.active_player, controller)
+                }
                 StaticBonusCondition::ControlledLandsAtLeast(minimum) => {
                     let lands = battlefield
                         .iter()
@@ -4749,6 +4805,15 @@ fn numeric_for_recipient(
             battlefield,
             name_rules,
         ),
+        NumericExpression::Eval(_) if value.is_per_recipient() => numeric(
+            world,
+            value,
+            recipient,
+            controller,
+            objects,
+            battlefield,
+            name_rules,
+        ),
         NumericExpression::Add(lhs, rhs) => numeric_for_recipient(
             world,
             lhs,
@@ -4835,8 +4900,9 @@ pub(super) fn count_matching(
     name_rules: &NameRules,
     combat: Option<&crate::combat::CombatState>,
     state: Option<&super::CharacteristicState>,
+    participants: Option<&[SeatId]>,
 ) -> RulesInteger {
-    select_affected(
+    let mut selected = select_affected(
         selector,
         source,
         controller,
@@ -4846,12 +4912,23 @@ pub(super) fn count_matching(
         combat,
         state,
         None,
-    )
-    .iter()
-    .fold(0.into(), |count: RulesInteger, _| count.plus(&1.into()))
+    );
+    if let (Some(st), Some(seats)) = (state, participants)
+        && st.range_of_influence.is_some()
+    {
+        selected.retain(|id| {
+            objects.get(id).is_some_and(|o| {
+                st.object_within_roi(seats, controller, o.object, o.controller, o.owner)
+            })
+        });
+    }
+    selected
+        .iter()
+        .fold(0.into(), |count: RulesInteger, _| count.plus(&1.into()))
 }
 /// Query one already evaluated exact world using the same count semantics as
 /// static numeric expressions. Callers supply its matching physical registry.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn count_permanents(
     cards: &GameObjects,
     evaluated: &EvaluatedCharacteristics,
@@ -4859,6 +4936,8 @@ pub(crate) fn count_permanents(
     controller: SeatId,
     selector: &PermanentSelector,
     name_rules: &NameRules,
+    state: Option<&super::CharacteristicState>,
+    participants: Option<&[SeatId]>,
 ) -> RulesInteger {
     let battlefield = cards
         .iter()
@@ -4875,7 +4954,8 @@ pub(crate) fn count_permanents(
         &battlefield,
         name_rules,
         None,
-        None,
+        state,
+        participants,
     )
 }
 /// Whether a battlefield `selector` hosted by `source` (`controller`) matches `candidate`.
@@ -4948,6 +5028,40 @@ pub(crate) fn selector_matches_permanent_with_state(
             card.zone() == ObjectZone::Battlefield && evaluated.objects.contains_key(&card.id())
         })
         .map(|card| card.id())
+        .collect();
+    select_affected(
+        selector,
+        source,
+        controller,
+        &evaluated.objects,
+        &battlefield,
+        name_rules,
+        None,
+        state,
+        Some(cards),
+    )
+    .contains(&candidate)
+}
+
+/// CR 614.12 variant of `selector_matches_permanent_with_state` that derives the battlefield
+/// candidate set from `evaluated.objects` rather than `cards`, allowing prospective entering
+/// permanents to be tested against active battlefield/temporary continuous effects.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn selector_matches_prospective_permanent_with_state(
+    cards: &GameObjects,
+    evaluated: &EvaluatedCharacteristics,
+    source: ObjectId,
+    controller: SeatId,
+    selector: &PermanentSelector,
+    candidate: ObjectId,
+    name_rules: &NameRules,
+    state: Option<&super::CharacteristicState>,
+) -> bool {
+    let battlefield = evaluated
+        .objects
+        .iter()
+        .filter(|(_, obj)| obj.zone == ObjectZone::Battlefield)
+        .map(|(&id, _)| id)
         .collect();
     select_affected(
         selector,
@@ -5376,6 +5490,13 @@ fn generate(
                         Some(world.state),
                         Some(world.cards),
                     );
+                    if world.state.range_of_influence.is_some() {
+                        selected.retain(|id| {
+                            objects
+                                .get(id)
+                                .is_some_and(|o| object_within_roi(&world, controller, o))
+                        });
+                    }
                     if let Some(locked) = locked_objects {
                         selected.retain(|id| locked.contains(id));
                     }
@@ -6282,17 +6403,27 @@ fn generate(
                 {
                     BTreeSet::new()
                 }
-                _ => select_affected(
-                    selector,
-                    source,
-                    controller,
-                    objects,
-                    battlefield,
-                    name_rules,
-                    world.combat,
-                    Some(world.state),
-                    Some(world.cards),
-                ),
+                _ => {
+                    let mut selected = select_affected(
+                        selector,
+                        source,
+                        controller,
+                        objects,
+                        battlefield,
+                        name_rules,
+                        world.combat,
+                        Some(world.state),
+                        Some(world.cards),
+                    );
+                    if world.state.range_of_influence.is_some() {
+                        selected.retain(|id| {
+                            objects
+                                .get(id)
+                                .is_some_and(|o| object_within_roi(&world, controller, o))
+                        });
+                    }
+                    selected
+                }
             };
             // Empty generated data is independent of unused numeric/source values.
             let operation = if affected.is_empty() {

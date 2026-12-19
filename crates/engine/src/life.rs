@@ -83,6 +83,23 @@ impl LifeState {
         Self::new_with_shared_teams(players, supplied, None)
     }
 
+    pub(crate) fn has_shared_team_life(&self) -> bool {
+        self.shared_teams.is_some()
+    }
+
+    // Multiple players may name the same shared total in one set-life event.
+    // Keep a single assignment before converting the set to a gain or loss.
+    pub(crate) fn coalesce_shared_sets(&self, changes: &mut BTreeMap<SeatId, LifeAdjustment>) {
+        let Some(teams) = &self.shared_teams else {
+            return;
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        changes.retain(|seat, change| {
+            !matches!(change, LifeAdjustment::Set(_))
+                || teams.get(seat).is_none_or(|team| seen.insert(*team))
+        });
+    }
+
     pub(crate) fn new_with_shared_teams(
         players: &[SeatId],
         supplied: Vec<StartingLife>,
@@ -369,6 +386,15 @@ mod tests {
         )
         .unwrap();
 
+        let mut sets = BTreeMap::from([
+            (a, LifeAdjustment::Set(10.into())),
+            (b, LifeAdjustment::Set(10.into())),
+            (c, LifeAdjustment::Lose(3.into())),
+            (d, LifeAdjustment::Lose(3.into())),
+        ]);
+        state.coalesce_shared_sets(&mut sets);
+        assert_eq!(sets.keys().copied().collect::<Vec<_>>(), vec![a, c, d]);
+
         // Damage to seat A reduces both A and B to 24; C and D remain 30.
         state
             .apply_losses(&BTreeMap::from([(a, 6.into())]))
@@ -572,12 +598,18 @@ impl LifeState {
         if let Some(teams) = &self.shared_teams {
             let mut totals = self.current.clone();
             let mut individual = Vec::with_capacity(adjustments.len());
+            let mut teams_with_set = std::collections::BTreeSet::new();
             for (&player, adjustment) in adjustments {
                 if !adjustment.valid() {
                     return Err(LifeError::InvalidAdjustment);
                 }
                 let before = self.current.get(&player).ok_or(LifeError::UnknownPlayer)?;
                 let team = *teams.get(&player).ok_or(LifeError::UnknownPlayer)?;
+                // CR 810.9d: If an effect would set the life total of each player on a team to
+                // a number, that team chooses one of its members; only that player is affected.
+                if matches!(adjustment, LifeAdjustment::Set(_)) && !teams_with_set.insert(team) {
+                    continue;
+                }
                 let delta = match adjustment {
                     LifeAdjustment::Gain(amount) if amount.is_positive() => {
                         Some((LifeChangeKind::Gain, amount.clone()))

@@ -1,6 +1,10 @@
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { DecisionConnection } from "./decision-connection";
 import { ActionButton, OriginalCardFace } from "@spellwake/ui";
+import {
+  CompositedTriggerCard,
+  type CompositedTriggerCardSpec,
+} from "./CompositedTriggerCard";
 import { Check, Minus, Plus } from "@spellwake/ui/icons";
 import { manaSymbolUrl } from "@spellwake/card-renderer/mana-symbols";
 import { manaSymbols } from "../../match/seat-counters";
@@ -21,6 +25,7 @@ type StageProps = {
         name: string;
         rulesText?: string | undefined;
         src?: string | null | undefined;
+        trigger?: CompositedTriggerCardSpec | undefined;
       }
     | null
     | undefined;
@@ -78,7 +83,20 @@ export function DecisionWorkspace({
   useLayoutEffect(() => {
     const node = dialog.current;
     if (!node) return;
+    if (peeking) {
+      if (node.open) node.close();
+      node.show();
+      return;
+    }
+    if (node.open) node.close();
     node.showModal();
+    if (
+      lastControl.current?.isConnected &&
+      !lastControl.current.disabled
+    ) {
+      lastControl.current.focus({ preventScroll: true });
+      return;
+    }
     const buttons = node.querySelectorAll<HTMLButtonElement>(
       "button[data-choice]:enabled",
     );
@@ -88,24 +106,21 @@ export function DecisionWorkspace({
     if (initial) initial.focus();
     else if (!(document.activeElement instanceof HTMLInputElement))
       buttons[0]?.focus();
-    return () => node.close();
-  }, []);
+  }, [peeking]);
 
   useLayoutEffect(() => {
-    if (
-      !peeking &&
-      lastControl.current?.isConnected &&
-      !lastControl.current.disabled
-    )
-      lastControl.current.focus({ preventScroll: true });
-  }, [peeking]);
+    const node = dialog.current;
+    return () => {
+      if (node?.open) node.close();
+    };
+  }, []);
 
   const cancel = () => {
     if (peeking) setPeeking(false);
     else if (!pending) (onBack ?? onCancel)?.();
   };
 
-  const hasCard = !wide && !!face?.src;
+  const hasCard = !wide && (!!face?.trigger || !!face?.src);
   return (
     <dialog
       ref={dialog}
@@ -140,7 +155,11 @@ export function DecisionWorkspace({
           data-many={many}
           data-wide={wide}
         >
-          {hasCard && face?.src && (
+          {hasCard && face?.trigger ? (
+            <div className={s.card}>
+              <CompositedTriggerCard spec={face.trigger} />
+            </div>
+          ) : hasCard && face?.src ? (
             <div className={s.card}>
               <OriginalCardFace
                 image={{
@@ -151,7 +170,7 @@ export function DecisionWorkspace({
                 }}
               />
             </div>
-          )}
+          ) : null}
           {wide ? (
             children
           ) : (
@@ -251,7 +270,14 @@ export function RulesText({ text }: { text: string }) {
 export function ChoiceText({ cost, label }: Pick<StageChoice, "cost" | "label">) {
   return (
     <>
-      {cost != null && <><strong>{cost}</strong>:{" "}</>}
+      {cost != null && (
+        <>
+          <strong>
+            {typeof cost === "string" ? <RulesText text={cost} /> : cost}
+          </strong>
+          :{" "}
+        </>
+      )}
       <RulesText text={label} />
     </>
   );

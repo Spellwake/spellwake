@@ -229,6 +229,7 @@ export const MessageConversation = memo(function MessageConversation({
   beforeMessages,
   afterMessages,
   renderAvatar,
+  showSenderNames = false,
   statusBar,
   composer,
   footer,
@@ -243,6 +244,8 @@ export const MessageConversation = memo(function MessageConversation({
   beforeMessages?: ReactNode;
   afterMessages?: ReactNode;
   renderAvatar?: (msg: ConversationMessage) => ReactNode;
+  /** Display sender usernames above incoming message bursts (for multiplayer/table chat). */
+  showSenderNames?: boolean;
   statusBar?: ReactNode;
   composer?: MessageComposerProps | null;
   footer?: ReactNode;
@@ -323,6 +326,12 @@ export const MessageConversation = memo(function MessageConversation({
                           {formatRelativeStamp(msg.createdAt)}
                         </MessageSystemDivider>
                       )}
+                      {showSenderNames &&
+                        !msg.isMine &&
+                        !samePrev &&
+                        msg.senderName && (
+                          <div className={s.senderLabel}>{msg.senderName}</div>
+                        )}
                       <MessageBubble
                         body={msg.body}
                         isMine={msg.isMine}

@@ -1,13 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import {
-  aiQuotaStatusSchema,
-  aiSlotStatusSchema,
-  setAiTierDispositionSchema,
-  setAiTierRequestSchema,
-} from "@spellwake/application-contracts";
+import { aiQuotaStatusSchema } from "@spellwake/application-contracts";
 
 const UUID_1 = "11111111-1111-4111-8111-111111111111";
-const UUID_2 = "22222222-2222-4222-8222-222222222222";
 
 describe("AI tier and daily quota contracts", () => {
   test("validates finite and unlimited AI quota responses", () => {
@@ -49,35 +43,5 @@ describe("AI tier and daily quota contracts", () => {
       resetsAt: "2026-11-23T00:00:00.000000Z",
     });
     expect(cooled.basicCooldown).toBe(true);
-  });
-
-  test("validates setAiTier request, disposition, and aiSlotStatus default tier", () => {
-    const req = setAiTierRequestSchema.parse({
-      requestId: UUID_1,
-      expectedRevision: "4",
-      tier: "advanced",
-    });
-    expect(req.tier).toBe("advanced");
-
-    const disp = setAiTierDispositionSchema.parse({
-      state: "accepted",
-      response: {
-        status: "success",
-        data: { resourceId: UUID_2, revision: "5" },
-      },
-    });
-    expect(disp.state).toBe("accepted");
-
-    const legacySlot = aiSlotStatusSchema.parse({
-      slotId: UUID_2,
-      seatIndex: "1",
-      isSponsor: true,
-      isRetired: false,
-      stopPending: false,
-      deckRevisionId: null,
-      isReady: false,
-      binding: null,
-    });
-    expect(legacySlot.aiTier).toBe("normal");
   });
 });

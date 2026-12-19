@@ -441,12 +441,24 @@ impl NativeSourceRepository {
     /// accepted operational no-contest, a full walk of an incident,
     /// lineage drift, vocabulary mismatch, oversize archives, retention/budget
     /// failures and any publication fault. None means the game disappeared.
+    #[cfg(test)]
     pub(in crate::native_game) fn publish_portable_replay(
         &self,
         store: &NativeArtifactStore,
         programs: &NativeProgramSource,
         access: &NativeHumanAccess,
         template: &NativeRecoveryBudget,
+    ) -> Result<Option<Uuid>, NativeSourceError> {
+        self.publish_portable_replay_cached(store, programs, access, template, None)
+    }
+
+    pub(super) fn publish_portable_replay_cached(
+        &self,
+        store: &NativeArtifactStore,
+        programs: &NativeProgramSource,
+        access: &NativeHumanAccess,
+        template: &NativeRecoveryBudget,
+        cache: Option<(&super::view::VerifiedViewCache, &str)>,
     ) -> Result<Option<Uuid>, NativeSourceError> {
         let started = Instant::now();
         let completed = access.completed_disclosure().is_some();
@@ -486,6 +498,7 @@ impl NativeSourceRepository {
             template.clone(),
             &first_budget,
             &shared_budget,
+            cache,
         )?
         else {
             return Ok(None);

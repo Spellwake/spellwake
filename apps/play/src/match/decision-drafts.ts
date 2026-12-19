@@ -1070,7 +1070,7 @@ export type CastDraft = {
   fixedTargets: (PlayerTarget | null)[];
   permanentTargets: PlayerTarget[];
   modes: ModesDraft;
-  hybridChoices: ("first" | "second")[];
+  hybridChoices: ("first" | "second" | "third")[];
 };
 
 export function initialCastDraft(face: CastFaceDomain): CastDraft {
@@ -1091,17 +1091,44 @@ export function initialCastDraft(face: CastFaceDomain): CastDraft {
   };
 }
 
+export function castFacePrice(
+  face: CastFaceDomain,
+  draft: Pick<CastDraft, "chosenX" | "hybridChoices" | "useAlternative">,
+) {
+  if (face.kind !== "madness-cast" && face.kind !== "impulse-cast") return null;
+  const price =
+    face.kind === "impulse-cast" && draft.useAlternative && face.alternativePrice
+      ? face.alternativePrice
+      : face;
+  let generic = Number(price.generic);
+  const multiplier = face.allowsX ? (price.xManaSymbols ?? face.xManaSymbols ?? 1) : 0;
+  if (multiplier > 0) generic += multiplier * Number(parseRulesCount(draft.chosenX) ?? 0n);
+  const amounts = new Map(price.required.map(({ color, amount }) => [color, Number(amount)]));
+  if (face.kind === "impulse-cast" && !draft.useAlternative) {
+    // Printed prices already contain the first side of every hybrid symbol.
+    for (const [i, symbol] of (face.hybridSymbols ?? []).entries()) {
+      const side = draft.hybridChoices[i] ?? "first";
+      if (side === "first") continue;
+      amounts.set(symbol.first, (amounts.get(symbol.first) ?? 0) - 1);
+      if (side === "third" || symbol.secondIsLife) continue;
+      const color = symbol.alternateColor;
+      if (color) amounts.set(color, (amounts.get(color) ?? 0) + 1);
+      else generic += 2;
+    }
+  }
+  const required = [...amounts].filter(([, amount]) => amount > 0);
+  return generic || required.length ? { generic, required } : null;
+}
+
 export function castFacePayment(
   face: CastFaceDomain,
   pool: readonly { color: string; amount: number }[],
   useAlternative: boolean,
+  draft?: Pick<CastDraft, "chosenX" | "hybridChoices">,
 ): PlayerPayment | null {
-  if (face.kind !== "madness-cast" && face.kind !== "impulse-cast") return null;
-  const price =
-    face.kind === "impulse-cast" && useAlternative && face.alternativePrice
-      ? face.alternativePrice
-      : { generic: face.generic, required: face.required };
-  if (BigInt(price.generic) === 0n && price.required.length === 0) return null;
+  const price = castFacePrice(face, { ...(draft ?? initialCastDraft(face)), useAlternative });
+  if (!price) return null;
+  let { generic } = price;
   const left = new Map(pool.map((entry) => [entry.color, entry.amount]));
   const spend = new Map<string, number>();
   const take = (color: string, amount: number): number => {
@@ -1112,11 +1139,9 @@ export function castFacePayment(
     }
     return taken;
   };
-  for (const req of price.required) {
-    const needed = Number(req.amount);
-    if (take(req.color, needed) < needed) return null;
+  for (const [color, needed] of price.required) {
+    if (take(color, needed) < needed) return null;
   }
-  let generic = Number(price.generic);
   for (const color of left.keys()) {
     if (generic <= 0) break;
     generic -= take(color, generic);
@@ -1187,11 +1212,25 @@ export function castFaceReply(
   draft: CastDraft,
   pool: readonly { color: string; amount: number }[],
   variant?: { face?: "split-left" | "split-right"; adventure?: boolean },
+  sources: readonly {
+    source: string;
+    ability: string;
+    output: NonNullable<import("./action-wiring").DecisionManaSource["castMana"]>[number];
+  }[] = [],
 ): PlayerChoice {
   const chosenX = face.allowsX
     ? (parseRulesCount(draft.chosenX) ?? 0n).toString()
     : undefined;
-  const payment = castFacePayment(face, pool, draft.useAlternative);
+  const available = new Map(pool.map(({ color, amount }) => [color, amount]));
+  const manaAbilities = sources.map(({ source, ability, output }) => {
+    for (const { color, amount } of output.produces) {
+      available.set(color, (available.get(color) ?? 0) + Number(amount));
+    }
+    return { source, ability, ...(output.chosenColor && { color: output.chosenColor }) };
+  });
+  const payment = castFacePayment(face, Array.from(available, ([color, amount]) => ({ color, amount })),
+    draft.useAlternative, draft);
+  const activations = payment && manaAbilities.length ? { manaAbilities } : {};
   const variantFields = variant?.adventure
     ? { adventure: true as const }
     : variant?.face
@@ -1202,6 +1241,7 @@ export function castFaceReply(
     const targetlessAlt = draft.useAlternative && !!face.alternativeTargetless;
     const base: Reply<"impulse-cast"> = {
       kind: "impulse-cast",
+      ...activations,
       ...variantFields,
       ...(chosenX !== undefined ? { chosenX } : {}),
       ...(draft.useAlternative ? { useAlternative: true } : {}),
@@ -1253,6 +1293,7 @@ export function castFaceReply(
   if (face.kind === "madness-cast") {
     return {
       kind: "madness-cast",
+      ...activations,
       ...variantFields,
       ...(chosenX !== undefined ? { chosenX } : {}),
       target: face.targetRequired ? draft.target : null,

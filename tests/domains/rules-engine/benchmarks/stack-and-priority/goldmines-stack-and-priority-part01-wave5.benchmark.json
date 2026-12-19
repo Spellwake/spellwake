@@ -1,0 +1,811 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/goldmines-stack-and-priority-part01-wave5",
+  "title": "Wave 5 Goldmines #8-#13 (stack-and-priority, Part 01): Clean-Room Paired Rules Closure",
+  "category": "stack-and-priority",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "121.1",
+        "summary": "A player draws a card by putting the top card of their library into their hand. This is done as a turn-based action during each player’s draw step. It..."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of the spell or ability follows its instructions in the order written. However, replacement effects may modify these actions. In some..."
+      },
+      {
+        "rule": "121.6",
+        "summary": "Some effects replace card draws."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "602.2",
+        "summary": "To activate an ability is to put it onto the stack and pay its costs, so that it will eventually resolve and have its effect. Only an object’s..."
+      },
+      {
+        "rule": "120.3a",
+        "summary": "Damage dealt to a player by a source without infect causes that player to lose that much life."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature’s activated ability with the tap symbol or the untap symbol in its activation cost can’t be activated unless the creature has been under its..."
+      },
+      {
+        "rule": "602.5a",
+        "summary": "A creature’s activated ability with the tap symbol ({T}) or the untap symbol ({Q}) in its activation cost can’t be activated unless the creature has..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 5 Goldmines #8-#11 & #13 clean-room paired verification (Phase.rs, XMage rules, OpenGathering/Arcana MIT, RulesGuru metadata-only, Specialty Formats; Wagic CC BY-NC-SA strictly excluded)",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios covering novel Wave 5 discovery-index cards in stack-and-priority (part 1)."
+  },
+  "required_capabilities": [
+    "wave5.stack-and-priority-goldmines-part-01"
+  ],
+  "cards": {
+    "c_touch_of_brilliance": {
+      "name": "Touch of Brilliance",
+      "oracle_id": "6365aba1-78d3-416c-89cd-9449578eedbf",
+      "mana_cost": "{3}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards."
+    },
+    "c_viashino_fangtail": {
+      "name": "Viashino Fangtail",
+      "oracle_id": "5140cd2f-af30-4405-b5e4-996ef6349f59",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Creature — Lizard Warrior",
+      "oracle_text": "{T}: This creature deals 1 damage to any target.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "c_weave_fate": {
+      "name": "Weave Fate",
+      "oracle_id": "ff568a29-e31a-4bc3-b8a3-8fa56f91d52d",
+      "mana_cost": "{3}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Draw two cards."
+    },
+    "narset": {
+      "name": "Narset, Parter of Veils",
+      "oracle_id": "ab26fbe2-e808-48b9-8d0d-3fbb6c3d554f",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Legendary Planeswalker — Narset",
+      "oracle_text": "Each opponent can't draw more than one card each turn.\n−2: Look at the top four cards of your library. You may reveal a noncreature, nonland card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.",
+      "loyalty": "5"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "w5-draw-touch-of-brilliance-draws-2",
+      "name": "Touch of Brilliance draws 2 cards",
+      "summary": "Casting Touch of Brilliance draws 2 cards from A's library.",
+      "rules": [
+        "121.1",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_touch_of_brilliance",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Touch of Brilliance."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 2 cards."
+          },
+          "checkpoint": {
+            "id": "drew-cards",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-draw-touch-of-brilliance-draws-2-inv",
+          "description": "Touch of Brilliance draws 2 cards.",
+          "rules": [
+            "121.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-draw-touch-of-brilliance-capped-by-narset",
+      "name": "Touch of Brilliance control: opponent's Narset, Parter of Veils caps draw at 1 card",
+      "summary": "With B's Narset on battlefield, Touch of Brilliance can only draw A's 1st card this turn.",
+      "rules": [
+        "121.6",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_touch_of_brilliance",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "nar",
+            "card": "narset",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 5
+            }
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Touch of Brilliance under B's Narset."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Narset caps A's draws to 1."
+          },
+          "checkpoint": {
+            "id": "narset-capped",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-draw-touch-of-brilliance-capped-by-narset-inv",
+          "description": "Narset caps Touch of Brilliance to at most 1 card drawn.",
+          "rules": [
+            "121.6",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-ping-viashino-fangtail-deals-1-damage",
+      "name": "Viashino Fangtail positive control: tap ability deals 1 damage to opponent B (CR 602.2)",
+      "summary": "Turn-1 Viashino Fangtail activates its tap ability dealing 1 damage to B.",
+      "rules": [
+        "602.2",
+        "120.3a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "p",
+            "card": "c_viashino_fangtail",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "p",
+            "target": "B",
+            "description": "A taps Viashino Fangtail targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B takes 1 damage."
+          },
+          "checkpoint": {
+            "id": "ping-resolved",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "object-tapped",
+                "object": "p",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-ping-viashino-fangtail-deals-1-damage-inv",
+          "description": "Viashino Fangtail tap ability deals 1 damage.",
+          "rules": [
+            "602.2",
+            "120.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-ping-viashino-fangtail-summoning-sick-blocked",
+      "name": "Viashino Fangtail negative control: summoning sickness blocks tap ability on turn entered (CR 302.6)",
+      "summary": "Cast on turn 3, Viashino Fangtail cannot activate its {T} ability on turn 3.",
+      "rules": [
+        "302.6",
+        "602.5a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "p",
+            "card": "c_viashino_fangtail",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "p",
+            "description": "A casts Viashino Fangtail."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Viashino Fangtail enters turn 3 with summoning sickness."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "p",
+            "target": "B",
+            "description": "A illegally tries to tap summoning-sick Viashino Fangtail."
+          },
+          "checkpoint": {
+            "id": "ping-sick-blocked",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-ping-viashino-fangtail-summoning-sick-blocked-inv",
+          "description": "Summoning sickness blocks Viashino Fangtail tap ability.",
+          "rules": [
+            "302.6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-draw-weave-fate-draws-2",
+      "name": "Weave Fate draws 2 cards",
+      "summary": "Casting Weave Fate draws 2 cards from A's library.",
+      "rules": [
+        "121.1",
+        "608.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_weave_fate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Weave Fate."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A draws 2 cards."
+          },
+          "checkpoint": {
+            "id": "drew-cards",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-draw-weave-fate-draws-2-inv",
+          "description": "Weave Fate draws 2 cards.",
+          "rules": [
+            "121.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w5-draw-weave-fate-capped-by-narset",
+      "name": "Weave Fate control: opponent's Narset, Parter of Veils caps draw at 1 card",
+      "summary": "With B's Narset on battlefield, Weave Fate can only draw A's 1st card this turn.",
+      "rules": [
+        "121.6",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "c_weave_fate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "nar",
+            "card": "narset",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "LOYALTY": 5
+            }
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "description": "A casts Weave Fate under B's Narset."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Narset caps A's draws to 1."
+          },
+          "checkpoint": {
+            "id": "narset-capped",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w5-draw-weave-fate-capped-by-narset-inv",
+          "description": "Narset caps Weave Fate to at most 1 card drawn.",
+          "rules": [
+            "121.6",
+            "101.2"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

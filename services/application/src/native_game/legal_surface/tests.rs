@@ -308,6 +308,11 @@ fn empty_snapshot_with_pool(pool: BTreeMap<ManaColor, u32>) -> PlayerSnapshot {
             face_down_reveals: vec![],
             cascade_reveals: vec![],
             seat_id: viewer,
+            team_id: None,
+            team_position: None,
+            emperor_position: None,
+            kingdoms_role: None,
+            kingdoms_revealed: false,
             life: crate::player_wire::RulesInteger::try_from("20".to_owned()).unwrap(),
             poison: RulesCount::try_from("0".to_owned()).unwrap(),
             counters: vec![],
@@ -323,9 +328,13 @@ fn empty_snapshot_with_pool(pool: BTreeMap<ManaColor, u32>) -> PlayerSnapshot {
         zones: vec![],
         stack: vec![],
         decisions: vec![],
+        combat: None,
         cast_offers: None,
+        action_offers: Vec::new(),
         land_play_offers: None,
         has_priority_action: None,
+        planechase: None,
+        archenemy: None,
         through_event_sequence: 1u64.into(),
     }
 }
@@ -520,6 +529,7 @@ fn mana_solver_and_auto_tap_support_spells_costing_more_than_8_mana() {
     // Verify `auto_tap_plan` produces a 13-command CastBatch (12 taps + 1 cast) cleanly!
     let spell_handle = handle("big_spell");
     snap.visible_objects.push(crate::player_wire::PlayerObject {
+        revealed_companion: false,
         times_mutated: None,
         protector_seat_id: None,
         adventure_face: None,
@@ -698,6 +708,168 @@ fn command_zone_commander_sets_has_any_legal_non_pass_and_surfaces_cast() {
             .iter()
             .any(|s| s.zone == PlayerZoneKind::Command)
     );
+}
+
+#[test]
+fn open_teams_only_share_hands_when_allowed_and_keep_control_private() {
+    use spellwake_engine::variants::{TableVariant, TeamId};
+    for variant in [TableVariant::TeamVsTeam, TableVariant::AlternatingTeams] {
+        let vocab = test_vocab();
+        let seats: Vec<_> = (0..6).map(SeatId).collect();
+        let teams = seats
+            .iter()
+            .copied()
+            .zip([0, 1, 2, 0, 1, 2].map(TeamId))
+            .collect();
+        let order = variant.team_play_order(&seats, &teams).unwrap();
+        let cards = seats
+            .iter()
+            .enumerate()
+            .map(|(i, &owner)| {
+                seed_card(
+                    i as u64 + 1,
+                    owner,
+                    ObjectDestination::Hand,
+                    named(
+                        Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+                        "Forest",
+                    ),
+                )
+            })
+            .collect();
+        let mut seed = GameSeed::with_uniform_life(
+            order,
+            SeatId(0),
+            cards,
+            vec![],
+            vec![],
+            40.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            Arc::clone(&vocab),
+            Arc::new(NameRules::literal_names()),
+        );
+        seed.table_variant = variant;
+        seed.seat_teams = teams;
+        let state = GameState::initialize_scheduled(
+            GameId(1011),
+            test_context(&vocab),
+            seed,
+            spellwake_engine::turn::TurnStart {
+                number: 1,
+                step: Step::PrecombatMain,
+            },
+        )
+        .unwrap()
+        .into_state();
+        let binding = NativeBinding::new(
+            ctx_id(),
+            state.basis().clone(),
+            (0..6)
+                .map(|i| NativeSeatBinding {
+                    seat_id: Uuid::from_u128(300 + u128::from(i)),
+                    native_seat: SeatId(i),
+                })
+                .collect(),
+            Uuid::from_u128(300),
+        )
+        .unwrap();
+        let mut scope = NativeScope::new(&state, binding).unwrap();
+        let display = TestDisplay::new(&state).with_card("Forest", "", "");
+        let projected = scope
+            .project_with_facts(&live_metadata(&state), &display)
+            .unwrap();
+        let snapshot = projected.snapshot();
+        let grouped = variant == TableVariant::TeamVsTeam;
+        assert_eq!(
+            snapshot.players[3].team_position,
+            Some(if grouped { 1 } else { 3 })
+        );
+        assert_eq!(snapshot.visible_objects.len(), if grouped { 2 } else { 1 });
+        assert!(
+            snapshot
+                .visible_objects
+                .iter()
+                .all(|o| [Uuid::from_u128(300), Uuid::from_u128(303)].contains(&o.owner_seat_id))
+        );
+        assert_eq!(projected.legal_surface().unwrap().land_plays.len(), 1);
+    }
+}
+
+#[test]
+fn emperor_deployment_offer_uses_one_of_two_friendly_player_targets() {
+    let vocab = test_vocab();
+    let mut seed = GameSeed::with_uniform_life(
+        (0..6).map(SeatId).collect(),
+        SeatId(1),
+        vec![seed_card(
+            1,
+            SeatId(1),
+            ObjectDestination::Battlefield {
+                controller: SeatId(1),
+            },
+            named(
+                Program::creature(None, 2.into(), 2.into(), BTreeSet::new())
+                    .with_printed_keywords([KeywordAbility::Haste]),
+                "Courier",
+            ),
+        )],
+        vec![CardId(1)],
+        vec![],
+        40.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        Arc::new(NameRules::literal_names()),
+    );
+    seed.table_variant = spellwake_engine::variants::TableVariant::Emperor;
+    let state = GameState::initialize_scheduled(
+        GameId(1010),
+        test_context(&vocab),
+        seed,
+        spellwake_engine::turn::TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .unwrap()
+    .into_state();
+    let seat_id = |i: u32| Uuid::from_u128(300 + u128::from(i));
+    let binding = NativeBinding::new(
+        ctx_id(),
+        state.basis().clone(),
+        (0..6)
+            .map(|i| NativeSeatBinding {
+                seat_id: seat_id(i),
+                native_seat: SeatId(i),
+            })
+            .collect(),
+        seat_id(1),
+    )
+    .unwrap();
+    let mut scope = NativeScope::new(&state, binding).unwrap();
+    let display = TestDisplay::new(&state).with_card("Courier", "", "");
+    let projected = scope
+        .project_with_facts(&live_metadata(&state), &display)
+        .unwrap();
+    let snapshot = projected.snapshot();
+    assert_eq!(snapshot.players[4].emperor_position, Some(4));
+    assert_eq!(snapshot.players[4].team_id, Some(1));
+    let ability = &snapshot.visible_objects[0].abilities[0];
+    assert!(ability.label.contains("Deploy"));
+    let input = ability.input.as_ref().unwrap();
+    assert!(input.taps_source && input.needs_target && !input.multiple_targets);
+    let targets = ability
+        .activation
+        .as_ref()
+        .unwrap()
+        .targets
+        .as_ref()
+        .unwrap();
+    assert_eq!(targets.len(), 2);
+    for i in [0, 2] {
+        assert!(targets.iter().any(|t| matches!(
+            t, PlayerTarget::Seat { seat_id: id } if *id == seat_id(i)
+        )));
+    }
 }
 
 #[test]
@@ -1091,7 +1263,9 @@ fn land_play_allowance_is_rechecked_after_a_main_phase_land() {
     );
     let state = main_phase_state(vec![
         seed_card(1, SEAT_A, ObjectDestination::Hand, forest.clone()),
-        seed_card(2, SEAT_A, ObjectDestination::Hand, forest),
+        seed_card(2, SEAT_A, ObjectDestination::Hand, forest.clone()),
+        // Visible lands without permission cannot be played via an entry choice.
+        seed_card(3, SEAT_A, ObjectDestination::Exile, forest),
     ]);
     let display = TestDisplay::new(&state).with_card("Forest", "", "");
     let mut scope = scope_for(&state, viewer_a());
@@ -1172,4 +1346,442 @@ fn snow_solver_avoids_starving_colored_pips_and_pool_handles_hybrid() {
     let payment = build_payment_from_pool(&hybrid, &pool).expect("pool pays hybrid {W/U}");
     assert_eq!(payment.spend.len(), 1);
     assert!(payment.spend[0].color == ManaColor::Blue);
+}
+
+#[test]
+fn projected_resource_choices_survive_a_wire_roundtrip_and_pay_exact_objects() {
+    use spellwake_engine::object_identity::ObjectZone;
+    for keyword in [
+        KeywordAbility::Delve,
+        KeywordAbility::Convoke,
+        KeywordAbility::Improvise,
+    ] {
+        let mut spell = named(
+            Program::sorcery(ManaCost::generic(2.into()), gain_life_body()),
+            "Test spell",
+        );
+        spell.printed_keywords.insert(keyword);
+        let mut cards = vec![seed_card(1, SEAT_A, ObjectDestination::Hand, spell)];
+        let mut display_names = Vec::new();
+        for id in 2..=4 {
+            let card = if keyword == KeywordAbility::Convoke {
+                Program::creature(None, 1.into(), 1.into(), BTreeSet::new())
+            } else {
+                Program::artifact(None, vec![])
+            };
+            let name = format!("Helper {id}");
+            let destination = if keyword == KeywordAbility::Delve {
+                ObjectDestination::Graveyard
+            } else {
+                ObjectDestination::Battlefield { controller: SEAT_A }
+            };
+            cards.push(seed_card(id, SEAT_A, destination, named(card, &name)));
+            display_names.push(name);
+        }
+        let state = main_phase_state(cards);
+        let mut display =
+            TestDisplay::new(&state).with_card("Test spell", "{2}", &format!("{keyword:?}"));
+        for name in &display_names {
+            display = display.with_card(name, "", "");
+        }
+        let mut scope = scope_for(&state, viewer_a());
+        let projected = scope
+            .project_with_facts(&live_metadata(&state), &display)
+            .expect("project");
+        let snapshot = projected.snapshot();
+        let offer = snapshot
+            .cast_offers
+            .as_ref()
+            .unwrap()
+            .first()
+            .expect("resource offer");
+        let options = offer.cost_options.as_ref().unwrap();
+        let opt = options
+            .iter()
+            .find(|o| o.resources.len() == 2)
+            .expect("two helpers");
+        let mut action = projected.legal_surface().unwrap().castable_spells[0]
+            .sample_action
+            .clone()
+            .unwrap();
+        let PlayerAction::CastWithResources { resources, .. } = &mut action else {
+            panic!("resource payment");
+        };
+        resources.clone_from(&opt.resources);
+        if keyword == KeywordAbility::Delve {
+            assert_eq!(opt.candidates.len(), 3);
+            resources[0] = PlayerCastResource::Delve {
+                source: opt.candidates[2].clone(),
+            };
+        }
+        let chosen = resources
+            .iter()
+            .map(|r| object_display_name(snapshot, r.source()))
+            .collect::<Vec<_>>();
+        let wire = serde_json::to_vec(&action).unwrap();
+        let accepted =
+            propose_single(&scope, &serde_json::from_slice(&wire).unwrap()).expect("cast");
+        let window = accepted.candidate().state().execution().window();
+        assert_eq!(window.entries().len(), 1);
+        for id in 2..=4 {
+            let physical = window
+                .cards()
+                .get(window.cards().current_identity(CardId(id)).unwrap())
+                .unwrap();
+            let used = chosen.contains(&format!("Helper {id}"));
+            if keyword == KeywordAbility::Delve {
+                assert_eq!(physical.zone() == ObjectZone::Exile, used);
+            } else {
+                assert_eq!(physical.tapped(), Some(used));
+            }
+        }
+    }
+}
+
+#[test]
+fn companion_reveal_is_private_until_chosen_and_excludes_commanders() {
+    use spellwake_engine::characteristics::{
+        CompanionConstraint, StaticAbilityId, StaticContinuousAbility,
+    };
+    let companion = |name: &str| {
+        let mut card = named(
+            Program::creature(None, 1.into(), 1.into(), BTreeSet::new()),
+            name,
+        );
+        card.continuous = Some(StaticContinuousAbility::Companion {
+            id: StaticAbilityId(1),
+            constraint: CompanionConstraint::NonlandDistinctNames,
+        });
+        card
+    };
+    let mut cards = vec![
+        seed_card(
+            1,
+            SEAT_A,
+            ObjectDestination::Command,
+            companion("Commander"),
+        ),
+        seed_card(
+            2,
+            SEAT_A,
+            ObjectDestination::OutsideTheGame,
+            companion("Chosen"),
+        ),
+        seed_card(
+            3,
+            SEAT_A,
+            ObjectDestination::OutsideTheGame,
+            companion("Other"),
+        ),
+    ];
+    use crate::player_wire::{PlayerChoice, PlayerDomain};
+    use spellwake_engine::{game::OpeningSetup, shuffle::EntropyTape};
+    let mountain = || {
+        named(
+            Program::land(BTreeSet::from([LandType::Mountain]), vec![]),
+            "Mountain",
+        )
+    };
+    let mut paid_cards = cards.clone();
+    for id in 4..=6 {
+        paid_cards.push(seed_card(
+            id,
+            SEAT_A,
+            ObjectDestination::Battlefield { controller: SEAT_A },
+            mountain(),
+        ));
+    }
+    cards.push(seed_card(
+        4,
+        SEAT_B,
+        ObjectDestination::OutsideTheGame,
+        companion("Second"),
+    ));
+    for (seat, first) in [(SEAT_A, 10), (SEAT_B, 30)] {
+        for id in first..first + 10 {
+            cards.push(seed_card(
+                id,
+                seat,
+                ObjectDestination::LibraryBottom,
+                mountain(),
+            ));
+        }
+    }
+    let vocab = test_vocab();
+    let seed = GameSeed::with_uniform_life(
+        vec![SEAT_B, SEAT_A],
+        SEAT_A,
+        cards,
+        vec![],
+        vec![],
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        Arc::new(NameRules::literal_names()),
+    );
+    let state = GameState::initialize_opening(
+        GameId(99),
+        test_context(&vocab),
+        OpeningSetup {
+            seed,
+            entropy: EntropyTape::new(vec![0; 256]),
+        },
+    )
+    .expect("opening")
+    .into_state();
+    let display = TestDisplay::new(&state)
+        .with_card("Commander", "", "Companion")
+        .with_card("Chosen", "", "Companion")
+        .with_card("Other", "", "Companion")
+        .with_card("Second", "", "Companion")
+        .with_card("Mountain", "", "");
+    let opponent_names = |state: &GameState| {
+        let mut scope = scope_for(state, viewer_b());
+        let view = scope
+            .project_with_facts(&live_metadata(state), &display)
+            .expect("opponent");
+        let snap = view.snapshot();
+        snap.visible_objects
+            .iter()
+            .map(|o| object_display_name(snap, &o.handle))
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        !opponent_names(&state)
+            .iter()
+            .any(|name| name == "Chosen" || name == "Other")
+    );
+    let mut scope = scope_for(&state, viewer_a());
+    let view = scope
+        .project_with_facts(&live_metadata(&state), &display)
+        .expect("owner");
+    let snap = view.snapshot();
+    assert_eq!(state.execution().window().cards().library(SEAT_A).len(), 10);
+    assert_eq!(snap.decisions.len(), 1);
+    let decision = &snap.decisions[0];
+    let PlayerDomain::Objects { objects, .. } = &decision.domain else {
+        panic!("expected companions")
+    };
+    assert_eq!(objects.len(), 2);
+    let chosen = objects
+        .iter()
+        .find(|h| object_display_name(snap, h) == "Chosen")
+        .unwrap()
+        .clone();
+    let answer = |objects| PlayerAction::Choose {
+        decision: decision.decision.clone(),
+        response: PlayerChoice::Objects { objects },
+    };
+    assert!(propose_single(&scope, &answer(objects.clone())).is_err());
+    let skipped = propose_single(&scope, &answer(vec![])).expect("skip");
+    assert!(
+        skipped
+            .candidate()
+            .state()
+            .execution()
+            .revealed_companion(SEAT_A)
+            .is_none()
+    );
+    let reveal = answer(vec![chosen]);
+    let next = propose_single(&scope, &reveal).expect("reveal");
+    let second = next.candidate().state();
+    assert_eq!(
+        second.execution().window().cards().library(SEAT_B).len(),
+        10
+    );
+    let visible = opponent_names(second);
+    assert!(visible.iter().any(|name| name == "Chosen"));
+    assert!(!visible.iter().any(|name| name == "Other"));
+    let mut scope = scope_for(second, viewer_b());
+    let view = scope
+        .project_with_facts(&live_metadata(second), &display)
+        .expect("next player");
+    let snap = view.snapshot();
+    assert!(
+        snap.visible_objects
+            .iter()
+            .any(|o| o.revealed_companion && object_display_name(snap, &o.handle) == "Chosen")
+    );
+    assert!(propose_single(&scope, &reveal).is_err());
+    let pass = PlayerAction::Choose {
+        decision: snap.decisions[0].decision.clone(),
+        response: PlayerChoice::Objects { objects: vec![] },
+    };
+    let dealt = propose_single(&scope, &pass).expect("last choice deals both hands");
+    let state = dealt.candidate().state();
+    for seat in [SEAT_A, SEAT_B] {
+        assert_eq!(state.execution().window().cards().library(seat).len(), 3);
+    }
+    let mut scope = scope_for(state, viewer_a());
+    let view = scope
+        .project_with_facts(&live_metadata(state), &display)
+        .expect("mulligan");
+    assert!(matches!(
+        view.snapshot().decisions[0].kind,
+        crate::player_wire::DecisionKind::Mulligan
+    ));
+    assert!(propose_single(&scope, &reveal).is_err());
+
+    let mut midgame = main_phase_state_with_commanders(paid_cards, vec![(SEAT_A, CardId(1))]);
+    midgame.seed_revealed_companion(CardId(2)).unwrap();
+    let state = &midgame;
+    let mut scope = scope_for(state, viewer_a());
+    let view = scope
+        .project_with_facts(&live_metadata(state), &display)
+        .expect("payment");
+    let snap = view.snapshot();
+    let mut count = 0;
+    for offer in &snap.action_offers {
+        assert!(!matches!(
+            offer.action,
+            PlayerAction::RevealCompanion { .. }
+        ));
+        if let PlayerAction::CompanionPutIntoHand { card, .. } = &offer.action {
+            assert_eq!(object_display_name(snap, card), "Chosen");
+            assert_eq!(offer.taps.len(), 3);
+            let commands: Vec<_> = offer
+                .taps
+                .iter()
+                .map(|tap| PlayerAction::ActivateMana {
+                    source: tap.source.clone(),
+                    ability: tap.ability.clone(),
+                })
+                .chain(std::iter::once(offer.action.clone()))
+                .map(|action| PlayerCommand {
+                    request_id: Uuid::new_v4(),
+                    basis: snap.basis.clone(),
+                    action,
+                })
+                .collect();
+            let paid = scope
+                .prepare_cast_batch(&commands)
+                .expect("put the revealed companion into hand");
+            let objects = paid.state().execution().window().cards();
+            let moved = objects.current_identity(CardId(2)).unwrap();
+            assert_eq!(
+                objects.get(moved).unwrap().zone(),
+                spellwake_engine::object_identity::ObjectZone::Hand(SEAT_A)
+            );
+            count += 1;
+        }
+    }
+    assert_eq!(count, 1);
+}
+
+#[test]
+fn delve_pays_seven_generic_and_batches_the_remaining_blue_with_or_without_a_target() {
+    use spellwake_engine::object_identity::ObjectZone;
+    for targeted in [true, false] {
+        let mut cost = ManaCost::one(ManaType::Blue);
+        cost.generic = 7.into();
+        let body = if targeted {
+            ExecutableBody::new(
+                BodyTarget::Player {
+                    opponents_only: true,
+                },
+                vec![Instruction::AdjustLife(Box::new(
+                    spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                ))],
+            )
+        } else {
+            gain_life_body()
+        };
+        let mut spell = named(Program::sorcery(cost, body), "Delve spell");
+        spell.printed_keywords.insert(KeywordAbility::Delve);
+        let mut cards = vec![
+            seed_card(1, SEAT_A, ObjectDestination::Hand, spell),
+            seed_card(
+                2,
+                SEAT_A,
+                ObjectDestination::Battlefield { controller: SEAT_A },
+                named(
+                    Program::land(BTreeSet::from([LandType::Island]), vec![]),
+                    "Island",
+                ),
+            ),
+        ];
+        for id in 3..=11 {
+            cards.push(seed_card(
+                id,
+                SEAT_A,
+                ObjectDestination::Graveyard,
+                named(Program::artifact(None, vec![]), "Fuel"),
+            ));
+        }
+        let state = main_phase_state(cards);
+        let display = TestDisplay::new(&state)
+            .with_card("Delve spell", "{7}{U}", "Delve")
+            .with_card("Fuel", "", "")
+            .with_card("Island", "", "");
+        let mut scope = scope_for(&state, viewer_a());
+        let view = scope
+            .project_with_facts(&live_metadata(&state), &display)
+            .expect("projection");
+        let snap = view.snapshot();
+        let offer = &snap.cast_offers.as_ref().unwrap()[0];
+        let opt = &offer.cost_options.as_ref().unwrap()[0];
+        assert_eq!(opt.resources.len(), 7);
+        assert_eq!(opt.candidates.len(), 9);
+        assert_eq!(opt.taps.len(), 1);
+        let mut action = view.legal_surface().unwrap().castable_spells[0]
+            .sample_action
+            .clone()
+            .unwrap();
+        let PlayerAction::CastWithResources {
+            resources, target, ..
+        } = &mut action
+        else {
+            panic!()
+        };
+        assert_eq!(target.is_some(), targeted);
+        *resources = opt
+            .candidates
+            .iter()
+            .skip(2)
+            .map(|source| PlayerCastResource::Delve {
+                source: source.clone(),
+            })
+            .collect();
+        let command = |action| PlayerCommand {
+            request_id: Uuid::new_v4(),
+            basis: snap.basis.clone(),
+            action,
+        };
+        let tap = &opt.taps[0];
+        let batch = scope
+            .prepare_cast_batch(&[
+                command(PlayerAction::ActivateMana {
+                    source: tap.source.clone(),
+                    ability: tap.ability.clone(),
+                }),
+                command(action),
+            ])
+            .expect("pay and cast");
+        let window = batch.state().execution().window();
+        assert_eq!(window.entries().len(), 1);
+        let cards = window.cards();
+        assert_eq!(
+            cards
+                .get(cards.current_identity(CardId(2)).unwrap())
+                .unwrap()
+                .tapped(),
+            Some(true)
+        );
+        assert_eq!(
+            cards
+                .physical_objects()
+                .filter(|c| c.zone() == ObjectZone::Exile)
+                .count(),
+            7
+        );
+        assert_eq!(
+            batch.state().execution().mana(SEAT_A, ManaType::Blue),
+            0.into()
+        );
+    }
 }

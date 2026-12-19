@@ -55,11 +55,10 @@ function CollectionPlay({
           } : null,
         });
       }
-      // A seat that could not be readied is shown its room, where it can be.
       void navigate(
         found.to === "table"
           ? `/match?room=${found.roomId}`
-          : `/collection/lobby?room=${found.roomId}`,
+          : "/collection/tables",
         { viewTransition: motion && found.to === "table" },
       );
     },

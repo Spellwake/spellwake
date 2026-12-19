@@ -120,11 +120,13 @@ async function simulatePrompt(
   assert.equal(await page.locator("body").getAttribute("data-prompted"), null);
   await page.getByRole("button", { name: "Install Spellwake" }).tap();
   assert.equal(await page.locator("body").getAttribute("data-prompted"), "yes");
-  if (guide)
+  if (guide) {
+    assert.ok(await page.locator("#status").evaluate((el) => el === document.activeElement));
     assert.equal(
       await page.locator("#android").isVisible(),
       outcome === "dismissed",
     );
+  }
 }
 
 async function verifyInterruptedLaunch(page: Page) {
@@ -410,6 +412,7 @@ try {
       );
       const steps = page.locator(iphone ? "#iphone" : "#android");
       await steps.waitFor();
+      assert.equal(await page.getByRole("link", { name: "Open in browser" }).count(), 0);
       assert.equal(await steps.locator("li").count(), 3);
       assert.equal(await steps.locator("svg").count(), iphone ? 2 : 4);
       assert.match(

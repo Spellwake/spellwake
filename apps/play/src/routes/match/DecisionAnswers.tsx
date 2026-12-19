@@ -1,7 +1,9 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { attackCostLabel, manaOrder } from "../../match/decision-mana";
-import { Check, Minus, Plus } from "@spellwake/ui/icons";
+import type { DecisionManaSource } from "../../match/action-wiring";
+import { ArrowRight, Check, Minus, Plus } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
+import type { CompositedTriggerCardSpec } from "./CompositedTriggerCard";
 import {
   playerTargetKey,
   type PlayerChoice,
@@ -10,6 +12,7 @@ import {
 } from "@spellwake/application-contracts";
 import {
   attackCostPayment,
+  castFacePrice,
   castFaceReady,
   castFaceReply,
   counterLeft,
@@ -74,38 +77,84 @@ function Ordering({
   kind,
   nameOf,
   cardFace,
+  triggerFace,
   pending,
   onChoose,
-}: { domain: Domain<"ordering">; kind: PlayerDecision["kind"] } & Names &
+}: {
+  domain: Domain<"ordering">;
+  kind: PlayerDecision["kind"];
+  triggerFace?:
+    | ((
+        name: string,
+        effect?: string,
+        handle?: string,
+      ) => CompositedTriggerCardSpec | undefined)
+    | undefined;
+} & Names &
   Shared) {
-  const [order, setOrder] = useState(() => [...domain.objects]);
+  const isTriggers = kind === "order-triggers";
+  // For triggered abilities, display left-to-right in resolution order
+  // (Top of stack / Resolves 1st on the left -> Bottom / Resolves last on the right)
+  // and reverse back to bottom-first push order when submitting to the engine.
+  const [order, setOrder] = useState(() =>
+    isTriggers ? [...domain.objects].reverse() : [...domain.objects],
+  );
   const [from, setFrom] = useState<number | null>(null);
   const labels = new Map(
     domain.labels.map((entry) => [entry.handle, entry]),
   );
-  const title =
-    kind === "order-triggers"
-      ? "Order your triggers"
-      : kind === "order-graveyard" || kind === "order-resolution-graveyard"
-        ? "Order these cards"
-        : "Choose the order";
+  const title = isTriggers
+    ? "Order your triggers"
+    : kind === "order-graveyard" || kind === "order-resolution-graveyard"
+      ? "Order these cards"
+      : "Choose the order";
   return (
     <DecisionWorkspace
       wide
       title={title}
       enabled
       pending={pending}
-      onConfirm={() => onChoose({ kind: "ordering", ordered: order })}
+      onConfirm={() =>
+        onChoose({
+          kind: "ordering",
+          ordered: isTriggers ? [...order].reverse() : order,
+        })
+      }
     >
-      <CardZone title="First to last">
+      <CardZone
+        frameless={isTriggers}
+        zone="ordering"
+        ariaLabel={isTriggers ? "Resolves first to last" : undefined}
+        title={
+          isTriggers ? (
+            <>
+              <span>Resolves first</span>
+              <ArrowRight className={fields.stackOrderIcon} />
+              <span>last</span>
+            </>
+          ) : (
+            "First to last"
+          )
+        }
+      >
         {order.map((handle, index) => {
           const entry = labels.get(handle);
-          const label = entry?.oracleText ?? entry?.label ?? nameOf(handle);
+          const triggerName = entry?.label ?? nameOf(handle) ?? "Triggered Ability";
+          const label = entry?.oracleText ?? triggerName;
+          const trigger = isTriggers
+            ? triggerFace?.(triggerName, entry?.oracleText, handle)
+            : undefined;
           return (
             <DecisionCardChoice
               key={handle}
-              face={entry?.oracleText ? { name: label } : cardFace?.(handle, label) ?? { name: label }}
-              oracleText={entry?.oracleText}
+              face={
+                trigger
+                  ? { name: triggerName, trigger }
+                  : entry?.oracleText
+                    ? { name: label }
+                    : cardFace?.(handle, label) ?? { name: label }
+              }
+              oracleText={trigger ? undefined : entry?.oracleText}
               index={index}
               move={
                 order.length > 1
@@ -257,23 +306,57 @@ function Distribution({
 }
 function Payment({
   domain,
+  pool,
+  manaSources,
+  onActivateMana,
   face,
   pending,
   onChoose,
-}: { domain: Domain<"payment"> } & Shared): ReactElement {
+}: {
+  domain: Domain<"payment">;
+  pool: readonly { color: string; amount: number }[];
+  manaSources?: readonly DecisionManaSource[] | undefined;
+  onActivateMana?: ((source: string, ability: string) => void) | undefined;
+} & Shared): ReactElement {
+  const poolKey = pool.map((p) => `${p.color}:${p.amount}`).join(",");
+  const effectiveDomain = useMemo<Domain<"payment">>(() => {
+    const byColor = new Map(pool.map((p) => [p.color, p.amount]));
+    return {
+      ...domain,
+      maximumSpend: domain.maximumSpend.map((entry) => {
+        const available = byColor.get(entry.color) ?? 0;
+        const capped = Math.min(Number(entry.amount), available);
+        return { ...entry, amount: String(Math.max(0, capped)) };
+      }),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [domain, poolKey]);
+
   const [draft, setDraft] = useState<PaymentDraft>(() =>
-    initialPaymentDraft(domain),
+    initialPaymentDraft(effectiveDomain),
   );
+  useEffect(() => {
+    setDraft(initialPaymentDraft(effectiveDomain));
+  }, [effectiveDomain]);
+
   const sum = paymentTotal(draft);
-  const required = Number(domain.total);
-  const ready = paymentReady(domain, draft);
+  const required = Number(effectiveDomain.total);
+  const ready = paymentReady(effectiveDomain, draft);
   const minOf = (color: string): number =>
     Number(
-      domain.minimumSpend.find((entry) => entry.color === color)?.amount ?? "0",
+      effectiveDomain.minimumSpend.find((entry) => entry.color === color)
+        ?.amount ?? "0",
     );
-  const title = domain.upTo
-    ? `Pay up to ${domain.total} mana`
-    : `Pay ${domain.total} mana`;
+  const totalAvailable = effectiveDomain.maximumSpend.reduce(
+    (acc, entry) => acc + Number(entry.amount),
+    0,
+  );
+  const visibleEntries = [...effectiveDomain.maximumSpend]
+    .filter((entry) => Number(entry.amount) > 0 || minOf(entry.color) > 0)
+    .sort((a, b) => manaOrder(a.color, b.color));
+  const title = effectiveDomain.upTo
+    ? `Pay up to ${effectiveDomain.total} mana`
+    : `Pay ${effectiveDomain.total} mana`;
 
   return (
     <DecisionWorkspace
@@ -283,13 +366,24 @@ function Payment({
       pending={pending}
       enabled={ready}
       onCancel={
-        domain.allowDecline ? () => onChoose({ kind: "decline" }) : undefined
+        effectiveDomain.allowDecline
+          ? () => onChoose({ kind: "decline" })
+          : undefined
       }
       onConfirm={() => onChoose(paymentReply(draft))}
     >
-      {[...domain.maximumSpend]
-        .sort((a, b) => manaOrder(a.color, b.color))
-        .map((entry) => {
+      {visibleEntries.length === 0 ? (
+        <p className={p.promptHint}>
+          {manaSources && manaSources.length > 0 && onActivateMana
+            ? effectiveDomain.allowDecline
+              ? "No mana in pool. Tap mana sources below or on the battlefield, or decline."
+              : "No mana in pool. Tap mana sources below or on the battlefield to pay."
+            : effectiveDomain.allowDecline
+              ? "No mana in pool. Tap mana sources on the battlefield, or decline."
+              : "No mana in pool. Tap mana sources on the battlefield to pay."}
+        </p>
+      ) : (
+        visibleEntries.map((entry) => {
           const min = minOf(entry.color);
           const max = Number(entry.amount);
           const value = draft[entry.color] ?? min;
@@ -305,12 +399,38 @@ function Payment({
               disabled={pending}
               onStep={(delta) =>
                 setDraft((curr) =>
-                  paymentStep(domain, curr, entry.color, delta),
+                  paymentStep(effectiveDomain, curr, entry.color, delta),
                 )
               }
             />
           );
-        })}
+        })
+      )}
+      {!effectiveDomain.upTo && totalAvailable < required && visibleEntries.length > 0 && (
+        <p className={p.promptHint}>
+          Tap more mana sources{manaSources && manaSources.length > 0 && onActivateMana ? " below or" : ""} on the battlefield{effectiveDomain.allowDecline ? ", or decline" : ""}.
+        </p>
+      )}
+      {manaSources &&
+        manaSources.length > 0 &&
+        onActivateMana &&
+        (visibleEntries.length === 0 || (!effectiveDomain.upTo && totalAvailable < required)) && (
+          <div className={p.subGroup}>
+            <span className={p.promptHint}>Tap mana sources</span>
+            <div className={s.decisionRow}>
+              {manaSources.slice(0, 12).map((src) => (
+                <ActionButton
+                  key={`${src.source}:${src.ability}`}
+                  treatment="compact-form"
+                  disabled={pending}
+                  onClick={() => onActivateMana(src.source, src.ability)}
+                >
+                  <RulesText text={src.label} />
+                </ActionButton>
+              ))}
+            </div>
+          </div>
+        )}
       <AllocationTotal assigned={sum} total={required} unit="mana" />
     </DecisionWorkspace>
   );
@@ -413,43 +533,34 @@ function CastFaceEditor({
             <span className={p.promptHint}>Hybrid mana symbols</span>
             {face.hybridSymbols.map((sym, symIndex) => {
               const picked = draft.hybridChoices[symIndex] ?? "first";
-              const secondLabel = sym.alternateColor
-                ? manaName(sym.alternateColor)
-                : "2 generic";
+              const sides = [
+                { side: "first", label: manaName(sym.first) },
+                { side: "second", label: sym.alternateColor
+                  ? manaName(sym.alternateColor) : sym.secondIsLife ? "2 life" : "2 generic" },
+                ...(sym.phyrexian ? [{ side: "third", label: "2 life" } as const] : []),
+              ] as const;
               return (
                 <div key={symIndex} className={s.decisionRow}>
                   <span className={s.decisionLabel}>Symbol {symIndex + 1}</span>
                   <span className={s.decisionControls}>
-                    <ActionButton
-                      treatment="compact-form"
-                      aria-pressed={picked === "first"}
-                      {...(picked === "first" ? { icon: <Check /> } : {})}
-                      disabled={pending}
-                      onClick={() =>
-                        setDraft((curr) => {
-                          const next = [...curr.hybridChoices];
-                          next[symIndex] = "first";
-                          return { ...curr, hybridChoices: next };
-                        })
-                      }
-                    >
-                      {manaName(sym.first)}
-                    </ActionButton>
-                    <ActionButton
-                      treatment="compact-form"
-                      aria-pressed={picked === "second"}
-                      {...(picked === "second" ? { icon: <Check /> } : {})}
-                      disabled={pending}
-                      onClick={() =>
-                        setDraft((curr) => {
-                          const next = [...curr.hybridChoices];
-                          next[symIndex] = "second";
-                          return { ...curr, hybridChoices: next };
-                        })
-                      }
-                    >
-                      {secondLabel}
-                    </ActionButton>
+                    {sides.map(({ side, label }) => (
+                      <ActionButton
+                        key={side}
+                        treatment="compact-form"
+                        aria-pressed={picked === side}
+                        {...(picked === side ? { icon: <Check /> } : {})}
+                        disabled={pending}
+                        onClick={() =>
+                          setDraft((curr) => {
+                            const next = [...curr.hybridChoices];
+                            next[symIndex] = side;
+                            return { ...curr, hybridChoices: next };
+                          })
+                        }
+                      >
+                        {label}
+                      </ActionButton>
+                    ))}
                   </span>
                 </div>
               );
@@ -794,6 +905,7 @@ type Route = {
 };
 
 function CastChoice({
+  manaSources,
   domain,
   pool,
   nameOf,
@@ -802,11 +914,16 @@ function CastChoice({
   pending,
   onChoose,
 }: {
+  manaSources?: readonly DecisionManaSource[] | undefined;
   domain: CastFaceDomain | Domain<"split-cast"> | Domain<"adventure-cast">;
   pool: readonly { color: string; amount: number }[];
 } & Names &
   Shared) {
   const [route, setRoute] = useState<string | null>(null);
+  const [picks, setPicks] = useState<string[]>([]);
+  const options = (manaSources ?? []).flatMap(src => (src.castMana ?? []).map((output, i) =>
+    ({ ...src, output, key: JSON.stringify([src.source, src.ability, i]) })));
+  const selected = options.filter(o => picks.includes(o.key));
   const [previous, setPrevious] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, CastDraft>>({});
   const spell =
@@ -867,6 +984,8 @@ function CastChoice({
           if (!chosen) return;
           const face = chosen.face;
           if (
+            (options.length > 0 && (face.kind === "madness-cast" || face.kind === "impulse-cast") &&
+              (BigInt(face.generic) > 0n || face.required.length > 0)) ||
             face.allowsX ||
             face.targetRequired ||
             (face.kind === "impulse-cast" &&
@@ -888,6 +1007,8 @@ function CastChoice({
   }
   const { id, face, variant } = active;
   const draft = drafts[id] ?? initialCastDraft(face);
+  const needsMana = !!castFacePrice(face, draft);
+  const reply = castFaceReply(face, draft, pool, variant, needsMana ? selected : []);
   return (
     <DecisionWorkspace
       title={face.allowsX ? "Choose X" : active.label}
@@ -895,11 +1016,30 @@ function CastChoice({
       pending={pending}
       onBack={() => {
         setPrevious(id);
+        setPicks([]);
         setRoute(null);
       }}
-      enabled={castFaceReady(face, draft)}
-      onConfirm={() => onChoose(castFaceReply(face, draft, pool, variant))}
+      enabled={castFaceReady(face, draft) && (!needsMana || !!("payment" in reply && reply.payment))}
+      onConfirm={() => onChoose(reply)}
     >
+      {needsMana && options.length > 0 && (
+        <div className={p.subGroup}>
+          <span className={p.promptHint}>Choose mana sources to tap when you cast.</span>
+          <div className={s.decisionRow}>
+            {options.map(({ source, key, label, output }) => (
+              <ActionButton key={key} treatment="compact-form" disabled={pending}
+                aria-pressed={picks.includes(key)}
+                {...(picks.includes(key) ? { icon: <Check /> } : {})}
+                onClick={() => setPicks(current => {
+                  const rest = current.filter(k => !options.some(o => o.source === source && o.key === k));
+                  return current.includes(key) ? rest : [...rest, key];
+                })}>
+                {label} · {output.produces.map(m => m.amount + " " + manaName(m.color)).join(" + ")}
+              </ActionButton>
+            ))}
+          </div>
+        </div>
+      )}
       <CastFaceEditor
         rulesText={source.rulesText}
         face={face}
@@ -1010,7 +1150,10 @@ export function DecisionAnswer({
   subjectFace,
   faceByName,
   faceOf,
+  triggerFace,
   pool,
+  manaSources,
+  onActivateMana,
   nameOf,
   labelOf,
   seatNameOf,
@@ -1023,8 +1166,17 @@ export function DecisionAnswer({
   faceOf: (
     handle: string,
   ) => { name: string; src: string | undefined; rulesText?: string } | null;
+  triggerFace?: (
+    name: string,
+    effect?: string,
+    handle?: string,
+    preferTriggerForPermanent?: boolean,
+  ) => CompositedTriggerCardSpec | undefined;
   /** The answering player's unspent mana. */
   pool: readonly { color: string; amount: number }[];
+  /** Usable battlefield mana abilities when paying a decision cost. */
+  manaSources?: readonly DecisionManaSource[] | undefined;
+  onActivateMana?: ((source: string, ability: string) => void) | undefined;
   pending: boolean;
   onChoose: (response: PlayerChoice) => void;
 } & Names): ReactElement | null {
@@ -1038,8 +1190,16 @@ export function DecisionAnswer({
       rulesText: known?.rulesText,
     };
   };
+  const promptTrigger =
+    domain.kind === "prompt-choice" && decision.subjectLabel
+      ? triggerFace?.(decision.subjectLabel, undefined, undefined, true)
+      : undefined;
   const face = decision.subjectLabel
-    ? { name: decision.subjectLabel, src: subjectFace }
+    ? {
+        name: decision.subjectLabel,
+        src: subjectFace,
+        ...(promptTrigger ? { trigger: promptTrigger } : {}),
+      }
     : null;
   const shared = {
     subject: decision.subjectLabel,
@@ -1052,7 +1212,13 @@ export function DecisionAnswer({
   switch (domain.kind) {
     case "ordering":
       return (
-        <Ordering domain={domain} kind={decision.kind} {...names} {...shared} />
+        <Ordering
+          domain={domain}
+          kind={decision.kind}
+          triggerFace={triggerFace}
+          {...names}
+          {...shared}
+        />
       );
     case "target-list":
       return (
@@ -1070,7 +1236,15 @@ export function DecisionAnswer({
     case "distribution":
       return <Distribution domain={domain} {...names} {...shared} />;
     case "payment":
-      return <Payment domain={domain} {...shared} />;
+      return (
+        <Payment
+          domain={domain}
+          pool={pool}
+          manaSources={manaSources}
+          onActivateMana={onActivateMana}
+          {...shared}
+        />
+      );
     case "library-search":
       return <LibrarySearch domain={domain} {...names} {...shared} />;
     case "library-top":
@@ -1106,7 +1280,7 @@ export function DecisionAnswer({
     case "cascade-cast":
     case "split-cast":
     case "adventure-cast":
-      return <CastChoice domain={domain} pool={pool} {...names} {...shared} />;
+      return <CastChoice domain={domain} manaSources={manaSources} pool={pool} {...names} {...shared} />;
     default:
       return null;
   }

@@ -11,6 +11,7 @@ pub(crate) use commander_opening::open_commander_game_with_runtime;
 pub use commander_opening::{CommanderWorker, ReleaseOpeningWorker, open_commander_game_from_env};
 mod config;
 mod controller;
+pub(crate) use controller::ControllerStepPreview;
 pub use controller::{
     NativeActingSeat, NativeControllerSnapshot, NativeControllerViewOutcome, NativeProbeOutcome,
     NativeScreenshotViewOutcome, probe_candidates_on_scope,

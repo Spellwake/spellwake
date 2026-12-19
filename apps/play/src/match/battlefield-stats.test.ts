@@ -22,7 +22,23 @@ test("unchanged creatures and noncreatures have no second P/T", () => {
   expect(battlefieldStats(creature())).toBeNull();
   expect(battlefieldStats(board.lands[0]!)).toBeNull();
   expect(battlefieldStats({ ...creature(), publicProperties: null })).toBeNull();
-  expect(battlefieldStats({ ...creature("5"), faceDown: "morph" })).toBeNull();
+});
+
+test("face-down creatures omit corner P/T when unmodified 2/2 and show live P/T when adjusted or damaged", () => {
+  const manifest = {
+    ...creature("2", "2"),
+    faceDown: "manifest" as const,
+    identity: { kind: "concealed" as const },
+  };
+  expect(battlefieldStats(manifest)).toBeNull();
+  const buffedMorph = { ...creature("5", "4", "1"), faceDown: "morph" as const };
+  expect(battlefieldStats(buffedMorph)).toEqual({
+    power: "5",
+    toughness: "3",
+    powerTone: "buffed",
+    toughnessTone: "reduced",
+    description: "5/4, 1 damage marked",
+  });
 });
 
 test("only changed digits are tinted and damage only affects the display", () => {

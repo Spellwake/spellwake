@@ -1,14 +1,10 @@
 //! Hash-only room capabilities with deterministic server-owned delivery and exact recovery.
-use crate::{
-    amount::Amount,
-    commands::{CommandAck, CommandDisposition},
-    progression::validate_page,
-};
+use crate::{amount::Amount, progression::validate_page};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::Sha256;
-use std::{collections::BTreeMap, fmt};
+use std::fmt;
 use uuid::Uuid;
 /// A dedicated server secret. It is neither printable nor serializable.
 pub struct InvitationKey([u8; 32]);
@@ -64,11 +60,6 @@ impl<'de> Deserialize<'de> for InvitationToken {
         let raw = String::deserialize(input)?;
         crate::capability::decode_key(&raw).map_err(serde::de::Error::custom)?;
         Ok(Self(raw))
-    }
-}
-impl InvitationToken {
-    pub(crate) fn hash(&self) -> Result<String, &'static str> {
-        crate::capability::key_hash(&self.0)
     }
 }
 /// Original host intent; the service derives the capability and stores only its hash.
@@ -130,12 +121,6 @@ impl JoinAck {
     pub fn valid(&self, room: Uuid) -> bool {
         !room.is_nil() && self.resource_id == room && !self.slot_id.is_nil()
     }
-}
-#[derive(Deserialize)]
-#[serde(untagged)]
-pub(crate) enum JoinResponse {
-    Ack(JoinAck),
-    Disposition(CommandDisposition<JoinAck>),
 }
 impl<'de> Deserialize<'de> for IssuedInvitation {
     fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
@@ -201,46 +186,6 @@ impl InvitationPage {
             self.next_cursor,
         )
     }
-}
-pub(crate) fn issue_failure(errors: &BTreeMap<String, String>) -> bool {
-    known_failure(
-        errors,
-        &[
-            ("account", "unavailable"),
-            ("room", "unavailable"),
-            ("revision", "conflict"),
-        ],
-    )
-}
-pub(crate) fn join_failure(errors: &BTreeMap<String, String>) -> bool {
-    known_failure(
-        errors,
-        &[
-            ("room", "unavailable"),
-            ("invitation", "unavailable"),
-            ("profile", "unqualified"),
-            ("capacity", "full"),
-        ],
-    )
-}
-pub(crate) fn revoke_failure(errors: &BTreeMap<String, String>) -> bool {
-    known_failure(
-        errors,
-        &[("account", "unavailable"), ("invitation", "unavailable")],
-    )
-}
-fn known_failure(errors: &BTreeMap<String, String>, allowed: &[(&str, &str)]) -> bool {
-    errors.len() == 1
-        && errors
-            .iter()
-            .next()
-            .is_some_and(|(k, v)| allowed.contains(&(k.as_str(), v.as_str())))
-}
-pub(crate) fn deliver(ack: CommandAck, token: InvitationToken) -> Option<IssuedInvitation> {
-    (!ack.resource_id.is_nil()).then_some(IssuedInvitation {
-        resource_id: ack.resource_id,
-        token,
-    })
 }
 
 #[cfg(test)]

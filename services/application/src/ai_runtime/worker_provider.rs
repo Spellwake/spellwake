@@ -44,6 +44,9 @@ pub const AI_WORKER_GAME_SEAT_HEADER: &str = "X-Spellwake-Game-Seat";
 /// Default HTTP timeout when `SPELLWAKE_AI_WORKER_TIMEOUT_MS` is unset.
 pub const DEFAULT_WORKER_TIMEOUT: Duration = Duration::from_secs(45);
 
+/// Default HTTP timeout for Advanced-tier (`xhigh`) decisions (fits under the 120s turn response timer).
+pub const DEFAULT_WORKER_ADVANCED_TIMEOUT: Duration = Duration::from_secs(105);
+
 /// Maximum candidates accepted in a single read-only dry-run probe request.
 pub const MAX_PROBE_CANDIDATES: usize = 64;
 
@@ -271,6 +274,56 @@ impl AiWorkerProbeRequest {
         }
         if self.candidates.is_empty() || self.candidates.len() > MAX_PROBE_CANDIDATES {
             return Err("probe request must contain between 1 and 64 candidates");
+        }
+        Ok(())
+    }
+}
+
+/// Wire request accepted by `POST /v1/internal/ai/probe` supporting both compact
+/// Dynamic Worker handles (`"h1"`, `"b1"`, `"opp"`, `"cast-batch"`) and native
+/// `PlayerAction` objects (`n1.*` handles).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AiWorkerRawProbeRequest {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pub game_id: Uuid,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pub seat_id: Uuid,
+    pub basis: PlayerBasis,
+    pub candidates: Vec<Value>,
+}
+
+impl fmt::Debug for AiWorkerRawProbeRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AiWorkerRawProbeRequest")
+            .field("game_id", &self.game_id)
+            .field("seat_id", &self.seat_id)
+            .field("basis", &self.basis)
+            .field("candidate_count", &self.candidates.len())
+            .finish()
+    }
+}
+
+impl AiWorkerRawProbeRequest {
+    /// Validate probe request invariants before compact-handle expansion and dry-run checks.
+    /// # Errors
+    /// Returns a safe static error description if any invariant fails.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.game_id.is_nil()
+            || self.seat_id.is_nil()
+            || self.basis.game_id.is_nil()
+            || self.basis.context_id.is_nil()
+        {
+            return Err("probe request contains nil identifier");
+        }
+        if self.basis.game_id != self.game_id {
+            return Err("probe request basis gameId must match gameId");
+        }
+        if self.candidates.is_empty() || self.candidates.len() > MAX_PROBE_CANDIDATES {
+            return Err("probe request must contain between 1 and 64 candidates");
+        }
+        if !self.candidates.iter().all(Value::is_object) {
+            return Err("probe candidates must be JSON objects");
         }
         Ok(())
     }
@@ -518,6 +571,7 @@ pub struct WorkerDecisionProvider {
     decide_endpoint: String,
     bearer_token: Option<String>,
     timeout: Duration,
+    advanced_timeout: Duration,
 }
 
 impl fmt::Debug for WorkerDecisionProvider {
@@ -529,6 +583,7 @@ impl fmt::Debug for WorkerDecisionProvider {
                 &self.bearer_token.as_ref().map(|_| "<redacted>"),
             )
             .field("timeout", &self.timeout)
+            .field("advanced_timeout", &self.advanced_timeout)
             .finish()
     }
 }
@@ -591,12 +646,45 @@ impl WorkerDecisionProvider {
             .build()
             .map_err(|_| AiProviderError::Configuration("worker HTTP client init failed"))?;
 
+        let advanced_timeout = match std::env::var("SPELLWAKE_AI_WORKER_ADVANCED_TIMEOUT_MS") {
+            Ok(raw) if !raw.trim().is_empty() => {
+                let ms = raw.trim().parse::<u64>().map_err(|_| {
+                    AiProviderError::Configuration(
+                        "SPELLWAKE_AI_WORKER_ADVANCED_TIMEOUT_MS must be a positive integer",
+                    )
+                })?;
+                if ms == 0 {
+                    return Err(AiProviderError::Configuration(
+                        "SPELLWAKE_AI_WORKER_ADVANCED_TIMEOUT_MS must be greater than zero",
+                    ));
+                }
+                Duration::from_millis(ms)
+            }
+            _ => {
+                if config.timeout >= DEFAULT_WORKER_TIMEOUT {
+                    config.timeout.max(DEFAULT_WORKER_ADVANCED_TIMEOUT)
+                } else {
+                    config.timeout
+                }
+            }
+        };
+
         Ok(Self {
             client,
             decide_endpoint,
             bearer_token,
             timeout: config.timeout,
+            advanced_timeout,
         })
+    }
+
+    /// Resolve tier-specific HTTP timeout (Advanced `xhigh` gets an extended budget while staying
+    /// within the multiplayer turn response clock).
+    pub fn timeout_for_tier(&self, tier: AiTier) -> Duration {
+        match tier {
+            AiTier::Normal => self.timeout,
+            AiTier::Advanced => self.advanced_timeout,
+        }
     }
 
     /// Resolved decision endpoint URL (`{endpoint_url}/v1/ai/decide`).
@@ -643,11 +731,12 @@ impl WorkerDecisionProvider {
         request.validate().map_err(AiProviderError::Configuration)?;
         let headers = self.build_headers(request.game_id, request.seat_id)?;
 
+        let timeout = self.timeout_for_tier(request.tier);
         let response = self
             .client
             .post(&self.decide_endpoint)
             .headers(headers)
-            .timeout(self.timeout)
+            .timeout(timeout)
             .json(request)
             .send()
             .map_err(|err| {
@@ -712,10 +801,16 @@ fn build_decision_request(
         _ => AiWorkerBoundary::Priority,
     };
 
-    let basis = compact_state
-        .get("basis")
-        .and_then(|v| serde_json::from_value::<PlayerBasis>(v.clone()).ok())
+    let basis = request
+        .basis
+        .clone()
         .filter(|b| b.game_id == request.game_id && !b.context_id.is_nil())
+        .or_else(|| {
+            compact_state
+                .get("basis")
+                .and_then(|v| serde_json::from_value::<PlayerBasis>(v.clone()).ok())
+                .filter(|b| b.game_id == request.game_id && !b.context_id.is_nil())
+        })
         .unwrap_or_else(|| PlayerBasis {
             game_id: request.game_id,
             context_id: request.game_id,
@@ -1237,6 +1332,7 @@ mod tests {
             tier: AiTier::Advanced,
             game_id,
             seat_id,
+            basis: None,
             prompt: "Guide text\n\nSTATE:\n{\"boundary\":\"required_decision\",\"own_recent\":[\"pass\"]}".into(),
             schema: json!({ "type": "object" }),
             cache_key: format!("spellwake:advanced:{game_id}:{seat_id}"),

@@ -61,6 +61,11 @@ interface BridgeTracker {
   pendingScreenshots: CapturedScreenshotItem[];
 }
 
+export interface CodeModeNotesStore {
+  getNotes: () => Record<string, unknown>;
+  setNotes: (notes: Record<string, unknown>) => Promise<Record<string, unknown>>;
+}
+
 interface IsolateExecPayload {
   ok: boolean;
   result?: unknown;
@@ -100,6 +105,71 @@ export function createSpellwakeSdk(bridge, context) {
         state: context.compactState,
         context: context.decisionContext,
       };
+    },
+
+    getBoardSummary() {
+      const s = context.compactState || {};
+      return {
+        turn: s.turn ?? null,
+        players: Array.isArray(s.players) ? s.players : [],
+        stack: Array.isArray(s.stack) ? s.stack : [],
+        yourBoard: Array.isArray(s.your_board) ? s.your_board : [],
+        allyBoard: Array.isArray(s.ally_board) ? s.ally_board : [],
+        oppBoard: Array.isArray(s.opp_board) ? s.opp_board : [],
+        hand: Array.isArray(s.hand) ? s.hand : [],
+        yourGy: Array.isArray(s.your_gy) ? s.your_gy : [],
+        oppGy: Array.isArray(s.opp_gy) ? s.opp_gy : [],
+        exile: Array.isArray(s.exile) ? s.exile : [],
+        command: Array.isArray(s.command) ? s.command : [],
+        manaPool: Array.isArray(s.mana_pool) ? s.mana_pool : [],
+        manaAvailable: s.mana_available ?? {},
+      };
+    },
+
+    getReveals() {
+      const s = context.compactState || {};
+      return {
+        knownOppHand: Array.isArray(s.known_opp_hand) ? s.known_opp_hand : [],
+        visibleLibrary: Array.isArray(s.visible_library) ? s.visible_library : [],
+        historicalReveals: Array.isArray(s.historical_reveals) ? s.historical_reveals : [],
+      };
+    },
+
+    getHistory() {
+      const s = context.compactState || {};
+      const dc = context.decisionContext || {};
+      return {
+        publicHistory: Array.isArray(s.public_history) ? s.public_history : [],
+        ownRecent: Array.isArray(dc.ownRecent)
+          ? dc.ownRecent
+          : Array.isArray(s.own_recent)
+            ? s.own_recent
+            : [],
+        previousRejection: dc.previousRejection ?? s.previous_rejection ?? null,
+      };
+    },
+
+    getNotes() {
+      return context.notes && typeof context.notes === "object"
+        ? { ...context.notes }
+        : {};
+    },
+
+    async setNotes(nextNotes) {
+      if (!nextNotes || typeof nextNotes !== "object" || Array.isArray(nextNotes)) {
+        throw new Error("setNotes(notes) requires a plain JSON object");
+      }
+      const res = await bridge.fetch("https://bridge.internal/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notes: nextNotes }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload?.error || "setNotes failed");
+      }
+      context.notes = payload.notes || {};
+      return { ...context.notes };
     },
 
     async probe(candidates) {
@@ -243,6 +313,10 @@ On each turn, respond with JSON matching { "mode": "code" | "decision", "code": 
 - To inspect the game programmatically, dry-run actions, validate a deck, or request a player-perspective screenshot, reply with mode="code" and a JavaScript async function body in "code" (it receives \`spellwake\` and \`console\`, and its return value is returned to you).
   Available SDK methods:
   - spellwake.getState() -> { gameId, seatId, tier, boundary, basis, state, context }
+  - spellwake.getBoardSummary() -> { turn, players, stack, yourBoard, allyBoard, oppBoard, hand, yourGy, oppGy, exile, command, manaPool, manaAvailable }
+  - spellwake.getReveals() -> { knownOppHand, visibleLibrary, historicalReveals } (all revealed opponent cards & visible library positions you lawfully know)
+  - spellwake.getHistory() -> { publicHistory, ownRecent, previousRejection }
+  - spellwake.getNotes() / await spellwake.setNotes(obj) -> read/persist your cross-turn strategic scratchpad across turns (remember revealed cards, suspected combat tricks, opponent archetype, gameplan)
   - await spellwake.probe(candidates) -> { results: [{ index, legal, reason? }] } (read-only legality dry-run)
   - await spellwake.screenshot({ view?: "current" | "board" | "seat" | "overview" | "draft" | "deckbuild" | "sideboard", targetSeatId?: string, width?: number, height?: number }) -> captures a player-perspective PNG screenshot (strictly visible info only: your hand, battlefields, stack, revealed opponent cards, draft pack, limited deckbuild, or sideboard) and attaches the image to your next turn!
   - spellwake.inspectCard(query) -> array of matching visible cards
@@ -276,6 +350,7 @@ function createSpellwakeBridgeFetcher(
   env: Env,
   tracker: BridgeTracker,
   fetchImpl?: typeof fetch,
+  notesStore?: CodeModeNotesStore,
 ): Fetcher {
   return {
     async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -442,6 +517,38 @@ function createSpellwakeBridgeFetcher(
         }
       }
 
+      if (url.pathname === "/notes") {
+        let body: unknown;
+        try {
+          body = await req.json();
+        } catch {
+          return new Response(JSON.stringify({ error: "Invalid JSON body" }), {
+            status: 400,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        const rawNotes = isPlainRecord(body) ? body.notes : undefined;
+        if (!isPlainRecord(rawNotes)) {
+          return new Response(
+            JSON.stringify({ error: "notes must be a plain JSON object" }),
+            { status: 400, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        try {
+          const saved = notesStore ? await notesStore.setNotes(rawNotes) : rawNotes;
+          return new Response(JSON.stringify({ ok: true, notes: saved }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "setNotes failed";
+          return new Response(JSON.stringify({ error: msg }), {
+            status: 400,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      }
+
       return new Response(JSON.stringify({ error: "unknown_bridge_route" }), {
         status: 404,
         headers: { "Content-Type": "application/json" },
@@ -465,6 +572,7 @@ async function executeCodeInDynamicWorker(
   stepIndex: number,
   agentCode: string,
   bridge: Fetcher,
+  notes: Record<string, unknown>,
 ): Promise<IsolateExecPayload> {
   if (agentCode.length > MAX_AGENT_CODE_CHARS) {
     return {
@@ -505,6 +613,7 @@ async function executeCodeInDynamicWorker(
         basis: request.basis,
         compactState: request.prompt.compactState,
         decisionContext: request.context,
+        notes,
       }),
     }),
   );
@@ -641,6 +750,7 @@ export async function runCodeModeDecision(
   env: Env,
   loader: WorkerLoader,
   options?: LlmClientOptions,
+  notesStore?: CodeModeNotesStore,
 ): Promise<LlmDecisionOutput> {
   const promptCacheKey = derivePromptCacheKey(request);
   const tracker: BridgeTracker = {
@@ -653,6 +763,7 @@ export async function runCodeModeDecision(
     env,
     tracker,
     options?.fetchImpl,
+    notesStore,
   );
 
   const systemPrompt = `${request.prompt.system}${CODE_MODE_SYSTEM_ADDENDUM}`;
@@ -739,6 +850,7 @@ export async function runCodeModeDecision(
         step,
         code,
         bridge,
+        notesStore ? notesStore.getNotes() : {},
       );
 
       // Fast-path: if the sandboxed code directly returned { finalDecision: {...} },

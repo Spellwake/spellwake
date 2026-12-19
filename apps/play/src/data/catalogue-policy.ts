@@ -32,6 +32,48 @@ const NON_COLLECTIBLE_SUFFIXES = [
   ...policy.excluded.setNameSuffixes,
   ...policy.inGameOnly.tokenSetNameSuffixes,
 ].map((s) => s.toLowerCase());
+const NON_COLLECTIBLE_LAYOUTS = new Set(
+  [
+    ...policy.excluded.layouts,
+    ...policy.inGameOnly.tokenAndEmblemLayouts,
+    ...policy.inGameOnly.planechaseLayouts,
+    ...policy.inGameOnly.archenemyLayouts,
+    "front_card",
+  ].map((l) => l.toLowerCase()),
+);
+const NON_DECK_TYPE_EXACT = new Set([
+  "plane",
+  "phenomenon",
+  "scheme",
+  "ongoing scheme",
+  "vanguard",
+  "emblem",
+]);
+
+/**
+ * Returns true when a card or printing is an in-game-only or non-collectible
+ * layout/type (Planechase planes & phenomena, Archenemy schemes, Vanguard,
+ * tokens, emblems, art series, Jumpstart front cards) that must never appear
+ * in Deck Builder or Cube Builder search.
+ */
+export function isExcludedCatalogueCard(card: {
+  layout?: string | null | undefined;
+  typeLine?: string | null | undefined;
+}): boolean {
+  const layout = card.layout?.trim().toLowerCase() ?? "";
+  if (layout && NON_COLLECTIBLE_LAYOUTS.has(layout)) return true;
+  const type = card.typeLine?.trim().toLowerCase() ?? "";
+  if (!type) return false;
+  if (
+    type.startsWith("token ") ||
+    type.startsWith("plane —") ||
+    type.startsWith("plane -") ||
+    NON_DECK_TYPE_EXACT.has(type)
+  ) {
+    return true;
+  }
+  return false;
+}
 
 /**
  * Canonical collectible-set check derived directly from
@@ -66,5 +108,9 @@ export const CANONICAL_SCRYFALL_EXCLUSION_FILTER = [
   "-is:token",
   "-is:art_series",
   "-is:minigame",
+  "-layout:planar",
+  "-layout:scheme",
+  "-layout:vanguard",
+  "-layout:emblem",
   ...[...NON_COLLECTIBLE_SET_CODES].sort().map((code) => `-set:${code}`),
 ].join(" ");

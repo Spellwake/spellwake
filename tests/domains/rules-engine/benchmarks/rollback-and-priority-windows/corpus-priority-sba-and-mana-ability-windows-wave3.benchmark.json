@@ -1,0 +1,897 @@
+{
+  "schema_version": 1,
+  "id": "rollback-and-priority-windows/corpus-priority-sba-and-mana-ability-windows-wave3",
+  "title": "Wave 3 External Corpus (Rollback & Priority Windows): LIFO, Sorcery Timing, Mana Abilities & Atomic Rejection",
+  "category": "rollback-and-priority-windows",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "302.1",
+        "summary": "A player who has priority may cast a creature card from their hand during a main phase of their turn when the stack is empty. Casting a creature as a..."
+      },
+      {
+        "rule": "117.1a",
+        "summary": "A player may cast an instant spell any time they have priority. A player may cast a noninstant spell during their main phase any time they have..."
+      },
+      {
+        "rule": "405.5",
+        "summary": "When all players pass in succession, the top (last-added) spell or ability on the stack resolves. If the stack is empty when all players pass, the..."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "If a creature has toughness greater than 0, it has damage marked on it, and the total damage marked on it is greater than or equal to its toughness,..."
+      },
+      {
+        "rule": "605.3a",
+        "summary": "A player may activate an activated mana ability whenever they have priority, whenever they are casting a spell or activating an ability that requires a..."
+      },
+      {
+        "rule": "117.1d",
+        "summary": "A player may activate a mana ability whenever they have priority, whenever they are casting a spell or activating an ability that requires a mana..."
+      },
+      {
+        "rule": "305.2",
+        "summary": "A player can normally play one land during their turn; however, continuous effects may increase this number."
+      },
+      {
+        "rule": "116.2a",
+        "summary": "Playing a land is a special action. To play a land, a player puts that land onto the battlefield from the zone it was in (usually that player’s hand)...."
+      },
+      {
+        "rule": "701.6a",
+        "summary": "To counter a spell or ability means to cancel it, removing it from the stack. It doesn’t resolve and none of its effects occur. A countered spell is..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 3 4-Engine External Corpus clean-room priority/rollback pack (XMage ManaAbilityCastPriorityTest, StateBasedActionCastPriorityTest, Forge ManaRefundServiceTest)",
+    "scope_notes": "Tests CR 117.1a, 302.1, 305.2, 405.5, and 605.3a with strict atomic rejection checks."
+  },
+  "required_capabilities": [
+    "wave3.rollback-and-priority-windows-core-timing"
+  ],
+  "cards": {
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "giant_growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    }
+  },
+  "cases": [
+    {
+      "id": "w3-prio-creature-rejected-on-opponents-turn",
+      "name": "Wave 3 CR 302.1/117.1a: Casting Grizzly Bears during opponent's main phase is rejected",
+      "summary": "Non-flash creature spells require active player's main phase and empty stack.",
+      "rules": [
+        "302.1",
+        "117.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority to A."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "b",
+            "description": "A illegally attempts casting Bears on B's turn."
+          },
+          "checkpoint": {
+            "id": "sorcery-speed-opp-turn-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-prio-creature-rejected-on-opponents-turn-inv",
+          "description": "Non-flash creature rejected on opponent's turn.",
+          "rules": [
+            "302.1",
+            "117.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-prio-creature-rejected-with-nonempty-stack",
+      "name": "Wave 3 CR 302.1/117.1a: Casting Grizzly Bears while Shock is on stack is rejected",
+      "summary": "Even during A's own main phase, a non-empty stack forbids sorcery-speed casting.",
+      "rules": [
+        "302.1",
+        "117.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "b",
+            "description": "A illegally attempts casting Bears with Shock on stack."
+          },
+          "checkpoint": {
+            "id": "sorcery-speed-stack-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-prio-creature-rejected-with-nonempty-stack-inv",
+          "description": "Non-empty stack blocks sorcery-speed creature cast.",
+          "rules": [
+            "302.1",
+            "117.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-prio-lifo-giant-growth-saves-bears-from-bolt",
+      "name": "Wave 3 CR 405.5: Giant Growth on top of Lightning Bolt resolves first, saving 5/5 Bears from 3 damage",
+      "summary": "LIFO resolution buffs Bears to 5/5 before Lightning Bolt deals 3 damage.",
+      "rules": [
+        "405.5",
+        "704.5g"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "gg",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "lb",
+            "target": "b",
+            "description": "B casts Lightning Bolt targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg",
+            "target": "b",
+            "description": "A responds with Giant Growth targeting Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Giant Growth resolves first (5/5), then Bolt deals 3; Bears survives."
+          },
+          "checkpoint": {
+            "id": "lifo-bears-survived",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-prio-lifo-giant-growth-saves-bears-from-bolt-inv",
+          "description": "LIFO stack order lets Giant Growth save Bears from Lightning Bolt.",
+          "rules": [
+            "405.5"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-prio-mana-ability-resolves-immediately-without-stack",
+      "name": "Wave 3 CR 605.3a: Tapping Mountain for {R} adds mana immediately with empty stack",
+      "summary": "Activated mana abilities resolve immediately without using the stack.",
+      "rules": [
+        "605.3a",
+        "117.1d"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "m1",
+            "description": "A taps Mountain for {R}."
+          },
+          "checkpoint": {
+            "id": "mana-immediate",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A immediately casts Shock using the floating {R}."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Shock deals 2 to B."
+          },
+          "checkpoint": {
+            "id": "shock-resolved",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-prio-mana-ability-resolves-immediately-without-stack-inv",
+          "description": "Mana abilities do not use the stack (CR 605.3a).",
+          "rules": [
+            "605.3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-prio-second-land-drop-rejected-atomic-state",
+      "name": "Wave 3 CR 305.2: Playing a second land in the same turn is rejected atomically",
+      "summary": "After playing Mountain 1, attempting to play Mountain 2 leaves Mountain 2 in hand.",
+      "rules": [
+        "305.2",
+        "116.2a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "m1",
+            "description": "A plays Mountain 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "m2",
+            "description": "A illegally attempts to play Mountain 2."
+          },
+          "checkpoint": {
+            "id": "second-land-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "m1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "m2",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-prio-second-land-drop-rejected-atomic-state-inv",
+          "description": "CR 305.2 enforces one land per turn atomically.",
+          "rules": [
+            "305.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-prio-counterspell-war-lifo-lets-shock-resolve",
+      "name": "Wave 3 CR 405.5/701.6a: A's Counterspell counters B's Counterspell so A's Shock resolves for 2",
+      "summary": "LIFO resolution counters B's Counterspell first, allowing A's Shock to deal 2 to B.",
+      "rules": [
+        "405.5",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ca",
+            "card": "counterspell",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cb",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cb",
+            "target": "sh",
+            "description": "B casts Counterspell targeting Shock."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ca",
+            "target": "cb",
+            "description": "A casts Counterspell targeting B's Counterspell."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A wins counter war; Shock deals 2 to B."
+          },
+          "checkpoint": {
+            "id": "counter-war-won",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "cb",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-prio-counterspell-war-lifo-lets-shock-resolve-inv",
+          "description": "LIFO counterspell war lets underlying Shock resolve.",
+          "rules": [
+            "405.5",
+            "701.6a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

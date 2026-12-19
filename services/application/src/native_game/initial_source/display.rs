@@ -93,6 +93,20 @@ impl NativeDisplaySource for NativeImmutableDisplay<'_> {
         }
         let physical = self.provenance.physical_card(object);
         // A physical card lacking its retained source is corruption, not a token.
+        // Shared planar and scheme cards belong to the pinned catalogue, outside player decks.
+        if object.zone() == spellwake_engine::object_identity::ObjectZone::Command
+            && (definition.has_type(spellwake_engine::program::CardType::Plane)
+                || definition.has_type(spellwake_engine::program::CardType::Phenomenon)
+                || definition.has_type(spellwake_engine::program::CardType::Scheme))
+            && physical.is_none()
+        {
+            return Ok(NativeObjectDisplay {
+                definition_id: None,
+                printing_id: None,
+                custom_card_revision_id: None,
+                characteristics: self.description(definition)?,
+            });
+        }
         if object.card_id().is_some() && physical.is_none() {
             return Err(NativeProjectionError::MissingDisplay);
         }
@@ -106,7 +120,20 @@ impl NativeDisplaySource for NativeImmutableDisplay<'_> {
         {
             exact
         } else {
-            self.description(definition)?
+            match self.description(definition) {
+                Ok(characteristics) => characteristics,
+                // Allow physical cards with modified copiable values (e.g. Clones) AND named
+                // token copies with modified stats/subtypes (e.g. Offspring 1/1 copies, Embalm,
+                // Eternalize, Squad) to synthesize display characteristics instead of bricking
+                // projection with MissingDisplay (nameless foreign tokens still fail closed).
+                Err(NativeProjectionError::MissingDisplay)
+                    if physical.is_some() || !definition.names.is_empty() =>
+                {
+                    token_display::describe_copy_program(definition, &self.programs.vocabulary)
+                        .map_err(|_| NativeProjectionError::MissingDisplay)?
+                }
+                Err(err) => return Err(err),
+            }
         };
         Ok(NativeObjectDisplay {
             definition_id: physical

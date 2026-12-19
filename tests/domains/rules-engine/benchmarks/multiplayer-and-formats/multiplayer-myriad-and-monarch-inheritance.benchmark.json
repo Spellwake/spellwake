@@ -1,0 +1,284 @@
+{
+  "schema_version": 1,
+  "id": "multiplayer-and-formats/multiplayer-myriad-and-monarch-inheritance",
+  "title": "Multiplayer Mechanics: Myriad Skipping Departed Opponents (CR 702.116a) and Monarch Inheritance on Seat Departure (CR 725.4)",
+  "category": "multiplayer-and-formats",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "508.4",
+        "summary": "Creatures put onto the battlefield attacking never 'attacked' for attack triggers."
+      },
+      {
+        "rule": "702.116a",
+        "summary": "Myriad creates a tapped and attacking token copy for each opponent other than the defending player."
+      },
+      {
+        "rule": "725.4",
+        "summary": "If a non-active monarch leaves the game, the active player becomes the monarch."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room multiplayer mechanics suite testing Myriad and CR 725.4 Monarch inheritance.",
+    "scope_notes": "Verifies B becomes monarch first, C becomes active player, and C inherits monarch when B leaves."
+  },
+  "required_capabilities": [
+    "multiplayer.monarch-inheritance",
+    "multiplayer.myriad"
+  ],
+  "cards": {
+    "herald_of_the_host": {
+      "name": "Herald of the Host",
+      "oracle_id": "4371d5bc-1760-477b-822e-6d4999fb0a6b",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying, vigilance\nMyriad (Whenever this creature attacks, for each opponent other than defending player, you may create a token copy that's tapped and attacking that player or a planeswalker they control. Exile the tokens at end of combat.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "marchesas_decree": {
+      "name": "Marchesa's Decree",
+      "oracle_id": "e4ab5ee4-4683-4219-9e15-31975e69efbb",
+      "mana_cost": "{3}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, you become the monarch.\nWhenever a creature attacks you or a planeswalker you control, that creature's controller loses 1 life."
+    }
+  },
+  "cases": [
+    {
+      "id": "myriad-skips-departed-opponent-and-creates-one-copy-for-c",
+      "name": "Myriad creates 1 token copy attacking C when D has already left the game (CR 702.116a)",
+      "summary": "In 4-player FFA where D leaves before attackers, A attacks B with Herald of the Host; Myriad creates 1 tapped attacking token copy for C.",
+      "rules": [
+        "702.116a",
+        "508.4"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "b",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "c",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "d",
+            "life": 40,
+            "starting_life": 40
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "herald",
+            "card": "herald_of_the_host",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "d",
+            "description": "Player D leaves before attackers"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "a",
+            "description": "A attacks B with Herald of the Host",
+            "attackers": [
+              {
+                "attacker": "herald",
+                "target": "b"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Myriad trigger"
+          },
+          "checkpoint": {
+            "id": "after-myriad",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "a",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "myriad-skips-dead-seat",
+          "rules": [
+            "702.116a"
+          ],
+          "description": "Myriad spawns copies only for living opponents other than the defending player."
+        }
+      ]
+    },
+    {
+      "id": "monarch-passes-to-active-player-c-when-non-active-monarch-b-leaves",
+      "name": "Non-active monarch B leaving during C's turn passes the monarch crown to active player C (CR 725.4)",
+      "summary": "B casts Marchesa's Decree and becomes monarch (verified); turn advances to C; B leaves during C's turn and C inherits the monarch crown.",
+      "rules": [
+        "725.4"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "starting_life": 40
+          },
+          {
+            "id": "b",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "B": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "c",
+            "life": 40,
+            "starting_life": 40
+          }
+        ],
+        "active_player": "b",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "decree",
+            "card": "marchesas_decree",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_b",
+            "card": "island",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_c",
+            "card": "island",
+            "owner": "c",
+            "controller": "c",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B casts Marchesa's Decree",
+            "source": "decree"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Decree so B becomes monarch"
+          },
+          "checkpoint": {
+            "id": "b-is-monarch",
+            "assertions": [
+              {
+                "kind": "player-monarch",
+                "player": "b"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to C's turn"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "b",
+            "description": "Non-active monarch B leaves during C's turn"
+          },
+          "checkpoint": {
+            "id": "c-inherits-monarch",
+            "assertions": [
+              {
+                "kind": "player-monarch",
+                "player": "c"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "monarch-passes-to-active",
+          "rules": [
+            "725.4"
+          ],
+          "description": "When a non-active monarch leaves the game, the active player becomes the monarch."
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import type {
+  PlayerDecision,
   PlayerObject,
   PlayerSnapshot,
   PlayerTarget,
@@ -31,6 +32,8 @@ export type PlayableZoneKind =
 export type EntryManaColor = "white" | "blue" | "black" | "red" | "green";
 
 export type SpecialActionItem =
+  | { id: string; kind: "offered"; label: string; action: MatchActionCommand }
+  | { id: string; kind: "land-face"; label: string }
   | {
       id: string;
       kind: "turn-face-up";
@@ -467,6 +470,73 @@ export function singleBattlefieldAbility(
   ) return null;
   const options = inspectionAbilities(object, "battlefield", snapshot.viewerSeatId);
   return options.length === 1 ? options[0]! : null;
+}
+
+const MANA_DURING_DECISION_KINDS = new Set<PlayerDecision["domain"]["kind"]>([
+  "payment",
+  "attack-cost",
+  "library-top",
+]);
+
+/** True when the engine permits activating mana abilities while answering this decision. */
+export function canActivateManaDuringDecision(
+  decision: PlayerDecision | null,
+): boolean {
+  return decision !== null && MANA_DURING_DECISION_KINDS.has(decision.domain.kind);
+}
+
+/** Mana abilities on a battlefield permanent controlled by the viewer. */
+export function manaAbilitiesOnPermanent(
+  object: PlayerObject,
+  snapshot: PlayerSnapshot,
+): PlayerObject["abilities"] {
+  if (
+    resolveObjectZoneType(snapshot, object) !== "battlefield" ||
+    object.faceUpOptions?.length ||
+    object.identity.kind !== "known"
+  ) {
+    return [];
+  }
+  return inspectionAbilities(object, "battlefield", snapshot.viewerSeatId).filter(
+    (ability) => ability.kind === "mana",
+  );
+}
+
+export interface DecisionManaSource {
+  castMana?: PlayerObject["abilities"][number]["castMana"];
+  source: string;
+  ability: string;
+  name: string;
+  label: string;
+}
+
+/** Untapped/usable battlefield mana abilities the viewer can tap during a payment decision. */
+export function availableBattlefieldManaSources(
+  snapshot: PlayerSnapshot,
+): DecisionManaSource[] {
+  const out: DecisionManaSource[] = [];
+  for (const object of snapshot.visibleObjects) {
+    if (object.identity.kind !== "known") continue;
+    const abilities = manaAbilitiesOnPermanent(object, snapshot);
+    if (abilities.length === 0) continue;
+    const name = object.identity.characteristics.name;
+    for (const ability of abilities) {
+      if (object.tapped && !ability.input) continue;
+      const text = ability.label.trim();
+      const label =
+        abilities.length > 1 && text.length > 0
+          ? `${name} (${text})`
+          : `Tap ${name}`;
+      out.push({
+        source: object.handle,
+        ability: ability.handle,
+        castMana: ability.castMana,
+        name,
+        label,
+      });
+    }
+  }
+  return out;
 }
 
 /** True when an emblem has an activated ability the player can trigger. */

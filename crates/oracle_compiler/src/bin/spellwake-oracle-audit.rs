@@ -205,23 +205,16 @@ fn classify_subcategory(
 }
 
 fn canonical_card_key(raw: &RawCard, seq: usize) -> String {
-    if let Some(oid) = raw.oracle_id.as_deref()
-        && !oid.trim().is_empty()
-    {
-        return oid.to_owned();
-    }
-    if let Some(faces) = raw.card_faces.as_ref()
-        && let Some(face_oid) = faces
+    spellwake_contracts::catalogue_policy::audit_card_key(
+        raw.oracle_id.as_deref(),
+        &raw.layout,
+        raw.card_faces
             .iter()
-            .filter_map(|f| f.oracle_id.as_deref())
-            .find(|s| !s.trim().is_empty())
-    {
-        return format!("face-oracle:{face_oid}");
-    }
-    if !raw.id.trim().is_empty() {
-        return format!("id:{}", raw.id);
-    }
-    format!("seq:{seq}")
+            .flatten()
+            .filter_map(|face| face.oracle_id.as_deref()),
+        &raw.id,
+        seq,
+    )
 }
 
 fn matches_filter(filter: AuditFilter, bucket: CardBucket, raw: &RawCard) -> bool {
@@ -282,7 +275,12 @@ fn run_v2_corpus_audit(
                     } else {
                         let old_base = is_ordinary_base_format(&existing_card.legalities);
                         let new_base = is_ordinary_base_format(&raw.legalities);
-                        new_base && !old_base
+                        if new_base != old_base {
+                            new_base
+                        } else {
+                            raw.layout != "reversible_card"
+                                && existing_card.layout == "reversible_card"
+                        }
                     };
                     if replace {
                         *existing_bucket = bucket;

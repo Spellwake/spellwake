@@ -6,11 +6,11 @@ use crate::v2::filter::{
     parse_subject_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
-    AnaphoraRef, ConditionExpr, ConditionFlag, CountSpec, CounterTriggerKind, EventCheckKind,
-    FilterConditionKind, FilterFlags, FilterPredicate, ObjectFilter, ObjectStateKind,
-    PlayerConditionKind, PlayerObjectTriggerKind, PlayerRef, PlayerTriggerKind, PriorActionKind,
-    SubjectConditionKind, SubjectRef, SubjectTriggerKind, TriggerCauseKind, TriggerEvent,
-    ValueExpr, ZoneKind, ZoneOwner, ZoneRef,
+    AnaphoraRef, ConditionExpr, CountSpec, CounterTriggerKind, EventCheckKind, FilterConditionKind,
+    FilterFlags, FilterPredicate, ObjectFilter, ObjectStateKind, PlayerConditionKind,
+    PlayerObjectTriggerKind, PlayerRef, PlayerTriggerKind, PriorActionKind, SubjectConditionKind,
+    SubjectRef, SubjectTriggerKind, TriggerCauseKind, TriggerEvent, ValueExpr, ZoneKind, ZoneOwner,
+    ZoneRef,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
@@ -33,7 +33,7 @@ pub(super) fn eat_subject_post_qualifiers(
     ts: &mut TokenStream<'_>,
     subject: &mut SubjectRef,
 ) -> Option<ConditionExpr> {
-    let mut extra_cond: Option<ConditionExpr> = None;
+    let extra_cond: Option<ConditionExpr> = None;
     if matches!(subject, SubjectRef::Anaphora(AnaphoraRef::ThatCreature)) {
         let pcp = ts.checkpoint();
         if ts.eat_phrase(&["put", "onto", "the", "battlefield", "with"]) && ts.eat_tilde() {
@@ -62,10 +62,8 @@ pub(super) fn eat_subject_post_qualifiers(
             continue;
         }
         if flt.any_spell && ts.eat_phrase(&["you've", "cast"]) {
-            extra_cond = Some(super::merge_cond(
-                extra_cond,
-                ConditionExpr::Flag(ConditionFlag::YouCastIt),
-            ));
+            flt.controller = Some(ControllerRelation::You);
+            flt.flags = flt.flags.union(FilterFlags::CAST_BY_CONTROLLER);
             continue;
         }
         {

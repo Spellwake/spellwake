@@ -1,0 +1,6663 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/source1-scryfall-rulings-staples-casting-and-modes-wave2",
+  "title": "Wave 2 Source 1 Scryfall Rulings: Hybrid/Phyrexian Mana, Pacts, Pitch Spells, Convoke, Affinity, Overload, Kicker, Modals & Cost Modifiers",
+  "category": "casting-and-costs",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "107.4e",
+        "summary": "A hybrid mana symbol is also a colored mana symbol, even if one of its components is colorless. Each one represents a cost that can be paid in one of..."
+      },
+      {
+        "rule": "107.4f",
+        "summary": "Phyrexian mana symbols are colored mana symbols: {W/P} is white, {U/P} is blue, {B/P} is black, {R/P} is red, and {G/P} is green. A Phyrexian mana..."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "If a creature has toughness 0 or less, it’s put into its owner’s graveyard. Regeneration can’t replace this event."
+      },
+      {
+        "rule": "119.4",
+        "summary": "If a cost or effect allows a player to pay an amount of life greater than 0, the player may do so only if their life total is greater than or equal to..."
+      },
+      {
+        "rule": "202.3",
+        "summary": "The mana value of an object is a number equal to the total amount of mana in its mana cost, regardless of color."
+      },
+      {
+        "rule": "701.6a",
+        "summary": "To counter a spell or ability means to cancel it, removing it from the stack. It doesn’t resolve and none of its effects occur. A countered spell is..."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "The player announces their choice of an appropriate object or player for each target the spell requires. A spell may require some targets only if an..."
+      },
+      {
+        "rule": "603.7",
+        "summary": "An effect may create a delayed triggered ability that can do something at a later time. A delayed triggered ability will contain “when,” “whenever,” or..."
+      },
+      {
+        "rule": "104.3b",
+        "summary": "If a player’s life total is 0 or less, that player loses the game the next time a player would receive priority. (This is a state-based action. See..."
+      },
+      {
+        "rule": "701.8a",
+        "summary": "To destroy a permanent, move it from the battlefield to its owner’s graveyard."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability’s trigger event, that ability automatically triggers. The ability doesn’t do anything..."
+      },
+      {
+        "rule": "118.12",
+        "summary": "Some spells, activated abilities, and triggered abilities read, “[Do something]. If [a player] [does, doesn’t, or can’t], [effect].” Or “[A player] may..."
+      },
+      {
+        "rule": "118.9",
+        "summary": "Some spells have alternative costs. An alternative cost is a cost listed in a spell’s text, or applied to it from another effect, that its controller..."
+      },
+      {
+        "rule": "118.9a",
+        "summary": "Only one alternative cost can be applied to any one spell as it’s being cast. The controller of the spell announces their intentions to pay that cost..."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "702.51a",
+        "summary": "Convoke is a static ability that functions while the spell with convoke is on the stack. “Convoke” means “For each colored mana in this spell’s total..."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature’s activated ability with the tap symbol or the untap symbol in its activation cost can’t be activated unless the creature has been under its..."
+      },
+      {
+        "rule": "702.41a",
+        "summary": "Affinity is a static ability that functions while the spell with affinity is on the stack. “Affinity for [text]” means “This spell costs {1} less to..."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "The player determines the total cost of the spell. Usually this is just the mana cost. Some spells have additional or alternative costs. Some effects..."
+      },
+      {
+        "rule": "702.96a",
+        "summary": "Overload is a keyword that represents two static abilities that function while the spell with overload is on the stack. Overload [cost] means “You may..."
+      },
+      {
+        "rule": "702.11b",
+        "summary": "“Hexproof” on a permanent means “This permanent can’t be the target of spells or abilities your opponents control.”"
+      },
+      {
+        "rule": "702.33a",
+        "summary": "Kicker is a static ability that functions while the spell with kicker is on the stack. “Kicker [cost]” means “You may pay an additional [cost] as you..."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If the spell or ability specifies targets, it checks whether the targets are still legal. A target that’s no longer in the zone it was in when it was..."
+      },
+      {
+        "rule": "700.2a",
+        "summary": "The controller of a modal spell or activated ability chooses the mode(s) as part of casting that spell or activating that ability. If one of the modes..."
+      },
+      {
+        "rule": "702.12b",
+        "summary": "A permanent with indestructible can’t be destroyed. Such permanents aren’t destroyed by lethal damage, and they ignore the state-based action that..."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of, or relation to, its previous existence. This rule has the..."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, it never happens. A modified event occurs instead, which may in turn trigger abilities. Note that the modified event may..."
+      },
+      {
+        "rule": "701.17a",
+        "summary": "For a player to mill a number of cards, that player puts that many cards from the top of their library into their graveyard."
+      },
+      {
+        "rule": "704.5b",
+        "summary": "If a player attempted to draw a card from a library with no cards in it since the last time state-based actions were checked, that player loses the game."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2 strict expansion covering Source 1 Scryfall official rulings across hybrid/Phyrexian mana, Pacts, Mystic Remora, Force of Will/Negation, Convoke (summoning-sick legality), Affinity, Overload bypassing Hexproof, Kicker, Modal spells, Thalia/Lodestone/Electromancer/GAAIV/Damping Sphere/Trinisphere ordering, Chalice of the Void, Uncounterable spells vs Mindbreak Trap, Veil of Summer, Baral, and Cavern of Souls.",
+    "scope_notes": "Wave 2 Batch B Pack 7 (55 strict live-verified cases)."
+  },
+  "required_capabilities": [
+    "casting.convoke-affinity-overload-and-kicker",
+    "casting.hybrid-phyrexian-pacts-and-pitch",
+    "casting.modals-cost-modifiers-and-uncounterable"
+  ],
+  "cards": {
+    "abrade": {
+      "name": "Abrade",
+      "oracle_id": "f9db72dc-9a5b-48a4-a86e-7464d9a2166a",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Abrade deals 3 damage to target creature.\n• Destroy target artifact."
+    },
+    "abrupt_decay": {
+      "name": "Abrupt Decay",
+      "oracle_id": "1c747fe2-289e-492a-a846-aa77707e2dc3",
+      "mana_cost": "{B}{G}",
+      "type_line": "Instant",
+      "oracle_text": "This spell can't be countered.\nDestroy target nonland permanent with mana value 3 or less."
+    },
+    "angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "baral": {
+      "name": "Baral, Chief of Compliance",
+      "oracle_id": "baf80db7-2ca8-4bfc-b5b6-25ed51878dd7",
+      "mana_cost": "{1}{U}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "Instant and sorcery spells you cast cost {1} less to cast.\nWhenever a spell or ability you control counters a spell, you may draw a card. If you do, discard a card.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "boros_charm": {
+      "name": "Boros Charm",
+      "oracle_id": "2679d0dd-ba30-4a1c-b6a0-b3ac6c790496",
+      "mana_cost": "{R}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Boros Charm deals 4 damage to target player or planeswalker.\n• Permanents you control gain indestructible until end of turn.\n• Target creature gains double strike until end of turn."
+    },
+    "burst_lightning": {
+      "name": "Burst Lightning",
+      "oracle_id": "ac2086fe-98ee-4280-9c7c-c5c2d6548a8b",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Kicker {4} (You may pay an additional {4} as you cast this spell.)\nBurst Lightning deals 2 damage to any target. If this spell was kicked, it deals 4 damage instead."
+    },
+    "cavern_souls": {
+      "name": "Cavern of Souls",
+      "oracle_id": "89ca686a-7c72-4d8f-9290-e89635624a83",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "As this land enters, choose a creature type.\n{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type, and that spell can't be countered."
+    },
+    "chalice": {
+      "name": "Chalice of the Void",
+      "oracle_id": "74027ba4-a6ba-4696-baf1-60ef0b27ee0a",
+      "mana_cost": "{X}{X}",
+      "type_line": "Artifact",
+      "oracle_text": "This artifact enters with X charge counters on it.\nWhenever a player casts a spell with mana value equal to the number of charge counters on this artifact, counter that spell."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "cryptic": {
+      "name": "Cryptic Command",
+      "oracle_id": "a3e51a35-09df-4189-b131-08a21e6a557d",
+      "mana_cost": "{1}{U}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Choose two —\n• Counter target spell.\n• Return target permanent to its owner's hand.\n• Tap all creatures your opponents control.\n• Draw a card."
+    },
+    "cyclonic": {
+      "name": "Cyclonic Rift",
+      "oracle_id": "d75b9c82-1b49-4c3e-a1b5-aeef57d6644b",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target nonland permanent you don't control to its owner's hand.\nOverload {6}{U} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")"
+    },
+    "damping": {
+      "name": "Damping Sphere",
+      "oracle_id": "fd50d76c-7654-47b9-a5b6-d075874e4357",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "If a land is tapped for two or more mana, it produces {C} instead of any other type and amount.\nEach spell a player casts costs {1} more to cast for each other spell that player has cast this turn."
+    },
+    "dismember": {
+      "name": "Dismember",
+      "oracle_id": "fd74f8eb-0253-42dd-8277-186d4934da38",
+      "mana_cost": "{1}{B/P}{B/P}",
+      "type_line": "Instant",
+      "oracle_text": "({B/P} can be paid with either {B} or 2 life.)\nTarget creature gets -5/-5 until end of turn."
+    },
+    "divination": {
+      "name": "Divination",
+      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards."
+    },
+    "dovin_veto": {
+      "name": "Dovin's Veto",
+      "oracle_id": "1b388371-f9ef-45b4-82a3-ca20a8cd7807",
+      "mana_cost": "{W}{U}",
+      "type_line": "Instant",
+      "oracle_text": "This spell can't be countered.\nCounter target noncreature spell."
+    },
+    "dryad_militant": {
+      "name": "Dryad Militant",
+      "oracle_id": "b8ca5877-ac9e-4b15-8c23-c70f61b01895",
+      "mana_cost": "{G/W}",
+      "type_line": "Creature — Dryad Soldier",
+      "oracle_text": "({G/W} can be paid with either {G} or {W}.)\nIf an instant or sorcery card would be put into a graveyard from anywhere, exile it instead.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "electromancer": {
+      "name": "Goblin Electromancer",
+      "oracle_id": "81f06f84-1580-43c0-89d5-08d34541a519",
+      "mana_cost": "{U}{R}",
+      "type_line": "Creature — Goblin Wizard",
+      "oracle_text": "Instant and sorcery spells you cast cost {1} less to cast.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "finks": {
+      "name": "Kitchen Finks",
+      "oracle_id": "5470dcfa-4eff-43da-abf7-19922841f719",
+      "mana_cost": "{1}{G/W}{G/W}",
+      "type_line": "Creature — Ouphe",
+      "oracle_text": "When this creature enters, you gain 2 life.\nPersist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)",
+      "power": "3",
+      "toughness": "2"
+    },
+    "force_negation": {
+      "name": "Force of Negation",
+      "oracle_id": "ac2173f9-f223-440a-9231-fd98762bdc6f",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "If it's not your turn, you may exile a blue card from your hand rather than pay this spell's mana cost.\nCounter target noncreature spell. If that spell is countered this way, exile it instead of putting it into its owner's graveyard."
+    },
+    "force_will": {
+      "name": "Force of Will",
+      "oracle_id": "956381ba-6d37-4a8a-846c-bad79222dbee",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "You may pay 1 life and exile a blue card from your hand rather than pay this spell's mana cost.\nCounter target spell."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "frogmite": {
+      "name": "Frogmite",
+      "oracle_id": "a927fd33-f183-48d9-b582-55d379d70e13",
+      "mana_cost": "{4}",
+      "type_line": "Artifact Creature — Frog",
+      "oracle_text": "Affinity for artifacts (This spell costs {1} less to cast for each artifact you control.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "gaaiv": {
+      "name": "Grand Arbiter Augustin IV",
+      "oracle_id": "1f8d4d5f-e82f-45f3-823e-1bb6b536eb18",
+      "mana_cost": "{2}{W}{U}",
+      "type_line": "Legendary Creature — Human Advisor",
+      "oracle_text": "White spells you cast cost {1} less to cast.\nBlue spells you cast cost {1} less to cast.\nSpells your opponents cast cost {1} more to cast.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "gitaxian": {
+      "name": "Gitaxian Probe",
+      "oracle_id": "1d67f5ff-1fce-45e5-b6a1-416c569351e2",
+      "mana_cost": "{U/P}",
+      "type_line": "Sorcery",
+      "oracle_text": "({U/P} can be paid with either {U} or 2 life.)\nLook at target player's hand.\nDraw a card."
+    },
+    "glimpse": {
+      "name": "Glimpse the Unthinkable",
+      "oracle_id": "552f0163-a19d-4671-888f-044fc0354875",
+      "mana_cost": "{U}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target player mills ten cards."
+    },
+    "into_roil": {
+      "name": "Into the Roil",
+      "oracle_id": "c2898bbd-82a4-4d26-b6ee-169b0ebe71b4",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Kicker {1}{U} (You may pay an additional {1}{U} as you cast this spell.)\nReturn target nonland permanent to its owner's hand. If this spell was kicked, draw a card."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "kolaghan_cmd": {
+      "name": "Kolaghan's Command",
+      "oracle_id": "45f1e957-09f0-4d46-8e32-238f26060a87",
+      "mana_cost": "{1}{B}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Choose two —\n• Return target creature card from your graveyard to your hand.\n• Target player discards a card.\n• Destroy target artifact.\n• Kolaghan's Command deals 2 damage to any target."
+    },
+    "lodestone": {
+      "name": "Lodestone Golem",
+      "oracle_id": "a698c9f5-325a-49f6-8902-eef09f4260c5",
+      "mana_cost": "{4}",
+      "type_line": "Artifact Creature — Golem",
+      "oracle_text": "Nonartifact spells cost {1} more to cast.",
+      "power": "5",
+      "toughness": "3"
+    },
+    "mental_misstep": {
+      "name": "Mental Misstep",
+      "oracle_id": "1a0770e6-b093-4439-baff-6889a50ba12e",
+      "mana_cost": "{U/P}",
+      "type_line": "Instant",
+      "oracle_text": "({U/P} can be paid with either {U} or 2 life.)\nCounter target spell with mana value 1."
+    },
+    "mindbreak": {
+      "name": "Ashiok's Erasure",
+      "oracle_id": "13cf3ef7-d88e-4cc7-a4d8-cedc671f356a",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, exile target spell.\nYour opponents can't cast spells with the same name as the exiled card.\nWhen this enchantment leaves the battlefield, return the exiled card to its owner's hand."
+    },
+    "mizzium": {
+      "name": "Mizzium Mortars",
+      "oracle_id": "48ddba1e-2ad7-463f-9307-d2379a800e51",
+      "mana_cost": "{1}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Mizzium Mortars deals 4 damage to target creature you don't control.\nOverload {3}{R}{R}{R} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "myr_enforcer": {
+      "name": "Myr Enforcer",
+      "oracle_id": "2d8e1054-654f-42e8-8c29-12c3cf13a3eb",
+      "mana_cost": "{7}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Affinity for artifacts (This spell costs {1} less to cast for each artifact you control.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "mystic_remora": {
+      "name": "Mystic Remora",
+      "oracle_id": "8a52f3c0-2552-4425-b2e3-5496eb2232a7",
+      "mana_cost": "{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Cumulative upkeep {1} (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)\nWhenever an opponent casts a noncreature spell, you may draw a card unless that player pays {4}."
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "ornithopter": {
+      "name": "Ornithopter",
+      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying",
+      "power": "0",
+      "toughness": "2"
+    },
+    "pact_negation": {
+      "name": "Pact of Negation",
+      "oracle_id": "f3e213a4-ba5a-468a-93b3-c0a34e1bd725",
+      "mana_cost": "{0}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell.\nAt the beginning of your next upkeep, pay {3}{U}{U}. If you don't, you lose the game.",
+      "color_indicator": [
+        "U"
+      ]
+    },
+    "rakdos_charm": {
+      "name": "Rakdos Charm",
+      "oracle_id": "5e62b51d-faec-4aa0-9504-cf2c282d08ea",
+      "mana_cost": "{B}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Exile target player's graveyard.\n• Destroy target artifact.\n• Each creature deals 1 damage to its controller."
+    },
+    "sapphire_med": {
+      "name": "Sapphire Medallion",
+      "oracle_id": "f1ef5698-14bd-42bf-aae5-2870699e4186",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Blue spells you cast cost {1} less to cast."
+    },
+    "seat_synod": {
+      "name": "Seat of the Synod",
+      "oracle_id": "39451b4d-cd7a-40da-b457-cb51b609173f",
+      "mana_cost": "",
+      "type_line": "Artifact Land",
+      "oracle_text": "{T}: Add {U}."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "slaughter_pact": {
+      "name": "Slaughter Pact",
+      "oracle_id": "67c4b1d5-757c-46cf-8bb1-9889d9ed1a1f",
+      "mana_cost": "{0}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target nonblack creature.\nAt the beginning of your next upkeep, pay {2}{B}. If you don't, you lose the game.",
+      "color_indicator": [
+        "B"
+      ]
+    },
+    "slippery_bogle": {
+      "name": "Slippery Bogle",
+      "oracle_id": "f64878c1-1fba-44f7-a24f-d24bef2e03ae",
+      "mana_cost": "{G/U}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Hexproof (This creature can't be the target of spells or abilities your opponents control.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "spell_pierce": {
+      "name": "Spell Pierce",
+      "oracle_id": "d64b0848-0193-4025-ba62-63ecd8fb9f50",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target noncreature spell unless its controller pays {2}."
+    },
+    "spell_snare": {
+      "name": "Spell Snare",
+      "oracle_id": "38877c68-b69b-4ee1-8e8f-5137a184a8f7",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell with mana value 2."
+    },
+    "stoke": {
+      "name": "Stoke the Flames",
+      "oracle_id": "2249001c-08d5-4c0a-86f8-d97519a39f37",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nStoke the Flames deals 4 damage to any target."
+    },
+    "thalia": {
+      "name": "Thalia, Guardian of Thraben",
+      "oracle_id": "9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee",
+      "mana_cost": "{1}{W}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "First strike\nNoncreature spells cost {1} more to cast.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "thoughtcast": {
+      "name": "Thoughtcast",
+      "oracle_id": "cce9bbff-82dc-4b2f-addd-d6715588de20",
+      "mana_cost": "{4}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Affinity for artifacts (This spell costs {1} less to cast for each artifact you control.)\nDraw two cards."
+    },
+    "trinisphere": {
+      "name": "Trinisphere",
+      "oracle_id": "69d994f2-b8f6-425f-9655-977c2144d40c",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "As long as this artifact is untapped, each spell that would cost less than three mana to cast costs three mana to cast. (Additional mana in the cost may be paid with any color of mana or colorless mana. For example, a spell that would cost {1}{B} to cast costs {2}{B} to cast instead.)"
+    },
+    "vandalblast": {
+      "name": "Vandalblast",
+      "oracle_id": "3567c3c8-b3c7-45b7-935b-b1fdbc973720",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy target artifact you don't control.\nOverload {4}{R} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")"
+    },
+    "veil_summer": {
+      "name": "Veil of Summer",
+      "oracle_id": "002965be-a36f-4a09-9ce0-c6535bca1703",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Draw a card if an opponent has cast a blue or black spell this turn. Spells you control can't be countered this turn. You and permanents you control gain hexproof from blue and from black until end of turn. (You and they can't be the targets of blue or black spells or abilities your opponents control.)"
+    },
+    "vines": {
+      "name": "Vines of Vastwood",
+      "oracle_id": "8998d211-5ca6-41d2-bc64-f51f70bd41e5",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Kicker {G} (You may pay an additional {G} as you cast this spell.)\nTarget creature can't be the target of spells or abilities your opponents control this turn. If this spell was kicked, that creature gets +4/+4 until end of turn."
+    }
+  },
+  "cases": [
+    {
+      "id": "w2-cr107-4e-hybrid-kitchen-finks-paid-with-green",
+      "name": "CR 107.4e: Kitchen Finks ({1}{G/W}{G/W}) can be cast paying {1}{G}{G}",
+      "summary": "Hybrid symbols {G/W} can be paid with pure {G}.",
+      "rules": [
+        "107.4e"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kf",
+            "card": "finks",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "kf",
+            "description": "A casts Kitchen Finks paying {1}{G}{G}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Finks (+2 life)."
+          },
+          "checkpoint": {
+            "id": "finks-hybrid-gg",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kf",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr107-4e-hybrid-kitchen-finks-paid-with-green-inv",
+          "description": "Hybrid symbols {G/W} can be paid with pure {G}.",
+          "rules": [
+            "107.4e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr107-4e-hybrid-kitchen-finks-paid-with-mixed-gw",
+      "name": "CR 107.4e: Kitchen Finks ({1}{G/W}{G/W}) can be cast paying {1}{G}{W}",
+      "summary": "Each hybrid symbol may independently be paid with {G} or {W}.",
+      "rules": [
+        "107.4e"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kf",
+            "card": "finks",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "kf",
+            "description": "A casts Kitchen Finks paying {1}{G}{W}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Finks."
+          },
+          "checkpoint": {
+            "id": "finks-hybrid-gw",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kf",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr107-4e-hybrid-kitchen-finks-paid-with-mixed-gw-inv",
+          "description": "Each hybrid symbol may independently be paid with {G} or {W}.",
+          "rules": [
+            "107.4e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr107-4e-hybrid-kitchen-finks-rejects-blue",
+      "name": "CR 107.4e control: Kitchen Finks ({1}{G/W}{G/W}) rejects {1}{U}{U}",
+      "summary": "Blue mana cannot pay {G/W}.",
+      "rules": [
+        "107.4e"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kf",
+            "card": "finks",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "kf",
+            "description": "A attempts Finks with {1}{U}{U}."
+          },
+          "checkpoint": {
+            "id": "finks-rejects-blue",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr107-4e-hybrid-kitchen-finks-rejects-blue-inv",
+          "description": "Blue mana cannot pay {G/W}.",
+          "rules": [
+            "107.4e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr107-4f-gitaxian-probe-paid-with-2-life",
+      "name": "CR 107.4f: Gitaxian Probe ({U/P}) can be cast by paying 2 life with 0 mana, drawing 1 card",
+      "summary": "A pays 2 life (to 18) to cast Gitaxian Probe and draws 1 card.",
+      "rules": [
+        "107.4f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gp",
+            "card": "gitaxian",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gp",
+            "target": "B",
+            "description": "A casts Gitaxian Probe paying 2 life targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Gitaxian Probe."
+          },
+          "checkpoint": {
+            "id": "probe-paid-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr107-4f-gitaxian-probe-paid-with-2-life-inv",
+          "description": "A pays 2 life (to 18) to cast Gitaxian Probe and draws 1 card.",
+          "rules": [
+            "107.4f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr107-4f-dismember-paid-with-1-and-4-life",
+      "name": "CR 107.4f: Dismember ({1}{B/P}{B/P}) cast for {1} + 4 life gives Serra Angel -5/-5 and kills it via SBA",
+      "summary": "A pays {1} and 4 life (to 16); Serra Angel becomes -1/-1 and dies via CR 704.5f.",
+      "rules": [
+        "107.4f",
+        "704.5f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dis",
+            "card": "dismember",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dis",
+            "target": "sa",
+            "description": "A casts Dismember for {1} + 4 life on Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Dismember."
+          },
+          "checkpoint": {
+            "id": "dismember-killed-angel",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 16
+              },
+              {
+                "kind": "object-zone",
+                "object": "sa",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr107-4f-dismember-paid-with-1-and-4-life-inv",
+          "description": "A pays {1} and 4 life (to 16); Serra Angel becomes -1/-1 and dies via CR 704.5f.",
+          "rules": [
+            "107.4f",
+            "704.5f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr119-4-gitaxian-probe-rejected-at-1-life-zero-mana",
+      "name": "CR 119.4 & 107.4f control: Gitaxian Probe cannot be cast for 2 life when A only has 1 life and 0 mana",
+      "summary": "A player at 1 life cannot pay 2 life for a Phyrexian symbol.",
+      "rules": [
+        "119.4",
+        "107.4f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 1
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gp",
+            "card": "gitaxian",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "gp",
+            "target": "B",
+            "description": "A attempts Gitaxian Probe at 1 life with 0 mana."
+          },
+          "checkpoint": {
+            "id": "probe-rejected-1-life",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr119-4-gitaxian-probe-rejected-at-1-life-zero-mana-inv",
+          "description": "A player at 1 life cannot pay 2 life for a Phyrexian symbol.",
+          "rules": [
+            "119.4",
+            "107.4f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr107-4f-mental-misstep-counters-mv1-bolt-for-2-life",
+      "name": "CR 107.4f & 202.3: Mental Misstep paid with 2 life counters A's Lightning Bolt (MV 1)",
+      "summary": "A casts Bolt at B; B pays 2 life for Mental Misstep countering Bolt.",
+      "rules": [
+        "107.4f",
+        "202.3",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mm",
+            "card": "mental_misstep",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Lightning Bolt targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "mm",
+            "target": "lb",
+            "description": "B casts Mental Misstep for 2 life targeting Bolt."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mental Misstep counters Bolt."
+          },
+          "checkpoint": {
+            "id": "misstep-countered-bolt",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr107-4f-mental-misstep-counters-mv1-bolt-for-2-life-inv",
+          "description": "A casts Bolt at B; B pays 2 life for Mental Misstep countering Bolt.",
+          "rules": [
+            "107.4f",
+            "202.3",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr601-2c-mental-misstep-rejects-mv2-bears",
+      "name": "CR 601.2c control: Mental Misstep ('mana value 1') cannot target Grizzly Bears (MV 2)",
+      "summary": "B attempting Mental Misstep targeting MV-2 Bears is rejected.",
+      "rules": [
+        "601.2c",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mm",
+            "card": "mental_misstep",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "mm",
+            "target": "b",
+            "description": "B attempts Mental Misstep on MV-2 Bears."
+          },
+          "checkpoint": {
+            "id": "misstep-rejects-mv2",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr601-2c-mental-misstep-rejects-mv2-bears-inv",
+          "description": "B attempting Mental Misstep targeting MV-2 Bears is rejected.",
+          "rules": [
+            "601.2c",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-pact-of-negation-unpaid-upkeep-loses-game",
+      "name": "Source 1 Scryfall Ruling: Pact of Negation counters Shock for {0}, then failing to pay {3}{U}{U} on B's upkeep causes B to lose",
+      "summary": "B counters A's Shock with Pact of Negation for {0}; on B's next upkeep with 0 mana, B loses the game.",
+      "rules": [
+        "603.7",
+        "104.3b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pn",
+            "card": "pact_negation",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "pn",
+            "target": "sh",
+            "description": "B casts Pact of Negation for {0} targeting Shock."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Pact counters Shock."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UNTAP",
+            "description": "Advance to B's untap."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to B's upkeep (Pact trigger fires)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B cannot pay {3}{U}{U} and loses."
+          },
+          "checkpoint": {
+            "id": "pact-unpaid-loss",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              },
+              {
+                "kind": "game-result",
+                "winner": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-pact-of-negation-unpaid-upkeep-loses-game-inv",
+          "description": "B counters A's Shock with Pact of Negation for {0}; on B's next upkeep with 0 mana, B loses the game.",
+          "rules": [
+            "603.7",
+            "104.3b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-pact-of-negation-paid-on-upkeep-survives",
+      "name": "Source 1 Scryfall Ruling control: Paying {3}{U}{U} for Pact of Negation's upkeep trigger keeps B alive",
+      "summary": "B taps 5 Islands on B's upkeep to pay {3}{U}{U} and survives.",
+      "rules": [
+        "603.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pn",
+            "card": "pact_negation",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "i1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i5",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "pn",
+            "target": "sh",
+            "description": "B casts Pact of Negation for {0}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Pact counters Shock."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UNTAP",
+            "description": "Advance to B's untap."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to B's upkeep."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "i1",
+            "description": "B taps Island 1."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "i2",
+            "description": "B taps Island 2."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "i3",
+            "description": "B taps Island 3."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "i4",
+            "description": "B taps Island 4."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "i5",
+            "description": "B taps Island 5."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B pays {3}{U}{U} for Pact trigger."
+          },
+          "checkpoint": {
+            "id": "pact-paid-alive",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-pact-of-negation-paid-on-upkeep-survives-inv",
+          "description": "B taps 5 Islands on B's upkeep to pay {3}{U}{U} and survives.",
+          "rules": [
+            "603.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-slaughter-pact-destroys-bears-for-zero",
+      "name": "Source 1 Scryfall Ruling: Slaughter Pact destroys nonblack Grizzly Bears for {0}",
+      "summary": "A casts Slaughter Pact for {0} destroying B's Grizzly Bears.",
+      "rules": [
+        "603.7",
+        "701.8a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sp",
+            "card": "slaughter_pact",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sp",
+            "target": "b",
+            "description": "A casts Slaughter Pact targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Slaughter Pact."
+          },
+          "checkpoint": {
+            "id": "slaughter-pact-killed-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-slaughter-pact-destroys-bears-for-zero-inv",
+          "description": "A casts Slaughter Pact for {0} destroying B's Grizzly Bears.",
+          "rules": [
+            "603.7",
+            "701.8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-mystic-remora-triggers-noncreature-not-creature",
+      "name": "Source 1 Scryfall Ruling: B's Mystic Remora draws B 1 card when A casts Shock (noncreature, {4} unpaid), but 0 on Grizzly Bears (creature)",
+      "summary": "Mystic Remora triggers exclusively on opponents' noncreature spells.",
+      "rules": [
+        "603.2",
+        "118.12"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mr",
+            "card": "mystic_remora",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Grizzly Bears (creature)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bears (Remora does not trigger)."
+          },
+          "checkpoint": {
+            "id": "remora-0-on-creature",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock targeting B (noncreature)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A cannot pay {4}, so B draws 1 card."
+          },
+          "checkpoint": {
+            "id": "remora-1-on-noncreature",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-mystic-remora-triggers-noncreature-not-creature-inv",
+          "description": "Mystic Remora triggers exclusively on opponents' noncreature spells.",
+          "rules": [
+            "603.2",
+            "118.12"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr118-9-force-of-will-rejects-red-card-pitch",
+      "name": "CR 118.9 control: Force of Will cannot exile a red card (Shock) to pay its blue-card pitch cost",
+      "summary": "B attempting to pitch Shock for Force of Will is rejected.",
+      "rules": [
+        "118.9",
+        "118.9a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "fow",
+            "card": "force_will",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Lightning Bolt targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "fow",
+            "target": "lb",
+            "alternative_cost": "exile",
+            "exile": "sh",
+            "description": "B attempts pitching red Shock for Force of Will."
+          },
+          "checkpoint": {
+            "id": "fow-rejects-red-pitch",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr118-9-force-of-will-rejects-red-card-pitch-inv",
+          "description": "B attempting to pitch Shock for Force of Will is rejected.",
+          "rules": [
+            "118.9",
+            "118.9a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-force-of-negation-pitched-on-opponent-turn-exiles-bolt",
+      "name": "Source 1 Scryfall Ruling: Force of Negation cast for free on A's turn counters AND exiles A's Lightning Bolt",
+      "summary": "B exiles Opt on A's turn to cast Force of Negation targeting Bolt; Bolt goes to EXILE (not graveyard).",
+      "rules": [
+        "118.9",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "fon",
+            "card": "force_negation",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "op",
+            "card": "opt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Lightning Bolt targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "fon",
+            "target": "lb",
+            "alternative_cost": "exile",
+            "exile": "op",
+            "description": "B pitches Opt to cast Force of Negation targeting Bolt."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Force of Negation counters and exiles Bolt."
+          },
+          "checkpoint": {
+            "id": "fon-exiled-bolt",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "op",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-force-of-negation-pitched-on-opponent-turn-exiles-bolt-inv",
+          "description": "B exiles Opt on A's turn to cast Force of Negation targeting Bolt; Bolt goes to EXILE (not graveyard).",
+          "rules": [
+            "118.9",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-force-of-negation-cannot-pitch-on-own-turn",
+      "name": "Source 1 Scryfall Ruling control: Force of Negation's pitch cost is only usable if it's NOT your turn",
+      "summary": "A on A's own turn cannot pitch Opt for Force of Negation targeting B's Shock.",
+      "rules": [
+        "118.9",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "fon",
+            "card": "force_negation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "op",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sh",
+            "target": "A",
+            "description": "B casts Shock targeting A."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority to A."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "fon",
+            "target": "sh",
+            "alternative_cost": "exile",
+            "exile": "op",
+            "description": "A attempts pitching Force of Negation on A's own turn."
+          },
+          "checkpoint": {
+            "id": "fon-own-turn-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-force-of-negation-cannot-pitch-on-own-turn-inv",
+          "description": "A on A's own turn cannot pitch Opt for Force of Negation targeting B's Shock.",
+          "rules": [
+            "118.9",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-51a-convoke-taps-summoning-sick-creature",
+      "name": "CR 702.51a & 302.6: Stoke the Flames can convoke a summoning-sick Grizzly Bears cast this turn to pay {1}",
+      "summary": "Summoning sickness only restricts {T} abilities and attacking, NOT Convoke.",
+      "rules": [
+        "702.51a",
+        "302.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "R": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "stf",
+            "card": "stoke",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Grizzly Bears (summoning sick)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "stf",
+            "target": "B",
+            "ability": "convoke",
+            "description": "A casts Stoke the Flames convoking summoning-sick Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Stoke the Flames (4 damage to B)."
+          },
+          "checkpoint": {
+            "id": "convoke-sick-bears",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "b",
+                "tapped": true
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-51a-convoke-taps-summoning-sick-creature-inv",
+          "description": "Summoning sickness only restricts {T} abilities and attacking, NOT Convoke.",
+          "rules": [
+            "702.51a",
+            "302.6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-51a-convoke-rejects-tapped-creature",
+      "name": "CR 702.51a control: Stoke the Flames cannot convoke an already-tapped Grizzly Bears",
+      "summary": "A with only {1}{R}{R} and a tapped Bears cannot cast Stoke the Flames ({2}{R}{R}).",
+      "rules": [
+        "702.51a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "tapped": true
+          },
+          {
+            "alias": "stf",
+            "card": "stoke",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "stf",
+            "target": "B",
+            "ability": "convoke",
+            "description": "A attempts convoking tapped Bears."
+          },
+          "checkpoint": {
+            "id": "convoke-tapped-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-51a-convoke-rejects-tapped-creature-inv",
+          "description": "A with only {1}{R}{R} and a tapped Bears cannot cast Stoke the Flames ({2}{R}{R}).",
+          "rules": [
+            "702.51a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-41a-thoughtcast-costs-single-u-with-four-artifacts",
+      "name": "CR 702.41a: Thoughtcast ({4}{U}) costs {U} with four artifacts (including artifact land Seat of the Synod) and draws 2",
+      "summary": "Affinity reduces generic cost by 4 to {U}; A draws 2 cards.",
+      "rules": [
+        "702.41a",
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "a1",
+            "card": "seat_synod",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a2",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a3",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a4",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "tc",
+            "card": "thoughtcast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tc",
+            "description": "A casts Thoughtcast for {U} via Affinity 4."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Thoughtcast."
+          },
+          "checkpoint": {
+            "id": "thoughtcast-drew-2",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-41a-thoughtcast-costs-single-u-with-four-artifacts-inv",
+          "description": "Affinity reduces generic cost by 4 to {U}; A draws 2 cards.",
+          "rules": [
+            "702.41a",
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-41a-frogmite-costs-zero-with-four-artifacts",
+      "name": "CR 702.41a: Frogmite ({4}) casts for {0} when A controls 4 artifacts",
+      "summary": "A with 0 mana and 4 artifacts casts Frogmite for {0}.",
+      "rules": [
+        "702.41a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "a1",
+            "card": "seat_synod",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a2",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a3",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a4",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "fm",
+            "card": "frogmite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fm",
+            "description": "A casts Frogmite for {0}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Frogmite."
+          },
+          "checkpoint": {
+            "id": "frogmite-free",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "fm",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-41a-frogmite-costs-zero-with-four-artifacts-inv",
+          "description": "A with 0 mana and 4 artifacts casts Frogmite for {0}.",
+          "rules": [
+            "702.41a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-96a-overloaded-cyclonic-rift-bounces-hexproof-bogle",
+      "name": "CR 702.96a & 702.11b: Overloaded Cyclonic Rift ({6}{U}) replaces 'target' with 'each', bouncing B's hexproof Slippery Bogle",
+      "summary": "Because overloaded Cyclonic Rift does not target, it bounces hexproof Slippery Bogle while leaving A's Grizzly Bears untouched.",
+      "rules": [
+        "702.96a",
+        "702.11b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cr",
+            "card": "cyclonic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sb",
+            "card": "slippery_bogle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cr",
+            "alternative_cost": "overload",
+            "description": "A casts Cyclonic Rift overloaded."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve overloaded Cyclonic Rift."
+          },
+          "checkpoint": {
+            "id": "rift-bounced-bogle",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sb",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-96a-overloaded-cyclonic-rift-bounces-hexproof-bogle-inv",
+          "description": "Because overloaded Cyclonic Rift does not target, it bounces hexproof Slippery Bogle while leaving A's Grizzly Bears untouched.",
+          "rules": [
+            "702.96a",
+            "702.11b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-11b-unoverloaded-cyclonic-rift-cannot-target-bogle",
+      "name": "CR 702.11b control: Non-overloaded Cyclonic Rift ({1}{U}) cannot target B's hexproof Slippery Bogle",
+      "summary": "Targeted Cyclonic Rift is rejected against hexproof Slippery Bogle.",
+      "rules": [
+        "702.11b",
+        "601.2c"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cr",
+            "card": "cyclonic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sb",
+            "card": "slippery_bogle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "cr",
+            "target": "sb",
+            "description": "A attempts targeted Cyclonic Rift on hexproof Bogle."
+          },
+          "checkpoint": {
+            "id": "rift-targeted-bogle-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-11b-unoverloaded-cyclonic-rift-cannot-target-bogle-inv",
+          "description": "Targeted Cyclonic Rift is rejected against hexproof Slippery Bogle.",
+          "rules": [
+            "702.11b",
+            "601.2c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-96a-overloaded-vandalblast-destroys-only-opponent-artifacts",
+      "name": "CR 702.96a: Overloaded Vandalblast ({4}{R}) destroys all opponent artifacts while sparing A's own Sol Ring",
+      "summary": "B's Sol Ring and Ornithopter are destroyed; A's Sol Ring remains on battlefield.",
+      "rules": [
+        "702.96a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "vb",
+            "card": "vandalblast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "srb",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "orn",
+            "card": "ornithopter",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sra",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "vb",
+            "alternative_cost": "overload",
+            "description": "A casts Vandalblast overloaded."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve overloaded Vandalblast."
+          },
+          "checkpoint": {
+            "id": "vandalblast-wiped-b",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "srb",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "orn",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sra",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-96a-overloaded-vandalblast-destroys-only-opponent-artifacts-inv",
+          "description": "B's Sol Ring and Ornithopter are destroyed; A's Sol Ring remains on battlefield.",
+          "rules": [
+            "702.96a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-33a-burst-lightning-kicked-deals-4-unkicked-deals-2",
+      "name": "CR 702.33a: Kicked Burst Lightning ({4}{R}) deals 4 damage whereas unkicked ({R}) deals 2 damage",
+      "summary": "A casts kicked Burst Lightning (B to 16), then unkicked Burst Lightning (B to 14).",
+      "rules": [
+        "702.33a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bl1",
+            "card": "burst_lightning",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bl2",
+            "card": "burst_lightning",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bl1",
+            "target": "B",
+            "ability": "kicker",
+            "description": "A casts Burst Lightning kicked targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve kicked Burst Lightning."
+          },
+          "checkpoint": {
+            "id": "burst-kicked-16",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bl2",
+            "target": "B",
+            "description": "A casts Burst Lightning unkicked targeting B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve unkicked Burst Lightning."
+          },
+          "checkpoint": {
+            "id": "burst-unkicked-14",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-33a-burst-lightning-kicked-deals-4-unkicked-deals-2-inv",
+          "description": "A casts kicked Burst Lightning (B to 16), then unkicked Burst Lightning (B to 14).",
+          "rules": [
+            "702.33a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-33a-into-the-roil-kicked-bounces-and-draws",
+      "name": "CR 702.33a: Kicked Into the Roil ({2}{U}{U}) bounces B's Centaur Courser and draws A 1 card",
+      "summary": "A pays kicker {1}{U} on Into the Roil; Courser returns to hand and A draws 1.",
+      "rules": [
+        "702.33a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "itr",
+            "card": "into_roil",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "itr",
+            "target": "cc",
+            "ability": "kicker",
+            "description": "A casts Into the Roil kicked targeting Courser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve kicked Into the Roil."
+          },
+          "checkpoint": {
+            "id": "roil-kicked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-33a-into-the-roil-kicked-bounces-and-draws-inv",
+          "description": "A pays kicker {1}{U} on Into the Roil; Courser returns to hand and A draws 1.",
+          "rules": [
+            "702.33a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-33a-vines-of-vastwood-kicked-pumps-and-fizzles-murder",
+      "name": "CR 702.33a & 608.2b: Kicked Vines of Vastwood ({G}{G}) makes Bears 6/6 and fizzles B's Murder",
+      "summary": "B casts Murder on Bears; A responds with kicked Vines of Vastwood; Bears survives as 6/6.",
+      "rules": [
+        "702.33a",
+        "608.2b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "v",
+            "card": "vines",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "b",
+            "description": "B casts Murder targeting Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority to A."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "v",
+            "target": "b",
+            "ability": "kicker",
+            "description": "A casts Vines of Vastwood kicked on Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Vines resolves, Murder fizzles."
+          },
+          "checkpoint": {
+            "id": "vines-saved-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "b",
+                "power": 6,
+                "toughness": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-33a-vines-of-vastwood-kicked-pumps-and-fizzles-murder-inv",
+          "description": "B casts Murder on Bears; A responds with kicked Vines of Vastwood; Bears survives as 6/6.",
+          "rules": [
+            "702.33a",
+            "608.2b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr700-2a-abrade-both-modes",
+      "name": "CR 700.2a: Abrade mode 0 deals 3 damage destroying Centaur Courser; mode 1 destroys Sol Ring",
+      "summary": "A casts two Abrades choosing mode 0 and mode 1 respectively.",
+      "rules": [
+        "700.2a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ab1",
+            "card": "abrade",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ab2",
+            "card": "abrade",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ab1",
+            "mode": 0,
+            "target": "cc",
+            "description": "A casts Abrade mode 0 targeting Courser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Abrade mode 0."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ab2",
+            "mode": 1,
+            "target": "sr",
+            "description": "A casts Abrade mode 1 targeting Sol Ring."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Abrade mode 1."
+          },
+          "checkpoint": {
+            "id": "abrade-both-killed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr700-2a-abrade-both-modes-inv",
+          "description": "A casts two Abrades choosing mode 0 and mode 1 respectively.",
+          "rules": [
+            "700.2a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr700-2a-boros-charm-mode0-burn-and-mode1-indestructible",
+      "name": "CR 700.2a & 702.12b: Boros Charm mode 0 deals 4 damage to B; mode 1 gives Bears indestructible to survive Murder",
+      "summary": "A casts Boros Charm mode 0 (B to 16), then uses second Boros Charm mode 1 in response to B's Murder.",
+      "rules": [
+        "700.2a",
+        "702.12b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bc1",
+            "card": "boros_charm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bc2",
+            "card": "boros_charm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bc1",
+            "mode": 0,
+            "target": "B",
+            "description": "A casts Boros Charm mode 0 at B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Boros Charm mode 0."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "b",
+            "description": "B casts Murder targeting Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority to A."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bc2",
+            "mode": 1,
+            "description": "A casts Boros Charm mode 1 granting indestructible."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Boros Charm and Murder."
+          },
+          "checkpoint": {
+            "id": "boros-charm-both",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr700-2a-boros-charm-mode0-burn-and-mode1-indestructible-inv",
+          "description": "A casts Boros Charm mode 0 (B to 16), then uses second Boros Charm mode 1 in response to B's Murder.",
+          "rules": [
+            "700.2a",
+            "702.12b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr700-2a-rakdos-charm-exile-gy-and-creature-backfire",
+      "name": "CR 700.2a: Rakdos Charm mode 0 exiles B's graveyard; mode 2 makes B's 2 creatures deal 2 total damage to B",
+      "summary": "A casts Rakdos Charm mode 0 (exiling B's graveyard) and mode 2 (B's 2 Bears deal 2 damage to B).",
+      "rules": [
+        "700.2a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "rc1",
+            "card": "rakdos_charm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rc2",
+            "card": "rakdos_charm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "g1",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "b1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rc1",
+            "mode": 0,
+            "target": "B",
+            "description": "A casts Rakdos Charm mode 0 targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Exile B's graveyard."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rc2",
+            "mode": 2,
+            "description": "A casts Rakdos Charm mode 2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "B's 2 creatures deal 1 damage each to B."
+          },
+          "checkpoint": {
+            "id": "rakdos-charm-both",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "g1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr700-2a-rakdos-charm-exile-gy-and-creature-backfire-inv",
+          "description": "A casts Rakdos Charm mode 0 (exiling B's graveyard) and mode 2 (B's 2 Bears deal 2 damage to B).",
+          "rules": [
+            "700.2a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr700-2a-kolaghans-command-two-modes",
+      "name": "CR 700.2a: Kolaghan's Command choosing modes 2 (destroy Sol Ring) and 3 (2 damage to B) resolves both",
+      "summary": "A destroys B's Sol Ring and deals 2 damage to B.",
+      "rules": [
+        "700.2a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kc",
+            "card": "kolaghan_cmd",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "kc",
+            "modes": [
+              2,
+              3
+            ],
+            "targets": [
+              "sr",
+              "B"
+            ],
+            "description": "A casts Kolaghan's Command modes 2 & 3."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Kolaghan's Command."
+          },
+          "checkpoint": {
+            "id": "kcmd-both-modes",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr700-2a-kolaghans-command-two-modes-inv",
+          "description": "A destroys B's Sol Ring and deals 2 damage to B.",
+          "rules": [
+            "700.2a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr700-2a-cryptic-command-counter-and-draw",
+      "name": "CR 700.2a: Cryptic Command choosing Counter (mode 0) + Draw (mode 3) counters Shock and draws B 1 card",
+      "summary": "A casts Shock; B casts Cryptic Command modes [0, 3]; Shock is countered and B draws 1.",
+      "rules": [
+        "700.2a",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 3,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cc",
+            "card": "cryptic",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cc",
+            "modes": [
+              0,
+              3
+            ],
+            "target": "sh",
+            "description": "B casts Cryptic Command counter + draw."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Cryptic Command."
+          },
+          "checkpoint": {
+            "id": "cryptic-counter-draw",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sh",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr700-2a-cryptic-command-counter-and-draw-inv",
+          "description": "A casts Shock; B casts Cryptic Command modes [0, 3]; Shock is countered and B draws 1.",
+          "rules": [
+            "700.2a",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr601-2f-thalia-taxes-noncreature-not-creature",
+      "name": "CR 601.2f: Thalia, Guardian of Thraben taxes Shock to {1}{R} (rejecting {R}) while leaving Grizzly Bears at {1}{G}",
+      "summary": "A with {1}{G} casts Bears cleanly, then with {R} cannot cast Shock under Thalia.",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "th",
+            "card": "thalia",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Bears for {1}{G} (untaxed)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A attempts Shock with only {R} remaining under Thalia."
+          },
+          "checkpoint": {
+            "id": "thalia-taxed-shock",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr601-2f-thalia-taxes-noncreature-not-creature-inv",
+          "description": "A with {1}{G} casts Bears cleanly, then with {R} cannot cast Shock under Thalia.",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr601-2f-lodestone-golem-taxes-nonartifact-not-artifact",
+      "name": "CR 601.2f: Lodestone Golem leaves artifact Sol Ring at {1} while taxing nonartifact Shock to {1}{R}",
+      "summary": "A spends {1} on Sol Ring cleanly, then cannot pay {1}{R} for Shock with only {R} left.",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lg",
+            "card": "lodestone",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sr",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sr",
+            "description": "A casts Sol Ring for {1} (artifact untaxed)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sol Ring."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A attempts Shock with only {R} under Lodestone Golem."
+          },
+          "checkpoint": {
+            "id": "lodestone-taxed-shock",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sr",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr601-2f-lodestone-golem-taxes-nonartifact-not-artifact-inv",
+          "description": "A spends {1} on Sol Ring cleanly, then cannot pay {1}{R} for Shock with only {R} left.",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr601-2f-goblin-electromancer-reduces-divination-to-1u",
+      "name": "CR 601.2f: Goblin Electromancer reduces Divination ({2}{U}) by {1} to {1}{U}",
+      "summary": "A with {1}{U} casts Divination and draws 2 cards.",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ge",
+            "card": "electromancer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination for {1}{U}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Divination."
+          },
+          "checkpoint": {
+            "id": "electromancer-drew-2",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr601-2f-goblin-electromancer-reduces-divination-to-1u-inv",
+          "description": "A with {1}{U} casts Divination and draws 2 cards.",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr601-2f-thalia-and-electromancer-cancel-out-on-divination",
+      "name": "CR 601.2f: Thalia (+{1}) and Goblin Electromancer (-{1}) cancel out, leaving Divination at {2}{U}",
+      "summary": "Divination costs {2}{U} (rejected at {1}{U}, accepted at {2}{U}).",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "th",
+            "card": "thalia",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ge",
+            "card": "electromancer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination for {2}{U}."
+          },
+          "checkpoint": {
+            "id": "thalia-electro-total-2u",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "div",
+                "cost": "{2}{U}"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Divination."
+          },
+          "checkpoint": {
+            "id": "thalia-electro-drew-2",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr601-2f-thalia-and-electromancer-cancel-out-on-divination-inv",
+          "description": "Divination costs {2}{U} (rejected at {1}{U}, accepted at {2}{U}).",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr601-2f-addition-before-reduction-electromancer-reduces-thalia-tax-on-bolt",
+      "name": "CR 601.2f: Cost increases apply before reductions, so Goblin Electromancer reduces Thalia's +{1} tax on Lightning Bolt back to {R}",
+      "summary": "Bolt ({R}) + Thalia ({1}) = {1}{R} - Electromancer ({1}) = {R}! A casts Bolt with only {R}.",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "th",
+            "card": "thalia",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ge",
+            "card": "electromancer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Lightning Bolt for {R} (Thalia +1 reduced by Electromancer -1)."
+          },
+          "checkpoint": {
+            "id": "bolt-cost-r",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "lb",
+                "cost": "{R}"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt."
+          },
+          "checkpoint": {
+            "id": "bolt-hit-17",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr601-2f-addition-before-reduction-electromancer-reduces-thalia-tax-on-bolt-inv",
+          "description": "Bolt ({R}) + Thalia ({1}) = {1}{R} - Electromancer ({1}) = {R}! A casts Bolt with only {R}.",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr601-2f-grand-arbiter-reduces-own-blue-and-taxes-opponent",
+      "name": "CR 601.2f: Grand Arbiter Augustin IV reduces A's Divination to {1}{U} while taxing B's Shock to {1}{R}",
+      "summary": "A casts Divination for {1}{U}; B with only {R} cannot cast Shock under A's Grand Arbiter.",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ga",
+            "card": "gaaiv",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination for {1}{U} under GAAIV."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Divination."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "sh",
+            "target": "A",
+            "description": "B attempts Shock with only {R} under GAAIV."
+          },
+          "checkpoint": {
+            "id": "gaaiv-taxed-b",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr601-2f-grand-arbiter-reduces-own-blue-and-taxes-opponent-inv",
+          "description": "A casts Divination for {1}{U}; B with only {R} cannot cast Shock under A's Grand Arbiter.",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr601-2f-damping-sphere-escalating-tax-per-spell",
+      "name": "CR 601.2f: Damping Sphere leaves 1st Shock at {R}, taxes 2nd Shock to {1}{R}, and rejects 3rd Shock with only {1}{R} left",
+      "summary": "Each spell cast earlier this turn adds {1} via Damping Sphere: 1st={R}, 2nd={1}{R}, 3rd={2}{R}.",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 3,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ds",
+            "card": "damping",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "s1",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "s2",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "s3",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "s1",
+            "target": "B",
+            "description": "A casts 1st Shock for {R}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve 1st Shock."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "s2",
+            "target": "B",
+            "description": "A casts 2nd Shock for {1}{R}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve 2nd Shock."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "s3",
+            "target": "B",
+            "description": "A attempts 3rd Shock needing {2}{R} with only {1}{R} left."
+          },
+          "checkpoint": {
+            "id": "damping-blocked-3rd",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr601-2f-damping-sphere-escalating-tax-per-spell-inv",
+          "description": "Each spell cast earlier this turn adds {1} via Damping Sphere: 1st={R}, 2nd={1}{R}, 3rd={2}{R}.",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr601-2f-trinisphere-overrides-electromancer-reduction",
+      "name": "CR 601.2f: Trinisphere applies last, keeping Shock at {2}{R} even with Goblin Electromancer out",
+      "summary": "A with {1}{R} and Goblin Electromancer cannot cast Shock under B's Trinisphere.",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tri",
+            "card": "trinisphere",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ge",
+            "card": "electromancer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A attempts Shock for {1}{R} under Trinisphere + Electromancer."
+          },
+          "checkpoint": {
+            "id": "tri-overrode-electro",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr601-2f-trinisphere-overrides-electromancer-reduction-inv",
+          "description": "A with {1}{R} and Goblin Electromancer cannot cast Shock under B's Trinisphere.",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr601-2f-tapped-trinisphere-does-not-tax-shock",
+      "name": "CR 601.2f control: A tapped Trinisphere does not raise Shock's cost above {R}",
+      "summary": "B's Trinisphere is tapped, so A casts Shock for {R} legally.",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "tri",
+            "card": "trinisphere",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "tapped": true
+          },
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock for {R} under tapped Trinisphere."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock."
+          },
+          "checkpoint": {
+            "id": "tapped-tri-allowed",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr601-2f-tapped-trinisphere-does-not-tax-shock-inv",
+          "description": "B's Trinisphere is tapped, so A casts Shock for {R} legally.",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr603-2-chalice-at-1-counters-bolt-allows-bears",
+      "name": "CR 603.2 & 202.3: Chalice of the Void cast for X=1 enters with 1 charge counter, countering Lightning Bolt (MV 1) while letting Bears (MV 2) resolve",
+      "summary": "A casts Chalice of the Void for X=1 ({2}); Chalice=1 counters Bolt (MV 1) and ignores Bears (MV 2).",
+      "rules": [
+        "603.2",
+        "202.3",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "R": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ch",
+            "card": "chalice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ch",
+            "x_value": 1,
+            "description": "A casts Chalice of the Void with X=1 ({2})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Chalice enters with 1 charge counter."
+          },
+          "checkpoint": {
+            "id": "chalice-1-counter",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "ch",
+                "counter_type": "charge",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Lightning Bolt (MV 1) into Chalice=1."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Chalice=1 counters Bolt."
+          },
+          "checkpoint": {
+            "id": "chalice-countered-bolt",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Grizzly Bears (MV 2) into Chalice=1."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bears resolves uncountered."
+          },
+          "checkpoint": {
+            "id": "chalice-allowed-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr603-2-chalice-at-1-counters-bolt-allows-bears-inv",
+          "description": "A casts Chalice of the Void for X=1 ({2}); Chalice=1 counters Bolt (MV 1) and ignores Bears (MV 2).",
+          "rules": [
+            "603.2",
+            "202.3",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr101-2-abrupt-decay-cannot-be-countered-by-counterspell",
+      "name": "CR 101.2 & 701.6a: Abrupt Decay cannot be countered by Counterspell and still destroys B's Grizzly Bears",
+      "summary": "B casts Counterspell targeting Abrupt Decay; Counterspell resolves doing nothing and Abrupt Decay destroys Bears.",
+      "rules": [
+        "101.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ad",
+            "card": "abrupt_decay",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cs",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ad",
+            "target": "b",
+            "description": "A casts Abrupt Decay targeting B's Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cs",
+            "target": "ad",
+            "description": "B casts Counterspell targeting Abrupt Decay."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Counterspell fails to counter Abrupt Decay; Bears is destroyed."
+          },
+          "checkpoint": {
+            "id": "decay-uncounterable",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cs",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr101-2-abrupt-decay-cannot-be-countered-by-counterspell-inv",
+          "description": "B casts Counterspell targeting Abrupt Decay; Counterspell resolves doing nothing and Abrupt Decay destroys Bears.",
+          "rules": [
+            "101.2",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr601-2c-abrupt-decay-rejects-mv5-serra-angel",
+      "name": "CR 601.2c control: Abrupt Decay ('mana value 3 or less') cannot target Serra Angel (MV 5)",
+      "summary": "Attempting Abrupt Decay targeting Serra Angel is rejected.",
+      "rules": [
+        "601.2c",
+        "202.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ad",
+            "card": "abrupt_decay",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sa",
+            "card": "angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "ad",
+            "target": "sa",
+            "description": "A attempts Abrupt Decay on MV-5 Serra Angel."
+          },
+          "checkpoint": {
+            "id": "decay-rejects-mv5",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr601-2c-abrupt-decay-rejects-mv5-serra-angel-inv",
+          "description": "Attempting Abrupt Decay targeting Serra Angel is rejected.",
+          "rules": [
+            "601.2c",
+            "202.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr101-2-dovins-veto-cannot-be-countered",
+      "name": "CR 101.2: Dovin's Veto cannot be countered by A's Counterspell, so it still counters A's Lightning Bolt",
+      "summary": "A casts Bolt, B casts Dovin's Veto, A casts Counterspell on Veto; Veto resolves and counters Bolt.",
+      "rules": [
+        "101.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "U": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs",
+            "card": "counterspell",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dv",
+            "card": "dovin_veto",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "B",
+            "description": "A casts Lightning Bolt targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "dv",
+            "target": "lb",
+            "description": "B casts Dovin's Veto targeting Bolt."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority to A."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cs",
+            "target": "dv",
+            "description": "A casts Counterspell targeting Dovin's Veto."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Counterspell fails; Dovin's Veto counters Bolt."
+          },
+          "checkpoint": {
+            "id": "veto-uncounterable",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr101-2-dovins-veto-cannot-be-countered-inv",
+          "description": "A casts Bolt, B casts Dovin's Veto, A casts Counterspell on Veto; Veto resolves and counters Bolt.",
+          "rules": [
+            "101.2",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr701-6a-ashioks-erasure-exiles-uncounterable-abrupt-decay",
+      "name": "CR 701.6a & 400.7: Exiling is not countering, so Ashiok's Erasure exiles uncounterable Abrupt Decay and saves Bears",
+      "summary": "B casts Ashiok's Erasure ({2}{U}{U}) whose ETB exiles A's Abrupt Decay from the stack; Bears survives.",
+      "rules": [
+        "701.6a",
+        "400.7"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "ad",
+            "card": "abrupt_decay",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "mt",
+            "card": "mindbreak",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ad",
+            "target": "b",
+            "description": "A casts Abrupt Decay targeting B's Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "mt",
+            "description": "B casts Ashiok's Erasure."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "ad",
+            "description": "Ashiok's Erasure ETB exiles Abrupt Decay; Bears lives."
+          },
+          "checkpoint": {
+            "id": "erasure-exiled-decay",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ad",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr701-6a-ashioks-erasure-exiles-uncounterable-abrupt-decay-inv",
+          "description": "B casts Ashiok's Erasure ({2}{U}{U}) whose ETB exiles A's Abrupt Decay from the stack; Bears survives.",
+          "rules": [
+            "701.6a",
+            "400.7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr202-3-spell-snare-counters-mv2-rejects-mv1",
+      "name": "CR 202.3 & 601.2c: Spell Snare rejects MV-1 Shock and counters MV-2 Grizzly Bears",
+      "summary": "B cannot target Shock with Spell Snare, then legally counters Bears with Spell Snare.",
+      "rules": [
+        "202.3",
+        "601.2c",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sh",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ss",
+            "card": "spell_snare",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sh",
+            "target": "B",
+            "description": "A casts Shock targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "ss",
+            "target": "sh",
+            "description": "B attempts Spell Snare on MV-1 Shock."
+          },
+          "checkpoint": {
+            "id": "snare-rejects-mv1",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Grizzly Bears (MV 2)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ss",
+            "target": "b",
+            "description": "B casts Spell Snare targeting Bears."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Spell Snare counters Bears."
+          },
+          "checkpoint": {
+            "id": "snare-countered-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr202-3-spell-snare-counters-mv2-rejects-mv1-inv",
+          "description": "B cannot target Shock with Spell Snare, then legally counters Bears with Spell Snare.",
+          "rules": [
+            "202.3",
+            "601.2c",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr118-12-spell-pierce-unpaid-counters-paid-resolves",
+      "name": "CR 118.12: Spell Pierce counters Bolt when A has 0 mana left, whereas paying {2} lets a second Bolt resolve",
+      "summary": "Bolt 1 is countered by Spell Pierce 1 (0 mana left); with {2} floating, A pays {2} for Spell Pierce 2 and Bolt 2 hits B.",
+      "rules": [
+        "118.12",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b1",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b2",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sp1",
+            "card": "spell_pierce",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b1",
+            "target": "B",
+            "description": "A casts Bolt 1 targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sp1",
+            "target": "b1",
+            "description": "B casts Spell Pierce targeting Bolt 1."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A pays {2} so Bolt 1 resolves!"
+          },
+          "checkpoint": {
+            "id": "pierce-paid-resolved",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr118-12-spell-pierce-unpaid-counters-paid-resolves-inv",
+          "description": "Bolt 1 is countered by Spell Pierce 1 (0 mana left); with {2} floating, A pays {2} for Spell Pierce 2 and Bolt 2 hits B.",
+          "rules": [
+            "118.12",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr118-12-spell-pierce-unpaid-counters-bolt",
+      "name": "CR 118.12 control: Spell Pierce counters Lightning Bolt when A has no mana to pay {2}",
+      "summary": "A spends last {R} on Bolt; B casts Spell Pierce; Bolt is countered.",
+      "rules": [
+        "118.12",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b1",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sp1",
+            "card": "spell_pierce",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b1",
+            "target": "B",
+            "description": "A casts Bolt targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sp1",
+            "target": "b1",
+            "description": "B casts Spell Pierce targeting Bolt."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A cannot pay {2}; Bolt is countered."
+          },
+          "checkpoint": {
+            "id": "pierce-countered-bolt",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "b1",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr118-12-spell-pierce-unpaid-counters-bolt-inv",
+          "description": "A spends last {R} on Bolt; B casts Spell Pierce; Bolt is countered.",
+          "rules": [
+            "118.12",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-veil-of-summer-protects-spell-and-draws-card",
+      "name": "Source 1 Scryfall Ruling: Veil of Summer in response to B's Counterspell draws A 1 card and makes A's Grizzly Bears uncounterable",
+      "summary": "A casts Bears, B casts Counterspell, A responds with Veil of Summer; A draws 1 card and Bears resolves onto battlefield!",
+      "rules": [
+        "101.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "vs",
+            "card": "veil_summer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cs",
+            "target": "b",
+            "description": "B casts Counterspell targeting Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority to A."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "vs",
+            "description": "A casts Veil of Summer."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Veil resolves (draws 1), Counterspell fails, Bears enters!"
+          },
+          "checkpoint": {
+            "id": "veil-saved-bears",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-veil-of-summer-protects-spell-and-draws-card-inv",
+          "description": "A casts Bears, B casts Counterspell, A responds with Veil of Summer; A draws 1 card and Bears resolves onto battlefield!",
+          "rules": [
+            "101.2",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-baral-reduces-instant-and-sorcery-cost",
+      "name": "Source 1 Scryfall Ruling: Baral, Chief of Compliance reduces Divination ({2}{U}) to {1}{U} while leaving creature Bears at {1}{G}",
+      "summary": "A casts Divination for {1}{U} via Baral, then cannot cast Grizzly Bears with only {G} left.",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bar",
+            "card": "baral",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination for {1}{U} via Baral."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Divination."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "b",
+            "description": "A attempts Bears with only {G} left (Baral does not reduce creatures)."
+          },
+          "checkpoint": {
+            "id": "baral-reduced-sorcery-only",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-baral-reduces-instant-and-sorcery-cost-inv",
+          "description": "A casts Divination for {1}{U} via Baral, then cannot cast Grizzly Bears with only {G} left.",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr601-2f-sapphire-medallion-reduces-only-blue-spells",
+      "name": "CR 601.2f: Sapphire Medallion reduces blue Divination to {1}{U} while leaving green Grizzly Bears at {1}{G}",
+      "summary": "A with {1}{U}{G} casts Divination for {1}{U}, then cannot cast Bears with only {G} left.",
+      "rules": [
+        "601.2f"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sm",
+            "card": "sapphire_med",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "div",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "div",
+            "description": "A casts Divination for {1}{U} via Sapphire Medallion."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Divination."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "b",
+            "description": "A attempts Bears with only {G} left."
+          },
+          "checkpoint": {
+            "id": "medallion-ignored-green",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr601-2f-sapphire-medallion-reduces-only-blue-spells-inv",
+          "description": "A with {1}{U}{G} casts Divination for {1}{U}, then cannot cast Bears with only {G} left.",
+          "rules": [
+            "601.2f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr614-1a-dryad-militant-exiles-instant-allows-creature-gy",
+      "name": "CR 614.1a: Dryad Militant exiles Lightning Bolt instead of graveyard, while Murdered Grizzly Bears still goes to graveyard",
+      "summary": "Bolt kills Bears; Bolt goes to EXILE (instant), Bears goes to GRAVEYARD (creature).",
+      "rules": [
+        "614.1a",
+        "614.6"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "dm",
+            "card": "dryad_militant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lb",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lb",
+            "target": "b",
+            "description": "A casts Lightning Bolt targeting Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt under Dryad Militant."
+          },
+          "checkpoint": {
+            "id": "militant-exiled-bolt-only",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lb",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr614-1a-dryad-militant-exiles-instant-allows-creature-gy-inv",
+          "description": "Bolt kills Bears; Bolt goes to EXILE (instant), Bears goes to GRAVEYARD (creature).",
+          "rules": [
+            "614.1a",
+            "614.6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-s1-cavern-of-souls-makes-named-creature-uncounterable",
+      "name": "Source 1 Scryfall Ruling: Spending Cavern of Souls' named-type mana makes Grizzly Bears uncounterable by Counterspell",
+      "summary": "A plays Cavern of Souls naming Bear, taps it for {G} + {1} to cast Bears; B's Counterspell fails to counter Bears.",
+      "rules": [
+        "101.2",
+        "701.6a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "cos",
+            "card": "cavern_souls",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "cos",
+            "chosen_type": "Bear",
+            "description": "A plays Cavern of Souls naming Bear."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "cos",
+            "chosen_color": "G",
+            "description": "A taps Cavern of Souls for {G} for a Bear spell."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "b",
+            "description": "A casts Grizzly Bears using Cavern mana."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cs",
+            "target": "b",
+            "description": "B casts Counterspell targeting Bears."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Counterspell fails; Bears enters!"
+          },
+          "checkpoint": {
+            "id": "cavern-bears-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-s1-cavern-of-souls-makes-named-creature-uncounterable-inv",
+          "description": "A plays Cavern of Souls naming Bear, taps it for {G} + {1} to cast Bears; B's Counterspell fails to counter Bears.",
+          "rules": [
+            "101.2",
+            "701.6a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-96a-overloaded-mizzium-mortars-kills-opponent-hexproof-creatures",
+      "name": "CR 702.96a: Overloaded Mizzium Mortars kills B's hexproof Slippery Bogle and Courser while sparing A's Bears",
+      "summary": "Overload turns 'target creature you don't control' into 'each creature you don't control', bypassing hexproof.",
+      "rules": [
+        "702.96a",
+        "702.11b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 3,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mm",
+            "card": "mizzium",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sb",
+            "card": "slippery_bogle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "cc",
+            "card": "courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mm",
+            "alternative_cost": "overload",
+            "description": "A casts Mizzium Mortars overloaded."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve overloaded Mizzium Mortars."
+          },
+          "checkpoint": {
+            "id": "mortars-wiped-b",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sb",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cc",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-96a-overloaded-mizzium-mortars-kills-opponent-hexproof-creatures-inv",
+          "description": "Overload turns 'target creature you don't control' into 'each creature you don't control', bypassing hexproof.",
+          "rules": [
+            "702.96a",
+            "702.11b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr701-17a-glimpse-the-unthinkable-mills-exact-cards",
+      "name": "CR 701.17a: Glimpse the Unthinkable mills all 3 remaining cards from B's library without causing B to lose (milling empty library is not drawing!)",
+      "summary": "A mills B's 3-card library with Glimpse the Unthinkable; all 3 move to graveyard and B remains alive.",
+      "rules": [
+        "701.17a",
+        "704.5b"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gl",
+            "card": "glimpse",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gl",
+            "target": "B",
+            "description": "A casts Glimpse the Unthinkable targeting B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Glimpse."
+          },
+          "checkpoint": {
+            "id": "glimpse-milled-alive",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "l1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "l3",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr701-17a-glimpse-the-unthinkable-mills-exact-cards-inv",
+          "description": "A mills B's 3-card library with Glimpse the Unthinkable; all 3 move to graveyard and B remains alive.",
+          "rules": [
+            "701.17a",
+            "704.5b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w2-cr702-41a-myr-enforcer-costs-zero-with-seven-artifacts",
+      "name": "CR 702.41a: Myr Enforcer ({7}) casts for {0} when A controls 7 artifacts",
+      "summary": "A with 0 mana and 7 artifacts casts 4/4 Myr Enforcer for {0}.",
+      "rules": [
+        "702.41a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "a1",
+            "card": "seat_synod",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a2",
+            "card": "seat_synod",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a3",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a4",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a5",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a6",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a7",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "me",
+            "card": "myr_enforcer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "me",
+            "description": "A casts Myr Enforcer for {0}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Myr Enforcer."
+          },
+          "checkpoint": {
+            "id": "myr-enforcer-free",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "me",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "me",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w2-cr702-41a-myr-enforcer-costs-zero-with-seven-artifacts-inv",
+          "description": "A with 0 mana and 7 artifacts casts 4/4 Myr Enforcer for {0}.",
+          "rules": [
+            "702.41a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

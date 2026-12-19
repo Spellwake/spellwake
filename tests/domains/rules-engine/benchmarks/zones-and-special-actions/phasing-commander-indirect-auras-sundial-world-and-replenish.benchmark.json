@@ -1,0 +1,1261 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/phasing-commander-indirect-auras-sundial-world-and-replenish",
+  "title": "Zones & Special Actions: Out of Time on Seeded 3/3 Commander Reyhan (CR 702.26d), Teferi's Protection vs Non-Targeted Syphon Soul, Oubliette Indirect Phasing (CR 702.26g), Sundial (CR 724.1), World Rule (CR 704.5k), Replenish Aura Bypass (CR 303.4f)",
+  "category": "zones-and-special-actions",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "114.1",
+        "summary": "Emblems are markers placed in the command zone with abilities that affect the game."
+      },
+      {
+        "rule": "114.2",
+        "summary": "An effect creating an emblem puts it into the command zone owned and controlled by that player."
+      },
+      {
+        "rule": "303.4f",
+        "summary": "An Aura put onto the battlefield without being cast does not target and may attach to a permanent with Hexproof."
+      },
+      {
+        "rule": "702.26b",
+        "summary": "A phased-out permanent is treated as though it does not exist until it phases back in."
+      },
+      {
+        "rule": "702.26d",
+        "summary": "Phasing out is not a zone change; Commander CR 903.9a SBA does not fire."
+      },
+      {
+        "rule": "702.26g",
+        "summary": "When a permanent phases out, all Auras and Equipment attached to it phase out indirectly and return still attached."
+      },
+      {
+        "rule": "702.145d",
+        "summary": "Any time a player controls a permanent with daybound while it is neither day nor night, it becomes day."
+      },
+      {
+        "rule": "704.5k",
+        "summary": "When two or more World permanents exist, all except the newest timestamp go to graveyard as an SBA."
+      },
+      {
+        "rule": "724.1",
+        "summary": "Ending the turn exiles all spells and abilities on the stack and skips directly to cleanup."
+      },
+      {
+        "rule": "731.1",
+        "summary": "Day and night are designations the game itself can have, starting as neither."
+      },
+      {
+        "rule": "731.2a",
+        "summary": "If it is day and the previous turn's active player cast no spells during that turn, it becomes night."
+      },
+      {
+        "rule": "903.9a",
+        "summary": "Commander zone-change SBA fires only when a commander actually moves to graveyard or exile."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room zones, phasing, Day/Night, and emblem suite testing Teferi's Protection against true non-damage life loss (Exsanguinate + paired unprotected control), Reyhan counter preservation, Daybound transform verification, and Chandra loyalty:+2 emblem.",
+    "scope_notes": "Isolates Teferi's Protection life-total lock from Protection-from-everything damage prevention using Exsanguinate (X=2) plus a paired unprotected control."
+  },
+  "required_capabilities": [
+    "auras.put-without-casting",
+    "commander.phasing-no-zone-change",
+    "emblems.opponent-creation",
+    "phasing.indirect-attachments",
+    "phasing.out-of-time",
+    "phasing.teferis-protection",
+    "sba.world-enchantment-rule",
+    "turns.day-night-cycle",
+    "turns.end-the-turn"
+  ],
+  "cards": {
+    "chandra_awakened": {
+      "name": "Chandra, Awakened Inferno",
+      "oracle_id": "7b2a600b-d6c8-45ff-a7fc-06105d27111f",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Legendary Planeswalker — Chandra",
+      "oracle_text": "This spell can't be countered.\n+2: Each opponent gets an emblem with \"At the beginning of your upkeep, this emblem deals 1 damage to you.\"\n−3: Chandra deals 3 damage to each non-Elemental creature.\n−X: Chandra deals X damage to target creature or planeswalker. If a permanent dealt damage this way would die this turn, exile it instead.",
+      "loyalty": "6"
+    },
+    "concordant_crossroads": {
+      "name": "Concordant Crossroads",
+      "oracle_id": "ff01b408-6d17-40a3-9efd-a1b341ec1307",
+      "mana_cost": "{G}",
+      "type_line": "World Enchantment",
+      "oracle_text": "All creatures have haste."
+    },
+    "exsanguinate": {
+      "name": "Exsanguinate",
+      "oracle_id": "8164b1e8-3350-465e-8a17-75f57d326344",
+      "mana_cost": "{X}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Each opponent loses X life. You gain life equal to the life lost this way."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "naturalize": {
+      "name": "Naturalize",
+      "oracle_id": "bdb3ca68-ec1f-4e16-81cc-d23f8f52c728",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "oubliette": {
+      "name": "Oubliette",
+      "oracle_id": "c753e9e3-9374-4e3c-8622-94576a8c1da3",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, target creature phases out until this enchantment leaves the battlefield. Tap that creature as it phases in this way. (Auras and Equipment phase out with it. While permanents are phased out, they're treated as though they don't exist.)"
+    },
+    "out_of_time": {
+      "name": "Out of Time",
+      "oracle_id": "8491de1e-dc37-4a89-b4f7-56a2c668f0fc",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, untap all creatures, then those creatures phase out until this enchantment leaves the battlefield. Put a time counter on this enchantment for each creature that phased out this way.\nVanishing (At the beginning of your upkeep, remove a time counter from this enchantment. When the last is removed, sacrifice it.)"
+    },
+    "outland_liberator": {
+      "name": "Outland Liberator // Frenzied Trapbreaker",
+      "oracle_id": "9545f126-062f-4410-a362-e16255a128d6",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Human Werewolf // Creature — Werewolf",
+      "oracle_text": "{1}, Sacrifice this creature: Destroy target artifact or enchantment.\nDaybound (If a player casts no spells during their own turn, it becomes night next turn.)\n//\n{1}, Sacrifice this creature: Destroy target artifact or enchantment.\nWhenever this creature attacks, destroy target artifact or enchantment defending player controls.\nNightbound (If a player casts at least two spells during their own turn, it becomes day next turn.)",
+      "layout": "transform",
+      "faces": [
+        {
+          "name": "Outland Liberator",
+          "mana_cost": "{1}{G}",
+          "type_line": "Creature — Human Werewolf",
+          "oracle_text": "{1}, Sacrifice this creature: Destroy target artifact or enchantment.\nDaybound (If a player casts no spells during their own turn, it becomes night next turn.)",
+          "power": "2",
+          "toughness": "2"
+        },
+        {
+          "name": "Frenzied Trapbreaker",
+          "mana_cost": "",
+          "type_line": "Creature — Werewolf",
+          "oracle_text": "{1}, Sacrifice this creature: Destroy target artifact or enchantment.\nWhenever this creature attacks, destroy target artifact or enchantment defending player controls.\nNightbound (If a player casts at least two spells during their own turn, it becomes day next turn.)",
+          "power": "3",
+          "toughness": "3",
+          "color_indicator": [
+            "G"
+          ]
+        }
+      ]
+    },
+    "pacifism": {
+      "name": "Pacifism",
+      "oracle_id": "5f5e0b10-c8cf-450c-bfd3-bcb0528ec330",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature can't attack or block."
+    },
+    "rancor": {
+      "name": "Rancor",
+      "oracle_id": "9d2d6479-531c-4ce1-b52b-00e36fa63b64",
+      "mana_cost": "{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature gets +2/+0 and has trample.\nWhen this Aura is put into a graveyard from the battlefield, return it to its owner's hand."
+    },
+    "replenish": {
+      "name": "Replenish",
+      "oracle_id": "523ae937-5535-490d-96ea-07f331b5e5ad",
+      "mana_cost": "{3}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Return all enchantment cards from your graveyard to the battlefield. (Auras with nothing to enchant remain in your graveyard.)"
+    },
+    "reyhan": {
+      "name": "Reyhan, Last of the Abzan",
+      "oracle_id": "3e7df01c-75af-440d-97fd-1b1b794281b9",
+      "mana_cost": "{1}{B}{G}",
+      "type_line": "Legendary Creature — Human Warrior",
+      "oracle_text": "Reyhan enters with three +1/+1 counters on it.\nWhenever a creature you control dies or is put into the command zone, if it had one or more +1/+1 counters on it, you may put that many +1/+1 counters on target creature.\nPartner (You can have two commanders if both have partner.)",
+      "power": "0",
+      "toughness": "0"
+    },
+    "slippery_bogle": {
+      "name": "Slippery Bogle",
+      "oracle_id": "f64878c1-1fba-44f7-a24f-d24bef2e03ae",
+      "mana_cost": "{G/U}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Hexproof (This creature can't be the target of spells or abilities your opponents control.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "sundial": {
+      "name": "Sundial of the Infinite",
+      "oracle_id": "79d46e09-2548-440f-9c02-3c3dc39a0cd1",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "{1}, {T}: End the turn. Activate only during your turn. (Exile all spells and abilities from the stack. Discard down to your maximum hand size. Damage wears off, and \"this turn\" and \"until end of turn\" effects end.)"
+    },
+    "teferis_protection": {
+      "name": "Teferi's Protection",
+      "oracle_id": "0d4ecdb1-ec90-497f-a7a4-1c68092b8757",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Until your next turn, your life total can't change and you gain protection from everything. All permanents you control phase out. (While they're phased out, they're treated as though they don't exist. They phase in before you untap during your untap step.)\nExile Teferi's Protection."
+    },
+    "the_abyss": {
+      "name": "The Abyss",
+      "oracle_id": "a02a7816-c967-4503-bb08-f8db44915250",
+      "mana_cost": "{3}{B}",
+      "type_line": "World Enchantment",
+      "oracle_text": "At the beginning of each player's upkeep, destroy target nonartifact creature that player controls of their choice. It can't be regenerated."
+    }
+  },
+  "cases": [
+    {
+      "id": "out-of-time-phases-out-3-3-commander-reyhan-and-preserves-counters",
+      "name": "Out of Time phases out 3/3 commander Reyhan (3 +1/+1 counters) with no Command Zone SBA, preserving counters on return (CR 702.26d)",
+      "summary": "B's commander Reyhan is seeded with three +1/+1 counters (3/3); Out of Time phases Reyhan out (stays on Battlefield phased-out, NOT Command Zone); Naturalize destroys Out of Time and Reyhan phases back in still 3/3 with 3 counters.",
+      "rules": [
+        "702.26b",
+        "702.26d",
+        "903.9a"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "players": [
+          {
+            "id": "a",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "W": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "oot_a",
+            "card": "out_of_time",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "reyhan_cmd",
+            "card": "reyhan",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD",
+            "is_commander": true,
+            "counters": {
+              "+1/+1": 3
+            }
+          },
+          {
+            "alias": "nat_b",
+            "card": "naturalize",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Out of Time",
+            "source": "oot_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Out of Time phasing out Reyhan"
+          },
+          "checkpoint": {
+            "id": "after-oot-phase",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "reyhan_cmd",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "reyhan_cmd",
+                "phased_out": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B casts Naturalize destroying Out of Time",
+            "source": "nat_b",
+            "target": "oot_a"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Naturalize phasing Reyhan back in"
+          },
+          "checkpoint": {
+            "id": "after-oot-return",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "oot_a",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "reyhan_cmd",
+                "phased_out": false
+              },
+              {
+                "kind": "object-counters",
+                "object": "reyhan_cmd",
+                "counter_type": "+1/+1",
+                "count": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "reyhan_cmd",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "phasing-preserves-counters-no-cmd-sba",
+          "rules": [
+            "702.26d",
+            "903.9a"
+          ],
+          "description": "Phasing out Reyhan does not trigger CR 903.9a and preserves its three +1/+1 counters."
+        }
+      ]
+    },
+    {
+      "id": "teferis-protection-blocks-nondamage-exsanguinate-life-loss",
+      "name": "Teferi's Protection locks life total against non-targeted, non-damage Exsanguinate (X=2) and phases out 3/3 Reyhan (CR 702.26b)",
+      "summary": "A casts Exsanguinate (x_value=2, pure non-targeted direct life loss that Protection from everything cannot prevent); B responds with Teferi's Protection; B's 3/3 Reyhan phases out, B stays at 20 life, and A gains 0 life (stays at 20).",
+      "rules": [
+        "702.26b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "exsang_a",
+            "card": "exsanguinate",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "tpro_b",
+            "card": "teferis_protection",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          },
+          {
+            "alias": "reyhan_b",
+            "card": "reyhan",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 3
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Exsanguinate with X=2 (non-damage direct life loss)",
+            "source": "exsang_a",
+            "x_value": 2
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B responds with Teferi's Protection",
+            "source": "tpro_b"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Teferi's Protection then Exsanguinate"
+          },
+          "checkpoint": {
+            "id": "after-tpro-exsanguinate",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 20
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "reyhan_b",
+                "phased_out": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tpro-blocks-nondamage-lifeloss",
+          "rules": [
+            "702.26b"
+          ],
+          "description": "Exsanguinate causes direct life loss (not damage), isolating Teferi's Protection's life-total lock from CR 702.16j damage prevention."
+        }
+      ]
+    },
+    {
+      "id": "paired-control-exsanguinate-without-teferis-protection-drains-b",
+      "name": "Paired control: identical Exsanguinate (X=2) without Teferi's Protection drains B to 18 and heals A to 22",
+      "summary": "Identical Exsanguinate (x_value=2) cast without Teferi's Protection reduces B to 18 life and raises A to 22 life.",
+      "rules": [
+        "702.26b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "exsang_a",
+            "card": "exsanguinate",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "reyhan_b",
+            "card": "reyhan",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 3
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Exsanguinate with X=2",
+            "source": "exsang_a",
+            "x_value": 2
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Exsanguinate unprotected"
+          },
+          "checkpoint": {
+            "id": "after-unprotected-exsanguinate",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 18
+              },
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 22
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "reyhan_b",
+                "phased_out": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "unprotected-exsanguinate-drains",
+          "rules": [
+            "702.26b"
+          ],
+          "description": "Paired control confirms Exsanguinate genuinely drains 2 life absent Teferi's Protection."
+        }
+      ]
+    },
+    {
+      "id": "oubliette-phases-out-bear-and-rancor-indirectly",
+      "name": "Oubliette phases out Bears and attached Rancor indirectly (CR 702.26g)",
+      "summary": "Oubliette phases out Bears + Rancor together (Rancor does NOT hit graveyard); destroying Oubliette phases both back in still attached (4/2).",
+      "rules": [
+        "702.26g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "oub_a",
+            "card": "oubliette",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rancor_b",
+            "card": "rancor",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bear_b"
+          },
+          {
+            "alias": "nat_b",
+            "card": "naturalize",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Oubliette",
+            "source": "oub_a",
+            "choices": {
+              "trigger_target": "bear_b"
+            }
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Oubliette"
+          },
+          "checkpoint": {
+            "id": "after-oub-phase",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "bear_b",
+                "phased_out": true
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "rancor_b",
+                "phased_out": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "rancor_b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B destroys Oubliette with Naturalize",
+            "source": "nat_b",
+            "target": "oub_a"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Naturalize"
+          },
+          "checkpoint": {
+            "id": "after-oub-return",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "bear_b",
+                "phased_out": false
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "rancor_b",
+                "phased_out": false
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "rancor_b",
+                "target": "bear_b"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bear_b",
+                "power": 4,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "indirect-phasing-preserves-rancor",
+          "rules": [
+            "702.26g"
+          ],
+          "description": "Attached Auras phase out indirectly and return attached."
+        }
+      ]
+    },
+    {
+      "id": "sundial-of-the-infinite-exiles-lethal-bolt-from-stack",
+      "name": "Sundial of the Infinite exiles B's lethal Bolt from stack and saves A at 3 life (CR 724.1)",
+      "summary": "A activates Sundial on A's turn in response to lethal Bolt; Bolt is exiled and stack empties.",
+      "rules": [
+        "724.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 3,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "sundial_a",
+            "card": "sundial",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_b",
+            "card": "lightning_bolt",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "a",
+            "description": "A passes priority to B"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B casts Lightning Bolt targeting A",
+            "source": "bolt_b",
+            "target": "a"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "a",
+            "description": "A activates Sundial of the Infinite",
+            "source": "sundial_a"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Sundial ending the turn"
+          },
+          "checkpoint": {
+            "id": "after-sundial",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "a",
+                "life": 3
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt_b",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "sundial-exiles-stack",
+          "rules": [
+            "724.1"
+          ],
+          "description": "Ending the turn exiles all spells on the stack."
+        }
+      ]
+    },
+    {
+      "id": "world-enchantment-rule-keeps-newer-the-abyss",
+      "name": "Casting The Abyss sends older World Enchantment Concordant Crossroads to graveyard (CR 704.5k)",
+      "summary": "B casts The Abyss while A controls Concordant Crossroads; Crossroads dies to World Rule SBA.",
+      "rules": [
+        "704.5k"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 3
+            }
+          }
+        ],
+        "active_player": "b",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "crossroads_a",
+            "card": "concordant_crossroads",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "abyss_b",
+            "card": "the_abyss",
+            "owner": "b",
+            "controller": "b",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "b",
+            "description": "B casts The Abyss",
+            "source": "abyss_b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve The Abyss"
+          },
+          "checkpoint": {
+            "id": "after-world-rule",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "abyss_b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "crossroads_a",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "world-rule-newest-survives",
+          "rules": [
+            "704.5k"
+          ],
+          "description": "Only the newest World permanent remains."
+        }
+      ]
+    },
+    {
+      "id": "replenish-attaches-pacifism-to-hexproof-bogle-without-targeting",
+      "name": "Replenish attaches Pacifism to opponent's Hexproof Slippery Bogle without targeting (CR 303.4f)",
+      "summary": "A casts Replenish returning Pacifism from graveyard and explicitly choosing B's Hexproof Slippery Bogle.",
+      "rules": [
+        "303.4f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "rep_a",
+            "card": "replenish",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pac_gy",
+            "card": "pacifism",
+            "owner": "a",
+            "controller": "a",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bogle_b",
+            "card": "slippery_bogle",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Replenish",
+            "source": "rep_a",
+            "choices": {
+              "aura_attach": {
+                "pac_gy": "bogle_b"
+              }
+            }
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Replenish"
+          },
+          "checkpoint": {
+            "id": "after-replenish-bogle",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pac_gy",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "pac_gy",
+                "target": "bogle_b"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "aura-enter-bypasses-hexproof",
+          "rules": [
+            "303.4f"
+          ],
+          "description": "Non-cast Auras attach without targeting and legally bypass Hexproof."
+        }
+      ]
+    },
+    {
+      "id": "daybound-enters-as-day-then-zero-spell-turn-flips-to-night",
+      "name": "Outland Liberator sets the game to Day (CR 702.145d), and a zero-spell turn flips it to Night transforming into Frenzied Trapbreaker (CR 731.2a)",
+      "summary": "A casts Outland Liberator (Daybound -> game becomes DAY); turn advances to B (casts 0 spells) and then to A's next untap step, flipping the game to NIGHT and transforming Outland Liberator into Frenzied Trapbreaker.",
+      "rules": [
+        "702.145d",
+        "731.1",
+        "731.2a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 2,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lib_a",
+            "card": "outland_liberator",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "deck_a",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "deck_b",
+            "card": "island",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Outland Liberator",
+            "source": "lib_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Outland Liberator establishing Day"
+          },
+          "checkpoint": {
+            "id": "becomes-day",
+            "assertions": [
+              {
+                "kind": "day-night",
+                "state": "DAY"
+              },
+              {
+                "kind": "object-name",
+                "object": "lib_a",
+                "name": "Outland Liberator"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to B's turn (B casts 0 spells)"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to A's next turn checking CR 731.2a"
+          },
+          "checkpoint": {
+            "id": "becomes-night",
+            "assertions": [
+              {
+                "kind": "day-night",
+                "state": "NIGHT"
+              },
+              {
+                "kind": "object-name",
+                "object": "lib_a",
+                "name": "Frenzied Trapbreaker"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "day-flips-to-night-after-zero-spell-turn",
+          "rules": [
+            "702.145d",
+            "731.1",
+            "731.2a"
+          ],
+          "description": "Entering Daybound establishes Day, and a full turn with zero spells cast flips Day to Night and transforms the Daybound permanent."
+        }
+      ]
+    },
+    {
+      "id": "chandra-awakened-inferno-plus-two-gives-opponent-emblem",
+      "name": "Chandra, Awakened Inferno +2 creates 1 emblem controlled by opponent B and 0 for A (CR 114.1 / 114.2)",
+      "summary": "A activates Chandra, Awakened Inferno's +2 loyalty ability; opponent B receives 1 emblem in the command zone while A has 0 emblems.",
+      "rules": [
+        "114.1",
+        "114.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "chandra_a",
+            "card": "chandra_awakened",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 6
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "a",
+            "description": "A activates Chandra, Awakened Inferno +2 loyalty ability",
+            "source": "chandra_a",
+            "ability": "loyalty:+2"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Chandra +2 creating opponent emblem"
+          },
+          "checkpoint": {
+            "id": "after-chandra-emblem",
+            "assertions": [
+              {
+                "kind": "emblem-count",
+                "player": "b",
+                "count": 1
+              },
+              {
+                "kind": "emblem-count",
+                "player": "a",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "chandra-emblem-owned-by-opponent",
+          "rules": [
+            "114.1",
+            "114.2"
+          ],
+          "description": "Chandra +2 puts an emblem into the command zone controlled by each opponent."
+        }
+      ]
+    }
+  ]
+}

@@ -12376,6 +12376,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                         "link": format!("{link:?}")
                     }),
                     SearchDestination::Graveyard => json!({"tag":"Graveyard"}),
+                    SearchDestination::BattlefieldIfNamed(name) => json!({"tag":"BattlefieldIfNamed","name":format!("{name:?}")}),
                     SearchDestination::BindOnly => json!({"tag":"BindOnly"}),
                 };
                 let source = match filter.source {

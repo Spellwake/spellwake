@@ -28,59 +28,64 @@ impl EffectWindow {
         physical: &GameObject,
         actor: SeatId,
     ) -> Option<ManaCost> {
-        let rule_cost = |ab: &crate::characteristics::StaticContinuousAbility,
-                         owner_matches: bool,
-                         entry_type: Option<
-            spellwake_contracts::creature_types::CreatureTypeId,
-        >|
-         -> Option<ManaCost> {
-            let crate::characteristics::StaticContinuousAbility::CastPermission {
-                permission:
-                    crate::characteristics::CastPermissionRule::GrantSpellAbility {
-                        any_player,
-                        matching,
-                        grant,
-                    },
-                ..
-            } = ab
-            else {
-                return None;
+        let rule_cost =
+            |ab: &crate::characteristics::StaticContinuousAbility,
+             rule_controller: Option<SeatId>,
+             entry_type: Option<spellwake_contracts::creature_types::CreatureTypeId>|
+             -> Option<ManaCost> {
+                let crate::characteristics::StaticContinuousAbility::CastPermission {
+                    permission:
+                        crate::characteristics::CastPermissionRule::GrantSpellAbility {
+                            any_player,
+                            matching,
+                            grant,
+                        },
+                    ..
+                } = ab
+                else {
+                    return None;
+                };
+                let crate::characteristics::GrantedSpellKeyword::StickerKicker(sk_cost) =
+                    grant.as_ref()
+                else {
+                    return None;
+                };
+                if !*any_player && rule_controller != Some(actor) {
+                    return None;
+                }
+                if self.spell_filter_matches_cast(
+                    *matching,
+                    spell,
+                    physical,
+                    actor,
+                    false,
+                    entry_type,
+                    rule_controller,
+                ) {
+                    Some(sk_cost.clone())
+                } else {
+                    None
+                }
             };
-            let crate::characteristics::GrantedSpellKeyword::StickerKicker(sk_cost) =
-                grant.as_ref()
-            else {
-                return None;
-            };
-            if !*any_player && !owner_matches {
-                return None;
-            }
-            if self.spell_filter_matches_cast(*matching, spell, physical, actor, false, entry_type)
-            {
-                Some(sk_cost.clone())
-            } else {
-                None
-            }
-        };
         for perm in evaluated
             .objects
             .values()
             .filter(|p| p.zone == ObjectZone::Battlefield)
         {
-            let owner_matches = perm.controller == Some(actor);
             for ab in perm.active_battlefield_rules() {
-                if let Some(c) = rule_cost(ab, owner_matches, perm.entry_creature_type) {
+                if let Some(c) = rule_cost(ab, perm.controller, perm.entry_creature_type) {
                     return Some(c);
                 }
             }
         }
         for (seat, ab) in &evaluated.emblem_rules {
-            if let Some(c) = rule_cost(ab, *seat == actor, None) {
+            if let Some(c) = rule_cost(ab, Some(*seat), None) {
                 return Some(c);
             }
         }
         for active in &self.temporary_rules {
             if let Some(ab) = self.active_temporary_static(active, evaluated)
-                && let Some(c) = rule_cost(ab, active.controller == actor, None)
+                && let Some(c) = rule_cost(ab, Some(active.controller), None)
             {
                 return Some(c);
             }
@@ -1529,7 +1534,7 @@ impl EffectWindow {
                                 crate::characteristics::CastPermissionRule::GraveyardCreatureCast,
                         } if from_graveyard
                             && is_creature
-                            && self.window.active_player() == actor
+                            && (self.is_active_seat(actor) || self.window.is_active(actor))
                             && !self.source_cast_uses.contains(&(permanent.object, *id)) =>
                         {
                             cands.push(GraveyardPermissionCandidate {
@@ -1585,7 +1590,7 @@ impl EffectWindow {
                                     ..
                                 },
                         } if from_graveyard
-                            && self.window.active_player() == actor
+                            && (self.is_active_seat(actor) || self.window.is_active(actor))
                             && (!*once_each_turn
                                 || !self.source_cast_uses.contains(&(permanent.object, *id)))
                             && spell_view.is_some_and(|sv| {
@@ -1625,7 +1630,9 @@ impl EffectWindow {
                                 spec.alt_cost,
                                 crate::characteristics::CastPermissionAltCost::Sneak(_)
                             ) || payment.use_alternative)
-                            && (!spec.own_turn_only || self.window.active_player() == actor)
+                            && (!spec.own_turn_only
+                                || self.is_active_seat(actor)
+                                || self.window.is_active(actor))
                             && (!spec.once_each_turn
                                 || !self.source_cast_uses.contains(&(permanent.object, *id)))
                             && self.zone_cast_max_mv_ok(
@@ -1733,7 +1740,7 @@ impl EffectWindow {
                                 ..
                             },
                     } if from_graveyard
-                        && self.window.active_player() == actor
+                        && (self.is_active_seat(actor) || self.window.is_active(actor))
                         && spell_view.is_some_and(|sv| {
                             self.matches_object_filter(
                                 **filter,
@@ -1766,7 +1773,9 @@ impl EffectWindow {
                             .contains(&crate::characteristics::CastPermissionZone::Graveyard)
                         && (spec.any_zone_owner || from_graveyard)
                         && self.zone_cast_gy_history_ok(spec, spell)
-                        && (!spec.own_turn_only || self.window.active_player() == actor)
+                        && (!spec.own_turn_only
+                            || self.is_active_seat(actor)
+                            || self.window.is_active(actor))
                         && !spec.once_each_turn
                         && self.zone_cast_max_mv_ok(
                             spec.max_mv.as_deref(),
@@ -1923,7 +1932,9 @@ impl EffectWindow {
                         && spec
                             .zones
                             .contains(&crate::characteristics::CastPermissionZone::OutsideTheGame)
-                        && (!spec.own_turn_only || self.window.active_player() == actor)
+                        && (!spec.own_turn_only
+                            || self.is_active_seat(actor)
+                            || self.window.is_active(actor))
                         && (!spec.once_each_turn
                             || !self.source_cast_uses.contains(&(permanent.object, *id)))
                         && self.zone_cast_max_mv_ok(
@@ -2033,149 +2044,45 @@ impl EffectWindow {
         {
             return Err(EffectError::NotOwnHand);
         }
-        if matches!(
-            source.zone(),
-            ObjectZone::Graveyard(_) | ObjectZone::Library(_)
-        ) && Self::graveyard_and_library_restricted(&current)
-        {
-            return Err(EffectError::CastingFromZoneProhibited);
-        }
-        self.validate_legendary_spell_cast(spell, actor, &current)?;
-        self.check_split_second(&current)?;
-        self.check_opponents_turn_restriction(actor, &current, None)?;
-        if self.spells_cast_by_player.contains_key(&actor)
-            && (current.objects.values().any(|object| {
-                object.zone == ObjectZone::Battlefield
-                    && (Self::permanent_has_restriction(object, |rule| {
-                        matches!(
-                            rule,
-                            crate::characteristics::StaticRestriction::OneSpellPerTurn
-                        )
-                    }) || (object.controller == Some(actor)
-                        && Self::permanent_has_restriction(object, |rule| {
-                            matches!(
-                                rule,
-                                crate::characteristics::StaticRestriction::ControllerOneSpellPerTurn
-                            )
-                        }))
-                        || (object.controller.is_some_and(|ctrl| {
-                            ctrl != actor
-                                && !crate::variants::are_teammates(&self.seat_teams, ctrl, actor)
-                        })
-                            && Self::permanent_has_restriction(object, |rule| {
-                                matches!(
-                                    rule,
-                                    crate::characteristics::StaticRestriction::OpponentsOneSpellPerTurn
-                                )
-                            }))
-                        || (object.attached_to == Some(TargetRef::Player(actor))
-                            && Self::permanent_has_restriction(object, |rule| {
-                                matches!(
-                                    rule,
-                                    crate::characteristics::StaticRestriction::EnchantedPlayerCastLimit
-                                )
-                            })))
-            }) || self.temporary_rules.iter().any(|active| {
-                self.active_temporary_static(active, &current)
-                    .is_some_and(|ab| {
-                        matches!(
-                            ab,
-                            crate::characteristics::StaticContinuousAbility::Restriction {
-                                rule: crate::characteristics::StaticRestriction::OneSpellPerTurn,
-                                ..
-                            }
-                        ) || (active.controller == actor
-                            && matches!(
-                                ab,
-                                crate::characteristics::StaticContinuousAbility::Restriction {
-                                    rule: crate::characteristics::StaticRestriction::ControllerOneSpellPerTurn,
-                                    ..
-                                }
-                            ))
-                            || (active.controller != actor
-                                && !crate::variants::are_teammates(
-                                    &self.seat_teams,
-                                    active.controller,
-                                    actor,
-                                )
-                                && matches!(
-                                    ab,
-                                    crate::characteristics::StaticContinuousAbility::Restriction {
-                                        rule: crate::characteristics::StaticRestriction::OpponentsOneSpellPerTurn,
-                                        ..
-                                    }
-                                ))
-                    })
-            }))
-        {
-            return Err(EffectError::SpellCastLimitReached);
-        }
-        if turn.is_some_and(|t| t.position().step.phase() == crate::turn::Phase::Combat)
-            && (current.objects.values().any(|object| {
-                object.zone == ObjectZone::Battlefield
-                    && object.controller.is_some_and(|ctrl| ctrl != actor)
-                    && Self::permanent_has_restriction(object, |rule| {
-                        matches!(
-                            rule,
-                            crate::characteristics::StaticRestriction::OpponentsCantCastDuringCombat
-                        )
-                    })
-            }) || self.temporary_rules.iter().any(|active| {
-                active.controller != actor
-                    && self
-                        .active_temporary_static(active, &current)
-                        .is_some_and(|ab| {
-                            matches!(
-                                ab,
-                                crate::characteristics::StaticContinuousAbility::Restriction {
-                                    rule: crate::characteristics::StaticRestriction::OpponentsCantCastDuringCombat,
-                                    ..
-                                }
-                            )
-                        })
-            }))
-        {
-            return Err(EffectError::OpponentActionProhibited);
-        }
-        let step_now = turn.map(|t| t.position().step).or(self.current_step);
-        let actor_has_sorcery_timing = self.window.active_player() == actor
-            && self.window.entries().is_empty()
-            && matches!(
-                step_now,
-                Some(crate::turn::Step::PrecombatMain | crate::turn::Step::PostcombatMain)
-            );
-        if !actor_has_sorcery_timing
-            && (current.objects.values().any(|object| {
-                object.zone == ObjectZone::Battlefield
-                    && object.controller.is_some_and(|ctrl| ctrl != actor)
-                    && Self::permanent_has_restriction(object, |rule| {
-                        matches!(
-                            rule,
-                            crate::characteristics::StaticRestriction::OpponentsSorceryOnly
-                        )
-                    })
-            }) || self.temporary_rules.iter().any(|active| {
-                active.controller != actor
-                    && self
-                        .active_temporary_static(active, &current)
-                        .is_some_and(|ab| {
-                            matches!(
-                            ab,
-                            crate::characteristics::StaticContinuousAbility::Restriction {
-                                rule:
-                                    crate::characteristics::StaticRestriction::OpponentsSorceryOnly,
-                                ..
-                            }
-                        )
-                        })
-            }))
-        {
-            return Err(EffectError::OpponentActionProhibited);
-        }
         let eval_spell = prepared_preview_spell.unwrap_or(spell);
-        let current_spell = current
+        let base_current_spell = current
             .get(eval_spell)
             .ok_or(EffectError::InconsistentProgram)?;
+        // Some divided spells define X from the sacrificed permanent. It
+        // is fixed before targets and shares are checked, even without {X}.
+        let mut payment = payment;
+        let sacrifice_x = program.division_from_sacrificed_mana_value();
+        if sacrifice_x {
+            let mut sacrificed = payment.objects.iter().filter_map(|cost| match cost {
+                CastResource::SacrificeForSpell(id) => Some(*id),
+                _ => None,
+            });
+            let value = sacrificed
+                .next()
+                .and_then(|id| self.permanent_mana_value(id))
+                .ok_or(EffectError::InvalidCastResource)?;
+            if sacrificed.next().is_some() || payment.chosen_x.as_ref().is_some_and(|x| *x != value)
+            {
+                return Err(EffectError::InvalidCastResource);
+            }
+            payment.chosen_x = Some(value);
+        }
+        // CR 202.3e: While being cast on the stack, a spell's mana value includes chosen X
+        // multiplied by the number of {X} symbols in its mana cost (e.g. Sanctum Prelate,
+        // Lavinia, Gaddock Teeg, Void Winnower).
+        let current_spell_with_x;
+        let current_spell = if source.face_down().is_none()
+            && program.x_mana_symbols > 0
+            && let Some(x) = payment.chosen_x.as_ref().filter(|x| x.is_positive())
+        {
+            let mut adjusted = base_current_spell.clone();
+            let extra = x.times(&RulesInteger::from(i64::from(program.x_mana_symbols)));
+            adjusted.defined.mana_value = adjusted.defined.mana_value.plus(&extra);
+            current_spell_with_x = adjusted;
+            &current_spell_with_x
+        } else {
+            base_current_spell
+        };
         let aura_or_equipment = ((cast_bestowed
             || matches!(
                 program.permanent().and_then(|p| p.attachment),
@@ -2185,322 +2092,22 @@ impl EffectWindow {
             || (current_spell.has_type(CardType::Artifact)
                 && program.permanent().and_then(|p| p.attachment)
                     == Some(crate::attachment::AttachmentKind::Equipment));
-        self.check_chosen_name_cast_restriction(current_spell, &current)?;
-        if self
-            .window
-            .cards()
-            .get(spell)
-            .is_some_and(|card| self.source_forbids_cast_by(spell, actor, card, program))
-        {
-            return Err(EffectError::OpponentActionProhibited);
-        }
-        if self.temporary_rules.iter().any(|active| {
-            if let crate::program::TemporaryRuleKind::CastMaxMoreSpellsThisTurn { max_more, .. } =
-                &active.rule
-                && active.resolved_players.contains(&actor)
-            {
-                let baseline = active
-                    .spell_cast_baselines
-                    .get(&actor)
-                    .copied()
-                    .unwrap_or(0);
-                let cast_now = self
-                    .characteristics
-                    .spells_cast_this_turn
-                    .get(&actor)
-                    .copied()
-                    .unwrap_or(0);
-                if cast_now >= baseline.saturating_add(u16::from(*max_more)) {
-                    return true;
-                }
-            }
-            if matches!(
-                active.rule,
-                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
-                    kind: crate::program::TempPlayerRestrictionKind::CantPlayFromHand,
-                    ..
-                }
-            ) && active.resolved_players.contains(&actor)
-                && matches!(
-                    self.window.cards().get(spell).map(GameObject::zone),
-                    Some(ObjectZone::Hand(_))
-                )
-            {
-                return true;
-            }
-            if matches!(
-                active.rule,
-                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
-                    kind: crate::program::TempPlayerRestrictionKind::RevealedCardCantBePlayed,
-                    ..
-                }
-            ) && active.resolved_players.contains(&actor)
-                && active.resolved_objects.contains(&spell)
-            {
-                return true;
-            }
-            if let crate::program::TemporaryRuleKind::CantCastSpells { zone, filter, .. } =
-                &active.rule
-            {
-                if !self.temporary_rule_applies_to_player(active, actor) {
-                    return false;
-                }
-                if let Some(zone) = zone {
-                    let src_zone = self.window.cards().get(spell).map(GameObject::zone);
-                    let zone_matches = match (zone, src_zone) {
-                        (
-                            crate::program::SourceZoneFilter::Hand
-                            | crate::program::SourceZoneFilter::TargetPlayerHand
-                            | crate::program::SourceZoneFilter::OpponentHand,
-                            Some(ObjectZone::Hand(_)),
-                        ) => true,
-                        (
-                            crate::program::SourceZoneFilter::CommandZone,
-                            Some(ObjectZone::Command),
-                        ) => true,
-                        (
-                            crate::program::SourceZoneFilter::Graveyard,
-                            Some(ObjectZone::Graveyard(s)),
-                        ) => s == actor,
-                        (
-                            crate::program::SourceZoneFilter::OpponentGraveyard
-                            | crate::program::SourceZoneFilter::TargetPlayerGraveyard,
-                            Some(ObjectZone::Graveyard(s)),
-                        ) => s != actor,
-                        (
-                            crate::program::SourceZoneFilter::AnyGraveyard,
-                            Some(ObjectZone::Graveyard(_)),
-                        ) => true,
-                        (
-                            crate::program::SourceZoneFilter::HandOrGraveyard,
-                            Some(ObjectZone::Hand(_) | ObjectZone::Graveyard(_)),
-                        ) => true,
-                        (
-                            crate::program::SourceZoneFilter::Exile
-                            | crate::program::SourceZoneFilter::OpponentExile
-                            | crate::program::SourceZoneFilter::LinkedExile,
-                            Some(ObjectZone::Exile),
-                        ) => true,
-                        (
-                            crate::program::SourceZoneFilter::YourLibrary,
-                            Some(ObjectZone::Library(_)),
-                        ) => true,
-                        (
-                            crate::program::SourceZoneFilter::Battlefield,
-                            Some(ObjectZone::Battlefield),
-                        ) => true,
-                        _ => false,
-                    };
-                    if !zone_matches {
-                        return false;
-                    }
-                }
-                return match filter {
-                    None => true,
-                    Some(f) => self.matches_temp_rule_filter(active, *f, current_spell, &current),
-                };
-            }
-            let Some(crate::characteristics::StaticContinuousAbility::Restriction {
-                rule:
-                    crate::characteristics::StaticRestriction::ProhibitCasting {
-                        player,
-                        filter,
-                        player_condition,
-                    },
-                ..
-            }) = self.active_temporary_static(active, &current)
-            else {
-                return false;
-            };
-            let player_matches = match player {
-                crate::program::PlayerRelation::Controller => actor == active.controller,
-                crate::program::PlayerRelation::Opponent => actor != active.controller,
-                crate::program::PlayerRelation::AnyParticipant => true,
-            };
-            let entry_type = active
-                .source_object
-                .and_then(|src| self.entry_creature_type_choices.get(&src).copied());
-            let cond_matches = player_condition.as_deref().is_none_or(|cond| {
-                let ctx = crate::characteristics::WorldEvalCtx {
-                    active_player: self.window.active_player(),
-                    step: self.current_step,
-                    participants: self.window.participants(),
-                    life: Some(&self.life),
-                    combat: self.combat.as_ref(),
-                    cards: self.window.cards(),
-                    programs: &self.programs,
-                    state: &self.characteristics,
-                    objects: &current.objects,
-                    source: active.source_object.unwrap_or(source.id()),
-                    controller: active.controller,
-                    name_rules: &self.name_rules,
-                    trigger_subject: None,
-                    related_player: Some(actor),
-                    defending_player: None,
-                    mana: Some(&self.mana),
-                };
-                crate::characteristics::eval_world_condition(&ctx, cond)
-            });
-            player_matches
-                && cond_matches
-                && self.prohibit_casting_matches(
-                    **filter,
-                    current_spell,
-                    source,
-                    actor,
-                    aura_or_equipment,
-                    active.source_object,
-                    entry_type,
-                    &current,
-                    active.controller,
-                )
-        }) {
-            return Err(EffectError::SpellCastLimitReached);
-        }
-        let active_plane_ids: Vec<ObjectId> = self
-            .planechase
-            .as_ref()
-            .map(|pc| pc.active_planes().iter().map(|p| p.object_id).collect())
-            .unwrap_or_default();
-        if current.objects.values().any(|perm| {
-            let is_active_plane =
-                perm.zone == ObjectZone::Command && active_plane_ids.contains(&perm.object);
-            if perm.zone != ObjectZone::Battlefield && !is_active_plane {
-                return false;
-            }
-            let ctrl = if is_active_plane {
-                perm.controller
-                    .unwrap_or_else(|| self.window.active_player())
-            } else {
-                let Some(ctrl) = perm.controller else {
-                    return false;
-                };
-                ctrl
-            };
-            let has_restriction = |pred: &dyn Fn(&crate::characteristics::StaticRestriction) -> bool| {
-                if is_active_plane {
-                    perm.has_active_plane_rule(|ab| {
-                        matches!(
-                            ab,
-                            crate::characteristics::StaticContinuousAbility::Restriction { rule, .. }
-                                if pred(rule)
-                        )
-                    })
-                } else {
-                    Self::permanent_has_restriction(perm, pred)
-                }
-            };
-            if source.zone() == ObjectZone::Hand(actor)
-                && has_restriction(&|rule| {
-                    matches!(
-                        rule,
-                        crate::characteristics::StaticRestriction::CantPlayFromHand(rel)
-                            if match rel {
-                                crate::program::PlayerRelation::Controller => actor == ctrl,
-                                crate::program::PlayerRelation::Opponent => actor != ctrl,
-                                crate::program::PlayerRelation::AnyParticipant => true,
-                            }
-                    )
-                })
-            {
-                return true;
-            }
-            if has_restriction(&|rule| {
-                matches!(
-                    rule,
-                    crate::characteristics::StaticRestriction::DefendingPlayerCantCastSpells
-                )
-            }) && self
-                .combat
-                .as_ref()
-                .and_then(|c| c.attacker(perm.object))
-                .is_some_and(|a| a.defender() == actor)
-            {
-                return true;
-            }
-            has_restriction(&|rule| {
-                let crate::characteristics::StaticRestriction::ProhibitCasting {
-                    player,
-                    filter,
-                    player_condition,
-                } = rule
-                else {
-                    return false;
-                };
-                let player_matches = match player {
-                    crate::program::PlayerRelation::Controller => actor == ctrl,
-                    crate::program::PlayerRelation::Opponent => actor != ctrl,
-                    crate::program::PlayerRelation::AnyParticipant => true,
-                };
-                let cond_matches = player_condition.as_deref().is_none_or(|cond| {
-                    let ctx = crate::characteristics::WorldEvalCtx {
-                        active_player: self.window.active_player(),
-                        step: self.current_step,
-                        participants: self.window.participants(),
-                        life: Some(&self.life),
-                        combat: self.combat.as_ref(),
-                        cards: self.window.cards(),
-                        programs: &self.programs,
-                        state: &self.characteristics,
-                        objects: &current.objects,
-                        source: perm.object,
-                        controller: ctrl,
-                        name_rules: &self.name_rules,
-                        trigger_subject: None,
-                        related_player: Some(actor),
-                        defending_player: None,
-                        mana: Some(&self.mana),
-                    };
-                    crate::characteristics::eval_world_condition(&ctx, cond)
-                });
-                player_matches
-                    && cond_matches
-                    && self.prohibit_casting_matches(
-                        **filter,
-                        current_spell,
-                        source,
-                        actor,
-                        aura_or_equipment,
-                        Some(perm.object),
-                        perm.entry_creature_type,
-                        &current,
-                        ctrl,
-                    )
-            })
-        }) || current.emblem_rules.iter().any(|(ctrl, ability)| {
-            let crate::characteristics::StaticContinuousAbility::Restriction {
-                rule:
-                    crate::characteristics::StaticRestriction::ProhibitCasting {
-                        player,
-                        filter,
-                        player_condition,
-                    },
-                ..
-            } = ability
-            else {
-                return false;
-            };
-            let player_matches = match player {
-                crate::program::PlayerRelation::Controller => actor == *ctrl,
-                crate::program::PlayerRelation::Opponent => actor != *ctrl,
-                crate::program::PlayerRelation::AnyParticipant => true,
-            };
-            player_matches
-                && player_condition.is_none()
-                && self.prohibit_casting_matches(
-                    **filter,
-                    current_spell,
-                    source,
-                    actor,
-                    aura_or_equipment,
-                    None,
-                    None,
-                    &current,
-                    *ctrl,
-                )
-        }) {
-            return Err(EffectError::SpellCastLimitReached);
-        }
+        let cast_program = if source.face_down().is_some() {
+            None
+        } else {
+            Some(program)
+        };
+        self.check_spell_cast_prohibitions(
+            spell,
+            source,
+            actor,
+            program,
+            cast_program,
+            current_spell,
+            aura_or_equipment,
+            &current,
+            turn,
+        )?;
         let mut alternative_life = false;
         let mut external_alt_flash = false;
         let mut via_granted_blitz = false;
@@ -2595,7 +2202,7 @@ impl EffectWindow {
                             crate::characteristics::SpellCostModifier::PayLifeForEnchantmentOwnTurnOnce,
                         ..
                     } if controller_matches
-                        && actor == self.window.active_player()
+                        && (self.is_active_seat(actor) || self.window.is_active(actor))
                         && current_spell.has_type(CardType::Enchantment) =>
                     {
                         Some((true, true, ManaCost::free()))
@@ -2625,7 +2232,7 @@ impl EffectWindow {
                         ..
                     } if (*each_player || controller_matches)
                         && (*free || *pay_life_mv)
-                        && (!*own_turn_only || actor == self.window.active_player())
+                        && (!*own_turn_only || self.is_active_seat(actor) || self.window.is_active(actor))
                         && self.spell_filter_matches_cast_with_source(
                             *filter,
                             current_spell,
@@ -2635,6 +2242,7 @@ impl EffectWindow {
                             permanent.entry_creature_type,
                             Some(permanent.object),
                             Some(&current),
+                            permanent.controller,
                         )
                         && (filter.ordinal_this_turn.is_some()
                             || self.prior_matching_spells_cast_this_turn(actor, *filter) == 0) =>
@@ -2656,7 +2264,7 @@ impl EffectWindow {
                             },
                         ..
                     } if (*each_player || controller_matches)
-                        && (!*own_turn_only || actor == self.window.active_player())
+                        && (!*own_turn_only || self.is_active_seat(actor) || self.window.is_active(actor))
                         && self.spell_filter_matches_cast_with_source(
                             *filter,
                             current_spell,
@@ -2666,6 +2274,7 @@ impl EffectWindow {
                             permanent.entry_creature_type,
                             Some(source_id),
                             Some(&current),
+                            permanent.controller,
                         ) =>
                     {
                         if *grant_flash {
@@ -2696,6 +2305,7 @@ impl EffectWindow {
                             permanent.entry_creature_type,
                             Some(source_id),
                             Some(&current),
+                            permanent.controller,
                         ) =>
                     {
                         if *grant_haste_and_sac_eot
@@ -2711,7 +2321,7 @@ impl EffectWindow {
                     } if (controller_matches || spec.any_player)
                         && !spec.plot_from_zone
                         && !spec.grant_plot_equal_to_mana_cost
-                        && (!spec.own_turn_only || actor == self.window.active_player())
+                        && (!spec.own_turn_only || self.is_active_seat(actor) || self.window.is_active(actor))
                         && self.zone_cast_ext_matches_zone(spec, source, actor, Some(source_id))
                         && self.zone_cast_max_mv_ok(
                             spec.max_mv.as_deref(),
@@ -2783,7 +2393,7 @@ impl EffectWindow {
                 Some(crate::program::ConditionalCastCost::Sneak { .. })
             ) || granted_graveyard_sneak.is_some())
         {
-            if self.window.active_player() != actor
+            if !(self.is_active_seat(actor) || self.window.is_active(actor))
                 || turn.is_none_or(|t| t.position().step != crate::turn::Step::DeclareBlockers)
             {
                 return Err(EffectError::InvalidCastResource);
@@ -3013,6 +2623,7 @@ impl EffectWindow {
                                         actor,
                                         aura_or_equipment,
                                         perm.entry_creature_type,
+                                        perm.controller,
                                     )
                             )
                     })
@@ -3037,6 +2648,7 @@ impl EffectWindow {
                             actor,
                             aura_or_equipment,
                             None,
+                            Some(active.controller),
                         )
                 )
             });
@@ -3305,6 +2917,31 @@ impl EffectWindow {
                             }
                             _ => spell.body.clone(),
                         };
+                        if let Some((cost, min, max)) = body.unpaid_target_bounds {
+                            let paid = match cost {
+                                crate::program::TargetPayment::Gift => {
+                                    payment.gift_recipient.is_some()
+                                }
+                                crate::program::TargetPayment::Kicker(index) => payment
+                                    .additional
+                                    .get(&index)
+                                    .is_some_and(RulesInteger::is_positive),
+                            };
+                            if !paid {
+                                if body.graveyard_target_bounds().is_some() {
+                                    body =
+                                        body.with_graveyard_target_bounds(min.into(), max.into());
+                                } else {
+                                    body = body.with_permanent_target_bounds(min, max);
+                                }
+                            }
+                        }
+                        // Lock X-dependent target predicates at announcement. Resolution
+                        // rechecks the same bound contract after the spell is stacked.
+                        if let Some(x) = payment.chosen_x.as_ref() {
+                            let x = u32::try_from(x.to_usize().unwrap_or(0)).unwrap_or(u32::MAX);
+                            body.target = body.target.with_chosen_x(x);
+                        }
                         if payment.use_alternative
                             && !via_granted_escape
                             && let Some(crate::program::ConditionalCastCost::Awaken {
@@ -3421,6 +3058,11 @@ impl EffectWindow {
                                 &current,
                                 current_spell,
                             )?;
+                            mode_clauses = segments
+                                .iter()
+                                .flat_map(modes::SelectedMode::clauses)
+                                .cloned()
+                                .collect();
                             mode_targets = targets;
                             let mut payload = StackPayload::from_body(
                                 body,
@@ -3502,7 +3144,7 @@ impl EffectWindow {
                     s.left.cast_during_own_combat || s.right.cast_during_own_combat
                 }));
         if requires_own_combat
-            && (actor != self.window.active_player()
+            && (!(self.is_active_seat(actor) || self.window.is_active(actor))
                 || turn
                     .map(|s| s.position().step)
                     .or(self.current_step)
@@ -3559,7 +3201,8 @@ impl EffectWindow {
             let schedule = turn.ok_or(TimingError::TurnRequired)?;
             if !self
                 .opponents_of(actor)?
-                .contains(&self.window.active_player())
+                .iter()
+                .any(|seat| self.is_active_seat(*seat))
                 || schedule.position().step.phase() != crate::turn::Phase::Combat
             {
                 return Err(EffectError::InvalidCastResource);
@@ -4924,7 +4567,9 @@ impl EffectWindow {
             || active_gy_self_extra_uses_x
             || active_flashback_extra_uses_x
             || active_madness_extra_uses_x;
-        let chosen_x = if priced_x_symbols == 0
+        let chosen_x = if sacrifice_x {
+            payment.chosen_x.clone()
+        } else if priced_x_symbols == 0
             && (!cast_for_miracle || program.x_mana_symbols == 0)
             && (!cast_for_madness || program.x_mana_symbols == 0)
             && !program.graveyard_exile_x_cost
@@ -5768,6 +5413,8 @@ impl EffectWindow {
                         actor,
                         selector,
                         &self.name_rules,
+                        Some(&self.characteristics),
+                        Some(self.window.participants()),
                     )
                 }
                 crate::program::CastReduction::StackTargetThreatensCreature {
@@ -6113,7 +5760,9 @@ impl EffectWindow {
                 } = rule
                     && active_rule(id)
                     && *discount > 0
-                    && (!*own_turn_only || actor == self.window.active_player())
+                    && (!*own_turn_only
+                        || self.is_active_seat(actor)
+                        || self.window.is_active(actor))
                     && self.spell_filter_matches_cast(
                         *filter,
                         current_spell,
@@ -6121,6 +5770,7 @@ impl EffectWindow {
                         actor,
                         aura_or_equipment,
                         permanent.entry_creature_type,
+                        permanent.controller,
                     )
                     && (filter.ordinal_this_turn.is_some()
                         || self.prior_matching_spells_cast_this_turn(actor, *filter) == 0)
@@ -6156,6 +5806,7 @@ impl EffectWindow {
                         actor,
                         aura_or_equipment,
                         permanent.entry_creature_type,
+                        permanent.controller,
                     )
                 {
                     total_half_generic_discount =
@@ -6197,6 +5848,7 @@ impl EffectWindow {
                         actor,
                         aura_or_equipment,
                         permanent.entry_creature_type,
+                        permanent.controller,
                     )
                 {
                     let factor = match scale {
@@ -6383,7 +6035,7 @@ impl EffectWindow {
                             },
                     } if active_rule(id)
                         && *discount > 0
-                        && (!*own_turn_only || actor == self.window.active_player())
+                        && (!*own_turn_only || self.is_active_seat(actor) || self.window.is_active(actor))
                         && self.spell_filter_matches_cast_with_source(
                             *filter,
                             current_spell,
@@ -6393,6 +6045,7 @@ impl EffectWindow {
                             permanent.entry_creature_type,
                             Some(permanent.object),
                             Some(&current),
+                            permanent.controller,
                         )
                         && (filter.ordinal_this_turn.is_some()
                             || self.prior_matching_spells_cast_this_turn(actor, *filter) == 0) =>
@@ -6418,7 +6071,7 @@ impl EffectWindow {
             } = rule
                 && (*each_player || *seat == actor)
                 && *discount > 0
-                && (!*own_turn_only || actor == self.window.active_player())
+                && (!*own_turn_only || self.is_active_seat(actor) || self.window.is_active(actor))
                 && self.spell_filter_matches_cast(
                     *filter,
                     current_spell,
@@ -6426,6 +6079,7 @@ impl EffectWindow {
                     actor,
                     aura_or_equipment,
                     None,
+                    Some(*seat),
                 )
                 && (filter.ordinal_this_turn.is_some()
                     || self.prior_matching_spells_cast_this_turn(actor, *filter) == 0)
@@ -6468,6 +6122,7 @@ impl EffectWindow {
                     actor,
                     aura_or_equipment,
                     None,
+                    Some(*seat),
                 )
             {
                 let factor = match scale {
@@ -6504,6 +6159,7 @@ impl EffectWindow {
                     actor,
                     aura_or_equipment,
                     None,
+                    Some(*seat),
                 )
             {
                 total_half_generic_discount =
@@ -6563,6 +6219,7 @@ impl EffectWindow {
                     actor,
                     aura_or_equipment,
                     None,
+                    Some(active.controller),
                 )
             {
                 let factor = match scale {
@@ -6601,6 +6258,7 @@ impl EffectWindow {
                     actor,
                     aura_or_equipment,
                     None,
+                    Some(active.controller),
                 )
             {
                 total_half_generic_discount =
@@ -6635,7 +6293,7 @@ impl EffectWindow {
             } = rule
                 && (*each_player || active.controller == actor)
                 && *discount > 0
-                && (!*own_turn_only || actor == self.window.active_player())
+                && (!*own_turn_only || self.is_active_seat(actor) || self.window.is_active(actor))
                 && self.spell_filter_matches_cast(
                     *filter,
                     current_spell,
@@ -6643,6 +6301,7 @@ impl EffectWindow {
                     actor,
                     aura_or_equipment,
                     None,
+                    Some(active.controller),
                 )
                 && (filter.ordinal_this_turn.is_some()
                     || self.prior_matching_spells_cast_this_turn(actor, *filter) == 0)
@@ -6716,7 +6375,9 @@ impl EffectWindow {
                 };
                 let player_ok = match player {
                     crate::program::PlayerRelation::Controller => perm_ctrl == actor,
-                    crate::program::PlayerRelation::Opponent => perm_ctrl != actor,
+                    crate::program::PlayerRelation::Opponent => self
+                        .characteristics
+                        .is_opponent_of(self.window.participants(), perm_ctrl, actor),
                     crate::program::PlayerRelation::AnyParticipant => true,
                 };
                 if !player_ok {
@@ -6730,6 +6391,7 @@ impl EffectWindow {
                         actor,
                         aura_or_equipment,
                         permanent.entry_creature_type,
+                        Some(perm_ctrl),
                     ) || !self.spell_filter_matches_chosen_name(
                         **f,
                         current_spell,
@@ -6757,7 +6419,10 @@ impl EffectWindow {
             };
             let player_ok = match player {
                 crate::program::PlayerRelation::Controller => *seat == actor,
-                crate::program::PlayerRelation::Opponent => *seat != actor,
+                crate::program::PlayerRelation::Opponent => {
+                    self.characteristics
+                        .is_opponent_of(self.window.participants(), *seat, actor)
+                }
                 crate::program::PlayerRelation::AnyParticipant => true,
             };
             if !player_ok {
@@ -6771,6 +6436,7 @@ impl EffectWindow {
                     actor,
                     aura_or_equipment,
                     None,
+                    Some(*seat),
                 )
             {
                 continue;
@@ -7123,7 +6789,7 @@ impl EffectWindow {
                 }
             }
         }
-        if actor == self.window.active_player()
+        if (self.is_active_seat(actor) || self.window.is_active(actor))
             && turn.is_some_and(|turn| {
                 matches!(
                     turn.position().step,
@@ -8170,7 +7836,9 @@ impl EffectWindow {
                 if !spec.any_player && perm_ctrl != Some(actor) {
                     return None;
                 }
-                if spec.own_turn_only && self.window.active_player() != actor {
+                if spec.own_turn_only
+                    && !(self.is_active_seat(actor) || self.window.is_active(actor))
+                {
                     return None;
                 }
                 if spec.once_each_turn
@@ -8486,8 +8154,9 @@ impl EffectWindow {
         use crate::turn::{Phase, Step};
         let step = turn.map(|s| s.position().step).or(self.current_step);
         let active = self.window.active_player();
+        let caster_is_active = self.is_active_seat(caster);
         match restriction {
-            R::Sorcery => Ok(active == caster
+            R::Sorcery => Ok(caster_is_active
                 && self.window.entries().is_empty()
                 && matches!(step, Some(Step::PrecombatMain | Step::PostcombatMain))),
             R::DuringCombat => Ok(step.is_some_and(|s| s.phase() == Phase::Combat)),
@@ -8530,13 +8199,13 @@ impl EffectWindow {
                         .any(|a| a.defender() == caster && a.defending_planeswalker().is_none())
                 })),
             R::DuringCombatOnOpponentsTurn => {
-                Ok(active != caster && step.is_some_and(|s| s.phase() == Phase::Combat))
+                Ok(!caster_is_active && step.is_some_and(|s| s.phase() == Phase::Combat))
             }
-            R::DuringYourTurn => Ok(active == caster),
-            R::DuringOpponentsTurn => Ok(active != caster),
+            R::DuringYourTurn => Ok(caster_is_active),
+            R::DuringOpponentsTurn => Ok(!caster_is_active),
             R::DuringStep(expected) => Ok(step == Some(*expected)),
-            R::DuringOwnStep(expected) => Ok(active == caster && step == Some(*expected)),
-            R::DuringOpponentsStep(expected) => Ok(active != caster && step == Some(*expected)),
+            R::DuringOwnStep(expected) => Ok(caster_is_active && step == Some(*expected)),
+            R::DuringOpponentsStep(expected) => Ok(!caster_is_active && step == Some(*expected)),
             R::XNonZero => Ok(chosen_x.is_some_and(RulesInteger::is_positive)),
             R::XAtMost(bound) => {
                 let evaluated = self.evaluated_characteristics()?;
@@ -8602,7 +8271,7 @@ impl EffectWindow {
             ) || (self.characteristics.combat_phases_this_turn > 0
                 && step.is_some_and(|s| s.phase() != Phase::Combat))),
             R::NotDuringControllersFirstNTurns(max_turn) => {
-                if active != caster {
+                if !caster_is_active {
                     Ok(true)
                 } else {
                     let turns = self
@@ -8636,6 +8305,7 @@ impl EffectWindow {
                 };
                 Ok(crate::characteristics::eval_world_condition(&ctx, cond))
             }
+            R::SpendOnlyManaFromTrait(_) => Ok(true),
             R::WhenAlternativeCast(inner) => {
                 if via_alternative {
                     self.cast_timing_satisfied_with_x(
@@ -8949,6 +8619,7 @@ impl EffectWindow {
                                 actor,
                                 aura_or_equipment,
                                 perm.entry_creature_type,
+                                perm.controller,
                             )
                     )
                 })
@@ -8976,6 +8647,7 @@ impl EffectWindow {
                         actor,
                         aura_or_equipment,
                         None,
+                        Some(active.controller),
                     )
             )
         }) || card
@@ -9023,7 +8695,7 @@ impl EffectWindow {
         });
         let rule_grants =
             |ability: &crate::characteristics::StaticContinuousAbility,
-             owner_matches: bool,
+             rule_controller: Option<SeatId>,
              entry_type: Option<spellwake_contracts::creature_types::CreatureTypeId>| {
                 matches!(
                     ability,
@@ -9034,7 +8706,7 @@ impl EffectWindow {
                             keyword: granted,
                         },
                         ..
-                    } if (*any_player || owner_matches)
+                    } if (*any_player || rule_controller == Some(actor))
                         && *granted == keyword
                         && self.spell_filter_matches_cast(
                             *matching,
@@ -9043,6 +8715,7 @@ impl EffectWindow {
                             actor,
                             aura_or_equipment,
                             entry_type,
+                            rule_controller,
                         )
                 )
             };
@@ -9054,22 +8727,23 @@ impl EffectWindow {
         if evaluated.objects.values().any(|permanent| {
             let is_active_plane = permanent.zone == ObjectZone::Command
                 && active_plane_ids.contains(&permanent.object);
-            let owner_matches = if is_active_plane {
-                permanent
-                    .controller
-                    .unwrap_or_else(|| self.window.active_player())
-                    == actor
+            let rule_controller = if is_active_plane {
+                Some(
+                    permanent
+                        .controller
+                        .unwrap_or_else(|| self.window.active_player()),
+                )
             } else {
-                permanent.controller == Some(actor)
+                permanent.controller
             };
             if is_active_plane {
                 permanent.has_active_plane_rule(|ability| {
-                    rule_grants(ability, owner_matches, permanent.entry_creature_type)
+                    rule_grants(ability, rule_controller, permanent.entry_creature_type)
                 })
             } else {
                 permanent.zone == ObjectZone::Battlefield
                     && permanent.has_battlefield_rule(|ability| {
-                        rule_grants(ability, owner_matches, permanent.entry_creature_type)
+                        rule_grants(ability, rule_controller, permanent.entry_creature_type)
                     })
             }
         }) {
@@ -9078,7 +8752,7 @@ impl EffectWindow {
         if evaluated
             .emblem_rules
             .iter()
-            .any(|(seat, ability)| rule_grants(ability, *seat == actor, None))
+            .any(|(seat, ability)| rule_grants(ability, Some(*seat), None))
         {
             return true;
         }
@@ -9086,7 +8760,7 @@ impl EffectWindow {
             self.next_spell_keyword_for_cast(active, evaluated, spell, actor) == Some(keyword)
                 || self
                     .active_temporary_static(active, evaluated)
-                    .is_some_and(|ability| rule_grants(ability, active.controller == actor, None))
+                    .is_some_and(|ability| rule_grants(ability, Some(active.controller), None))
         })
     }
 
@@ -9095,6 +8769,7 @@ impl EffectWindow {
         &self,
         filter: crate::program::SpellFilter,
         spell: &crate::characteristics::ObjectCharacteristics,
+        cast_program: Option<&Program>,
         physical: &GameObject,
         actor: SeatId,
         aura_or_equipment: bool,
@@ -9185,35 +8860,28 @@ impl EffectWindow {
             }
             let mv_ok = match c.mana_value {
                 crate::program::ManaValueFilter::Any => true,
-                crate::program::ManaValueFilter::AtMost(max) => self
-                    .copiable_program(spell.object)
-                    .is_some_and(|p| p.mana_value() <= i64::from(max).into()),
-                crate::program::ManaValueFilter::AtLeast(min) => self
-                    .copiable_program(spell.object)
-                    .is_some_and(|p| p.mana_value() >= i64::from(min).into()),
-                crate::program::ManaValueFilter::Equal(exact) => self
-                    .copiable_program(spell.object)
-                    .is_some_and(|p| p.mana_value() == i64::from(exact).into()),
+                crate::program::ManaValueFilter::AtMost(max) => {
+                    spell.defined.mana_value <= i64::from(max).into()
+                }
+                crate::program::ManaValueFilter::AtLeast(min) => {
+                    spell.defined.mana_value >= i64::from(min).into()
+                }
+                crate::program::ManaValueFilter::Equal(exact) => {
+                    spell.defined.mana_value == i64::from(exact).into()
+                }
                 crate::program::ManaValueFilter::Even => {
-                    self.copiable_program(spell.object).is_some_and(|p| {
-                        let v = p.mana_value();
-                        v.nonnegative_half_rounded_up() == v.nonnegative_half_rounded_down()
-                    })
+                    let v = &spell.defined.mana_value;
+                    v.nonnegative_half_rounded_up() == v.nonnegative_half_rounded_down()
                 }
                 crate::program::ManaValueFilter::Odd => {
-                    self.copiable_program(spell.object).is_some_and(|p| {
-                        let v = p.mana_value();
-                        v.nonnegative_half_rounded_up() != v.nonnegative_half_rounded_down()
-                    })
+                    let v = &spell.defined.mana_value;
+                    v.nonnegative_half_rounded_up() != v.nonnegative_half_rounded_down()
                 }
-                crate::program::ManaValueFilter::ExactGenericOnly { min, max } => self
-                    .copiable_program(spell.object)
-                    .is_some_and(|p| p.has_exact_generic_mana_cost_in(min, max)),
+                crate::program::ManaValueFilter::ExactGenericOnly { min, max } => {
+                    cast_program.is_some_and(|p| p.has_exact_generic_mana_cost_in(min, max))
+                }
                 crate::program::ManaValueFilter::CompareAnchor { op, anchor } => {
-                    let Some(mv) = self.copiable_program(spell.object).map(|p| p.mana_value())
-                    else {
-                        return false;
-                    };
+                    let mv = &spell.defined.mana_value;
                     let ctx = crate::characteristics::WorldEvalCtx {
                         active_player: self.window.active_player(),
                         step: self.current_step,
@@ -9232,8 +8900,16 @@ impl EffectWindow {
                         defending_player: None,
                         mana: Some(&self.mana),
                     };
-                    crate::characteristics::eval_dynamic_stat_anchor(&ctx, spell, anchor)
-                        .is_some_and(|bound| op.evaluate(&mv, &bound))
+                    let mut prospective_spell = spell.clone();
+                    if prospective_spell.controller.is_none() {
+                        prospective_spell.controller = Some(actor);
+                    }
+                    crate::characteristics::eval_dynamic_stat_anchor(
+                        &ctx,
+                        &prospective_spell,
+                        anchor,
+                    )
+                    .is_some_and(|bound| op.evaluate(mv, &bound))
                 }
                 _ => true,
             };
@@ -9436,6 +9112,9 @@ impl EffectWindow {
                     }
                     RelationReference::AnyTopLibraryCard => {
                         for &seat in self.window.participants() {
+                            if !self.seats_within_range_of_influence(rule_controller, seat) {
+                                continue;
+                            }
                             let lib = self.window.cards().library(seat);
                             let top_id = match lib.first().copied() {
                                 Some(id) if id == spell.object => lib.get(1).copied(),
@@ -9486,6 +9165,15 @@ impl EffectWindow {
                             {
                                 continue;
                             }
+                            if !self.characteristics.object_within_roi(
+                                self.window.participants(),
+                                rule_controller,
+                                o.object,
+                                o.controller,
+                                o.owner,
+                            ) {
+                                continue;
+                            }
                             if let Some(ct) = card_type
                                 && !o.current_types.contains(&ct)
                             {
@@ -9497,7 +9185,14 @@ impl EffectWindow {
                                     o.controller == Some(rule_controller)
                                 }
                                 crate::program::ControllerFilter::Opponent => {
-                                    o.controller.is_some_and(|c| c != rule_controller)
+                                    o.controller.is_some_and(|c| {
+                                        c != rule_controller
+                                            && !crate::variants::are_teammates(
+                                                &self.seat_teams,
+                                                rule_controller,
+                                                c,
+                                            )
+                                    })
                                 }
                                 _ => false,
                             };
@@ -9514,6 +9209,15 @@ impl EffectWindow {
                             let ObjectZone::Graveyard(gy_owner) = o.zone else {
                                 continue;
                             };
+                            if !self.characteristics.object_within_roi(
+                                self.window.participants(),
+                                rule_controller,
+                                o.object,
+                                o.controller,
+                                o.owner,
+                            ) {
+                                continue;
+                            }
                             if let Some(ct) = card_type
                                 && !o.current_types.contains(&ct)
                             {
@@ -9525,7 +9229,11 @@ impl EffectWindow {
                                     gy_owner == rule_controller
                                 }
                                 crate::program::ControllerFilter::Opponent => {
-                                    gy_owner != rule_controller
+                                    self.characteristics.is_opponent_of(
+                                        self.window.participants(),
+                                        rule_controller,
+                                        gy_owner,
+                                    )
                                 }
                                 _ => false,
                             };
@@ -9614,6 +9322,7 @@ impl EffectWindow {
         sv.defined.mana_value <= max_val
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn spell_filter_matches_cast(
         &self,
         filter: crate::program::SpellFilter,
@@ -9622,6 +9331,7 @@ impl EffectWindow {
         actor: SeatId,
         aura_or_equipment: bool,
         source_entry_type: Option<spellwake_contracts::creature_types::CreatureTypeId>,
+        rule_controller: Option<SeatId>,
     ) -> bool {
         self.spell_filter_matches_cast_with_source(
             filter,
@@ -9632,6 +9342,7 @@ impl EffectWindow {
             source_entry_type,
             None,
             None,
+            rule_controller,
         )
     }
 
@@ -9646,6 +9357,7 @@ impl EffectWindow {
         source_entry_type: Option<spellwake_contracts::creature_types::CreatureTypeId>,
         rule_source: Option<ObjectId>,
         current: Option<&EvaluatedCharacteristics>,
+        rule_controller: Option<SeatId>,
     ) -> bool {
         let zone_ok = match filter.cast_zone {
             crate::program::SpellCastZoneFilter::Any => true,
@@ -9694,16 +9406,100 @@ impl EffectWindow {
         {
             return false;
         }
+        let participants = self.window.participants();
+        let ref_controller = rule_controller.unwrap_or(actor);
         let extra_clause_ok = |c: crate::program::ObjectClause| -> bool {
+            let ctrl_ok = match c.controller {
+                crate::program::ControllerFilter::Any => true,
+                crate::program::ControllerFilter::You => actor == ref_controller,
+                crate::program::ControllerFilter::Opponent => rule_controller
+                    .is_some_and(|rc| self.characteristics.is_opponent_of(participants, rc, actor)),
+                crate::program::ControllerFilter::NotYou => {
+                    rule_controller.is_some_and(|rc| actor != rc)
+                }
+                crate::program::ControllerFilter::Player(seat) => actor == seat,
+                crate::program::ControllerFilter::OpponentOf(Some(seat)) => self
+                    .characteristics
+                    .is_opponent_of(participants, seat, actor),
+                crate::program::ControllerFilter::ActivePlayer => {
+                    actor == self.window.active_player()
+                }
+                crate::program::ControllerFilter::OwnerYou => physical.owner() == ref_controller,
+                crate::program::ControllerFilter::OwnerOpponent => self
+                    .characteristics
+                    .is_opponent_of(participants, ref_controller, physical.owner()),
+                crate::program::ControllerFilter::YourTeam => crate::variants::are_teammates(
+                    &self.characteristics.seat_teams,
+                    ref_controller,
+                    actor,
+                ),
+                crate::program::ControllerFilter::ChallengeDeck => {
+                    self.characteristics.challenge_deck_seat == Some(actor)
+                }
+                crate::program::ControllerFilter::ChallengeHeroes => self
+                    .characteristics
+                    .challenge_deck_seat
+                    .is_some_and(|cd| actor != cd),
+                crate::program::ControllerFilter::DefendingPlayer
+                | crate::program::ControllerFilter::RelatedPlayer
+                | crate::program::ControllerFilter::TargetPlayer
+                | crate::program::ControllerFilter::TargetOpponent
+                | crate::program::ControllerFilter::FirstTargetController
+                | crate::program::ControllerFilter::EnchantedPlayer
+                | crate::program::ControllerFilter::OpponentOf(None)
+                | crate::program::ControllerFilter::OtherOpponent
+                | crate::program::ControllerFilter::PlayerToLeft
+                | crate::program::ControllerFilter::PlayerToRight
+                | crate::program::ControllerFilter::PlayerToLeftOfLoopPlayer
+                | crate::program::ControllerFilter::PlayerToRightOfLoopPlayer
+                | crate::program::ControllerFilter::NextPlayerInDirection(_)
+                | crate::program::ControllerFilter::TargetPlayersTeam => false,
+            };
+            if !ctrl_ok {
+                return false;
+            }
             let owner_ok = match c.owner {
                 crate::program::ControllerFilter::Any => true,
                 crate::program::ControllerFilter::You
-                | crate::program::ControllerFilter::OwnerYou => physical.owner() == actor,
-                crate::program::ControllerFilter::NotYou
-                | crate::program::ControllerFilter::Opponent
-                | crate::program::ControllerFilter::OwnerOpponent => physical.owner() != actor,
+                | crate::program::ControllerFilter::OwnerYou => physical.owner() == ref_controller,
+                crate::program::ControllerFilter::NotYou => physical.owner() != ref_controller,
+                crate::program::ControllerFilter::Opponent
+                | crate::program::ControllerFilter::OwnerOpponent => self
+                    .characteristics
+                    .is_opponent_of(participants, ref_controller, physical.owner()),
+                crate::program::ControllerFilter::OpponentOf(Some(seat)) => self
+                    .characteristics
+                    .is_opponent_of(participants, seat, physical.owner()),
                 crate::program::ControllerFilter::Player(seat) => physical.owner() == seat,
-                _ => false,
+                crate::program::ControllerFilter::ActivePlayer => {
+                    physical.owner() == self.window.active_player()
+                }
+                crate::program::ControllerFilter::YourTeam => crate::variants::are_teammates(
+                    &self.characteristics.seat_teams,
+                    ref_controller,
+                    physical.owner(),
+                ),
+                crate::program::ControllerFilter::ChallengeDeck => {
+                    self.characteristics.challenge_deck_seat == Some(physical.owner())
+                }
+                crate::program::ControllerFilter::ChallengeHeroes => self
+                    .characteristics
+                    .challenge_deck_seat
+                    .is_some_and(|cd| physical.owner() != cd),
+                crate::program::ControllerFilter::DefendingPlayer
+                | crate::program::ControllerFilter::RelatedPlayer
+                | crate::program::ControllerFilter::TargetPlayer
+                | crate::program::ControllerFilter::TargetOpponent
+                | crate::program::ControllerFilter::FirstTargetController
+                | crate::program::ControllerFilter::EnchantedPlayer
+                | crate::program::ControllerFilter::OpponentOf(None)
+                | crate::program::ControllerFilter::OtherOpponent
+                | crate::program::ControllerFilter::PlayerToLeft
+                | crate::program::ControllerFilter::PlayerToRight
+                | crate::program::ControllerFilter::PlayerToLeftOfLoopPlayer
+                | crate::program::ControllerFilter::PlayerToRightOfLoopPlayer
+                | crate::program::ControllerFilter::NextPlayerInDirection(_)
+                | crate::program::ControllerFilter::TargetPlayersTeam => false,
             };
             if !owner_ok {
                 return false;
@@ -9776,8 +9572,16 @@ impl EffectWindow {
                         defending_player: None,
                         mana: Some(&self.mana),
                     };
-                    crate::characteristics::eval_dynamic_stat_anchor(&ctx, spell, anchor)
-                        .is_some_and(|bound| op.evaluate(&mv, &bound))
+                    let mut prospective_spell = spell.clone();
+                    if prospective_spell.controller.is_none() {
+                        prospective_spell.controller = Some(actor);
+                    }
+                    crate::characteristics::eval_dynamic_stat_anchor(
+                        &ctx,
+                        &prospective_spell,
+                        anchor,
+                    )
+                    .is_some_and(|bound| op.evaluate(&mv, &bound))
                 }
                 _ => true,
             };
@@ -10660,6 +10464,503 @@ impl EffectWindow {
                     }),
                 TargetRef::Player(_) => false,
             })
+    }
+
+    /// CR 601.3 / 101.2: Enforce static, temporary, zone, chosen-name, and global
+    /// spell-casting prohibitions against the proposed spell face. Shared between
+    /// `cast_in_context`, `immediate_cast_playable_face`, and `cast_offer_for_face`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn check_spell_cast_prohibitions(
+        &self,
+        spell: ObjectId,
+        source: &GameObject,
+        actor: SeatId,
+        program: &Program,
+        cast_program: Option<&Program>,
+        current_spell: &crate::characteristics::ObjectCharacteristics,
+        aura_or_equipment: bool,
+        current: &EvaluatedCharacteristics,
+        turn: Option<&crate::turn::TurnScheduler>,
+    ) -> Result<(), EffectError> {
+        if matches!(
+            source.zone(),
+            ObjectZone::Graveyard(_) | ObjectZone::Library(_)
+        ) && Self::graveyard_and_library_restricted(current)
+        {
+            return Err(EffectError::CastingFromZoneProhibited);
+        }
+        self.validate_legendary_spell_characteristics(current_spell, actor, current)?;
+        self.check_split_second(current)?;
+        self.check_global_cast_restrictions(actor, current, turn)?;
+        self.check_chosen_name_cast_restriction(current_spell, current)?;
+        if self
+            .window
+            .cards()
+            .get(spell)
+            .is_some_and(|card| self.source_forbids_cast_by(spell, actor, card, program))
+        {
+            return Err(EffectError::OpponentActionProhibited);
+        }
+        if self.temporary_rules.iter().any(|active| {
+            if let crate::program::TemporaryRuleKind::CastMaxMoreSpellsThisTurn { max_more, .. } =
+                &active.rule
+                && active.resolved_players.contains(&actor)
+            {
+                let baseline = active
+                    .spell_cast_baselines
+                    .get(&actor)
+                    .copied()
+                    .unwrap_or(0);
+                let cast_now = self
+                    .characteristics
+                    .spells_cast_this_turn
+                    .get(&actor)
+                    .copied()
+                    .unwrap_or(0);
+                if cast_now >= baseline.saturating_add(u16::from(*max_more)) {
+                    return true;
+                }
+            }
+            if matches!(
+                active.rule,
+                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                    kind: crate::program::TempPlayerRestrictionKind::CantPlayFromHand,
+                    ..
+                }
+            ) && active.resolved_players.contains(&actor)
+                && matches!(
+                    self.window.cards().get(spell).map(GameObject::zone),
+                    Some(ObjectZone::Hand(_))
+                )
+            {
+                return true;
+            }
+            if matches!(
+                active.rule,
+                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                    kind: crate::program::TempPlayerRestrictionKind::RevealedCardCantBePlayed,
+                    ..
+                }
+            ) && active.resolved_players.contains(&actor)
+                && active.resolved_objects.contains(&spell)
+            {
+                return true;
+            }
+            if let crate::program::TemporaryRuleKind::CantCastSpells { zone, filter, .. } =
+                &active.rule
+            {
+                if !self.temporary_rule_applies_to_player(active, actor) {
+                    return false;
+                }
+                if let Some(zone) = zone {
+                    let src_zone = self.window.cards().get(spell).map(GameObject::zone);
+                    let zone_matches = match (zone, src_zone) {
+                        (
+                            crate::program::SourceZoneFilter::Hand
+                            | crate::program::SourceZoneFilter::TargetPlayerHand
+                            | crate::program::SourceZoneFilter::OpponentHand,
+                            Some(ObjectZone::Hand(_)),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::CommandZone,
+                            Some(ObjectZone::Command),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::Graveyard,
+                            Some(ObjectZone::Graveyard(s)),
+                        ) => s == actor,
+                        (
+                            crate::program::SourceZoneFilter::OpponentGraveyard
+                            | crate::program::SourceZoneFilter::TargetPlayerGraveyard,
+                            Some(ObjectZone::Graveyard(s)),
+                        ) => s != actor,
+                        (
+                            crate::program::SourceZoneFilter::AnyGraveyard,
+                            Some(ObjectZone::Graveyard(_)),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::HandOrGraveyard,
+                            Some(ObjectZone::Hand(_) | ObjectZone::Graveyard(_)),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::Exile
+                            | crate::program::SourceZoneFilter::OpponentExile
+                            | crate::program::SourceZoneFilter::LinkedExile,
+                            Some(ObjectZone::Exile),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::YourLibrary,
+                            Some(ObjectZone::Library(_)),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::Battlefield,
+                            Some(ObjectZone::Battlefield),
+                        ) => true,
+                        _ => false,
+                    };
+                    if !zone_matches {
+                        return false;
+                    }
+                }
+                return match filter {
+                    None => true,
+                    Some(f) => self.matches_temp_rule_filter(active, *f, current_spell, current),
+                };
+            }
+            let Some(crate::characteristics::StaticContinuousAbility::Restriction {
+                rule:
+                    crate::characteristics::StaticRestriction::ProhibitCasting {
+                        player,
+                        filter,
+                        player_condition,
+                    },
+                ..
+            }) = self.active_temporary_static(active, current)
+            else {
+                return false;
+            };
+            let player_matches = match player {
+                crate::program::PlayerRelation::Controller => actor == active.controller,
+                crate::program::PlayerRelation::Opponent => actor != active.controller,
+                crate::program::PlayerRelation::AnyParticipant => true,
+            };
+            let entry_type = active
+                .source_object
+                .and_then(|src| self.entry_creature_type_choices.get(&src).copied());
+            let cond_matches = player_condition.as_deref().is_none_or(|cond| {
+                let ctx = crate::characteristics::WorldEvalCtx {
+                    active_player: self.window.active_player(),
+                    step: self.current_step,
+                    participants: self.window.participants(),
+                    life: Some(&self.life),
+                    combat: self.combat.as_ref(),
+                    cards: self.window.cards(),
+                    programs: &self.programs,
+                    state: &self.characteristics,
+                    objects: &current.objects,
+                    source: active.source_object.unwrap_or(source.id()),
+                    controller: active.controller,
+                    name_rules: &self.name_rules,
+                    trigger_subject: None,
+                    related_player: Some(actor),
+                    defending_player: None,
+                    mana: Some(&self.mana),
+                };
+                crate::characteristics::eval_world_condition(&ctx, cond)
+            });
+            player_matches
+                && cond_matches
+                && self.prohibit_casting_matches(
+                    **filter,
+                    current_spell,
+                    cast_program,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    active.source_object,
+                    entry_type,
+                    current,
+                    active.controller,
+                )
+        }) {
+            return Err(EffectError::SpellCastLimitReached);
+        }
+        let active_plane_ids: Vec<ObjectId> = self
+            .planechase
+            .as_ref()
+            .map(|pc| pc.active_planes().iter().map(|p| p.object_id).collect())
+            .unwrap_or_default();
+        if current.objects.values().any(|perm| {
+            let is_active_plane =
+                perm.zone == ObjectZone::Command && active_plane_ids.contains(&perm.object);
+            if perm.zone != ObjectZone::Battlefield && !is_active_plane {
+                return false;
+            }
+            let ctrl = if is_active_plane {
+                perm.controller
+                    .unwrap_or_else(|| self.window.active_player())
+            } else {
+                let Some(ctrl) = perm.controller else {
+                    return false;
+                };
+                ctrl
+            };
+            let has_restriction = |pred: &dyn Fn(&crate::characteristics::StaticRestriction) -> bool| {
+                if is_active_plane {
+                    perm.has_active_plane_rule(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::Restriction { rule, .. }
+                                if pred(rule)
+                        )
+                    })
+                } else {
+                    Self::permanent_has_restriction(perm, pred)
+                }
+            };
+            if source.zone() == ObjectZone::Hand(actor)
+                && has_restriction(&|rule| {
+                    matches!(
+                        rule,
+                        crate::characteristics::StaticRestriction::CantPlayFromHand(rel)
+                            if match rel {
+                                crate::program::PlayerRelation::Controller => actor == ctrl,
+                                crate::program::PlayerRelation::Opponent => actor != ctrl,
+                                crate::program::PlayerRelation::AnyParticipant => true,
+                            }
+                    )
+                })
+            {
+                return true;
+            }
+            if has_restriction(&|rule| {
+                matches!(
+                    rule,
+                    crate::characteristics::StaticRestriction::DefendingPlayerCantCastSpells
+                )
+            }) && self
+                .combat
+                .as_ref()
+                .and_then(|c| c.attacker(perm.object))
+                .is_some_and(|a| a.defender() == actor)
+            {
+                return true;
+            }
+            has_restriction(&|rule| {
+                let crate::characteristics::StaticRestriction::ProhibitCasting {
+                    player,
+                    filter,
+                    player_condition,
+                } = rule
+                else {
+                    return false;
+                };
+                let player_matches = match player {
+                    crate::program::PlayerRelation::Controller => actor == ctrl,
+                    crate::program::PlayerRelation::Opponent => actor != ctrl,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                let cond_matches = player_condition.as_deref().is_none_or(|cond| {
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: self.current_step,
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &current.objects,
+                        source: perm.object,
+                        controller: ctrl,
+                        name_rules: &self.name_rules,
+                        trigger_subject: None,
+                        related_player: Some(actor),
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    crate::characteristics::eval_world_condition(&ctx, cond)
+                });
+                player_matches
+                    && cond_matches
+                    && self.prohibit_casting_matches(
+                        **filter,
+                        current_spell,
+                        cast_program,
+                        source,
+                        actor,
+                        aura_or_equipment,
+                        Some(perm.object),
+                        perm.entry_creature_type,
+                        current,
+                        ctrl,
+                    )
+            })
+        }) || current.emblem_rules.iter().any(|(ctrl, ability)| {
+            let crate::characteristics::StaticContinuousAbility::Restriction {
+                rule:
+                    crate::characteristics::StaticRestriction::ProhibitCasting {
+                        player,
+                        filter,
+                        player_condition,
+                    },
+                ..
+            } = ability
+            else {
+                return false;
+            };
+            let player_matches = match player {
+                crate::program::PlayerRelation::Controller => actor == *ctrl,
+                crate::program::PlayerRelation::Opponent => actor != *ctrl,
+                crate::program::PlayerRelation::AnyParticipant => true,
+            };
+            player_matches
+                && player_condition.is_none()
+                && self.prohibit_casting_matches(
+                    **filter,
+                    current_spell,
+                    cast_program,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    None,
+                    None,
+                    current,
+                    *ctrl,
+                )
+        }) {
+            return Err(EffectError::SpellCastLimitReached);
+        }
+        Ok(())
+    }
+
+    /// Enforce global/opponent spell-casting restrictions (Grand Abolisher, Rule of Law,
+    /// combat cast locks, Teferi sorcery-only timing) with CR 805/810 team & CR 801 RoI awareness.
+    pub(super) fn check_global_cast_restrictions(
+        &self,
+        actor: SeatId,
+        current: &EvaluatedCharacteristics,
+        turn: Option<&crate::turn::TurnScheduler>,
+    ) -> Result<(), EffectError> {
+        self.check_opponents_turn_restriction(actor, current, None)?;
+        let actor_opponents = self.opponents_of(actor)?;
+        if self.spells_cast_by_player.contains_key(&actor)
+            && (current.objects.values().any(|object| {
+                object.zone == ObjectZone::Battlefield
+                    && ((object
+                        .controller
+                        .is_some_and(|ctrl| self.seats_within_range_of_influence(ctrl, actor))
+                        && Self::permanent_has_restriction(object, |rule| {
+                            matches!(
+                                rule,
+                                crate::characteristics::StaticRestriction::OneSpellPerTurn
+                            )
+                        }))
+                        || (object.controller == Some(actor)
+                            && Self::permanent_has_restriction(object, |rule| {
+                                matches!(
+                                    rule,
+                                    crate::characteristics::StaticRestriction::ControllerOneSpellPerTurn
+                                )
+                            }))
+                        || (object
+                            .controller
+                            .is_some_and(|ctrl| actor_opponents.contains(&ctrl))
+                            && Self::permanent_has_restriction(object, |rule| {
+                                matches!(
+                                    rule,
+                                    crate::characteristics::StaticRestriction::OpponentsOneSpellPerTurn
+                                )
+                            }))
+                        || (object.attached_to == Some(TargetRef::Player(actor))
+                            && object
+                                .controller
+                                .is_some_and(|ctrl| self.seats_within_range_of_influence(ctrl, actor))
+                            && Self::permanent_has_restriction(object, |rule| {
+                                matches!(
+                                    rule,
+                                    crate::characteristics::StaticRestriction::EnchantedPlayerCastLimit
+                                )
+                            })))
+            }) || self.temporary_rules.iter().any(|active| {
+                self.active_temporary_static(active, current)
+                    .is_some_and(|ab| {
+                        (self.seats_within_range_of_influence(active.controller, actor)
+                            && matches!(
+                                ab,
+                                crate::characteristics::StaticContinuousAbility::Restriction {
+                                    rule: crate::characteristics::StaticRestriction::OneSpellPerTurn,
+                                    ..
+                                }
+                            ))
+                            || (active.controller == actor
+                                && matches!(
+                                    ab,
+                                    crate::characteristics::StaticContinuousAbility::Restriction {
+                                        rule: crate::characteristics::StaticRestriction::ControllerOneSpellPerTurn,
+                                        ..
+                                    }
+                                ))
+                            || (actor_opponents.contains(&active.controller)
+                                && matches!(
+                                    ab,
+                                    crate::characteristics::StaticContinuousAbility::Restriction {
+                                        rule: crate::characteristics::StaticRestriction::OpponentsOneSpellPerTurn,
+                                        ..
+                                    }
+                                ))
+                    })
+            }))
+        {
+            return Err(EffectError::SpellCastLimitReached);
+        }
+        let step_now = turn.map(|t| t.position().step).or(self.current_step);
+        if step_now.is_some_and(|s| s.phase() == crate::turn::Phase::Combat)
+            && (current.objects.values().any(|object| {
+                object.zone == ObjectZone::Battlefield
+                    && object
+                        .controller
+                        .is_some_and(|ctrl| actor_opponents.contains(&ctrl))
+                    && Self::permanent_has_restriction(object, |rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticRestriction::OpponentsCantCastDuringCombat
+                        )
+                    })
+            }) || self.temporary_rules.iter().any(|active| {
+                actor_opponents.contains(&active.controller)
+                    && self
+                        .active_temporary_static(active, current)
+                        .is_some_and(|ab| {
+                            matches!(
+                                ab,
+                                crate::characteristics::StaticContinuousAbility::Restriction {
+                                    rule: crate::characteristics::StaticRestriction::OpponentsCantCastDuringCombat,
+                                    ..
+                                }
+                            )
+                        })
+            }))
+        {
+            return Err(EffectError::OpponentActionProhibited);
+        }
+        let actor_has_sorcery_timing = (self.is_active_seat(actor) || self.window.is_active(actor))
+            && self.window.entries().is_empty()
+            && matches!(
+                step_now,
+                Some(crate::turn::Step::PrecombatMain | crate::turn::Step::PostcombatMain)
+            );
+        if !actor_has_sorcery_timing
+            && (current.objects.values().any(|object| {
+                object.zone == ObjectZone::Battlefield
+                    && object
+                        .controller
+                        .is_some_and(|ctrl| actor_opponents.contains(&ctrl))
+                    && Self::permanent_has_restriction(object, |rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticRestriction::OpponentsSorceryOnly
+                        )
+                    })
+            }) || self.temporary_rules.iter().any(|active| {
+                actor_opponents.contains(&active.controller)
+                    && self
+                        .active_temporary_static(active, current)
+                        .is_some_and(|ab| {
+                            matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::Restriction {
+                                rule:
+                                    crate::characteristics::StaticRestriction::OpponentsSorceryOnly,
+                                ..
+                            }
+                        )
+                        })
+            }))
+        {
+            return Err(EffectError::OpponentActionProhibited);
+        }
+        Ok(())
     }
 }
 

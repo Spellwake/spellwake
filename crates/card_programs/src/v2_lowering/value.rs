@@ -914,6 +914,15 @@ pub(crate) fn lower_value_expr(
                             v2::SubjectRef::Anaphora(
                                 v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::RevealedCard
                             )
+                        ))
+                    || (ctx.last_reveal_binding == Some(binding)
+                        && matches!(
+                            subject.as_ref(),
+                            v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::ThatCard
+                                    | v2::AnaphoraRef::RevealedCard
+                                    | v2::AnaphoraRef::ThatObject
+                            )
                         )))
             {
                 return Ok(EngineValueExpr::BoundStat {
@@ -3288,6 +3297,9 @@ fn lower_prior_action_count(
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
     match kind {
+        v2::PriorActionKind::AbilityResolutionsThisTurn => Ok(EngineValueExpr::SourceState(
+            spellwake_engine::program::SourceStateExpr::AbilityResolvedCountThisTurn,
+        )),
         v2::PriorActionKind::ThatMany => {
             if ctx.in_mana_spent_branch {
                 return Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
@@ -3743,6 +3755,11 @@ fn lower_count_players_with_condition(
     condition: &v2::ConditionExpr,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
+    use spellwake_engine::program::AnchorPlayerComparison;
+    let ward_anchor = ctx
+        .ward_payer_as_you
+        .then_some(ResolvingPlayer::UniqueRelatedPlayer);
+    let anchor = ward_anchor.unwrap_or(ResolvingPlayer::Controller);
     match (opponents_only, condition) {
         (
             true,
@@ -3751,9 +3768,17 @@ fn lower_count_players_with_condition(
                 other: v2::PlayerRef::You,
                 filter,
             },
-        ) if is_plain_land_filter(filter) => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::OpponentsWithMoreLandsThanController,
-        )),
+        ) if is_plain_land_filter(filter) => {
+            Ok(EngineValueExpr::PlayerStat(if let Some(a) = ward_anchor {
+                PlayerStatExpr::PlayersMatchingAnchorComparison {
+                    anchor: a,
+                    opponents_only: true,
+                    kind: AnchorPlayerComparison::MoreLands,
+                }
+            } else {
+                PlayerStatExpr::OpponentsWithMoreLandsThanController
+            }))
+        }
         (
             false,
             v2::ConditionExpr::ControlsMoreThan {
@@ -3761,11 +3786,19 @@ fn lower_count_players_with_condition(
                 other: v2::PlayerRef::You,
                 filter,
             },
-        ) if is_plain_land_filter(filter) => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::PlayersWithMoreLandsThanController,
-        )),
+        ) if is_plain_land_filter(filter) => {
+            Ok(EngineValueExpr::PlayerStat(if let Some(a) = ward_anchor {
+                PlayerStatExpr::PlayersMatchingAnchorComparison {
+                    anchor: a,
+                    opponents_only: false,
+                    kind: AnchorPlayerComparison::MoreLands,
+                }
+            } else {
+                PlayerStatExpr::PlayersWithMoreLandsThanController
+            }))
+        }
         (
-            _,
+            opponents_only,
             v2::ConditionExpr::Compare {
                 lhs,
                 op: ast::CompareOp::Ge,
@@ -3790,65 +3823,81 @@ fn lower_count_players_with_condition(
         ) =>
         {
             Ok(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::PlayersWithAtLeastTwoMoreLandsThanController,
+                PlayerStatExpr::PlayersMatchingAnchorComparison {
+                    anchor,
+                    opponents_only,
+                    kind: AnchorPlayerComparison::AtLeastTwoMoreLands,
+                },
             ))
         }
         (
-            _,
+            opponents_only,
             v2::ConditionExpr::ControlsMoreThan {
                 player: v2::PlayerRef::You,
                 other: v2::PlayerRef::ThatPlayer,
                 filter,
             },
         ) if is_plain_creature_filter(filter) => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::OpponentsWithFewerCreaturesThanController,
+            if !opponents_only || ward_anchor.is_some() {
+                PlayerStatExpr::PlayersMatchingAnchorComparison {
+                    anchor,
+                    opponents_only,
+                    kind: AnchorPlayerComparison::FewerCreatures,
+                }
+            } else {
+                PlayerStatExpr::OpponentsWithFewerCreaturesThanController
+            },
         )),
         (
-            _,
+            opponents_only,
             v2::ConditionExpr::ControlsMoreThan {
                 player: v2::PlayerRef::ThatPlayer,
                 other: v2::PlayerRef::You,
                 filter,
             },
         ) if is_plain_creature_filter(filter) => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::OpponentsWithMoreCreaturesThanController,
+            if !opponents_only || ward_anchor.is_some() {
+                PlayerStatExpr::PlayersMatchingAnchorComparison {
+                    anchor,
+                    opponents_only,
+                    kind: AnchorPlayerComparison::MoreCreatures,
+                }
+            } else {
+                PlayerStatExpr::OpponentsWithMoreCreaturesThanController
+            },
         )),
         (
-            true,
+            opponents_only,
             v2::ConditionExpr::PlayerCheck {
                 player: v2::PlayerRef::ThatPlayer,
-                kind:
-                    v2::PlayerConditionKind::LifeAtMostHalfStarting
-                    | v2::PlayerConditionKind::LifeLessThanHalfStarting,
+                kind: v2::PlayerConditionKind::LifeAtMostHalfStarting,
             },
         ) => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::OpponentsBelowHalfStartingLife,
+            PlayerStatExpr::PlayersMatchingAnchorComparison {
+                anchor,
+                opponents_only,
+                kind: AnchorPlayerComparison::AtMostHalfStartingLife,
+            },
         )),
         (
-            false,
+            opponents_only,
             v2::ConditionExpr::PlayerCheck {
                 player: v2::PlayerRef::ThatPlayer,
                 kind: v2::PlayerConditionKind::LifeLessThanHalfStarting,
             },
-        ) => {
-            let you_below = EngineValueExpr::conditional(
-                EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLife).scaled(2),
-                Comparison::Less,
-                EngineValueExpr::PlayerStat(PlayerStatExpr::StartingLife(
-                    ResolvingPlayer::Controller,
-                )),
-                EngineValueExpr::literal(1),
-                EngineValueExpr::literal(0),
-            );
-            Ok(EngineValueExpr::Add(
-                Box::new(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::OpponentsBelowHalfStartingLife,
-                )),
-                Box::new(you_below),
-            ))
-        }
+        ) => Ok(EngineValueExpr::PlayerStat(
+            if opponents_only && ward_anchor.is_none() {
+                PlayerStatExpr::OpponentsBelowHalfStartingLife
+            } else {
+                PlayerStatExpr::PlayersMatchingAnchorComparison {
+                    anchor,
+                    opponents_only,
+                    kind: AnchorPlayerComparison::BelowHalfStartingLife,
+                }
+            },
+        )),
         (
-            _,
+            opponents_only,
             v2::ConditionExpr::Compare {
                 lhs,
                 op: ast::CompareOp::Gt,
@@ -3869,11 +3918,19 @@ fn lower_count_players_with_condition(
         ) =>
         {
             Ok(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::OpponentsWithMoreCardsInHandThanController,
+                if !opponents_only || ward_anchor.is_some() {
+                    PlayerStatExpr::PlayersMatchingAnchorComparison {
+                        anchor,
+                        opponents_only,
+                        kind: AnchorPlayerComparison::MoreCardsInHand,
+                    }
+                } else {
+                    PlayerStatExpr::OpponentsWithMoreCardsInHandThanController
+                },
             ))
         }
         (
-            _,
+            opponents_only,
             v2::ConditionExpr::Compare {
                 lhs,
                 op: ast::CompareOp::Lt,
@@ -3894,7 +3951,15 @@ fn lower_count_players_with_condition(
         ) =>
         {
             Ok(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::OpponentsWithMoreCardsInHandThanController,
+                if !opponents_only || ward_anchor.is_some() {
+                    PlayerStatExpr::PlayersMatchingAnchorComparison {
+                        anchor,
+                        opponents_only,
+                        kind: AnchorPlayerComparison::MoreCardsInHand,
+                    }
+                } else {
+                    PlayerStatExpr::OpponentsWithMoreCardsInHandThanController
+                },
             ))
         }
         (
@@ -3904,7 +3969,7 @@ fn lower_count_players_with_condition(
                 kind: v2::PlayerConditionKind::DealtDamageThisTurn { combat_only: false },
             },
         ) => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::OpponentsDealtDamageThisTurn(ResolvingPlayer::Controller),
+            PlayerStatExpr::OpponentsDealtDamageThisTurn(anchor),
         )),
         (
             true,
@@ -3912,9 +3977,15 @@ fn lower_count_players_with_condition(
                 player: v2::PlayerRef::ThatPlayer,
                 kind: v2::PlayerConditionKind::DealtDamageThisTurn { combat_only: true },
             },
-        ) => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::OpponentsDealtCombatDamageThisTurn,
-        )),
+        ) => Ok(EngineValueExpr::PlayerStat(if let Some(a) = ward_anchor {
+            PlayerStatExpr::PlayersMatchingAnchorComparison {
+                anchor: a,
+                opponents_only: true,
+                kind: AnchorPlayerComparison::DealtCombatDamageThisTurn,
+            }
+        } else {
+            PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
+        })),
         (
             true,
             v2::ConditionExpr::Controls {
@@ -3922,9 +3993,17 @@ fn lower_count_players_with_condition(
                 filter,
                 min_count: 1,
             },
-        ) if is_plain_attacking_creature_filter(filter) => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::OpponentsAttackedThisCombat,
-        )),
+        ) if is_plain_attacking_creature_filter(filter) => {
+            Ok(EngineValueExpr::PlayerStat(if let Some(a) = ward_anchor {
+                PlayerStatExpr::PlayersMatchingAnchorComparison {
+                    anchor: a,
+                    opponents_only: true,
+                    kind: AnchorPlayerComparison::AttackedByAnchorThisCombat,
+                }
+            } else {
+                PlayerStatExpr::OpponentsAttackedThisCombat
+            }))
+        }
         (
             false,
             v2::ConditionExpr::Controls {
@@ -3932,11 +4011,19 @@ fn lower_count_players_with_condition(
                 filter,
                 min_count: 1,
             },
-        ) if is_plain_attacking_creature_filter(filter) => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::PlayersBeingAttacked(
-                spellwake_engine::program::AffectedPlayers::EachPlayer,
-            ),
-        )),
+        ) if is_plain_attacking_creature_filter(filter) => {
+            Ok(EngineValueExpr::PlayerStat(if let Some(a) = ward_anchor {
+                PlayerStatExpr::PlayersMatchingAnchorComparison {
+                    anchor: a,
+                    opponents_only: false,
+                    kind: AnchorPlayerComparison::AttackedByAnchorThisCombat,
+                }
+            } else {
+                PlayerStatExpr::PlayersBeingAttacked(
+                    spellwake_engine::program::AffectedPlayers::EachPlayer,
+                )
+            }))
+        }
         (
             opponents_only,
             v2::ConditionExpr::PlayerTurnEvent {
@@ -3948,18 +4035,18 @@ fn lower_count_players_with_condition(
         ) => {
             let n = u8::try_from(*min_count)
                 .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
-            let opp = EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentsDrewAtLeastThisTurn(n));
-            if opponents_only {
-                Ok(opp)
+            if opponents_only && ward_anchor.is_none() {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::OpponentsDrewAtLeastThisTurn(n),
+                ))
             } else {
-                let you = EngineValueExpr::conditional(
-                    EngineValueExpr::PlayerStat(PlayerStatExpr::CardsDrawnThisTurn),
-                    Comparison::GreaterOrEqual,
-                    EngineValueExpr::literal(i64::from(n)),
-                    EngineValueExpr::literal(1),
-                    EngineValueExpr::literal(0),
-                );
-                Ok(EngineValueExpr::Add(Box::new(opp), Box::new(you)))
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::PlayersMatchingAnchorComparison {
+                        anchor,
+                        opponents_only,
+                        kind: AnchorPlayerComparison::DrewAtLeastThisTurn(n),
+                    },
+                ))
             }
         }
         (
@@ -3972,22 +4059,18 @@ fn lower_count_players_with_condition(
         ) if is_plain_land_filter(filter) => {
             let n = u8::try_from(*min_count)
                 .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
-            let opp = EngineValueExpr::PlayerStat(
-                PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(n),
-            );
-            if opponents_only {
-                Ok(opp)
+            if opponents_only && ward_anchor.is_none() {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(n),
+                ))
             } else {
-                let you = EngineValueExpr::conditional(
-                    EngineValueExpr::PlayerStat(PlayerStatExpr::LandsEnteredThisTurn(
-                        ResolvingPlayer::Controller,
-                    )),
-                    Comparison::GreaterOrEqual,
-                    EngineValueExpr::literal(i64::from(n)),
-                    EngineValueExpr::literal(1),
-                    EngineValueExpr::literal(0),
-                );
-                Ok(EngineValueExpr::Add(Box::new(opp), Box::new(you)))
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::PlayersMatchingAnchorComparison {
+                        anchor,
+                        opponents_only,
+                        kind: AnchorPlayerComparison::LandsEnteredAtLeastThisTurn(n),
+                    },
+                ))
             }
         }
         (opponents_only, v2::ConditionExpr::Compare { lhs, op, rhs })
@@ -4033,7 +4116,7 @@ fn lower_count_players_with_condition(
                 ast::CompareOp::Ge => Comparison::GreaterOrEqual,
             };
             Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
-                ResolvingPlayer::Controller,
+                anchor,
                 spellwake_engine::program::TrackedPlayerStat::CountPlayersMatching {
                     opponents_only,
                     metric,
@@ -4055,7 +4138,7 @@ fn lower_count_players_with_condition(
             let counter_kind = lower_counter_kind(kind)
                 .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
             Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
-                ResolvingPlayer::Controller,
+                anchor,
                 spellwake_engine::program::TrackedPlayerStat::CountPlayersMatching {
                     opponents_only,
                     metric: spellwake_engine::program::PlayerCountMetric::Counter(counter_kind),
@@ -4072,7 +4155,7 @@ fn lower_count_players_with_condition(
             },
         ) => {
             let players = if opponents_only {
-                AffectedPlayers::EachOpponent
+                ward_anchor.map_or(AffectedPlayers::EachOpponent, AffectedPlayers::OpponentsOf)
             } else {
                 AffectedPlayers::EachPlayer
             };
@@ -4098,16 +4181,22 @@ fn lower_count_players_with_condition(
                     Some(TurnEventMetric::TappedLandForMana)
                 }
                 v2::FilterPredicate::VotedSameChoiceAsYou => {
-                    Some(TurnEventMetric::VotedRelativeToController { same_choice: true })
+                    Some(TurnEventMetric::VotedRelativeToPlayer {
+                        anchor,
+                        same_choice: true,
+                    })
                 }
                 v2::FilterPredicate::VotedDifferentChoiceFromYou => {
-                    Some(TurnEventMetric::VotedRelativeToController { same_choice: false })
+                    Some(TurnEventMetric::VotedRelativeToPlayer {
+                        anchor,
+                        same_choice: false,
+                    })
                 }
                 _ => None,
             };
             if let Some(metric) = metric {
                 let players = if opponents_only {
-                    AffectedPlayers::EachOpponent
+                    ward_anchor.map_or(AffectedPlayers::EachOpponent, AffectedPlayers::OpponentsOf)
                 } else {
                     AffectedPlayers::EachPlayer
                 };
@@ -4133,7 +4222,7 @@ fn lower_count_players_with_condition(
             let ef = lower_object_filter(filter, ctx)
                 .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
             let players = if opponents_only {
-                AffectedPlayers::EachOpponent
+                ward_anchor.map_or(AffectedPlayers::EachOpponent, AffectedPlayers::OpponentsOf)
             } else {
                 AffectedPlayers::EachPlayer
             };
@@ -4161,17 +4250,37 @@ fn lower_count_players_with_condition(
             let ef = lower_object_filter(filter, ctx)
                 .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
             let (players, total) = if opponents_only {
-                (
-                    AffectedPlayers::EachOpponent,
-                    EngineValueExpr::OpponentsCount,
-                )
+                if let Some(a) = ward_anchor {
+                    (
+                        AffectedPlayers::OpponentsOf(a),
+                        EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                            a,
+                            spellwake_engine::program::TrackedPlayerStat::CountPlayersMatching {
+                                opponents_only: true,
+                                metric: spellwake_engine::program::PlayerCountMetric::HandSize,
+                                comparison: Comparison::GreaterOrEqual,
+                                threshold: 0,
+                            },
+                        )),
+                    )
+                } else {
+                    (
+                        AffectedPlayers::EachOpponent,
+                        EngineValueExpr::OpponentsCount,
+                    )
+                }
             } else {
                 (
                     AffectedPlayers::EachPlayer,
-                    EngineValueExpr::Add(
-                        Box::new(EngineValueExpr::OpponentsCount),
-                        Box::new(EngineValueExpr::literal(1)),
-                    ),
+                    EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                        anchor,
+                        spellwake_engine::program::TrackedPlayerStat::CountPlayersMatching {
+                            opponents_only: false,
+                            metric: spellwake_engine::program::PlayerCountMetric::HandSize,
+                            comparison: Comparison::GreaterOrEqual,
+                            threshold: 0,
+                        },
+                    )),
                 )
             };
             let matching = EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
@@ -5037,6 +5146,25 @@ fn lower_count_expr(
         stripped
             .predicates
             .retain(|p| !matches!(p, v2::FilterPredicate::AffectedByPriorAction(_)));
+        if ctx.in_trigger
+            && ctx.trigger_is_spell_cast
+            && ctx.last_moved_binding.is_none()
+            && filter.any_spell
+            && filter.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::CastThisWay)
+                )
+            })
+        {
+            return Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn {
+                    players: spellwake_engine::program::AffectedPlayers::EachPlayer,
+                    filter: Box::new(lower_object_filter(&stripped, ctx)?),
+                    from_zone: None,
+                },
+            ));
+        }
         if stripped.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
             stripped.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
             let base_query = ctx

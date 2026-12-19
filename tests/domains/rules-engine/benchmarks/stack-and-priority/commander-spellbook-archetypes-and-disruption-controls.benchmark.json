@@ -1,0 +1,2091 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/commander-spellbook-archetypes-and-disruption-controls",
+  "title": "Commander Spellbook Mechanically Distinct Combo Archetypes & Disruption Controls",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "SPELLWAKE_QUALIFY_BENCHMARKS=stack-and-priority/commander-spellbook-archetypes-and-disruption-controls cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored --nocapture",
+    "engine_target": "spellwake-card-programs::rules_benchmarks_runner",
+    "verified_at": "2026-12-18T12:58:02Z"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can't happen, the 'can't' effect takes precedence."
+      },
+      {
+        "rule": "104.2b",
+        "summary": "An effect may state that a player wins the game (such as Thassa's Oracle when devotion to blue is at least library size)."
+      },
+      {
+        "rule": "104.3e",
+        "summary": "An effect may state that a player loses the game (such as Final Fortune's delayed end-step trigger)."
+      },
+      {
+        "rule": "118.9",
+        "summary": "Casting a spell without paying its mana cost is an alternative cost where 0 mana is spent to cast it."
+      },
+      {
+        "rule": "500.7",
+        "summary": "Effects that grant extra turns add them after the current turn in last-created-first-taken order."
+      },
+      {
+        "rule": "500.8",
+        "summary": "Effects that grant additional combat phases insert them immediately after the current combat phase."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Triggered abilities trigger when their event occurs and go on the stack the next time a player would receive priority."
+      },
+      {
+        "rule": "603.6a",
+        "summary": "Enters-the-battlefield abilities trigger when a permanent enters the battlefield."
+      },
+      {
+        "rule": "603.7",
+        "summary": "A delayed triggered ability triggers once at its specified later time and does not trigger again if exiled from the stack."
+      },
+      {
+        "rule": "605.3b",
+        "summary": "Mana abilities such as Ashnod's Altar resolve immediately without using the stack."
+      },
+      {
+        "rule": "702.79a",
+        "summary": "Persist returns a dying creature with no -1/-1 counters on it to the battlefield with a -1/-1 counter."
+      },
+      {
+        "rule": "702.93a",
+        "summary": "Undying returns a dying creature with no +1/+1 counters on it to the battlefield with a +1/+1 counter."
+      },
+      {
+        "rule": "724.1b",
+        "summary": "Ending the turn immediately exiles every spell and ability on the stack."
+      },
+      {
+        "rule": "724.1d",
+        "summary": "After exiling the stack and ending the current step, ending the turn proceeds directly to the cleanup step."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2G Source #2 — Commander Spellbook Mechanically Deduplicated Combo Archetypes (Oracle/Consultation, Mikaeus/Altar/Finks, Drannith/Lavinia+Knowledge Pool, Thopter/Sword, Time Sieve, Final Fortune+Sundial, Godo+Helm).",
+    "scope_notes": "Strict-mode verification of repeatable combo cycles and paired disruption controls."
+  },
+  "required_capabilities": [
+    "game-flow.alternate-win-104-2b",
+    "mana.mana-abilities-605-3b",
+    "triggers.delayed-triggers-603-7",
+    "triggers.persist-702-79a",
+    "triggers.undying-702-93a",
+    "turn-structure.end-the-turn-724-1b",
+    "turn-structure.extra-turns-500-7",
+    "zones.imprint-607-2a"
+  ],
+  "cards": {
+    "ashnods_altar": {
+      "name": "Ashnod's Altar",
+      "oracle_id": "4d18bcba-a346-445e-a182-6cc30b7e066d",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Sacrifice a creature: Add {C}{C}."
+    },
+    "demonic_consultation": {
+      "name": "Demonic Consultation",
+      "oracle_id": "9a1412db-45ad-46ea-8f12-a85d203113d8",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "Choose a card name. Exile the top six cards of your library, then reveal cards from the top of your library until you reveal a card with the chosen name. Put that card into your hand and exile all other cards revealed this way."
+    },
+    "drannith_magistrate": {
+      "name": "Drannith Magistrate",
+      "oracle_id": "aadd10d0-6dd0-4bdc-8d93-ff08e29a5863",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Your opponents can't cast spells from anywhere other than their hands.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "final_fortune": {
+      "name": "Final Fortune",
+      "oracle_id": "8d0adc5c-3fdd-4e22-b783-5651f8e57b65",
+      "mana_cost": "{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Take an extra turn after this one. At the beginning of that turn's end step, you lose the game."
+    },
+    "godo": {
+      "name": "Godo, Bandit Warlord",
+      "oracle_id": "f890d51a-dc90-4179-8423-4738a72a527c",
+      "mana_cost": "{5}{R}",
+      "type_line": "Legendary Creature — Human Barbarian",
+      "oracle_text": "When Godo enters, you may search your library for an Equipment card, put it onto the battlefield, then shuffle.\nWhenever Godo attacks for the first time each turn, untap it and all Samurai you control. After this phase, there is an additional combat phase.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "helm_of_the_host": {
+      "name": "Helm of the Host",
+      "oracle_id": "83b43aba-bf9c-4da2-967d-9daa632e97d2",
+      "mana_cost": "{4}",
+      "type_line": "Legendary Artifact — Equipment",
+      "oracle_text": "At the beginning of combat on your turn, create a token that's a copy of equipped creature, except the token isn't legendary. That token gains haste.\nEquip {5}"
+    },
+    "island": {
+      "mana_cost": "",
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "oracle_text": "({T}: Add {U}.)",
+      "type_line": "Basic Land — Island"
+    },
+    "kitchen_finks": {
+      "name": "Kitchen Finks",
+      "oracle_id": "5470dcfa-4eff-43da-abf7-19922841f719",
+      "mana_cost": "{1}{G/W}{G/W}",
+      "type_line": "Creature — Ouphe",
+      "oracle_text": "When this creature enters, you gain 2 life.\nPersist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)",
+      "power": "3",
+      "toughness": "2"
+    },
+    "knowledge_pool": {
+      "name": "Knowledge Pool",
+      "oracle_id": "cb53bd72-dee8-46fa-b0f9-1eee3a99379a",
+      "mana_cost": "{6}",
+      "type_line": "Artifact",
+      "oracle_text": "Imprint — When this artifact enters, each player exiles the top three cards of their library.\nWhenever a player casts a spell from their hand, that player exiles it. If the player does, they may cast a spell from among other cards exiled with this artifact without paying its mana cost."
+    },
+    "lavinia": {
+      "name": "Lavinia, Azorius Renegade",
+      "oracle_id": "81ba3a33-0e04-4f68-9a42-1dd717733b57",
+      "mana_cost": "{W}{U}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "Each opponent can't cast noncreature spells with mana value greater than the number of lands that player controls.\nWhenever an opponent casts a spell, if no mana was spent to cast it, counter that spell.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "lightning_bolt": {
+      "mana_cost": "{R}",
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+      "type_line": "Instant"
+    },
+    "memnite": {
+      "name": "Memnite",
+      "oracle_id": "7663ac7c-1de3-4250-b96a-fae9dbd66a27",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    },
+    "mikaeus": {
+      "name": "Mikaeus, the Unhallowed",
+      "oracle_id": "5d27c63e-d1ef-48af-b51d-01ebc6daeac9",
+      "mana_cost": "{3}{B}{B}{B}",
+      "type_line": "Legendary Creature — Zombie Cleric",
+      "oracle_text": "Intimidate (This creature can't be blocked except by artifact creatures and/or creatures that share a color with it.)\nWhenever a Human deals damage to you, destroy it.\nOther non-Human creatures you control get +1/+1 and have undying. (When a creature with undying dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "mountain": {
+      "mana_cost": "",
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "oracle_text": "({T}: Add {R}.)",
+      "type_line": "Basic Land — Mountain"
+    },
+    "murder": {
+      "mana_cost": "{1}{B}{B}",
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "oracle_text": "Destroy target creature.",
+      "type_line": "Instant"
+    },
+    "ornithopter": {
+      "name": "Ornithopter",
+      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying",
+      "power": "0",
+      "toughness": "2"
+    },
+    "plains": {
+      "mana_cost": "",
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "oracle_text": "({T}: Add {W}.)",
+      "type_line": "Basic Land — Plains"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "sundial": {
+      "name": "Sundial of the Infinite",
+      "oracle_id": "79d46e09-2548-440f-9c02-3c3dc39a0cd1",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "{1}, {T}: End the turn. Activate only during your turn. (Exile all spells and abilities from the stack. Discard down to your maximum hand size. Damage wears off, and \"this turn\" and \"until end of turn\" effects end.)"
+    },
+    "swamp": {
+      "mana_cost": "",
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "oracle_text": "({T}: Add {B}.)",
+      "type_line": "Basic Land — Swamp"
+    },
+    "sword_of_the_meek": {
+      "name": "Sword of the Meek",
+      "oracle_id": "215c287d-56a5-46da-b49e-8524b6d320a4",
+      "mana_cost": "{2}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature gets +1/+2.\nEquip {2}\nWhenever a 1/1 creature you control enters, you may return this card from your graveyard to the battlefield, then attach it to that creature."
+    },
+    "thassas_oracle": {
+      "name": "Thassa's Oracle",
+      "oracle_id": "1de1b591-a73f-4974-b507-8c63e07a0868",
+      "mana_cost": "{U}{U}",
+      "type_line": "Creature — Merfolk Wizard",
+      "oracle_text": "When this creature enters, look at the top X cards of your library, where X is your devotion to blue. Put up to one of them on top of your library and the rest on the bottom of your library in a random order. If X is greater than or equal to the number of cards in your library, you win the game. (Each {U} in the mana costs of permanents you control counts toward your devotion to blue.)",
+      "power": "1",
+      "toughness": "3"
+    },
+    "thopter_foundry": {
+      "name": "Thopter Foundry",
+      "oracle_id": "88bef744-550e-4f33-b1ff-a8ee990ec754",
+      "mana_cost": "{W/B}{U}",
+      "type_line": "Artifact",
+      "oracle_text": "{1}, Sacrifice a nontoken artifact: Create a 1/1 blue Thopter artifact creature token with flying. You gain 1 life."
+    },
+    "time_sieve": {
+      "name": "Time Sieve",
+      "oracle_id": "3da5977a-36d4-4f32-ab9b-8b93809d818d",
+      "mana_cost": "{U}{B}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}, Sacrifice five artifacts: Take an extra turn after this one."
+    }
+  },
+  "cases": [
+    {
+      "id": "csb-demonic-consultation-plus-thassas-oracle-wins",
+      "name": "CR 104.2b: Demonic Consultation exiles library and Thassa's Oracle wins with devotion >= 0",
+      "summary": "Naming a card not in library with Demonic Consultation exiles A's entire library; Thassa's Oracle then resolves with devotion 2 >= 0 cards in library and wins the game.",
+      "rules": [
+        "104.2b"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "consult",
+            "card": "demonic_consultation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "oracle",
+            "card": "thassas_oracle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "consult",
+            "description": "A casts Demonic Consultation."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choice": "Mountain",
+            "description": "Name Mountain (not in library) exiling the entire library."
+          },
+          "checkpoint": {
+            "id": "library-emptied",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lib1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib2",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "oracle",
+            "description": "A casts Thassa's Oracle."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Thassa's Oracle and its ETB trigger."
+          },
+          "checkpoint": {
+            "id": "oracle-wins-game",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "winner": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "consult-oracle-win-104-2b",
+          "rules": [
+            "104.2b"
+          ],
+          "description": "Thassa's Oracle wins when devotion to blue >= library size (0)."
+        }
+      ]
+    },
+    {
+      "id": "csb-thassas-oracle-killed-in-response-with-1-card-does-not-win",
+      "name": "CR 104.2b disruption control: Murdering Thassa's Oracle with 1 card in library drops devotion to 0 (< 1) so A does not win",
+      "summary": "With 1 card remaining in library and no other blue permanents, Murdering Thassa's Oracle in response to its ETB leaves devotion 0 < 1 so the game stays ongoing.",
+      "rules": [
+        "104.2b",
+        "603.6a"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "oracle",
+            "card": "thassas_oracle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "oracle",
+            "description": "A casts Thassa's Oracle."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "description": "Resolve Oracle putting its ETB on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "oracle",
+            "description": "B Murders Thassa's Oracle in response."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Murder and Oracle's ETB with devotion 0 vs 1 card."
+          },
+          "checkpoint": {
+            "id": "oracle-disrupted-ongoing",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "oracle",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "oracle-disruption-104-2b",
+          "rules": [
+            "104.2b",
+            "603.6a"
+          ],
+          "description": "Devotion is checked on resolution; 0 < 1 does not win."
+        }
+      ]
+    },
+    {
+      "id": "csb-mikaeus-ashnods-altar-kitchen-finks-persist-undying-cycle",
+      "name": "CR 702.79a + 702.93a + 605.3b: Mikaeus + Ashnod's Altar + Kitchen Finks alternates Persist and Undying for +4 life and {C}{C}{C}{C}",
+      "summary": "Sacrificing Kitchen Finks twice to Ashnod's Altar (mana ability) alternates Persist (-1/-1 counter) and Undying (+1/+1 counter), netting +4 life and 4 colorless mana while returning to a cycle-ready state.",
+      "rules": [
+        "702.79a",
+        "702.93a",
+        "605.3b"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "mikaeus",
+            "card": "mikaeus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "altar",
+            "card": "ashnods_altar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "finks",
+            "card": "kitchen_finks",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "altar",
+            "sacrifice": "finks",
+            "description": "Sacrifice clean Kitchen Finks to Ashnod's Altar for {C}{C}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "order": [
+              "persist",
+              "undying"
+            ],
+            "description": "Persist returns Finks with a -1/-1 counter and gains 2 life."
+          },
+          "checkpoint": {
+            "id": "finks-returned-with-minus",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "finks",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "finks",
+                "counter": "-1/-1",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "altar",
+            "sacrifice": "finks",
+            "description": "Sacrifice -1/-1 Finks to Ashnod's Altar for {C}{C}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Only Undying triggers (it had a -1/-1 counter, no +1/+1 counter), returning Finks with a +1/+1 counter and gaining 2 life."
+          },
+          "checkpoint": {
+            "id": "finks-returned-with-plus-and-4c",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "finks",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "finks",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-counters",
+                "object": "finks",
+                "counter": "-1/-1",
+                "count": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 24
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "pool": {
+                  "C": 4
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "persist-undying-cycle-702-79a",
+          "rules": [
+            "702.79a",
+            "702.93a",
+            "605.3b"
+          ],
+          "description": "Persist and Undying alternate cleanly across Ashnod's Altar sacrifices."
+        }
+      ]
+    },
+    {
+      "id": "csb-drannith-magistrate-plus-knowledge-pool-locks-opponent",
+      "name": "CR 101.2 + 603.2: Drannith Magistrate + Knowledge Pool exiles opponent's hand cast and blocks casting exiled Shock from Pool",
+      "summary": "Knowledge Pool imprints Shock into exile (verified at checkpoint) and exiles B's Lightning Bolt cast from hand; Drannith Magistrate prevents B from casting the imprinted Shock from exile.",
+      "rules": [
+        "101.2",
+        "603.2"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "drannith",
+            "card": "drannith_magistrate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pool",
+            "card": "knowledge_pool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib3",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pool",
+            "description": "A casts Knowledge Pool."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Knowledge Pool enters and imprints top 3 cards including Shock."
+          },
+          "checkpoint": {
+            "id": "shock-imprinted-in-pool",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_lib1",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "A",
+            "description": "B casts Lightning Bolt from hand."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "targets": [
+              "a_lib1",
+              "A"
+            ],
+            "description": "Knowledge Pool exiles Bolt; B attempts to cast imprinted Shock at A if offered, but Drannith Magistrate prevents casting from exile."
+          },
+          "checkpoint": {
+            "id": "drannith-pool-locked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "drannith-knowledge-pool-lock-101-2",
+          "rules": [
+            "101.2",
+            "603.2"
+          ],
+          "description": "Drannith Magistrate blocks casting imprinted Shock from Knowledge Pool."
+        }
+      ]
+    },
+    {
+      "id": "csb-knowledge-pool-without-drannith-casts-imprinted-shock",
+      "name": "CR 118.9 + 603.2 control: Without Drannith Magistrate, B casts imprinted Shock from Knowledge Pool for free",
+      "summary": "Paired positive control with identical setup minus Drannith Magistrate: B casts Shock from Knowledge Pool without paying its mana cost and deals 2 damage to A.",
+      "rules": [
+        "118.9",
+        "603.2"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "pool",
+            "card": "knowledge_pool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib3",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pool",
+            "description": "A casts Knowledge Pool."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Knowledge Pool enters and imprints Shock."
+          },
+          "checkpoint": {
+            "id": "shock-imprinted-control",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_lib1",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "A",
+            "description": "B casts Lightning Bolt from hand."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "targets": [
+              "a_lib1",
+              "A"
+            ],
+            "description": "B casts Shock from Knowledge Pool targeting A using identical step operands."
+          },
+          "checkpoint": {
+            "id": "shock-cast-without-drannith",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "knowledge-pool-control-casts-shock-118-9",
+          "rules": [
+            "118.9",
+            "603.2"
+          ],
+          "description": "Without Drannith Magistrate, B casts the imprinted Shock from Knowledge Pool."
+        }
+      ]
+    },
+    {
+      "id": "csb-lavinia-plus-knowledge-pool-counters-free-spell",
+      "name": "CR 118.9 + 603.2: Lavinia, Azorius Renegade counters the free spell cast via Knowledge Pool",
+      "summary": "When B casts Shock without paying its mana cost from Knowledge Pool, Lavinia triggers because 0 mana was spent and counters Shock.",
+      "rules": [
+        "118.9",
+        "603.2"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "lavinia",
+            "card": "lavinia",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "pool",
+            "card": "knowledge_pool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_m1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib1",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib3",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pool",
+            "description": "A casts Knowledge Pool."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Knowledge Pool enters and imprints top 3 cards of each library."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "A",
+            "description": "B casts Lightning Bolt from hand."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "target": "A",
+            "choices": {
+              "knowledge_pool_cast": "a_lib1"
+            },
+            "description": "B casts Shock for free from Pool and Lavinia counters it."
+          },
+          "checkpoint": {
+            "id": "lavinia-countered-pool-spell",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "lavinia-counters-zero-mana-118-9",
+          "rules": [
+            "118.9",
+            "603.2"
+          ],
+          "description": "Lavinia counters spells cast for 0 mana through Knowledge Pool."
+        }
+      ]
+    },
+    {
+      "id": "csb-thopter-foundry-plus-sword-of-the-meek-cycle",
+      "name": "CR 603.6a: Thopter Foundry sacrificing Sword of the Meek creates a 1/1 Thopter, gains 1 life, and re-attaches Sword",
+      "summary": "Paying {1} and sacrificing Sword of the Meek to Thopter Foundry creates a 1/1 Thopter token, gains 1 life, and triggers Sword of the Meek in the graveyard to return attached to the Thopter.",
+      "rules": [
+        "603.6a",
+        "603.2"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "foundry",
+            "card": "thopter_foundry",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sword",
+            "card": "sword_of_the_meek",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "foundry",
+            "sacrifice": "sword",
+            "description": "A activates Thopter Foundry sacrificing Sword of the Meek (cycle 1)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choice": "take",
+            "description": "Create 1/1 Thopter, gain 1 life, Sword returns attached."
+          },
+          "checkpoint": {
+            "id": "thopter-sword-cycle-1",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sword",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Thopter",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Thopter",
+                "power": 2,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "foundry",
+            "sacrifice": "sword",
+            "description": "A repeats Thopter Foundry sacrificing returned Sword (cycle 2)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choice": "take",
+            "description": "Second cycle creates a 2nd Thopter, gains another life, and returns Sword attached to the new Thopter."
+          },
+          "checkpoint": {
+            "id": "thopter-sword-cycle-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sword",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Thopter",
+                "count": 2
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Thopter",
+                "power": 2,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "thopter-sword-repeatable-603-6a",
+          "rules": [
+            "603.6a",
+            "603.2"
+          ],
+          "description": "Two consecutive cycles produce +2 life, 2 Thopter tokens, and Sword back on battlefield."
+        }
+      ]
+    },
+    {
+      "id": "csb-time-sieve-sacrifices-five-artifacts-for-extra-turn",
+      "name": "CR 500.7: Time Sieve sacrifices five artifacts and grants an extra turn to its controller",
+      "summary": "Activating Time Sieve by tapping and sacrificing five artifacts adds an extra turn for A immediately after the current turn.",
+      "rules": [
+        "500.7"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "sieve",
+            "card": "time_sieve",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "art1",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "art2",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "art3",
+            "card": "memnite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "art4",
+            "card": "memnite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "art5",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "sieve",
+            "sacrifice": [
+              "art1",
+              "art2",
+              "art3",
+              "art4",
+              "art5"
+            ],
+            "description": "Activate Time Sieve sacrificing 5 artifacts."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Time Sieve extra turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "description": "Next turn belongs to A (extra turn)."
+          },
+          "checkpoint": {
+            "id": "extra-turn-is-a",
+            "assertions": [
+              {
+                "kind": "turn-order",
+                "order": [
+                  "A",
+                  "A"
+                ]
+              },
+              {
+                "kind": "object-zone",
+                "object": "art1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "art5",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "time-sieve-extra-turn-500-7",
+          "rules": [
+            "500.7"
+          ],
+          "description": "Time Sieve grants A an extra turn after sacrificing 5 artifacts."
+        }
+      ]
+    },
+    {
+      "id": "csb-final-fortune-plus-sundial-cancels-lose-trigger",
+      "name": "CR 724.1b + 724.1d + 603.7: Sundial of the Infinite exiles Final Fortune's delayed end-step lose trigger so A survives",
+      "summary": "On Final Fortune's extra turn, activating Sundial of the Infinite with the end-step lose trigger on the stack exiles that trigger permanently; A survives and it does not re-trigger.",
+      "rules": [
+        "724.1b",
+        "724.1d",
+        "603.7",
+        "500.7"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fortune",
+            "card": "final_fortune",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sundial",
+            "card": "sundial",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fortune",
+            "description": "A casts Final Fortune."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Final Fortune."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "description": "Enter A's extra turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "END",
+            "description": "Advance to END step putting Final Fortune's lose trigger on stack."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "m1",
+            "description": "Tap Mountain for {R}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "sundial",
+            "description": "Activate Sundial of the Infinite ending the turn with lose trigger on stack."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Sundial exiling the stack and ending the turn."
+          },
+          "checkpoint": {
+            "id": "sundial-saved-a",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "description": "Advance past B's turn confirming delayed trigger never re-fires."
+          },
+          "checkpoint": {
+            "id": "still-ongoing-next-turn",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "sundial-cancels-final-fortune-724-1b",
+          "rules": [
+            "724.1b",
+            "724.1d",
+            "603.7",
+            "500.7"
+          ],
+          "description": "Ending the turn with the delayed lose trigger on the stack exiles it permanently."
+        }
+      ]
+    },
+    {
+      "id": "csb-final-fortune-without-sundial-loses-at-end-step",
+      "name": "CR 603.7 + 104.3e control: Final Fortune without Sundial causes A to lose at the extra turn's end step",
+      "summary": "Paired control verifying Final Fortune's delayed end-step trigger genuinely causes A to lose when allowed to resolve.",
+      "rules": [
+        "603.7",
+        "104.3e",
+        "500.7"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "fortune",
+            "card": "final_fortune",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fortune",
+            "description": "A casts Final Fortune."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Final Fortune."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "description": "Enter A's extra turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "END",
+            "description": "Advance to END step putting Final Fortune's lose trigger on stack."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Allow Final Fortune's delayed lose trigger to resolve."
+          },
+          "checkpoint": {
+            "id": "a-lost-to-final-fortune",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "winner": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "final-fortune-loss-control-603-7",
+          "rules": [
+            "603.7",
+            "104.3e",
+            "500.7"
+          ],
+          "description": "Unanswered Final Fortune delayed trigger loses the game."
+        }
+      ]
+    },
+    {
+      "id": "csb-godo-fetches-helm-and-grants-extra-combat",
+      "name": "CR 500.8 + 603.2: Godo tutors Helm of the Host, attacks to untap and add an extra combat phase, and Helm triggers a second time",
+      "summary": "Godo's ETB puts Helm of the Host onto the battlefield; equipping it and advancing to A's next combat creates a nonlegendary Godo token, Godo attacks to untap itself and add an extra combat phase, and Helm triggers a second time in the extra combat phase creating a second Godo token.",
+      "rules": [
+        "500.8",
+        "603.2"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 11
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "godo",
+            "card": "godo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "helm",
+            "card": "helm_of_the_host",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "godo",
+            "description": "A casts Godo, Bandit Warlord."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "search_choice": "helm",
+            "description": "Godo ETB fetches Helm of the Host onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "helm-fetched",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "helm",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "helm",
+            "ability": "equip",
+            "target": "godo",
+            "description": "Equip Helm of the Host to Godo."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Equip."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "description": "Advance to B's turn so Godo loses summoning sickness next turn."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "description": "Advance to A's next turn."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "BEGINNING_OF_COMBAT",
+            "description": "Enter Combat 1 on turn 8 triggering Helm of the Host (2nd total token)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Helm creating nonlegendary Godo token #2."
+          },
+          "checkpoint": {
+            "id": "godo-token-2-created",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Godo, Bandit Warlord",
+                "count": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "godo",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "godo",
+                "target": "B"
+              }
+            ],
+            "description": "Godo attacks for the first time this turn triggering untap + extra combat."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Godo's attack trigger untapping Godo and adding an extra combat phase."
+          },
+          "checkpoint": {
+            "id": "godo-untapped-after-attack-trigger",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "godo",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "B declares no blockers in Combat 1."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "description": "Godo deals 3 combat damage to B in Combat 1."
+          },
+          "checkpoint": {
+            "id": "combat-1-damage-dealt",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "BEGINNING_OF_COMBAT",
+            "description": "Enter Godo's extra Combat 2 triggering Helm again in the same turn."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve extra-combat Helm trigger creating nonlegendary Godo token #3."
+          },
+          "checkpoint": {
+            "id": "godo-token-3-in-extra-combat",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Godo, Bandit Warlord",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "godo-helm-extra-combat-loop-500-8",
+          "rules": [
+            "500.8",
+            "603.2"
+          ],
+          "description": "Godo tutors Helm, attacks to untap and grant an extra combat phase, and Helm triggers again in Combat 2."
+        }
+      ]
+    }
+  ]
+}

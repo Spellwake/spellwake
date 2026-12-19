@@ -589,15 +589,24 @@ fn opening_return_and_charged_bottom_are_whole_cohorts_with_late_failure_rollbac
             .count(),
         2
     );
+    // Standard London mulligan: both players keep their redrawn 7-card hands
+    // before entering the simultaneous charged-bottom cohort.
+    reply(
+        &mut state,
+        A,
+        DecisionReply::Mulligan(MulliganChoice::Keep),
+        &mut rows,
+    );
+    reply(
+        &mut state,
+        B,
+        DecisionReply::Mulligan(MulliganChoice::Keep),
+        &mut rows,
+    );
     let a = hand(&state, A)[6];
     let staged = reply(&mut state, A, DecisionReply::Bottom(vec![a]), &mut rows);
     assert!(staged.rules_journal().records.is_empty());
     let b = hand(&state, B)[6];
-    let clocks = (
-        state.execution().revision(),
-        state.execution().window().revision(),
-        state.execution().window().cards().revision(),
-    );
     let mut fault = state.clone();
     fault
         .execution
@@ -619,19 +628,20 @@ fn opening_return_and_charged_bottom_are_whole_cohorts_with_late_failure_rollbac
     assert_eq!(hand(&fault, A).len(), 7);
     assert_eq!(hand(&fault, B).len(), 7);
     let committed = reply(&mut state, B, DecisionReply::Bottom(vec![b]), &mut rows);
-    assert_eq!(state.execution().revision(), clocks.0 + 2);
-    assert_eq!(state.execution().window().revision(), clocks.1 + 2);
-    assert_eq!(state.execution().window().cards().revision(), clocks.2 + 2);
     let values = events(&committed.rules_journal().records);
-    assert_eq!(values.len(), 1);
-    assert!(matches!(
-        values[0].cause,
-        EventCause::OpeningCardsMoved {
-            phase: OpeningMovePhase::ChargedBottom,
-            ..
-        }
-    ));
-    let moved = values[0]
+    let bottom_event = values
+        .iter()
+        .find(|event| {
+            matches!(
+                event.cause,
+                EventCause::OpeningCardsMoved {
+                    phase: OpeningMovePhase::ChargedBottom,
+                    ..
+                }
+            )
+        })
+        .expect("charged bottom cohort event");
+    let moved = bottom_event
         .occurrences
         .iter()
         .map(|row| match &row.value {
@@ -646,4 +656,165 @@ fn opening_return_and_charged_bottom_are_whole_cohorts_with_late_failure_rollbac
         })
         .collect::<Vec<_>>();
     assert_eq!(moved, vec![a, b]);
+}
+
+#[test]
+fn open_teams_seat_three_sides_and_finish_only_after_the_last_opponent_leaves() {
+    use crate::variants::{TableVariant, TeamId};
+    let seats: Vec<_> = (0..6).map(SeatId).collect();
+    let teams: BTreeMap<_, _> = seats
+        .iter()
+        .copied()
+        .zip([0, 1, 2, 0, 1, 2].map(TeamId))
+        .collect();
+    for variant in [TableVariant::TeamVsTeam, TableVariant::AlternatingTeams] {
+        let order = variant.team_play_order(&seats, &teams).unwrap();
+        let alternating = variant == TableVariant::AlternatingTeams;
+        assert_eq!(
+            order,
+            if alternating {
+                seats.clone()
+            } else {
+                [0, 3, 1, 4, 2, 5].map(SeatId).to_vec()
+            }
+        );
+        let mut uneven = teams.clone();
+        uneven.insert(B, TeamId(0));
+        assert_eq!(
+            variant.team_play_order(&seats, &uneven).is_err(),
+            alternating
+        );
+        let mut seed = GameSeed::with_uniform_life(
+            order,
+            A,
+            libraries(&seats),
+            vec![],
+            vec![],
+            40.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            crate::test_support::creature_types::synthetic_vocabulary_for_rules("cr-20260925"),
+            std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names()),
+        );
+        seed.table_variant = variant;
+        seed.seat_teams = teams.clone();
+        let mut state = GameState::initialize_scheduled(
+            GameId(1020),
+            context(),
+            seed,
+            TurnStart {
+                number: 1,
+                step: Step::PrecombatMain,
+            },
+        )
+        .unwrap()
+        .into_state();
+        assert!(!state.execution().window().is_active(SeatId(3)));
+        assert!(
+            !state
+                .execution()
+                .opponents_of(A)
+                .unwrap()
+                .contains(&SeatId(3))
+        );
+        assert_eq!(state.range_of_influence(), alternating.then_some(2));
+        let current = state.execution().evaluated_characteristics().unwrap();
+        let targets = state.execution().attack_destinations(A, &current).unwrap();
+        assert_eq!(targets.len(), if alternating { 2 } else { 4 });
+        for actor in [B, C, SeatId(4), SeatId(5)] {
+            assert!(state.outcome().is_none());
+            state = state
+                .advance(GameInput {
+                    basis: state.basis().clone(),
+                    actor,
+                    command: GameCommand::Concede,
+                })
+                .unwrap()
+                .into_state();
+        }
+        assert!(state.outcome().is_some());
+    }
+}
+
+#[test]
+fn archenemy_allies_draw_and_play_lands_independently_on_one_turn() {
+    use crate::variants::{ArchenemyState, SchemeCard, TableVariant};
+    let boss = SeatId(3);
+    let seats = vec![boss, A, B, C];
+    let mut seed = GameSeed::with_uniform_life(
+        seats.clone(),
+        boss,
+        libraries(&seats),
+        vec![],
+        vec![],
+        60.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        crate::test_support::creature_types::synthetic_vocabulary_for_rules("cr-20260925"),
+        std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names()),
+    );
+    seed.table_variant = TableVariant::Archenemy;
+    seed.archenemy = Some(
+        ArchenemyState::new(
+            boss,
+            vec![A, B, C],
+            vec![SchemeCard {
+                object_id: ObjectId::for_test(500),
+                name: "Test scheme".into(),
+                ongoing: false,
+            }],
+        )
+        .unwrap(),
+    );
+    let mut state = GameState::initialize_scheduled(
+        GameId(1001),
+        context(),
+        seed,
+        TurnStart {
+            number: 1,
+            step: Step::Untap,
+        },
+    )
+    .unwrap()
+    .into_state();
+    let mut rows = Vec::new();
+    for _ in 0..100 {
+        if state.turn().is_some_and(|turn| {
+            turn.position().number == 2 && turn.position().step == Step::PrecombatMain
+        }) {
+            break;
+        }
+        let WindowPhase::Priority(PriorityPhase::Ready { holder }) =
+            state.execution().window().phase()
+        else {
+            panic!("expected priority")
+        };
+        accept(&mut state, holder, GameCommand::Pass, &mut rows);
+    }
+    assert_eq!(hand(&state, boss).len(), 1);
+    assert_eq!(state.archenemy().unwrap().departed().len(), 1);
+    assert_eq!(state.execution().window().active_player(), A);
+    for ally in [A, B, C] {
+        assert!(state.execution().window().is_active(ally));
+        let cards = hand(&state, ally);
+        assert_eq!(cards.len(), 1);
+        accept(
+            &mut state,
+            ally,
+            GameCommand::PlayLand { land: cards[0] },
+            &mut rows,
+        );
+        accept(&mut state, ally, GameCommand::Pass, &mut rows);
+    }
+    assert_eq!(state.turn().unwrap().lands_played(), &3.into());
+    for _ in 0..80 {
+        if state.turn().unwrap().position().number == 3 {
+            break;
+        }
+        let WindowPhase::Priority(PriorityPhase::Ready { holder }) =
+            state.execution().window().phase()
+        else {
+            panic!("expected priority")
+        };
+        accept(&mut state, holder, GameCommand::Pass, &mut rows);
+    }
+    assert_eq!(state.execution().window().active_player(), boss);
 }

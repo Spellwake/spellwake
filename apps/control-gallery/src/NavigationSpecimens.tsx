@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { railAreaFor, SectionRail } from "./full-review/SectionRail";
+import { railAreaFor, SectionRail } from "./SectionRail";
 import type { ControlUse } from "./UsageMap";
 import { references, type View } from "./references";
 export const navigationUses: ControlUse[] = [

@@ -338,12 +338,15 @@ fn lower_ward_trigger(costs: &[v2::Cost], ctx: &mut LowerCtx<'_>) -> LowerResult
     let prev_has_participant = ctx.trigger_has_participant;
     ctx.in_trigger = true;
     ctx.trigger_has_participant = true;
+    let prev_ward_payer_as_you = ctx.ward_payer_as_you;
+    ctx.ward_payer_as_you = true;
     let mut cost_acc = BodyAcc::new();
     let mut lower_res: LowerResult<()> = Ok(());
     for c in non_mana_costs {
+        let ward_cost = crate::v2_lowering::mutation::rewrite_ward_cost(c);
         if let Err(err) = lower_player_mutation(
             v2::PlayerRef::ThatPlayer,
-            &v2::PlayerMutation::PayCost(c.clone()),
+            &v2::PlayerMutation::PayCost(ward_cost),
             &v2::Duration::Instant,
             &mut cost_acc,
             ctx,
@@ -352,6 +355,7 @@ fn lower_ward_trigger(costs: &[v2::Cost], ctx: &mut LowerCtx<'_>) -> LowerResult
             break;
         }
     }
+    ctx.ward_payer_as_you = prev_ward_payer_as_you;
     ctx.in_trigger = prev_in_trigger;
     ctx.trigger_has_participant = prev_has_participant;
     lower_res.map_err(|_| LoweringError::Unsupported("v2:kw:ward-non-mana"))?;
@@ -376,49 +380,116 @@ fn lower_ward_trigger(costs: &[v2::Cost], ctx: &mut LowerCtx<'_>) -> LowerResult
             && matches!(
                 spec.selection,
                 spellwake_engine::toolbox::ZoneSelection::Prompt { .. }
+                    | spellwake_engine::toolbox::ZoneSelection::Random { .. }
             )
         {
             spec.require_exact_min = true;
         }
     }
 
-    let mut instructions = Vec::with_capacity(non_mana_ops.len() + 4);
-    if let Some(mc) = mana_cost {
-        let counter_idx = 1 + 1 + non_mana_ops.len() + 1;
-        instructions.push(Instruction::PromptChoice(Box::new(
-            PromptChoiceSpec::offer_dynamic_mana_payment(
-                payer,
-                mc,
-                EngineValueExpr::Literal(0.into()),
-                1,
-                counter_idx,
-            ),
-        )));
-    }
-    instructions.push(Instruction::OptionalSequence {
-        chooser: payer,
-        instructions: non_mana_ops.len(),
-    });
-    instructions.extend(non_mana_ops);
-    let branch_idx = instructions.len();
-    instructions.push(Instruction::BranchCondition {
-        condition: Box::new(EngineConditionExpr::Resolution(Box::new(
-            ResolutionCondition {
-                left: EngineValueExpr::EventValue(EventValueKind::LastActionSucceeded),
-                comparison: Comparison::Less,
-                right: EngineValueExpr::Literal(1.into()),
-            },
-        ))),
-        destination: branch_idx + 2,
-    });
-    instructions.push(Instruction::StackOp(Box::new(
-        StackOpSpec::counter_ward_source(),
-    )));
+    let instructions = emit_optional_compound_cost_instructions(
+        payer,
+        mana_cost,
+        non_mana_ops,
+        Vec::new(),
+        vec![Instruction::StackOp(Box::new(
+            StackOpSpec::counter_ward_source(),
+        ))],
+    );
 
     Ok(build_ward_triggered_ability(
         ctx.alloc_triggered_id(),
         instructions,
     ))
+}
+
+/// CR 118.3: Emit an all-or-nothing optional compound cost sequence (used by Ward, Echo,
+/// and Recover). Wraps any mana payment and all non-mana cost ops inside one `OptionalSequence`
+/// (so `optional_sequence_available` verifies every non-mana cost before offering `Take` or
+/// charging mana) and inserts per-step `LastActionSucceeded >= 1` guards between multi-part
+/// non-mana ops so an earlier failed step cannot be masked by a later succeeding step.
+fn emit_optional_compound_cost_instructions(
+    payer: ResolvingPlayer,
+    mana_cost: Option<ManaCost>,
+    non_mana_ops: Vec<Instruction>,
+    on_paid: Vec<Instruction>,
+    on_unpaid: Vec<Instruction>,
+) -> Vec<Instruction> {
+    let k = non_mana_ops.len();
+    debug_assert!(k >= 1);
+    let has_mana = mana_cost.is_some();
+    let seq_len = usize::from(has_mana) + k + k.saturating_sub(1);
+    let after_seq = 1 + seq_len;
+    let fail_idx = if on_paid.is_empty() {
+        after_seq + 1
+    } else {
+        after_seq + 1 + on_paid.len() + 1
+    };
+    let end_idx = fail_idx + on_unpaid.len();
+
+    let mut instructions = Vec::with_capacity(end_idx);
+    instructions.push(Instruction::OptionalSequence {
+        chooser: payer,
+        instructions: seq_len,
+    });
+    if let Some(mc) = mana_cost {
+        instructions.push(Instruction::PromptChoice(Box::new(
+            PromptChoiceSpec::offer_dynamic_mana_payment(
+                payer,
+                mc,
+                EngineValueExpr::Literal(0.into()),
+                2,
+                fail_idx,
+            ),
+        )));
+    }
+    for (i, op) in non_mana_ops.into_iter().enumerate() {
+        instructions.push(op);
+        if i + 1 < k {
+            instructions.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::Resolution(Box::new(
+                    ResolutionCondition {
+                        left: EngineValueExpr::EventValue(EventValueKind::LastActionSucceeded),
+                        comparison: Comparison::GreaterOrEqual,
+                        right: EngineValueExpr::Literal(1.into()),
+                    },
+                ))),
+                destination: fail_idx,
+            });
+        }
+    }
+    debug_assert_eq!(instructions.len(), after_seq);
+    if on_paid.is_empty() {
+        instructions.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::Resolution(Box::new(
+                ResolutionCondition {
+                    left: EngineValueExpr::EventValue(EventValueKind::LastActionSucceeded),
+                    comparison: Comparison::Less,
+                    right: EngineValueExpr::Literal(1.into()),
+                },
+            ))),
+            destination: end_idx,
+        });
+    } else {
+        instructions.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::Resolution(Box::new(
+                ResolutionCondition {
+                    left: EngineValueExpr::EventValue(EventValueKind::LastActionSucceeded),
+                    comparison: Comparison::GreaterOrEqual,
+                    right: EngineValueExpr::Literal(1.into()),
+                },
+            ))),
+            destination: fail_idx,
+        });
+        instructions.extend(on_paid);
+        instructions.push(Instruction::Jump {
+            destination: end_idx,
+        });
+    }
+    debug_assert_eq!(instructions.len(), fail_idx);
+    instructions.extend(on_unpaid);
+    debug_assert_eq!(instructions.len(), end_idx);
+    instructions
 }
 
 fn lower_non_mana_echo_trigger(
@@ -477,46 +548,24 @@ fn lower_non_mana_echo_trigger(
             && matches!(
                 spec.selection,
                 spellwake_engine::toolbox::ZoneSelection::Prompt { .. }
+                    | spellwake_engine::toolbox::ZoneSelection::Random { .. }
             )
         {
             spec.require_exact_min = true;
         }
     }
-    let mut instructions = Vec::with_capacity(non_mana_ops.len() + 4);
-    if let Some(mc) = mana_cost {
-        let sac_idx = 1 + 1 + non_mana_ops.len() + 1;
-        instructions.push(Instruction::PromptChoice(Box::new(
-            PromptChoiceSpec::offer_dynamic_mana_payment(
-                ResolvingPlayer::Controller,
-                mc,
-                EngineValueExpr::Literal(0.into()),
-                1,
-                sac_idx,
-            ),
-        )));
-    }
-    instructions.push(Instruction::OptionalSequence {
-        chooser: ResolvingPlayer::Controller,
-        instructions: non_mana_ops.len(),
-    });
-    instructions.extend(non_mana_ops);
-    let branch_idx = instructions.len();
-    instructions.push(Instruction::BranchCondition {
-        condition: Box::new(EngineConditionExpr::Resolution(Box::new(
-            ResolutionCondition {
-                left: EngineValueExpr::EventValue(EventValueKind::LastActionSucceeded),
-                comparison: Comparison::Less,
-                right: EngineValueExpr::Literal(1.into()),
+    let instructions = emit_optional_compound_cost_instructions(
+        ResolvingPlayer::Controller,
+        mana_cost,
+        non_mana_ops,
+        Vec::new(),
+        vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+            ObjectQuery::Source,
+            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice,
             },
-        ))),
-        destination: branch_idx + 2,
-    });
-    instructions.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
-        ObjectQuery::Source,
-        spellwake_engine::toolbox::ZoneDest::Graveyard {
-            semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice,
-        },
-    ))));
+        )))],
+    );
     Ok(TriggeredAbility {
         id: ctx.alloc_triggered_id(),
         condition: TriggerSpec::upkeep_keyword(UpkeepKeyword::Echo),
@@ -620,53 +669,25 @@ fn lower_recover_trigger(
             && matches!(
                 spec.selection,
                 spellwake_engine::toolbox::ZoneSelection::Prompt { .. }
+                    | spellwake_engine::toolbox::ZoneSelection::Random { .. }
             )
         {
             spec.require_exact_min = true;
         }
     }
-    let mut instructions = Vec::with_capacity(non_mana_ops.len() + 6);
-    if let Some(mc) = mana_cost {
-        let exile_idx = 1 + 1 + non_mana_ops.len() + 3;
-        instructions.push(Instruction::PromptChoice(Box::new(
-            PromptChoiceSpec::offer_dynamic_mana_payment(
-                ResolvingPlayer::Controller,
-                mc,
-                EngineValueExpr::Literal(0.into()),
-                1,
-                exile_idx,
-            ),
-        )));
-    }
-    instructions.push(Instruction::OptionalSequence {
-        chooser: ResolvingPlayer::Controller,
-        instructions: non_mana_ops.len(),
-    });
-    instructions.extend(non_mana_ops);
-    let branch_idx = instructions.len();
-    let exile_idx = branch_idx + 3;
-    let end_idx = branch_idx + 4;
-    instructions.push(Instruction::BranchCondition {
-        condition: Box::new(EngineConditionExpr::Resolution(Box::new(
-            ResolutionCondition {
-                left: EngineValueExpr::EventValue(EventValueKind::LastActionSucceeded),
-                comparison: Comparison::GreaterOrEqual,
-                right: EngineValueExpr::Literal(1.into()),
-            },
-        ))),
-        destination: exile_idx,
-    });
-    instructions.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
-        ObjectQuery::Source,
-        ZoneDest::Hand,
-    ))));
-    instructions.push(Instruction::Jump {
-        destination: end_idx,
-    });
-    instructions.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
-        ObjectQuery::Source,
-        ZoneDest::exile(),
-    ))));
+    let instructions = emit_optional_compound_cost_instructions(
+        ResolvingPlayer::Controller,
+        mana_cost,
+        non_mana_ops,
+        vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+            ObjectQuery::Source,
+            ZoneDest::Hand,
+        )))],
+        vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+            ObjectQuery::Source,
+            ZoneDest::exile(),
+        )))],
+    );
     Ok(TriggeredAbility {
         id: ctx.alloc_triggered_id(),
         condition,

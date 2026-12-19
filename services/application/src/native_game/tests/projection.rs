@@ -2872,3 +2872,731 @@ fn phase4_gift_cast_with_resources_translates_gift_recipient() {
         ObjectZone::Hand(B)
     );
 }
+
+fn team_binding(state: &GameState, roster: &[(Uuid, SeatId)], viewer: Uuid) -> NativeBinding {
+    NativeBinding::new(
+        context_id(),
+        state.basis().clone(),
+        roster
+            .iter()
+            .map(|&(seat_id, native_seat)| NativeSeatBinding {
+                seat_id,
+                native_seat,
+            })
+            .collect(),
+        viewer,
+    )
+    .expect("valid team binding")
+}
+
+#[test]
+fn shared_team_terminal_derivation_covers_2hg_and_3hg_all_causes() {
+    use crate::match_history::Outcome;
+    use spellwake_engine::{
+        setup::{GameSeed, StartingLife},
+        variants::{TableVariant, TeamId},
+    };
+    let u0 = Uuid::from_u128(0x8050_0001);
+    let u1 = Uuid::from_u128(0x8050_0002);
+    let u2 = Uuid::from_u128(0x8050_0003);
+    let u3 = Uuid::from_u128(0x8050_0004);
+    let u4 = Uuid::from_u128(0x8050_0005);
+    let u5 = Uuid::from_u128(0x8050_0006);
+    let (s0, s1, s2, s3, s4, s5) = (
+        SeatId(0),
+        SeatId(1),
+        SeatId(2),
+        SeatId(3),
+        SeatId(4),
+        SeatId(5),
+    );
+    let roster_2hg = [(u0, s0), (u1, s1), (u2, s2), (u3, s3)];
+    let teams_2hg = BTreeMap::from([
+        (s0, TeamId(0)),
+        (s1, TeamId(0)),
+        (s2, TeamId(1)),
+        (s3, TeamId(1)),
+    ]);
+
+    // 1. 2HG CheckedLosses (Team 1 at 0 life -> Team 0 wins).
+    let mut seed_2hg = GameSeed::with_uniform_life(
+        vec![s0, s1, s2, s3],
+        s0,
+        vec![],
+        vec![],
+        vec![],
+        30.into(),
+        spellwake_engine::combat::CombatRules::UnrestrictedFreeForAll,
+        fixture::vocabulary(),
+        std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names()),
+    );
+    seed_2hg.table_variant = TableVariant::TwoHeadedGiant;
+    seed_2hg.seat_teams = teams_2hg.clone();
+    seed_2hg.life = vec![
+        StartingLife {
+            player: s0,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: s1,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: s2,
+            total: 0.into(),
+        },
+        StartingLife {
+            player: s3,
+            total: 0.into(),
+        },
+    ];
+    let checked_2hg = GameState::initialize(
+        GameId(80510),
+        fixture::context(&seed_2hg.creature_vocabulary),
+        seed_2hg,
+    )
+    .unwrap()
+    .into_state();
+    let term_checked =
+        NativeTerminal::derive(&checked_2hg, &team_binding(&checked_2hg, &roster_2hg, u0))
+            .unwrap()
+            .expect("2HG checked-loss terminal");
+    assert_eq!(term_checked.outcome(), Outcome::Win);
+    assert_eq!(term_checked.winner_seat_ids(), &[u0, u1]);
+    assert_eq!(
+        term_checked
+            .losing_seat_ids()
+            .iter()
+            .copied()
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([u2, u3])
+    );
+    assert_eq!(term_checked.reason(), "native_checked_losses");
+
+    // 2. 2HG Conceded (s2 concedes -> Team 1 loses, Team 0 wins).
+    let mut live_seed_2hg = GameSeed::with_uniform_life(
+        vec![s0, s1, s2, s3],
+        s0,
+        vec![],
+        vec![],
+        vec![],
+        30.into(),
+        spellwake_engine::combat::CombatRules::UnrestrictedFreeForAll,
+        fixture::vocabulary(),
+        std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names()),
+    );
+    live_seed_2hg.table_variant = TableVariant::TwoHeadedGiant;
+    live_seed_2hg.seat_teams = teams_2hg.clone();
+    let live_2hg = GameState::initialize_scheduled(
+        GameId(80511),
+        fixture::context(&live_seed_2hg.creature_vocabulary),
+        live_seed_2hg,
+        spellwake_engine::turn::TurnStart {
+            number: 1,
+            step: spellwake_engine::turn::Step::PrecombatMain,
+        },
+    )
+    .unwrap()
+    .into_state();
+    let conceded_2hg = live_2hg
+        .advance(GameInput {
+            basis: live_2hg.basis().clone(),
+            actor: s2,
+            command: GameCommand::Concede,
+        })
+        .unwrap()
+        .into_state();
+    let term_conceded =
+        NativeTerminal::derive(&conceded_2hg, &team_binding(&conceded_2hg, &roster_2hg, u0))
+            .unwrap()
+            .expect("2HG concession terminal");
+    assert_eq!(term_conceded.outcome(), Outcome::Win);
+    assert_eq!(term_conceded.winner_seat_ids(), &[u0, u1]);
+    assert_eq!(
+        term_conceded
+            .losing_seat_ids()
+            .iter()
+            .copied()
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([u2, u3])
+    );
+    assert_eq!(term_conceded.reason(), "native_concession");
+
+    // 3. 2HG WonByEffect (non-lead teammate s1 wins by effect -> both s0 and s1 win).
+    let win_spell = Program::instant(
+        ManaCost::free(),
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec {
+                    players: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    op: spellwake_engine::toolbox::PlayerMutation::GameOutcome(
+                        spellwake_engine::toolbox::PlayerGameOutcome::Win,
+                    ),
+                },
+            ))],
+        ),
+    );
+    let mut effect_seed_2hg = GameSeed::with_uniform_life(
+        vec![s0, s1, s2, s3],
+        s0,
+        vec![card(1, s1, ObjectDestination::Hand, win_spell)],
+        vec![],
+        vec![],
+        30.into(),
+        spellwake_engine::combat::CombatRules::UnrestrictedFreeForAll,
+        fixture::vocabulary(),
+        std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names()),
+    );
+    effect_seed_2hg.table_variant = TableVariant::TwoHeadedGiant;
+    effect_seed_2hg.seat_teams = teams_2hg;
+    let mut effect_2hg = GameState::initialize_scheduled(
+        GameId(80512),
+        fixture::context(&effect_seed_2hg.creature_vocabulary),
+        effect_seed_2hg,
+        spellwake_engine::turn::TurnStart {
+            number: 1,
+            step: spellwake_engine::turn::Step::PrecombatMain,
+        },
+    )
+    .unwrap()
+    .into_state();
+    let win_obj = object(&effect_2hg, 1);
+    effect_2hg = effect_2hg
+        .advance(GameInput {
+            basis: effect_2hg.basis().clone(),
+            actor: s1,
+            command: GameCommand::CastUntargeted {
+                spell: win_obj,
+                payment: None,
+            },
+        })
+        .unwrap()
+        .into_state();
+    for _ in 0..8 {
+        if effect_2hg.conclusion().is_some() {
+            break;
+        }
+        let holder = effect_2hg.execution().window().unpassed_priority_holders()[0];
+        effect_2hg = effect_2hg
+            .advance(GameInput {
+                basis: effect_2hg.basis().clone(),
+                actor: holder,
+                command: GameCommand::Pass,
+            })
+            .unwrap()
+            .into_state();
+    }
+    let term_effect =
+        NativeTerminal::derive(&effect_2hg, &team_binding(&effect_2hg, &roster_2hg, u0))
+            .unwrap()
+            .expect("2HG WonByEffect terminal");
+    assert_eq!(term_effect.outcome(), Outcome::Win);
+    assert_eq!(term_effect.winner_seat_ids(), &[u0, u1]);
+    assert_eq!(
+        term_effect
+            .losing_seat_ids()
+            .iter()
+            .copied()
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([u2, u3])
+    );
+    assert_eq!(term_effect.reason(), "native_won_by_effect");
+
+    // 4. 3HG CheckedLosses and Conceded (3 winners + 3 losers = 6).
+    let roster_3hg = [(u0, s0), (u1, s1), (u2, s2), (u3, s3), (u4, s4), (u5, s5)];
+    let teams_3hg = BTreeMap::from([
+        (s0, TeamId(0)),
+        (s1, TeamId(0)),
+        (s2, TeamId(0)),
+        (s3, TeamId(1)),
+        (s4, TeamId(1)),
+        (s5, TeamId(1)),
+    ]);
+    let mut seed_3hg = GameSeed::with_uniform_life(
+        vec![s0, s1, s2, s3, s4, s5],
+        s0,
+        vec![],
+        vec![],
+        vec![],
+        45.into(),
+        spellwake_engine::combat::CombatRules::UnrestrictedFreeForAll,
+        fixture::vocabulary(),
+        std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names()),
+    );
+    seed_3hg.table_variant = TableVariant::ThreeHeadedGiant;
+    seed_3hg.seat_teams = teams_3hg;
+    let live_3hg = GameState::initialize_scheduled(
+        GameId(80513),
+        fixture::context(&seed_3hg.creature_vocabulary),
+        seed_3hg,
+        spellwake_engine::turn::TurnStart {
+            number: 1,
+            step: spellwake_engine::turn::Step::PrecombatMain,
+        },
+    )
+    .unwrap()
+    .into_state();
+    let conceded_3hg = live_3hg
+        .advance(GameInput {
+            basis: live_3hg.basis().clone(),
+            actor: s4,
+            command: GameCommand::Concede,
+        })
+        .unwrap()
+        .into_state();
+    let term_3hg =
+        NativeTerminal::derive(&conceded_3hg, &team_binding(&conceded_3hg, &roster_3hg, u0))
+            .unwrap()
+            .expect("3HG concession terminal");
+    assert_eq!(term_3hg.outcome(), Outcome::Win);
+    assert_eq!(term_3hg.winner_seat_ids(), &[u0, u1, u2]);
+    assert_eq!(
+        term_3hg
+            .losing_seat_ids()
+            .iter()
+            .copied()
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([u3, u4, u5])
+    );
+    assert_eq!(term_3hg.reason(), "native_concession");
+}
+
+#[test]
+fn shared_team_priority_projection_offers_and_clock_policy() {
+    use spellwake_engine::{
+        setup::GameSeed,
+        variants::{TableVariant, TeamId},
+    };
+    let u0 = Uuid::from_u128(0x8051_0001);
+    let u1 = Uuid::from_u128(0x8051_0002);
+    let u2 = Uuid::from_u128(0x8051_0003);
+    let u3 = Uuid::from_u128(0x8051_0004);
+    let (s0, s1, s2, s3) = (SeatId(0), SeatId(1), SeatId(2), SeatId(3));
+    let roster = [(u0, s0), (u1, s1), (u2, s2), (u3, s3)];
+    let free_instant = || {
+        Program::instant(
+            ManaCost::free(),
+            ExecutableBody::new(
+                BodyTarget::None,
+                vec![Instruction::AdjustLife(Box::new(
+                    spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                ))],
+            ),
+        )
+    };
+    let mut seed = GameSeed::with_uniform_life(
+        vec![s0, s1, s2, s3],
+        s0,
+        vec![
+            card(1, s0, ObjectDestination::Hand, free_instant()),
+            card(2, s1, ObjectDestination::Hand, free_instant()),
+        ],
+        vec![],
+        vec![],
+        30.into(),
+        spellwake_engine::combat::CombatRules::UnrestrictedFreeForAll,
+        fixture::vocabulary(),
+        std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names()),
+    );
+    seed.table_variant = TableVariant::TwoHeadedGiant;
+    seed.seat_teams = BTreeMap::from([
+        (s0, TeamId(0)),
+        (s1, TeamId(0)),
+        (s2, TeamId(1)),
+        (s3, TeamId(1)),
+    ]);
+    let state = GameState::initialize_scheduled(
+        GameId(80520),
+        fixture::context(&seed.creature_vocabulary),
+        seed,
+        spellwake_engine::turn::TurnStart {
+            number: 1,
+            step: spellwake_engine::turn::Step::PrecombatMain,
+        },
+    )
+    .unwrap()
+    .into_state();
+
+    // 1. Initial Team 0 priority: both u0 and u1 are unpassed priority holders, both get cast
+    //    offers, and the clock / AI scheduler attributes priority to the first unpassed seat u0.
+    let b0 = team_binding(&state, &roster, u0);
+    let b1 = team_binding(&state, &roster, u1);
+    assert_eq!(
+        super::clocks::waiting(&state, &b0).unwrap(),
+        super::clocks::Waiting::Priority(u0)
+    );
+    let snap0 = NativeScope::new(&state, b0)
+        .unwrap()
+        .project(&metadata(), &Display::default())
+        .unwrap();
+    let snap1 = NativeScope::new(&state, b1)
+        .unwrap()
+        .project(&metadata(), &Display::default())
+        .unwrap();
+    assert_eq!(snap0.turn.as_ref().unwrap().active_seat_ids, vec![u0, u1]);
+    assert_eq!(snap0.turn.as_ref().unwrap().priority_seat_ids, vec![u0, u1]);
+    assert_eq!(snap0.cast_offers.as_ref().map(Vec::len), Some(1));
+    assert_eq!(snap1.cast_offers.as_ref().map(Vec::len), Some(1));
+
+    // 2. Partial pass: u0 passes while u1 has not yet passed.
+    let after_p0_pass = state
+        .advance(GameInput {
+            basis: state.basis().clone(),
+            actor: s0,
+            command: GameCommand::Pass,
+        })
+        .unwrap()
+        .into_state();
+    let b0_partial = team_binding(&after_p0_pass, &roster, u0);
+    let b1_partial = team_binding(&after_p0_pass, &roster, u1);
+    // Clock attribution and AI acting seat advance to the remaining unpassed teammate u1.
+    assert_eq!(
+        super::clocks::waiting(&after_p0_pass, &b0_partial).unwrap(),
+        super::clocks::Waiting::Priority(u1)
+    );
+    let mut scope0_partial = NativeScope::new(&after_p0_pass, b0_partial).unwrap();
+    let snap0_partial = scope0_partial
+        .project(&metadata(), &Display::default())
+        .unwrap();
+    let snap1_partial = NativeScope::new(&after_p0_pass, b1_partial)
+        .unwrap()
+        .project(&metadata(), &Display::default())
+        .unwrap();
+    // `priority_seat_ids` reports only unpassed seat u1 (so u0 cannot pass again)...
+    assert_eq!(
+        snap0_partial.turn.as_ref().unwrap().priority_seat_ids,
+        vec![u1]
+    );
+    assert_eq!(
+        snap1_partial.turn.as_ref().unwrap().priority_seat_ids,
+        vec![u1]
+    );
+    // ...while u0 STILL receives cast offers because `window().has_priority(s0)` remains true!
+    assert_eq!(snap0_partial.cast_offers.as_ref().map(Vec::len), Some(1));
+    assert_eq!(snap1_partial.cast_offers.as_ref().map(Vec::len), Some(1));
+    assert!(
+        scope0_partial
+            .propose(&command(&scope0_partial, PlayerAction::Pass {}))
+            .is_err(),
+        "already-passed teammate must not pass twice"
+    );
+
+    // 3. Action by already-passed teammate u0 succeeds and resets team passes.
+    let cast_source = snap0_partial.cast_offers.as_ref().unwrap()[0]
+        .source
+        .clone();
+    let proposed_cast = scope0_partial
+        .propose(&command(
+            &scope0_partial,
+            PlayerAction::CastUntargeted {
+                source: cast_source,
+                payment: None,
+            },
+        ))
+        .expect("already-passed teammate may still cast and reset team passes");
+    let after_reset = proposed_cast.candidate().state().clone();
+    let b0_reset = team_binding(&after_reset, &roster, u0);
+    assert_eq!(
+        super::clocks::waiting(&after_reset, &b0_reset).unwrap(),
+        super::clocks::Waiting::Priority(u0)
+    );
+    let snap0_reset = NativeScope::new(&after_reset, b0_reset)
+        .unwrap()
+        .project(&metadata(), &Display::default())
+        .unwrap();
+    assert_eq!(
+        snap0_reset.turn.as_ref().unwrap().priority_seat_ids,
+        vec![u0, u1]
+    );
+
+    // 4. Both teammates pass -> priority and clock advance to opposing Team 1 (u2, u3).
+    let after_s0 = after_reset
+        .advance(GameInput {
+            basis: after_reset.basis().clone(),
+            actor: s0,
+            command: GameCommand::Pass,
+        })
+        .unwrap()
+        .into_state();
+    let team1_prio = after_s0
+        .advance(GameInput {
+            basis: after_s0.basis().clone(),
+            actor: s1,
+            command: GameCommand::Pass,
+        })
+        .unwrap()
+        .into_state();
+    let b2_team1 = team_binding(&team1_prio, &roster, u2);
+    assert_eq!(
+        super::clocks::waiting(&team1_prio, &b2_team1).unwrap(),
+        super::clocks::Waiting::Priority(u2)
+    );
+    let snap2_team1 = NativeScope::new(&team1_prio, b2_team1)
+        .unwrap()
+        .project(&metadata(), &Display::default())
+        .unwrap();
+    assert_eq!(
+        snap2_team1.turn.as_ref().unwrap().priority_seat_ids,
+        vec![u2, u3]
+    );
+}
+
+#[test]
+fn shared_team_staged_combat_decline_restarts_whole_team() {
+    use spellwake_engine::{
+        combat::AttackDeclaration,
+        game::DecisionReply,
+        setup::GameSeed,
+        variants::{TableVariant, TeamId},
+    };
+    let u0 = Uuid::from_u128(0x8052_0001);
+    let u1 = Uuid::from_u128(0x8052_0002);
+    let u2 = Uuid::from_u128(0x8052_0003);
+    let u3 = Uuid::from_u128(0x8052_0004);
+    let (s0, s1, s2, s3) = (SeatId(0), SeatId(1), SeatId(2), SeatId(3));
+    let roster = [(u0, s0), (u1, s1), (u2, s2), (u3, s3)];
+    let roster_uuids = [u0, u1, u2, u3];
+    let attacker_creature = || {
+        Program::creature(None, 2.into(), 2.into(), BTreeSet::new())
+            .with_printed_keywords([spellwake_engine::characteristics::KeywordAbility::Haste])
+    };
+    let mut seed = GameSeed::with_uniform_life(
+        vec![s0, s1, s2, s3],
+        s0,
+        vec![
+            card(
+                1,
+                s0,
+                ObjectDestination::Battlefield { controller: s0 },
+                attacker_creature(),
+            ),
+            card(
+                2,
+                s1,
+                ObjectDestination::Battlefield { controller: s1 },
+                attacker_creature(),
+            ),
+            card(
+                3,
+                s2,
+                ObjectDestination::Battlefield { controller: s2 },
+                attacker_creature(),
+            ),
+            card(
+                4,
+                s3,
+                ObjectDestination::Battlefield { controller: s3 },
+                attacker_creature(),
+            ),
+        ],
+        vec![CardId(1), CardId(2), CardId(3), CardId(4)],
+        vec![],
+        30.into(),
+        spellwake_engine::combat::CombatRules::UnrestrictedFreeForAll,
+        fixture::vocabulary(),
+        std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names()),
+    );
+    seed.table_variant = TableVariant::TwoHeadedGiant;
+    seed.seat_teams = BTreeMap::from([
+        (s0, TeamId(0)),
+        (s1, TeamId(0)),
+        (s2, TeamId(1)),
+        (s3, TeamId(1)),
+    ]);
+    let mut state = GameState::initialize_scheduled(
+        GameId(80530),
+        fixture::context(&seed.creature_vocabulary),
+        seed,
+        spellwake_engine::turn::TurnStart {
+            number: 1,
+            step: spellwake_engine::turn::Step::BeginningCombat,
+        },
+    )
+    .unwrap()
+    .into_state();
+    // Pass through BeginningOfCombat so DeclareAttackers turn-based action opens P0's prompt.
+    while state.pending_decision().is_none() {
+        let actor = *state
+            .execution()
+            .window()
+            .unpassed_priority_holders()
+            .first()
+            .expect("priority holder");
+        state = state
+            .advance(GameInput {
+                basis: state.basis().clone(),
+                actor,
+                command: GameCommand::Pass,
+            })
+            .expect("pass into declare attackers")
+            .into_state();
+    }
+    // Before anything is staged, P0's projected Attackers domain must reject Decline.
+    let mut scope0 = NativeScope::new(&state, team_binding(&state, &roster, u0)).unwrap();
+    let snap0 = scope0.project(&metadata(), &Display::default()).unwrap();
+    let decline_cmd0 = command(
+        &scope0,
+        PlayerAction::Choose {
+            decision: snap0.decisions[0].decision.clone(),
+            response: PlayerChoice::Decline {},
+        },
+    );
+    assert!(
+        snap0.decisions[0]
+            .validate_response(&decline_cmd0, u0, &roster_uuids, &[])
+            .is_err(),
+        "Unstaged Attackers domain must reject Decline in Rust wire validator"
+    );
+    // P0 stages attacking with card 1.
+    let dec_p0 = state.pending_decision().expect("P0 declare attackers");
+    assert_eq!(dec_p0.chooser(), s0);
+    let after_p0 = state
+        .advance(GameInput {
+            basis: state.basis().clone(),
+            actor: s0,
+            command: GameCommand::Reply {
+                decision: dec_p0.id(),
+                choice: DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+                    attacker: object(&state, 1),
+                    defender: s2,
+                    defending_planeswalker: None,
+                }]),
+            },
+        })
+        .expect("P0 stages attacker")
+        .into_state();
+    assert!(after_p0.execution().has_staged_team_combat_declarations());
+    // Now P1 receives the DeclareAttackers decision through the native application bridge:
+    // the projected domain must validate `PlayerChoice::Decline {}` and translate it to
+    // `RedeclareAttackers`, restarting Team 0 back to P0!
+    let mut scope1 = NativeScope::new(&after_p0, team_binding(&after_p0, &roster, u1)).unwrap();
+    let snap1 = scope1.project(&metadata(), &Display::default()).unwrap();
+    let decision_handle = snap1.decisions[0].decision.clone();
+    let decline_cmd1 = command(
+        &scope1,
+        PlayerAction::Choose {
+            decision: decision_handle,
+            response: PlayerChoice::Decline {},
+        },
+    );
+    snap1.decisions[0]
+        .validate_response(&decline_cmd1, u1, &roster_uuids, &[])
+        .expect(
+            "Review v4 #2: Staged Attackers domain must validate Decline in Rust wire validator",
+        );
+    let proposed = scope1
+        .propose(&decline_cmd1)
+        .expect("Review v4 #2: native application must translate Decline into RedeclareAttackers for staged team combat");
+    let restarted = proposed.candidate().state();
+    assert_eq!(
+        restarted
+            .pending_decision()
+            .expect("restarted P0 decision")
+            .chooser(),
+        s0
+    );
+    assert!(!restarted.execution().has_staged_team_combat_declarations());
+
+    // Complete Team 0's attack and verify the exact same validated `allow_restart` + `Decline` flow for Blockers.
+    let dec_p1 = after_p0.pending_decision().expect("P1 declare attackers");
+    let mut blk_state = after_p0
+        .advance(GameInput {
+            basis: after_p0.basis().clone(),
+            actor: s1,
+            command: GameCommand::Reply {
+                decision: dec_p1.id(),
+                choice: DecisionReply::DeclareAttackers(vec![]),
+            },
+        })
+        .expect("P1 finishes attack")
+        .into_state();
+    while blk_state.pending_decision().is_none() {
+        let actor = *blk_state
+            .execution()
+            .window()
+            .unpassed_priority_holders()
+            .first()
+            .expect("priority holder into blockers");
+        blk_state = blk_state
+            .advance(GameInput {
+                basis: blk_state.basis().clone(),
+                actor,
+                command: GameCommand::Pass,
+            })
+            .expect("pass into declare blockers")
+            .into_state();
+    }
+    let dec_p2 = blk_state.pending_decision().expect("P2 declare blockers");
+    assert_eq!(dec_p2.chooser(), s2);
+    let mut scope2 = NativeScope::new(&blk_state, team_binding(&blk_state, &roster, u2)).unwrap();
+    let snap2 = scope2.project(&metadata(), &Display::default()).unwrap();
+    let decline_cmd2 = command(
+        &scope2,
+        PlayerAction::Choose {
+            decision: snap2.decisions[0].decision.clone(),
+            response: PlayerChoice::Decline {},
+        },
+    );
+    assert!(
+        snap2.decisions[0]
+            .validate_response(&decline_cmd2, u2, &roster_uuids, &[])
+            .is_err(),
+        "Unstaged Blockers domain must reject Decline in Rust wire validator"
+    );
+    let after_p2 = blk_state
+        .advance(GameInput {
+            basis: blk_state.basis().clone(),
+            actor: s2,
+            command: GameCommand::Reply {
+                decision: dec_p2.id(),
+                choice: DecisionReply::DeclareBlockers(vec![
+                    spellwake_engine::combat::BlockDeclaration {
+                        blocker: object(&blk_state, 3),
+                        attacker: object(&blk_state, 1),
+                    },
+                ]),
+            },
+        })
+        .expect("P2 stages blocker")
+        .into_state();
+    assert!(after_p2.execution().has_staged_team_combat_declarations());
+    let mut scope3 = NativeScope::new(&after_p2, team_binding(&after_p2, &roster, u3)).unwrap();
+    let snap3 = scope3.project(&metadata(), &Display::default()).unwrap();
+    let blk_handle = snap3.decisions[0].decision.clone();
+    let decline_cmd3 = command(
+        &scope3,
+        PlayerAction::Choose {
+            decision: blk_handle,
+            response: PlayerChoice::Decline {},
+        },
+    );
+    snap3.decisions[0]
+        .validate_response(&decline_cmd3, u3, &roster_uuids, &[])
+        .expect(
+            "Review v4 #2: Staged Blockers domain must validate Decline in Rust wire validator",
+        );
+    let proposed_blk = scope3.propose(&decline_cmd3).expect(
+        "Review v4 #2: native application must translate Decline into whole-team block restart",
+    );
+    let restarted_blk = proposed_blk.candidate().state();
+    assert_eq!(
+        restarted_blk
+            .pending_decision()
+            .expect("restarted P2 blocker decision")
+            .chooser(),
+        s2
+    );
+    assert!(
+        !restarted_blk
+            .execution()
+            .has_staged_team_combat_declarations()
+    );
+}

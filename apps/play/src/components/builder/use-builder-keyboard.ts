@@ -4,10 +4,11 @@ export type BuilderGroupItem = {
   id: string;
 };
 
-export type BuilderVisualGroup<T extends BuilderGroupItem = BuilderGroupItem> = {
-  label: string;
-  entries: readonly T[];
-};
+export type BuilderVisualGroup<T extends BuilderGroupItem = BuilderGroupItem> =
+  {
+    label: string;
+    entries: readonly T[];
+  };
 
 /**
  * Computes the next visual entry to select after removing `removedId` from
@@ -96,7 +97,8 @@ export function useBuilderSlashShortcut({
       input?.select();
     };
     window.addEventListener("spellwake:focus-builder-search", onGlobalKey);
-    return () => window.removeEventListener("spellwake:focus-builder-search", onGlobalKey);
+    return () =>
+      window.removeEventListener("spellwake:focus-builder-search", onGlobalKey);
   }, [searchWrapRef]);
 }
 
@@ -121,7 +123,7 @@ export function useBuilderArrowNavigation<T extends BuilderGroupItem>({
   onHorizontalAction,
 }: {
   disabled: boolean;
-  view: "list" | "cards";
+  view: "list" | "cards" | "grid";
   groups: readonly BuilderVisualGroup<T>[];
   selectedEntryId: string | null;
   deckScrollRef: RefObject<HTMLDivElement | null>;
@@ -181,6 +183,48 @@ export function useBuilderArrowNavigation<T extends BuilderGroupItem>({
       onSelectEntry(entryId);
       focusBuilderEntry(deckScrollRef, entryId);
     };
+
+    if (view === "grid") {
+      const nodes = Array.from(
+        deckScrollRef.current?.querySelectorAll<HTMLElement>(
+          "[data-entry-id]",
+        ) ?? [],
+      );
+      const focused = nodes.findIndex((node) =>
+        node.contains(document.activeElement),
+      );
+      const index =
+        focused >= 0
+          ? focused
+          : nodes.findIndex((node) => node.dataset.entryId === selectedEntryId);
+      const current = nodes[index];
+      const forward = event.key === "ArrowDown" || event.key === "ArrowRight";
+      const vertical = event.key === "ArrowDown" || event.key === "ArrowUp";
+      const candidates = forward
+        ? nodes.slice(index + 1)
+        : nodes.slice(0, index < 0 ? nodes.length : index).reverse();
+      const left = current?.getBoundingClientRect().left;
+      const target =
+        vertical && left != null
+          ? (candidates.find(
+              (node) => Math.abs(node.getBoundingClientRect().left - left) < 2,
+            ) ??
+            candidates.find(
+              (node) =>
+                node.getBoundingClientRect().top !==
+                current?.getBoundingClientRect().top,
+            ))
+          : candidates[0];
+      if (target?.dataset.entryId) {
+        event.preventDefault();
+        onSelectEntry(target.dataset.entryId);
+        target.scrollIntoView({ block: "nearest" });
+        target
+          .querySelector<HTMLButtonElement>("button[aria-pressed]")
+          ?.focus({ preventScroll: true });
+      }
+      return;
+    }
 
     if (view === "list") {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {

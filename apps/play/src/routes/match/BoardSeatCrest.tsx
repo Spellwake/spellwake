@@ -1,10 +1,11 @@
 import type { ReactElement, RefCallback } from "react";
 import { motion } from "motion/react";
+import { CardIcon } from "../../components/CardIcon";
+import { CommanderDamageIcon } from "./CommanderDamageIcon";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import { controlMotion } from "@spellwake/ui/motion";
 import {
   CircleDot,
-  Radiation,
   Skull,
   Sparkles,
   Ticket,
@@ -32,7 +33,10 @@ function CounterIcon({
     case "experience":
       return <Sparkles size={size} strokeWidth={2.2} aria-hidden="true" />;
     case "rad":
-      return <Radiation size={size} strokeWidth={2.2} aria-hidden="true" />;
+      return <CardIcon name="rad" size={size} />;
+    case "commander":
+    case "commander-danger":
+      return <CommanderDamageIcon direction={counter.direction} size={size} />;
     default:
       if (counter.key.includes("ticket")) {
         return <Ticket size={size} strokeWidth={2.2} aria-hidden="true" />;
@@ -43,6 +47,9 @@ function CounterIcon({
 
 export interface BoardSeatCrestProps {
   player: PlayerSnapshot["players"][number] | undefined;
+  visibleObjects?: readonly PlayerSnapshot["visibleObjects"][number][];
+  focusedSeatId?: string | undefined;
+  seatNames?: ReadonlyMap<string, string> | undefined;
   /** Exact projected pixel diameter of the native 3D portrait seal on the tabletop. */
   diameter: number;
   size?: "regular" | "compact";
@@ -62,6 +69,9 @@ export interface BoardSeatCrestProps {
  */
 export function BoardSeatCrest({
   player,
+  visibleObjects,
+  focusedSeatId,
+  seatNames,
   diameter,
   size = "regular",
   anchorRef,
@@ -70,9 +80,10 @@ export function BoardSeatCrest({
   ariaLabel,
   onClick,
 }: BoardSeatCrestProps): ReactElement {
-  const { counters, mana } = player
-    ? collectSeatResources(player)
-    : { counters: [], mana: [] };
+  const { commanderDamage, counters, mana } = player
+    ? collectSeatResources(player, visibleObjects, focusedSeatId, seatNames)
+    : { commanderDamage: [], counters: [], mana: [] };
+  const hasRightResources = commanderDamage.length > 0 || counters.length > 0;
   const animate = useAllowsControlMotion();
   const reveal = {
     initial: animate ? { opacity: 0, y: 3 } : (false as const),
@@ -114,23 +125,49 @@ export function BoardSeatCrest({
           ))}
         </span>
       )}
-      {showDetails && counters.length > 0 && (
+      {showDetails && hasRightResources && (
         <span className={s.seatCrestCounters} aria-label="Player counters">
-          {counters.map((counter) => (
-            <motion.span
-              {...reveal}
-              key={counter.key}
-              className={s.seatCrestChip}
-              data-tone={counter.tone}
-              title={`${counter.count} ${counter.label}`}
-              aria-label={`${counter.count} ${counter.label} counters`}
-            >
-              <span className={seatMicroIcon} data-tone={counter.tone}>
-                <CounterIcon counter={counter} />
-              </span>
-              <span className={s.seatCrestCount}>{counter.count}</span>
-            </motion.span>
-          ))}
+          {commanderDamage.length > 0 && (
+            <span className={s.seatCrestResourceGroup}>
+              {commanderDamage.map((entry) => (
+                <motion.span
+                  {...reveal}
+                  key={entry.key}
+                  className={s.seatCrestChip}
+                  data-tone={entry.tone}
+                  title={entry.detail ?? `${entry.count} ${entry.label}`}
+                  aria-label={entry.detail ?? `${entry.count} ${entry.label}`}
+                >
+                  <span className={seatMicroIcon} data-tone={entry.tone}>
+                    <CounterIcon counter={entry} />
+                  </span>
+                  <span className={s.seatCrestCount}>{entry.count}</span>
+                </motion.span>
+              ))}
+            </span>
+          )}
+          {commanderDamage.length > 0 && counters.length > 0 && (
+            <span className={s.seatCrestDivider} aria-hidden="true" />
+          )}
+          {counters.length > 0 && (
+            <span className={s.seatCrestCounterGrid}>
+              {counters.map((counter) => (
+                <motion.span
+                  {...reveal}
+                  key={counter.key}
+                  className={s.seatCrestChip}
+                  data-tone={counter.tone}
+                  title={counter.detail ?? `${counter.count} ${counter.label}`}
+                  aria-label={counter.detail ?? `${counter.count} ${counter.label} counters`}
+                >
+                  <span className={seatMicroIcon} data-tone={counter.tone}>
+                    <CounterIcon counter={counter} />
+                  </span>
+                  <span className={s.seatCrestCount}>{counter.count}</span>
+                </motion.span>
+              ))}
+            </span>
+          )}
         </span>
       )}
     </>

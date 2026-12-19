@@ -36,7 +36,7 @@ pub enum PlayerCastFace {
     Prepare,
 }
 /// Exact native mana vocabulary, independent of payment's payer/cost authority.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase", try_from = "String")]
 pub enum ManaColor {
     White,
@@ -96,7 +96,7 @@ pub struct ManaSpend {
     pub amount: RulesCount,
 }
 /// A publicly visible spending restriction carried by floating mana.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PlayerManaRestriction {
     PlaneswalkerSpell,
@@ -139,7 +139,7 @@ pub enum PlayerManaRestriction {
     Predicate,
 }
 /// Public wire color rule inside a generalized [`PlayerSpellManaClause`].
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum PlayerSpellColorRule {
     Colorless,
@@ -150,7 +150,7 @@ pub enum PlayerSpellColorRule {
     ExactColorCount { count: u8 },
 }
 /// Public wire cast mode inside a generalized [`PlayerSpellManaClause`].
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PlayerSpellCastMode {
     FaceDown,
@@ -163,7 +163,7 @@ pub enum PlayerSpellCastMode {
     SecondSpellThisTurn,
 }
 /// Public wire keyword predicate inside a generalized [`PlayerSpellManaClause`].
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PlayerManaSpellKeyword {
     Devoid,
@@ -317,7 +317,7 @@ impl PlayerProtectionSubtype {
     }
 }
 /// Public wire predicate flag inside a [`PlayerProtectionClause`].
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PlayerProtectionFlag {
     OddManaValue,
@@ -747,7 +747,7 @@ impl PlayerManaSpendRider {
     }
 }
 /// Public wire ability kind inside [`PlayerAbilityManaClause`].
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PlayerAbilitySpendKind {
     Equip,
@@ -768,7 +768,7 @@ pub struct PlayerAbilityManaClause {
     pub kind: Option<PlayerAbilitySpendKind>,
 }
 /// Public wire special action permitted by [`PlayerManaPredicate`].
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PlayerManaSpecialAction {
     Foretell,
@@ -776,6 +776,7 @@ pub enum PlayerManaSpecialAction {
     TurnCreatureFaceUp,
     UnlockDoor,
     CumulativeUpkeep,
+    TemporaryInstantAction,
 }
 /// Public wire generalized spending predicate for floating restricted mana.
 #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1645,6 +1646,16 @@ pub enum PlayerFaceDownKind {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum PlayerCastResource {
+    Offering {
+        source: PlayerHandle,
+    },
+    Casualty {
+        source: PlayerHandle,
+    },
+    RemoveCounterForReduction {
+        source: PlayerHandle,
+        count: u32,
+    },
     /// A revealed card with splice and the independent target for its text.
     Splice {
         source: PlayerHandle,
@@ -1723,7 +1734,10 @@ pub enum PlayerCastResource {
 impl PlayerCastResource {
     pub(crate) fn source(&self) -> &PlayerHandle {
         match self {
-            Self::Splice { source, .. }
+            Self::Offering { source }
+            | Self::Casualty { source }
+            | Self::RemoveCounterForReduction { source, .. }
+            | Self::Splice { source, .. }
             | Self::Convoke { source, .. }
             | Self::WebSlinging { source }
             | Self::Emerge { source }
@@ -1985,6 +1999,7 @@ pub enum PlayerAction {
         source: PlayerHandle,
         reveal: Option<PlayerHandle>,
     },
+    RollPlanarDie {},
     DiscardSpecialAction {
         source: PlayerHandle,
     },

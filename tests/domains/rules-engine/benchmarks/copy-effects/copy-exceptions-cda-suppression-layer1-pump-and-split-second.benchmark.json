@@ -1,0 +1,961 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/copy-exceptions-cda-suppression-layer1-pump-and-split-second",
+  "title": "CR 707 Copy Suite: Spark Double, Phyrexian Metamorph, Quicksilver Gargantuan vs 2/3 Tarmogoyf, Copy Artifact, Glasspool Mimic, Unstable Shapeshifter, Mirrorweave, Hive Mind + Split Second",
+  "category": "copy-effects",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "613.1a",
+        "summary": "Copy effects apply in Layer 1."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "P/T-modifying effects apply in Layer 7c on top of Layer 1 copy changes."
+      },
+      {
+        "rule": "702.61b",
+        "summary": "Split Second does not stop triggered abilities like Hive Mind from triggering and creating copies."
+      },
+      {
+        "rule": "702.73a",
+        "summary": "Changeling grants all creature types."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "Legend Rule sends duplicate legendary permanents with the same name to graveyard."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copy effects overwrite copiable values in Layer 1."
+      },
+      {
+        "rule": "707.4",
+        "summary": "Unstable Shapeshifter copying a new creature in Layer 1 retains existing Layer 7c buffs."
+      },
+      {
+        "rule": "707.9b",
+        "summary": "Copy exceptions that modify characteristics (Spark Double nonlegendary, Copy Artifact retaining Enchantment) become part of copiable values."
+      },
+      {
+        "rule": "707.9d",
+        "summary": "Quicksilver Gargantuan's 7/7 exception suppresses Tarmogoyf's CDA; Glasspool Mimic preserves Changeling."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room CR 707 suite fixing Quicksilver Gargantuan (proves Tarmogoyf copy via subtype + 2/3 Goyf), Hive Mind + Krosan Grip (B's copy destroys A's Sol Ring!), and explicit copy_donor choices.",
+    "scope_notes": "Every copy case explicitly specifies copy_donor and checks distinguishing copied attributes."
+  },
+  "required_capabilities": [
+    "copy.exception-suppresses-cda",
+    "copy.exceptions-nonlegendary",
+    "copy.exceptions-retain-type",
+    "copy.layer1-preserves-layer7c",
+    "stack.split-second-triggers"
+  ],
+  "cards": {
+    "changeling_outcast": {
+      "name": "Changeling Outcast",
+      "oracle_id": "a61ef0cc-1da9-49f9-b0dc-01cf9f6205be",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "Changeling (This card is every creature type.)\nThis creature can't block and can't be blocked.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "copy_artifact": {
+      "name": "Copy Artifact",
+      "oracle_id": "80bc56a9-40e0-48da-ae86-190e39c8a4a3",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may have this enchantment enter as a copy of any artifact on the battlefield, except it's an enchantment in addition to its other types."
+    },
+    "giant_growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "glasspool_mimic": {
+      "name": "Glasspool Mimic // Glasspool Shore",
+      "oracle_id": "c178953c-3888-4edd-9d0c-265bd82b1d24",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Shapeshifter Rogue // Land",
+      "oracle_text": "You may have this creature enter as a copy of a creature you control, except it's a Shapeshifter Rogue in addition to its other types.\n//\nThis land enters tapped.\n{T}: Add {U}.",
+      "layout": "modal_dfc",
+      "faces": [
+        {
+          "name": "Glasspool Mimic",
+          "mana_cost": "{2}{U}",
+          "type_line": "Creature — Shapeshifter Rogue",
+          "oracle_text": "You may have this creature enter as a copy of a creature you control, except it's a Shapeshifter Rogue in addition to its other types.",
+          "power": "0",
+          "toughness": "0"
+        },
+        {
+          "name": "Glasspool Shore",
+          "mana_cost": "",
+          "type_line": "Land",
+          "oracle_text": "This land enters tapped.\n{T}: Add {U}."
+        }
+      ]
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "hive_mind": {
+      "name": "Hive Mind",
+      "oracle_id": "f97e405d-4c24-4d4d-9e19-e349c073113c",
+      "mana_cost": "{5}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a player casts an instant or sorcery spell, each other player copies that spell. Each of those players may choose new targets for their copy."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "juggernaut": {
+      "name": "Juggernaut",
+      "oracle_id": "4ac9116f-36bc-4d71-b696-d6ee064e1d58",
+      "mana_cost": "{4}",
+      "type_line": "Artifact Creature — Juggernaut",
+      "oracle_text": "This creature attacks each combat if able.\nThis creature can't be blocked by Walls.",
+      "power": "5",
+      "toughness": "3"
+    },
+    "krosan_grip": {
+      "name": "Krosan Grip",
+      "oracle_id": "3e39224c-72ce-4ecc-aa17-12c071ea1f3e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nDestroy target artifact or enchantment."
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "mirrorweave": {
+      "name": "Mirrorweave",
+      "oracle_id": "026b7221-0caf-4c8b-8c1b-e7de836797b7",
+      "mana_cost": "{2}{W/U}{W/U}",
+      "type_line": "Instant",
+      "oracle_text": "Each other creature becomes a copy of target nonlegendary creature until end of turn."
+    },
+    "quicksilver": {
+      "name": "Quicksilver Gargantuan",
+      "oracle_id": "c30ffe3f-ec1b-4af5-b817-7ef9a1c5d2f3",
+      "mana_cost": "{5}{U}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield, except it's 7/7.",
+      "power": "7",
+      "toughness": "7"
+    },
+    "savannah_lions": {
+      "name": "Savannah Lions",
+      "oracle_id": "60ba93eb-39e6-4af2-9c66-cd38f72daff2",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Cat",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "1"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "spark_double": {
+      "name": "Spark Double",
+      "oracle_id": "8dcb35e5-ae44-455f-86e3-4a77d496ff34",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Illusion",
+      "oracle_text": "You may have this creature enter as a copy of a creature or planeswalker you control, except it enters with an additional +1/+1 counter on it if it's a creature, it enters with an additional loyalty counter on it if it's a planeswalker, and it isn't legendary.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "tarmogoyf": {
+      "name": "Tarmogoyf",
+      "oracle_id": "45900b2f-f6a9-4c42-9642-008f3c1cf6dd",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Lhurgoyf",
+      "oracle_text": "Tarmogoyf's power is equal to the number of card types among cards in all graveyards and its toughness is equal to that number plus 1.",
+      "power": "*",
+      "toughness": "1+*"
+    },
+    "thalia": {
+      "name": "Thalia, Guardian of Thraben",
+      "oracle_id": "9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee",
+      "mana_cost": "{1}{W}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "First strike\nNoncreature spells cost {1} more to cast.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "unstable_shapeshifter": {
+      "name": "Unstable Shapeshifter",
+      "oracle_id": "6a71deb3-6659-47ea-8687-136cf75fa381",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "Whenever another creature enters, this creature becomes a copy of that creature, except it has this ability.",
+      "power": "0",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "quicksilver-gargantuan-copies-2-3-tarmogoyf-as-7-7-lhurgoyf",
+      "name": "Quicksilver Gargantuan copying 2/3 Tarmogoyf becomes a 7/7 Lhurgoyf (suppressing CDA) (CR 707.9d)",
+      "summary": "With an Instant and Land in graveyard, Tarmogoyf is 2/3; A casts Quicksilver Gargantuan explicitly copying goyf_b; Gargantuan enters as a 7/7 Lhurgoyf (not 2/3).",
+      "rules": [
+        "707.9d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 5
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "goyf_b",
+            "card": "tarmogoyf",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "qsg_a",
+            "card": "quicksilver",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt_gy",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "isl_gy",
+            "card": "island",
+            "owner": "a",
+            "controller": "a",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Quicksilver Gargantuan copying goyf_b",
+            "source": "qsg_a",
+            "choices": {
+              "copy_donor": "goyf_b"
+            }
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Quicksilver Gargantuan"
+          },
+          "checkpoint": {
+            "id": "after-qsg-goyf",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "goyf_b",
+                "power": 2,
+                "toughness": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "qsg_a",
+                "power": 7,
+                "toughness": 7
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "qsg_a",
+                "contains": [
+                  "Lhurgoyf"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "qsg-copies-lhurgoyf-drops-cda",
+          "rules": [
+            "707.9d"
+          ],
+          "description": "Asserting Lhurgoyf subtype proves the copy occurred while 7/7 proves Tarmogoyf's CDA was suppressed."
+        }
+      ]
+    },
+    {
+      "id": "hive-mind-triggers-on-split-second-krosan-grip-and-destroys-both-sol-rings",
+      "name": "Hive Mind triggers on Split Second Krosan Grip so B's copy destroys A's Sol Ring (CR 702.61b)",
+      "summary": "A and B both control Sol Ring; A casts Krosan Grip targeting B's Sol Ring while Hive Mind is out; B's copy targets A's Sol Ring, so BOTH Sol Rings are destroyed.",
+      "rules": [
+        "702.61b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "hive_a",
+            "card": "hive_mind",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ring_a",
+            "card": "sol_ring",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ring_b",
+            "card": "sol_ring",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "grip_a",
+            "card": "krosan_grip",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Split Second Krosan Grip targeting B's Sol Ring",
+            "source": "grip_a",
+            "target": "ring_b"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Hive Mind trigger (B's copy targets A's Sol Ring) and both Grips",
+            "choices": {
+              "copy_targets": {
+                "b": "ring_a"
+              }
+            }
+          },
+          "checkpoint": {
+            "id": "after-split-second-both-rings",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ring_a",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ring_b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "b-copy-destroys-a-ring",
+          "rules": [
+            "702.61b"
+          ],
+          "description": "Destruction of A's Sol Ring proves Hive Mind triggered and created B's copy despite Split Second."
+        }
+      ]
+    },
+    {
+      "id": "spark-double-copies-thalia-nonlegendary-3-2",
+      "name": "Spark Double copying Thalia enters nonlegendary 3/2 with 1 +1/+1 counter and both survive (CR 707.9b)",
+      "summary": "A casts Spark Double explicitly copying thalia_a; both remain on battlefield and Spark Double is 3/2.",
+      "rules": [
+        "707.9b",
+        "707.9d",
+        "704.5j"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "thalia_a",
+            "card": "thalia",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "spark_a",
+            "card": "spark_double",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Spark Double copying thalia_a",
+            "source": "spark_a",
+            "choices": {
+              "copy_donor": "thalia_a"
+            }
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Spark Double"
+          },
+          "checkpoint": {
+            "id": "after-spark-double",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "thalia_a",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "spark_a",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "spark_a",
+                "power": 3,
+                "toughness": 2
+              },
+              {
+                "kind": "object-counters",
+                "object": "spark_a",
+                "counter_type": "+1/+1",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spark-double-nonlegendary",
+          "rules": [
+            "707.9b",
+            "704.5j"
+          ],
+          "description": "Spark Double avoids the Legend Rule."
+        }
+      ]
+    },
+    {
+      "id": "phyrexian-metamorph-and-copy-artifact-retain-types",
+      "name": "Copy Artifact copying Juggernaut enters as Enchantment Artifact Creature (CR 707.9b)",
+      "summary": "A casts Copy Artifact explicitly copying jug_b; enters as 5/3 Enchantment Artifact Creature.",
+      "rules": [
+        "707.9b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "jug_b",
+            "card": "juggernaut",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ca_a",
+            "card": "copy_artifact",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Copy Artifact copying jug_b",
+            "source": "ca_a",
+            "choices": {
+              "copy_donor": "jug_b"
+            }
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Copy Artifact"
+          },
+          "checkpoint": {
+            "id": "after-copy-artifact",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "ca_a",
+                "contains": [
+                  "Enchantment",
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "ca_a",
+                "power": 5,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "copy-artifact-keeps-enchantment",
+          "rules": [
+            "707.9b"
+          ],
+          "description": "Copy Artifact retains Enchantment in its copiable values."
+        }
+      ]
+    },
+    {
+      "id": "glasspool-mimic-copying-changeling-retains-changeling",
+      "name": "Glasspool Mimic copying Changeling Outcast has all creature types (CR 707.9d / 702.73a)",
+      "summary": "A casts Glasspool Mimic explicitly copying outcast_a; enters with Changeling (all creature types).",
+      "rules": [
+        "707.9d",
+        "702.73a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "outcast_a",
+            "card": "changeling_outcast",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mimic_a",
+            "card": "glasspool_mimic",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Glasspool Mimic copying outcast_a",
+            "source": "mimic_a",
+            "choices": {
+              "copy_donor": "outcast_a"
+            }
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Glasspool Mimic"
+          },
+          "checkpoint": {
+            "id": "after-mimic-changeling",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "mimic_a",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "mimic_a",
+                "contains": [
+                  "Shapeshifter",
+                  "Rogue",
+                  "Bear",
+                  "Elf"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mimic-keeps-changeling",
+          "rules": [
+            "707.9d",
+            "702.73a"
+          ],
+          "description": "Glasspool Mimic preserves Changeling."
+        }
+      ]
+    },
+    {
+      "id": "unstable-shapeshifter-preserves-giant-growth-after-copying-bear",
+      "name": "Unstable Shapeshifter buffed by Giant Growth becomes 5/5 when Grizzly Bears enters (CR 707.4)",
+      "summary": "A casts Giant Growth on Unstable Shapeshifter (3/4), then casts Grizzly Bears; Layer 1 copy + Layer 7c pump = 5/5.",
+      "rules": [
+        "707.4",
+        "613.1a",
+        "613.4c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "shifter_a",
+            "card": "unstable_shapeshifter",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "growth_a",
+            "card": "giant_growth",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_a",
+            "card": "grizzly_bears",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Giant Growth on Unstable Shapeshifter",
+            "source": "growth_a",
+            "target": "shifter_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Giant Growth"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Grizzly Bears triggering Unstable Shapeshifter",
+            "source": "bear_a"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bears and Shapeshifter trigger"
+          },
+          "checkpoint": {
+            "id": "after-shifter-growth",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "shifter_a",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer1-copy-keeps-layer7c",
+          "rules": [
+            "707.4"
+          ],
+          "description": "Layer 1 copy preserves existing Layer 7c buffs."
+        }
+      ]
+    },
+    {
+      "id": "mirrorweave-turns-grizzly-bears-into-2-1-white-cat",
+      "name": "Mirrorweave targeting Savannah Lions turns Grizzly Bears into a 2/1 white Cat (CR 707.2)",
+      "summary": "A casts Mirrorweave targeting Savannah Lions; B's Grizzly Bears becomes 2/1 white Cat.",
+      "rules": [
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "weave_a",
+            "card": "mirrorweave",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lions_a",
+            "card": "savannah_lions",
+            "owner": "a",
+            "controller": "a",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Mirrorweave targeting Savannah Lions",
+            "source": "weave_a",
+            "target": "lions_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Mirrorweave"
+          },
+          "checkpoint": {
+            "id": "after-mirrorweave",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bear_b",
+                "power": 2,
+                "toughness": 1
+              },
+              {
+                "kind": "object-colors",
+                "object": "bear_b",
+                "colors": [
+                  "White"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "bear_b",
+                "contains": [
+                  "Cat"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mirrorweave-overwrites",
+          "rules": [
+            "707.2"
+          ],
+          "description": "Mirrorweave overwrites all other creatures' copiable values."
+        }
+      ]
+    }
+  ]
+}

@@ -96,6 +96,64 @@ impl CommanderRelease {
             && profile.seat_capacity == crate::amount::Amount::from(4u64)
     }
 
+    pub(crate) fn two_headed_giant_profile_id() -> Uuid {
+        Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2202)
+    }
+
+    pub(crate) const TEAMS: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2206);
+    pub(crate) const ALTERNATING: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2207);
+    pub(crate) const ARCHENEMY: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2204);
+    pub(crate) const EMPEROR: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2203);
+    pub(crate) const KINGDOMS: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2205);
+
+    pub(crate) fn event_profile(&self, key: Option<&str>, seats: Option<u64>) -> Option<Uuid> {
+        match (key, seats) {
+            (Some("emperor"), Some(6)) => Some(Self::EMPEROR),
+            (Some("kingdoms"), Some(5 | 6)) => Some(Self::KINGDOMS),
+            (Some("archenemy"), Some(4)) => Some(Self::ARCHENEMY),
+            (Some("teams"), Some(2..=6)) => Some(Self::TEAMS),
+            (Some("alternating_teams"), Some(2..=6)) => Some(Self::ALTERNATING),
+            (Some("emperor" | "kingdoms" | "archenemy" | "teams" | "alternating_teams"), _) => None,
+            (Some("two_headed_giant"), _) => Some(Self::two_headed_giant_profile_id()),
+            _ => Some(self.profile_id),
+        }
+    }
+
+    pub(in crate::native_game) fn accepts_casual_profile(
+        &self,
+        profile: &crate::native_game::preparation_source::PreparationProfile,
+    ) -> bool {
+        if profile.id == self.profile_id {
+            return true;
+        }
+        let minimum = match (
+            profile.id,
+            profile.key.as_str(),
+            profile.revision_ref.as_str(),
+        ) {
+            (Self::ARCHENEMY, "archenemy", "commander-archenemy-v1") => {
+                return profile.minimum_seats == crate::amount::Amount::from(4u64)
+                    && profile.seat_capacity == crate::amount::Amount::from(4u64);
+            }
+            (Self::TEAMS, "teams", "commander-teams-v1")
+            | (Self::ALTERNATING, "alternating_teams", "commander-alternating-teams-v1") => 2u64,
+            (Self::EMPEROR, "emperor", "commander-emperor-v1") => 6u64,
+            (Self::KINGDOMS, "kingdoms", "commander-kingdoms-v1") => 5u64,
+            _ => return Self::is_two_headed_giant_profile(profile),
+        };
+        profile.minimum_seats == crate::amount::Amount::from(minimum)
+            && profile.seat_capacity == crate::amount::Amount::from(6u64)
+    }
+
+    pub(crate) fn is_two_headed_giant_profile(
+        profile: &crate::native_game::preparation_source::PreparationProfile,
+    ) -> bool {
+        profile.id == Self::two_headed_giant_profile_id()
+            && profile.key == "two_headed_giant"
+            && profile.minimum_seats == crate::amount::Amount::from(4u64)
+            && profile.seat_capacity == crate::amount::Amount::from(4u64)
+    }
+
     pub(in crate::native_game) fn binds(
         &self,
         source: &NativeProgramSource,
@@ -105,7 +163,7 @@ impl CommanderRelease {
         legality: Uuid,
     ) -> bool {
         let profile_matches =
-            profile.id == self.profile_id || Self::is_ranked_cedh_profile(profile);
+            self.accepts_casual_profile(profile) || Self::is_ranked_cedh_profile(profile);
         release.id == self.release_id
             && format == self.format_id
             && profile_matches
@@ -137,6 +195,7 @@ impl CommanderRelease {
         let mut main = Vec::new();
         let mut commanders = Vec::new();
         let mut count = 0;
+        let mut companion = None;
         for entry in entries {
             if matches!(entry.section.as_str(), "considering" | "sideboard") {
                 continue;
@@ -169,6 +228,16 @@ impl CommanderRelease {
             else {
                 return false;
             };
+            if entry.section.as_str() == "companion" {
+                if quantity != 1 || companion.is_some() || !source.registry.resolve(&oracle).is_some_and(|p| {
+                    let program = p.program();
+                    program.continuous.iter().chain(&program.additional_battlefield_abilities).any(|a| matches!(a, spellwake_engine::characteristics::StaticContinuousAbility::Companion { .. }))
+                }) {
+                    return false;
+                }
+                companion = Some(oracle);
+                continue;
+            }
             count += quantity;
             if count > 100 {
                 return false;
@@ -187,7 +256,27 @@ impl CommanderRelease {
                 &main,
                 &BTreeMap::new(),
             ) {
-                Ok(_) => return true,
+                Ok(deck) => {
+                    return companion.as_ref().is_none_or(|id| {
+                        !main.contains(id)
+                            && !commanders.contains(id)
+                            && inventory
+                                .source_color_identity(id.as_str())
+                                .is_some_and(|colors| {
+                                    colors.iter().all(|c| {
+                                        use spellwake_engine::characteristics::Color;
+                                        deck.color_identity().contains(&match c.as_str() {
+                                            "W" => Color::White,
+                                            "U" => Color::Blue,
+                                            "B" => Color::Black,
+                                            "R" => Color::Red,
+                                            "G" => Color::Green,
+                                            _ => return false,
+                                        })
+                                    })
+                                })
+                    });
+                }
                 Err(err) => {
                     tracing::warn!(
                         ?err,
@@ -214,7 +303,7 @@ impl CommanderRelease {
             commander_ci.extend(ci.iter().cloned());
         }
         let mut official_main_ci = Vec::new();
-        for oracle in &main {
+        for oracle in main.iter().chain(companion.iter()) {
             let Some(card) = source.source_card(oracle) else {
                 return false;
             };
@@ -364,10 +453,17 @@ impl CommanderRelease {
             !room.competitive
                 && (room.mode == PlayMode::Open
                     || (room.mode == PlayMode::Collection && !room.allow_custom_cards))
-                && terms.profile.id == self.profile_id
+                && self.accepts_casual_profile(&terms.profile)
                 && terms.slots.len() >= 2
         };
         if !mode_and_profile_ok
+            || !valid_event_lineup(
+                &terms.profile.key,
+                terms
+                    .slots
+                    .iter()
+                    .map(|slot| slot.team_ref.as_ref().map(|team| team.as_str())),
+            )
             || room.state != "countdown"
             || room.structure != MatchStructure::Bo1
             || (team_based && distinct_teams.len() < 2)
@@ -458,7 +554,7 @@ impl CommanderRelease {
             !room.competitive
                 && (room.mode == PlayMode::Open
                     || (room.mode == PlayMode::Collection && !room.allow_custom_cards))
-                && terms.profile.id == self.profile_id
+                && self.accepts_casual_profile(&terms.profile)
         };
         if !self.binds(
             source,
@@ -535,5 +631,124 @@ impl CommanderRelease {
                 json!(format!("{COUNTDOWN_PROOF}{}", stamp.as_str()));
         }
         Some(prepared)
+    }
+}
+
+// Reject an incomplete or unbalanced asymmetric table before reserving a match.
+pub(super) fn valid_event_lineup<'a>(
+    key: &str,
+    teams: impl Iterator<Item = Option<&'a str>>,
+) -> bool {
+    match key {
+        "teams" | "alternating_teams" => {
+            let mut counts = BTreeMap::new();
+            for team in teams {
+                let Some(team @ ("team_a" | "team_b" | "team_c" | "team_d" | "team_e" | "team_f")) =
+                    team
+                else {
+                    return false;
+                };
+                *counts.entry(team).or_insert(0usize) += 1;
+            }
+            counts.len() >= 2
+                && counts.values().sum::<usize>() <= 6
+                && (key == "teams" || counts.values().all(|v| Some(v) == counts.values().next()))
+        }
+        "emperor" => {
+            let mut counts = BTreeMap::new();
+            for team in teams {
+                let Some(team) = team else { return false };
+                *counts.entry(team).or_insert(0) += 1;
+            }
+            counts.len() == 2 && counts.values().all(|&count| count == 3)
+        }
+        "archenemy" => {
+            let mut counts = [0u8; 2];
+            for team in teams {
+                match team {
+                    Some("archenemy") => counts[0] += 1,
+                    Some("allies") => counts[1] += 1,
+                    _ => return false,
+                }
+            }
+            counts == [1, 3]
+        }
+        "kingdoms" => (5..=6).contains(&teams.count()),
+        _ => true,
+    }
+}
+
+#[cfg(test)]
+mod variant_tests {
+    use super::*;
+
+    #[test]
+    fn variant_admission_preserves_profile_and_requires_complete_sides() {
+        let release = CommanderRelease {
+            schema: String::new(),
+            vocabulary: None,
+            release_id: Uuid::nil(),
+            legality_revision_id: Uuid::nil(),
+            format_id: Uuid::nil(),
+            profile_id: Uuid::nil(),
+            profile_qualification: digest(b"test"),
+            cards: BTreeMap::new(),
+            pin: None,
+        };
+        for (key, count, expected) in [
+            ("archenemy", 3, None),
+            ("archenemy", 4, Some(CommanderRelease::ARCHENEMY)),
+            ("archenemy", 5, None),
+            ("emperor", 6, Some(CommanderRelease::EMPEROR)),
+            ("emperor", 5, None),
+            ("kingdoms", 4, None),
+            ("kingdoms", 5, Some(CommanderRelease::KINGDOMS)),
+            ("kingdoms", 6, Some(CommanderRelease::KINGDOMS)),
+            ("kingdoms", 7, None),
+            ("free_for_all", 4, Some(release.profile_id)),
+        ] {
+            assert_eq!(release.event_profile(Some(key), Some(count)), expected);
+        }
+        let a = Some("team_a");
+        let b = Some("team_b");
+        assert!(valid_event_lineup(
+            "emperor",
+            [a, b, a, b, a, b].into_iter()
+        ));
+        assert!(!valid_event_lineup(
+            "emperor",
+            [a, a, a, a, b, b].into_iter()
+        ));
+        assert!(!valid_event_lineup(
+            "emperor",
+            [a, None, a, b, a, b].into_iter()
+        ));
+        let c = Some("team_c");
+        for key in ["teams", "alternating_teams"] {
+            assert!(valid_event_lineup(key, [a, b, c, c, a, b].into_iter()));
+            assert!(!valid_event_lineup(key, [a, a].into_iter()));
+            assert!(!valid_event_lineup(key, [a, b, None].into_iter()));
+            assert!(!valid_event_lineup(key, [a, b, Some("team_g")].into_iter()));
+            assert_eq!(
+                valid_event_lineup(key, [a, b, a].into_iter()),
+                key == "teams"
+            );
+        }
+        let arch = Some("archenemy");
+        let ally = Some("allies");
+        assert!(valid_event_lineup(
+            "archenemy",
+            [ally, ally, arch, ally].into_iter()
+        ));
+        for bad in [
+            [ally; 4],
+            [arch, arch, ally, ally],
+            [arch, ally, None, ally],
+            [arch, ally, a, ally],
+        ] {
+            assert!(!valid_event_lineup("archenemy", bad.into_iter()));
+        }
+        assert!(!valid_event_lineup("kingdoms", [None; 4].into_iter()));
+        assert!(valid_event_lineup("kingdoms", [None; 5].into_iter()));
     }
 }

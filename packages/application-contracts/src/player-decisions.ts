@@ -130,11 +130,11 @@ const rawDomain = z.discriminatedUnion("kind", [
       targets,
     })).max(PLAYER_ITEMS),
   }),
-  z.strictObject({kind:z.literal("madness-cast"),allowsX:z.boolean().optional(),spell:playerHandleSchema,targetRequired:z.boolean(),targets,generic:rulesCountSchema,
+  z.strictObject({kind:z.literal("madness-cast"),allowsX:z.boolean().optional(),xManaSymbols:z.number().int().min(0).max(255).optional(),spell:playerHandleSchema,targetRequired:z.boolean(),targets,generic:rulesCountSchema,
     required:z.array(playerManaSpendSchema).max(6).refine(xs=>uniquePlayerValues(xs,x=>x.color))}),
   z.strictObject({kind:z.literal("impulse-cast"),spell:playerHandleSchema,targetRequired:z.boolean(),targets,generic:rulesCountSchema,
-    allowsX:z.boolean().optional(),allowsAlternative:z.boolean().optional(),alternativeTargetless:z.boolean().optional(),alternativePrice:z.strictObject({generic:rulesCountSchema,required:z.array(playerManaSpendSchema).max(6).refine(xs=>uniquePlayerValues(xs,x=>x.color))}).optional(),
-    hybridSymbols:z.array(z.strictObject({first:playerManaColorSchema,alternateColor:playerManaColorSchema.nullable(),phyrexian:z.boolean().optional()}).refine(s=>s.first!=="colourless" && s.alternateColor!=="colourless" && s.alternateColor!==s.first && (!s.phyrexian || s.alternateColor !== null))).max(PLAYER_ITEMS).optional(),
+    allowsX:z.boolean().optional(),xManaSymbols:z.number().int().min(0).max(255).optional(),allowsAlternative:z.boolean().optional(),alternativeTargetless:z.boolean().optional(),alternativePrice:z.strictObject({xManaSymbols:z.number().int().min(0).max(255).optional(),generic:rulesCountSchema,required:z.array(playerManaSpendSchema).max(6).refine(xs=>uniquePlayerValues(xs,x=>x.color))}).optional(),
+    hybridSymbols:z.array(z.strictObject({first:playerManaColorSchema,alternateColor:playerManaColorSchema.nullable(),phyrexian:z.boolean().optional(),secondIsLife:z.boolean().optional()}).refine(s=>(!s.secondIsLife || s.alternateColor === null) && s.first!=="colourless" && s.alternateColor!=="colourless" && s.alternateColor!==s.first && (!s.phyrexian || s.alternateColor !== null))).max(PLAYER_ITEMS).optional(),
     fixedTargets:z.array(z.array(playerTargetSchema).max(PLAYER_ITEMS)).max(PLAYER_ITEMS).optional(),
     permanentTargets:z.strictObject({minimum:z.number().int().min(0).max(65535),maximum:z.number().int().min(0).max(65535),targets,divisionTotal:z.number().int().min(0).max(65535).optional()}).optional(),
     targetSlots:z.array(playerTargetSlotDomainSchema).max(PLAYER_ITEMS).optional(),
@@ -247,6 +247,7 @@ const rawDomain = z.discriminatedUnion("kind", [
     prices:z.array(z.strictObject({defender:playerTargetSchema,generic:rulesCountSchema,whitePhyrexian:rulesCountSchema})).max(PLAYER_ITEMS).optional(),
     cappedDefenders: z.array(identifierSchema).max(6).refine(xs=>uniquePlayerValues(xs,id=>id)).optional(),
     singleAttacker: z.boolean().optional(),
+    allowRestart: z.boolean().optional(),
     choices: z
       .array(attacker)
       .max(PLAYER_ITEMS)
@@ -257,6 +258,7 @@ const rawDomain = z.discriminatedUnion("kind", [
     kind: z.literal("blockers"),
     defendingSeatId: identifierSchema.optional(),
     singleBlocker: z.boolean().optional(),
+    allowRestart: z.boolean().optional(),
     choices: z
       .array(blocker)
       .max(PLAYER_ITEMS)
@@ -1048,6 +1050,7 @@ function allows(
         )
       );
     case "attackers":
+      if (r.kind === "decline") return d.allowRestart === true;
       return (
         r.kind === "attackers" &&
         [...new Set(r.assignments.flatMap(a => a.band === undefined ? [] : [a.band]))].every(band => {
@@ -1071,6 +1074,7 @@ function allows(
         )
       );
     case "blockers":
+      if (r.kind === "decline") return d.allowRestart === true;
       return (
         r.kind === "blockers" &&
         (!d.singleBlocker || r.assignments.filter((a) => a.attackers.length > 0).length <= 1) &&

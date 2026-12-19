@@ -30,6 +30,9 @@ export const modalFormGrid = style({
   gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
   gap: "14px",
   selectors: {
+    "&[data-wide-profile=true]": {
+      gridTemplateColumns: "minmax(0, 4fr) minmax(0, 5fr)",
+    },
     [phone]: { gridTemplateColumns: "1fr" },
   },
 });

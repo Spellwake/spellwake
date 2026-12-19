@@ -4,7 +4,173 @@ use crate::{
     occurrence::{EventCause, RulesOccurrence},
 };
 
+#[derive(Debug, Clone)]
+enum LifeReplacementKind {
+    Skip,
+    Modify {
+        add: i64,
+        multiply: u8,
+        lose_instead: bool,
+    },
+    InvertToLifeLoss,
+    ReplaceWithBody {
+        optional: bool,
+        rep: Box<super::event_replacement::EventBodyReplacement>,
+    },
+}
+
+#[derive(Debug, Clone)]
+struct ApplicableLifeReplacement {
+    key: (Option<ObjectId>, crate::characteristics::StaticAbilityId),
+    label: String,
+    kind: LifeReplacementKind,
+}
+
 impl EffectWindow {
+    /// CR 810.9g–h: Under shared team life totals (2HG/3HG), any restriction saying a player can't
+    /// gain life, can't lose life, or their life total can't change applies to their entire team.
+    fn expand_shared_life_team(&self, mut seats: BTreeSet<SeatId>) -> BTreeSet<SeatId> {
+        let uses_shared_life = !self.seat_teams.is_empty()
+            && match self.table_variant {
+                crate::variants::TableVariant::TwoHeadedGiant
+                | crate::variants::TableVariant::ThreeHeadedGiant => true,
+                crate::variants::TableVariant::Archenemy => self
+                    .archenemy
+                    .as_ref()
+                    .is_some_and(crate::variants::ArchenemyState::shared_life),
+                _ => false,
+            };
+        if uses_shared_life {
+            let expanded: Vec<SeatId> = seats
+                .iter()
+                .copied()
+                .flat_map(|seat| self.team_seats_for(seat))
+                .collect();
+            seats.extend(expanded);
+        }
+        seats
+    }
+
+    /// Resolve whether a life-gain or life-loss replacement rule whose affected-player selector is
+    /// `relation` applies to `player`, respecting CR 801.10 Range of Influence and preserving every
+    /// `AffectedPlayers` selector distinctly (never collapsing `One`/`OpponentsOf`/`EachPlayerExcept`).
+    #[allow(clippy::too_many_arguments)]
+    fn life_replacement_applies_to(
+        &self,
+        current: &crate::characteristics::EvaluatedCharacteristics,
+        relation: crate::program::AffectedPlayers,
+        source_object: Option<ObjectId>,
+        source_ctrl: SeatId,
+        active_target: Option<TargetRef>,
+        resolved_players: Option<&BTreeSet<SeatId>>,
+        player: SeatId,
+    ) -> Result<bool, EffectError> {
+        if !self.seats_within_range_of_influence(source_ctrl, player) {
+            return Ok(false);
+        }
+        let has_resolved = resolved_players.is_some_and(|s| !s.is_empty());
+        let resolved_contains = |seat: SeatId| resolved_players.is_some_and(|s| s.contains(&seat));
+        let first_resolved = resolved_players.and_then(|s| s.iter().next().copied());
+        let resolve_rp = |rp: crate::program::ResolvingPlayer| -> Option<SeatId> {
+            match rp {
+                crate::program::ResolvingPlayer::Controller => Some(source_ctrl),
+                crate::program::ResolvingPlayer::TargetPlayer => {
+                    if let Some(first) = first_resolved {
+                        Some(first)
+                    } else if let Some(TargetRef::Player(tp)) = active_target {
+                        Some(tp)
+                    } else {
+                        None
+                    }
+                }
+                crate::program::ResolvingPlayer::TargetController => {
+                    if let Some(first) = first_resolved {
+                        Some(first)
+                    } else {
+                        match active_target {
+                            Some(TargetRef::Player(tp)) => Some(tp),
+                            Some(TargetRef::Object(obj)) => {
+                                current.get(obj).and_then(|v| v.controller)
+                            }
+                            _ => None,
+                        }
+                    }
+                }
+                crate::program::ResolvingPlayer::EnchantedPlayer => source_object
+                    .and_then(|src| current.get(src))
+                    .and_then(|v| v.attached_to)
+                    .and_then(|host| match host {
+                        TargetRef::Player(ep) => Some(ep),
+                        _ => None,
+                    }),
+                crate::program::ResolvingPlayer::SourceOwner => source_object
+                    .and_then(|src| self.window.cards().get(src))
+                    .map(|o| o.owner()),
+                other => {
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: self.current_step,
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &current.objects,
+                        source: source_object.unwrap_or(ObjectId::SENTINEL),
+                        controller: source_ctrl,
+                        name_rules: &self.name_rules,
+                        trigger_subject: None,
+                        related_player: None,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    crate::characteristics::world_eval::resolve_world_player(&ctx, other)
+                }
+            }
+        };
+        Ok(match relation {
+            crate::program::AffectedPlayers::BoundSlot(_) => false,
+            crate::program::AffectedPlayers::EachPlayer => true,
+            crate::program::AffectedPlayers::EachOtherPlayer => player != source_ctrl,
+            crate::program::AffectedPlayers::EachOpponent => {
+                self.opponents_of(source_ctrl)?.contains(&player)
+            }
+            crate::program::AffectedPlayers::YourTeam => {
+                crate::variants::are_teammates(&self.seat_teams, source_ctrl, player)
+            }
+            crate::program::AffectedPlayers::StonedPlayers => self.is_player_stoned(player),
+            crate::program::AffectedPlayers::One(rp) => match rp {
+                crate::program::ResolvingPlayer::Controller => player == source_ctrl,
+                crate::program::ResolvingPlayer::TargetPlayer
+                | crate::program::ResolvingPlayer::TargetController
+                    if has_resolved =>
+                {
+                    resolved_contains(player)
+                }
+                crate::program::ResolvingPlayer::ActivePlayer => {
+                    self.window.is_active_seat(player) || player == self.window.active_player()
+                }
+                _ => {
+                    if has_resolved {
+                        resolved_contains(player)
+                    } else {
+                        resolve_rp(rp) == Some(player)
+                    }
+                }
+            },
+            crate::program::AffectedPlayers::OpponentsOf(rp) => {
+                resolve_rp(rp).is_some_and(|base| {
+                    self.opponents_of(base)
+                        .is_ok_and(|opps| opps.contains(&player))
+                })
+            }
+            crate::program::AffectedPlayers::EachPlayerExcept(rp) => {
+                resolve_rp(rp).is_some_and(|excluded| player != excluded)
+            }
+        })
+    }
+
     pub(super) fn life_gain_prohibitions(
         &self,
         current: &crate::characteristics::EvaluatedCharacteristics,
@@ -19,7 +185,9 @@ impl EffectWindow {
                         rule: crate::characteristics::StaticRestriction::PlayersCannotGainLife,
                         ..
                     } => {
-                        prohibited.extend(self.window.participants().iter().copied());
+                        prohibited.extend(self.window.participants().iter().copied().filter(
+                            |&seat| self.seats_within_range_of_influence(active.controller, seat),
+                        ));
                     }
                     crate::characteristics::StaticContinuousAbility::Restriction {
                         rule: crate::characteristics::StaticRestriction::OpponentsCannotGainLife,
@@ -42,8 +210,14 @@ impl EffectWindow {
                     crate::characteristics::StaticRestriction::PlayersCannotGainLife
                 )
             });
-            if forbids_all {
-                prohibited.extend(self.window.participants().iter().copied());
+            if forbids_all && let Some(controller) = source.controller {
+                prohibited.extend(
+                    self.window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .filter(|&seat| self.seats_within_range_of_influence(controller, seat)),
+                );
             }
             let forbids_gain = Self::permanent_has_restriction(source, |rule| {
                 matches!(
@@ -64,7 +238,7 @@ impl EffectWindow {
                 prohibited.insert(seat);
             }
         }
-        Ok(prohibited)
+        Ok(self.expand_shared_life_team(prohibited))
     }
 
     /// Players whose life total currently can't change (CR 119.7-119.8: Platinum Emperion, Teferi's Protection).
@@ -91,7 +265,7 @@ impl EffectWindow {
                 prohibited.extend(active.resolved_players.iter().copied());
             }
         }
-        prohibited
+        self.expand_shared_life_team(prohibited)
     }
 
     /// Players for whom damage currently doesn't cause life loss (Archon of Coronation, Platinum Emperion).
@@ -109,24 +283,31 @@ impl EffectWindow {
         current: &crate::characteristics::EvaluatedCharacteristics,
         include_damage_only: bool,
     ) -> BTreeSet<SeatId> {
-        let mut frozen = BTreeSet::new();
+        // CR 810.9h: Effects saying a player's life total can't change (`damage_only: false`, e.g.
+        // Platinum Emperion, Teferi's Protection) apply to that player's entire team under shared
+        // life. Damage-only protections (`damage_only: true`, e.g. Archon of Coronation) apply
+        // individually to damage dealt to that specific player per CR 810.9.
+        let mut team_wide = BTreeSet::new();
+        let mut damage_only_individual = BTreeSet::new();
         for active in &self.temporary_rules {
-            if let Some(ability) = self.active_temporary_static(active, current)
-                && matches!(
-                    ability,
-                    crate::characteristics::StaticContinuousAbility::Restriction {
-                        rule:
-                            crate::characteristics::StaticRestriction::ControllerLifeTotalCantChange {
-                                damage_only,
-                            },
-                        ..
-                    } if include_damage_only || !*damage_only
-                )
+            if let Some(crate::characteristics::StaticContinuousAbility::Restriction {
+                rule:
+                    crate::characteristics::StaticRestriction::ControllerLifeTotalCantChange {
+                        damage_only,
+                    },
+                ..
+            }) = self.active_temporary_static(active, current)
+                && (include_damage_only || !*damage_only)
             {
-                if active.resolved_players.is_empty() {
-                    frozen.insert(active.controller);
+                let target_set = if *damage_only {
+                    &mut damage_only_individual
                 } else {
-                    frozen.extend(active.resolved_players.iter().copied());
+                    &mut team_wide
+                };
+                if active.resolved_players.is_empty() {
+                    target_set.insert(active.controller);
+                } else {
+                    target_set.extend(active.resolved_players.iter().copied());
                 }
             }
         }
@@ -135,19 +316,33 @@ impl EffectWindow {
             .values()
             .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
         {
-            if let Some(controller) = source.controller
-                && Self::permanent_has_restriction(source, |rule| {
+            if let Some(controller) = source.controller {
+                let has_full = Self::permanent_has_restriction(source, |rule| {
                     matches!(
                         rule,
                         crate::characteristics::StaticRestriction::ControllerLifeTotalCantChange {
-                            damage_only,
-                        } if include_damage_only || !*damage_only
+                            damage_only: false,
+                        }
                     )
-                })
-            {
-                frozen.insert(controller);
+                });
+                if has_full {
+                    team_wide.insert(controller);
+                } else if include_damage_only
+                    && Self::permanent_has_restriction(source, |rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticRestriction::ControllerLifeTotalCantChange {
+                                damage_only: true,
+                            }
+                        )
+                    })
+                {
+                    damage_only_individual.insert(controller);
+                }
             }
         }
+        let mut frozen = self.expand_shared_life_team(team_wide);
+        frozen.extend(damage_only_individual);
         frozen
     }
 
@@ -155,34 +350,34 @@ impl EffectWindow {
     /// `ConditionalModifyLifeGain`, `InvertToLifeLoss`, and life-gain prohibitions) to a
     /// single lifelink gain without clamping against pre-loss `max_life_caps` or silently
     /// swallowing optional/mandatory body replacements.
-    pub(super) fn adjust_lifelink_life_gain(
+    fn life_replacement_source_label(
+        current: &crate::characteristics::EvaluatedCharacteristics,
+        source: Option<ObjectId>,
+    ) -> String {
+        source
+            .and_then(|id| current.get(id))
+            .and_then(|o| o.current_names.iter().next())
+            .map(|n| n.as_str().to_owned())
+            .unwrap_or_else(|| "Life replacement".to_owned())
+    }
+
+    fn collect_life_replacements_for_player(
         &self,
         current: &crate::characteristics::EvaluatedCharacteristics,
         player: SeatId,
-        raw: RulesInteger,
+        is_gain: bool,
+        is_loss: bool,
+        declined: &BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
         spell_or_ability_controller: Option<SeatId>,
-    ) -> Result<Option<crate::life::LifeAdjustment>, EffectError> {
-        if !raw.is_positive() {
-            return Ok(None);
-        }
-        if self
-            .life_total_cant_change_players(current)
-            .contains(&player)
-            || self.life_gain_prohibitions(current)?.contains(&player)
-        {
-            return Ok(None);
-        }
-        let mut total_add = 0i64;
-        let mut factors: Vec<u8> = Vec::new();
-        let mut lose_instead = false;
-        let mut skip_event = false;
-
+    ) -> Result<Vec<ApplicableLifeReplacement>, EffectError> {
+        let mut out = Vec::new();
         for active in &self.temporary_rules {
             let Some(ability) = self.active_temporary_static(active, current) else {
                 continue;
             };
             match ability {
                 crate::characteristics::StaticContinuousAbility::Modifier {
+                    id,
                     rule:
                         crate::characteristics::StaticModifierRule::ModifyLifeGain {
                             player: relation,
@@ -191,141 +386,155 @@ impl EffectWindow {
                             lose_instead: invert,
                         },
                     ..
-                } => {
+                } if is_gain => {
+                    let key = (active.source_object, *id);
+                    if declined.contains(&key) {
+                        continue;
+                    }
                     let applies = match relation {
                         crate::program::PlayerRelation::Controller => player == active.controller,
                         crate::program::PlayerRelation::Opponent => {
                             self.opponents_of(active.controller)?.contains(&player)
                         }
-                        crate::program::PlayerRelation::AnyParticipant => true,
+                        crate::program::PlayerRelation::AnyParticipant => {
+                            self.seats_within_range_of_influence(active.controller, player)
+                        }
                     };
                     if applies {
-                        if *multiply == 0 {
-                            skip_event = true;
+                        let label =
+                            Self::life_replacement_source_label(current, active.source_object);
+                        let kind = if *multiply == 0 {
+                            LifeReplacementKind::Skip
+                        } else if *invert && *add == 0 && *multiply <= 1 {
+                            LifeReplacementKind::InvertToLifeLoss
                         } else {
-                            total_add = total_add.saturating_add(i64::from(*add));
-                            if *multiply > 1 {
-                                factors.push(*multiply);
+                            LifeReplacementKind::Modify {
+                                add: i64::from(*add),
+                                multiply: *multiply,
+                                lose_instead: *invert,
                             }
-                            if *invert {
-                                lose_instead = true;
-                            }
-                        }
+                        };
+                        out.push(ApplicableLifeReplacement { key, label, kind });
                     }
                 }
                 crate::characteristics::StaticContinuousAbility::EventReplacement {
-                    event: crate::characteristics::ReplaceableEvent::LifeGain { player: relation },
+                    id,
+                    event,
                     condition,
                     action,
-                    ..
                 } => {
-                    let applies = match relation {
-                        crate::program::AffectedPlayers::BoundSlot(_) => false,
-                        crate::program::AffectedPlayers::One(rp) => match rp {
-                            crate::program::ResolvingPlayer::Controller => {
-                                player == active.controller
-                            }
-                            crate::program::ResolvingPlayer::TargetPlayer => {
-                                if !active.resolved_players.is_empty() {
-                                    active.resolved_players.contains(&player)
-                                } else {
-                                    matches!(
-                                        active.target,
-                                        Some(TargetRef::Player(tp)) if tp == player
-                                    )
-                                }
-                            }
-                            crate::program::ResolvingPlayer::TargetController => {
-                                if !active.resolved_players.is_empty() {
-                                    active.resolved_players.contains(&player)
-                                } else {
-                                    match active.target {
-                                        Some(TargetRef::Player(tp)) => tp == player,
-                                        Some(TargetRef::Object(obj)) => {
-                                            current.get(obj).and_then(|v| v.controller)
-                                                == Some(player)
-                                        }
-                                        _ => false,
-                                    }
-                                }
-                            }
-                            _ => {
-                                if !active.resolved_players.is_empty() {
-                                    active.resolved_players.contains(&player)
-                                } else {
-                                    true
-                                }
-                            }
-                        },
-                        crate::program::AffectedPlayers::EachOpponent => {
-                            self.opponents_of(active.controller)?.contains(&player)
+                    let rel_opt = match event {
+                        crate::characteristics::ReplaceableEvent::LifeGain { player: rel }
+                            if is_gain =>
+                        {
+                            Some(rel)
                         }
-                        crate::program::AffectedPlayers::EachOtherPlayer => {
-                            player != active.controller
-                                && crate::variants::seats_within_range_of_influence(
-                                    self.window.participants(),
-                                    self.range_of_influence,
-                                    active.controller,
-                                    player,
-                                )
+                        crate::characteristics::ReplaceableEvent::LifeLoss { player: rel }
+                            if is_loss =>
+                        {
+                            Some(rel)
                         }
-                        crate::program::AffectedPlayers::YourTeam => {
-                            crate::variants::are_teammates(
-                                &self.seat_teams,
-                                active.controller,
-                                player,
-                            )
-                        }
-                        crate::program::AffectedPlayers::StonedPlayers => {
-                            self.is_player_stoned(player)
-                        }
-                        crate::program::AffectedPlayers::EachPlayer
-                        | crate::program::AffectedPlayers::OpponentsOf(_)
-                        | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
+                        _ => None,
                     };
-                    let cond_ok = condition.as_deref().is_none_or(|cond| {
-                        self.eval_static_source_condition_at(
+                    let key = (active.source_object, *id);
+                    if declined.contains(&key) || self.active_event_replacements.contains(&key) {
+                        continue;
+                    }
+                    if let Some(relation) = rel_opt {
+                        let applies = self.life_replacement_applies_to(
                             current,
-                            cond,
+                            *relation,
                             active.source_object,
                             active.controller,
-                            Some(player),
-                        )
-                    });
-                    if applies && cond_ok {
-                        match action {
-                            crate::characteristics::StaticReplacementAction::ModifyAmount {
-                                add,
-                                multiply,
-                            } => {
-                                if let crate::program::ValueExpr::Literal(v) = add.as_ref()
-                                    && let Some(u) = v.to_usize()
+                            active.target,
+                            Some(&active.resolved_players),
+                            player,
+                        )?;
+                        let cond_ok = condition.as_deref().is_none_or(|cond| {
+                            self.eval_static_source_condition_at(
+                                current,
+                                cond,
+                                active.source_object,
+                                active.controller,
+                                Some(player),
+                            )
+                        });
+                        if applies && cond_ok {
+                            let label =
+                                Self::life_replacement_source_label(current, active.source_object);
+                            match action {
+                                crate::characteristics::StaticReplacementAction::ModifyAmount {
+                                    add,
+                                    multiply,
+                                } => {
+                                    let add_i64 = if let crate::program::ValueExpr::Literal(v) =
+                                        add.as_ref()
+                                        && let Some(u) = v.to_usize()
+                                    {
+                                        i64::try_from(u).unwrap_or(i64::MAX)
+                                    } else {
+                                        0
+                                    };
+                                    if add_i64 != 0 || *multiply > 1 {
+                                        out.push(ApplicableLifeReplacement {
+                                            key,
+                                            label,
+                                            kind: LifeReplacementKind::Modify {
+                                                add: add_i64,
+                                                multiply: *multiply,
+                                                lose_instead: false,
+                                            },
+                                        });
+                                    }
+                                }
+                                crate::characteristics::StaticReplacementAction::InvertToLifeLoss {
+                                    spell_or_ability_controller_only,
+                                } if is_gain
+                                    && (!*spell_or_ability_controller_only
+                                        || spell_or_ability_controller == Some(player)) =>
                                 {
-                                    total_add = total_add
-                                        .saturating_add(i64::try_from(u).unwrap_or(i64::MAX));
+                                    out.push(ApplicableLifeReplacement {
+                                        key,
+                                        label,
+                                        kind: LifeReplacementKind::InvertToLifeLoss,
+                                    });
                                 }
-                                if *multiply > 1 {
-                                    factors.push(*multiply);
+                                crate::characteristics::StaticReplacementAction::Skip => {
+                                    out.push(ApplicableLifeReplacement {
+                                        key,
+                                        label,
+                                        kind: LifeReplacementKind::Skip,
+                                    });
                                 }
+                                crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                                    optional,
+                                    body,
+                                } => {
+                                    let rep = super::event_replacement::EventBodyReplacement {
+                                        source: active.source_object,
+                                        ability: *id,
+                                        controller: active.controller,
+                                        affected_player: player,
+                                        optional: *optional,
+                                        body: (**body).clone(),
+                                    };
+                                    out.push(ApplicableLifeReplacement {
+                                        key,
+                                        label,
+                                        kind: LifeReplacementKind::ReplaceWithBody {
+                                            optional: *optional,
+                                            rep: Box::new(rep),
+                                        },
+                                    });
+                                }
+                                _ => {}
                             }
-                            crate::characteristics::StaticReplacementAction::Skip => {
-                                skip_event = true;
-                            }
-                            crate::characteristics::StaticReplacementAction::InvertToLifeLoss {
-                                spell_or_ability_controller_only,
-                            } if !*spell_or_ability_controller_only
-                                || spell_or_ability_controller == Some(player) =>
-                            {
-                                lose_instead = true;
-                            }
-                            _ => {}
                         }
                     }
                 }
                 _ => {}
             }
         }
-
         for source in current
             .objects
             .values()
@@ -334,6 +543,7 @@ impl EffectWindow {
             let Some(source_ctrl) = source.controller else {
                 continue;
             };
+            let label = Self::life_replacement_source_label(current, Some(source.object));
             for ability in source
                 .printed_text
                 .continuous
@@ -350,6 +560,7 @@ impl EffectWindow {
                 }
                 match ability {
                     crate::characteristics::StaticContinuousAbility::Modifier {
+                        id,
                         rule:
                             crate::characteristics::StaticModifierRule::ModifyLifeGain {
                                 player: relation,
@@ -358,29 +569,41 @@ impl EffectWindow {
                                 lose_instead: invert,
                             },
                         ..
-                    } => {
+                    } if is_gain => {
+                        let key = (Some(source.object), *id);
+                        if declined.contains(&key) {
+                            continue;
+                        }
                         let applies = match relation {
                             crate::program::PlayerRelation::Controller => player == source_ctrl,
                             crate::program::PlayerRelation::Opponent => {
                                 self.opponents_of(source_ctrl)?.contains(&player)
                             }
-                            crate::program::PlayerRelation::AnyParticipant => true,
+                            crate::program::PlayerRelation::AnyParticipant => {
+                                self.seats_within_range_of_influence(source_ctrl, player)
+                            }
                         };
                         if applies {
-                            if *multiply == 0 {
-                                skip_event = true;
+                            let kind = if *multiply == 0 {
+                                LifeReplacementKind::Skip
+                            } else if *invert && *add == 0 && *multiply <= 1 {
+                                LifeReplacementKind::InvertToLifeLoss
                             } else {
-                                total_add = total_add.saturating_add(i64::from(*add));
-                                if *multiply > 1 {
-                                    factors.push(*multiply);
+                                LifeReplacementKind::Modify {
+                                    add: i64::from(*add),
+                                    multiply: *multiply,
+                                    lose_instead: *invert,
                                 }
-                                if *invert {
-                                    lose_instead = true;
-                                }
-                            }
+                            };
+                            out.push(ApplicableLifeReplacement {
+                                key,
+                                label: label.clone(),
+                                kind,
+                            });
                         }
                     }
                     crate::characteristics::StaticContinuousAbility::Modifier {
+                        id,
                         rule:
                             crate::characteristics::StaticModifierRule::ConditionalModifyLifeGain {
                                 condition,
@@ -389,13 +612,19 @@ impl EffectWindow {
                                 multiply,
                             },
                         ..
-                    } => {
+                    } if is_gain => {
+                        let key = (Some(source.object), *id);
+                        if declined.contains(&key) {
+                            continue;
+                        }
                         let applies = match relation {
                             crate::program::PlayerRelation::Controller => player == source_ctrl,
                             crate::program::PlayerRelation::Opponent => {
                                 self.opponents_of(source_ctrl)?.contains(&player)
                             }
-                            crate::program::PlayerRelation::AnyParticipant => true,
+                            crate::program::PlayerRelation::AnyParticipant => {
+                                self.seats_within_range_of_influence(source_ctrl, player)
+                            }
                         };
                         if applies {
                             let ctx = crate::characteristics::WorldEvalCtx {
@@ -417,87 +646,146 @@ impl EffectWindow {
                                 mana: Some(&self.mana),
                             };
                             if crate::characteristics::eval_world_condition(&ctx, condition) {
-                                total_add = total_add.saturating_add(i64::from(*add));
-                                if *multiply > 1 {
-                                    factors.push(*multiply);
-                                }
+                                out.push(ApplicableLifeReplacement {
+                                    key,
+                                    label: label.clone(),
+                                    kind: LifeReplacementKind::Modify {
+                                        add: i64::from(*add),
+                                        multiply: *multiply,
+                                        lose_instead: false,
+                                    },
+                                });
                             }
                         }
                     }
                     crate::characteristics::StaticContinuousAbility::EventReplacement {
-                        event: crate::characteristics::ReplaceableEvent::LifeGain { player: rel },
+                        id,
+                        event,
                         condition,
                         action,
-                        ..
                     } => {
-                        let applies = match rel {
-                            crate::program::AffectedPlayers::BoundSlot(_) => false,
-                            crate::program::AffectedPlayers::One(
-                                crate::program::ResolvingPlayer::Controller,
-                            ) => player == source_ctrl,
-                            crate::program::AffectedPlayers::EachOpponent => {
-                                self.opponents_of(source_ctrl)?.contains(&player)
-                            }
-                            crate::program::AffectedPlayers::EachOtherPlayer => {
-                                player != source_ctrl
-                                    && crate::variants::seats_within_range_of_influence(
-                                        self.window.participants(),
-                                        self.range_of_influence,
-                                        source_ctrl,
-                                        player,
-                                    )
-                            }
-                            crate::program::AffectedPlayers::YourTeam => {
-                                crate::variants::are_teammates(
-                                    &self.seat_teams,
-                                    source_ctrl,
-                                    player,
-                                )
-                            }
-                            crate::program::AffectedPlayers::StonedPlayers => {
-                                self.is_player_stoned(player)
-                            }
-                            crate::program::AffectedPlayers::EachPlayer
-                            | crate::program::AffectedPlayers::One(_)
-                            | crate::program::AffectedPlayers::OpponentsOf(_)
-                            | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
-                        };
-                        let cond_ok = condition.as_deref().is_none_or(|cond| {
-                            self.eval_static_source_condition_at(
+                        let rel_opt =
+                            match event {
+                                crate::characteristics::ReplaceableEvent::LifeGain {
+                                    player: rel,
+                                } if is_gain => Some(rel),
+                                crate::characteristics::ReplaceableEvent::LifeLoss {
+                                    player: rel,
+                                } if is_loss => Some(rel),
+                                _ => None,
+                            };
+                        let key = (Some(source.object), *id);
+                        if declined.contains(&key) || self.active_event_replacements.contains(&key)
+                        {
+                            continue;
+                        }
+                        if let Some(relation) = rel_opt {
+                            let applies = self.life_replacement_applies_to(
                                 current,
-                                cond,
+                                *relation,
                                 Some(source.object),
                                 source_ctrl,
-                                Some(player),
-                            )
-                        });
-                        if applies && cond_ok {
-                            match action {
-                                crate::characteristics::StaticReplacementAction::ModifyAmount {
-                                    add,
-                                    multiply,
-                                } => {
-                                    if let crate::program::ValueExpr::Literal(v) = add.as_ref()
-                                        && let Some(u) = v.to_usize()
+                                None,
+                                None,
+                                player,
+                            )?;
+                            let ctx = crate::characteristics::WorldEvalCtx {
+                                active_player: self.window.active_player(),
+                                step: self.current_step,
+                                participants: self.window.participants(),
+                                life: Some(&self.life),
+                                combat: self.combat.as_ref(),
+                                cards: self.window.cards(),
+                                programs: &self.programs,
+                                state: &self.characteristics,
+                                objects: &current.objects,
+                                source: source.object,
+                                controller: source_ctrl,
+                                name_rules: &self.name_rules,
+                                trigger_subject: None,
+                                related_player: Some(player),
+                                defending_player: None,
+                                mana: Some(&self.mana),
+                            };
+                            let cond_ok = condition.as_deref().is_none_or(|cond| {
+                                self.eval_static_source_condition_at(
+                                    current,
+                                    cond,
+                                    Some(source.object),
+                                    source_ctrl,
+                                    Some(player),
+                                )
+                            });
+                            if applies && cond_ok {
+                                match action {
+                                    crate::characteristics::StaticReplacementAction::ModifyAmount {
+                                        add,
+                                        multiply,
+                                    } => {
+                                        let val = crate::characteristics::eval_world_value_expr(
+                                            &ctx, add,
+                                        );
+                                        let add_i64 = if val.is_positive()
+                                            && let Some(u) = val.to_usize()
+                                        {
+                                            i64::try_from(u).unwrap_or(i64::MAX)
+                                        } else {
+                                            0
+                                        };
+                                        if add_i64 != 0 || *multiply > 1 {
+                                            out.push(ApplicableLifeReplacement {
+                                                key,
+                                                label: label.clone(),
+                                                kind: LifeReplacementKind::Modify {
+                                                    add: add_i64,
+                                                    multiply: *multiply,
+                                                    lose_instead: false,
+                                                },
+                                            });
+                                        }
+                                    }
+                                    crate::characteristics::StaticReplacementAction::InvertToLifeLoss {
+                                        spell_or_ability_controller_only,
+                                    } if is_gain
+                                        && (!*spell_or_ability_controller_only
+                                            || spell_or_ability_controller == Some(player)) =>
                                     {
-                                        total_add = total_add
-                                            .saturating_add(i64::try_from(u).unwrap_or(i64::MAX));
+                                        out.push(ApplicableLifeReplacement {
+                                            key,
+                                            label: label.clone(),
+                                            kind: LifeReplacementKind::InvertToLifeLoss,
+                                        });
                                     }
-                                    if *multiply > 1 {
-                                        factors.push(*multiply);
+                                    crate::characteristics::StaticReplacementAction::Skip => {
+                                        out.push(ApplicableLifeReplacement {
+                                            key,
+                                            label: label.clone(),
+                                            kind: LifeReplacementKind::Skip,
+                                        });
                                     }
+                                    crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                                        optional,
+                                        body,
+                                    } => {
+                                        let rep = super::event_replacement::EventBodyReplacement {
+                                            source: Some(source.object),
+                                            ability: *id,
+                                            controller: source_ctrl,
+                                            affected_player: player,
+                                            optional: *optional,
+                                            body: (**body).clone(),
+                                        };
+                                        out.push(ApplicableLifeReplacement {
+                                            key,
+                                            label: label.clone(),
+                                            kind: LifeReplacementKind::ReplaceWithBody {
+                                                optional: *optional,
+                                                rep: Box::new(rep),
+                                            },
+                                        });
+                                    }
+                                    _ => {}
                                 }
-                                crate::characteristics::StaticReplacementAction::Skip => {
-                                    skip_event = true;
-                                }
-                                crate::characteristics::StaticReplacementAction::InvertToLifeLoss {
-                                    spell_or_ability_controller_only,
-                                } if !*spell_or_ability_controller_only
-                                    || spell_or_ability_controller == Some(player) =>
-                                {
-                                    lose_instead = true;
-                                }
-                                _ => {}
                             }
                         }
                     }
@@ -505,30 +793,205 @@ impl EffectWindow {
                 }
             }
         }
+        Ok(out)
+    }
 
-        if skip_event {
-            return Ok(None);
-        }
-        let mut amount = raw;
-        if total_add != 0 {
-            amount = amount.plus(&RulesInteger::from(total_add)).max(0.into());
-        }
-        let double_doublers = self.count_double_doubling_effects(current);
-        for factor in factors {
-            let eff = Self::adjust_doubling_factor(usize::from(factor), double_doublers);
-            amount = amount.times(&RulesInteger::from(i64::try_from(eff).unwrap_or(i64::MAX)));
-        }
-        if !amount.is_positive() {
-            return Ok(None);
-        }
-        if lose_instead {
-            if self.life_loss_prohibitions().contains(&player) {
-                return Ok(None);
+    pub(super) fn apply_forced_life_replacement_choice(
+        &mut self,
+        work: super::event_replacement::PendingLifeReplacement,
+        chosen_key: (Option<ObjectId>, crate::characteristics::StaticAbilityId),
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        let current = self.evaluated_characteristics()?;
+        let is_gain = matches!(work.adjustment, LifeAdjustment::Gain(_));
+        let is_loss = matches!(work.adjustment, LifeAdjustment::Lose(_));
+        let source_controller = Some(work.player);
+        let cands = self.collect_life_replacements_for_player(
+            &current,
+            work.player,
+            is_gain,
+            is_loss,
+            &work.declined,
+            source_controller,
+        )?;
+        let Some(chosen) = cands.into_iter().find(|c| c.key == chosen_key) else {
+            return Err(EffectError::IllegalTarget);
+        };
+        let mut remaining = work.remaining;
+        let queued_events = work.queued_events;
+        let mut declined = work.declined;
+        let cause = work.cause;
+        declined.insert(chosen_key);
+        let raw_amount = match &work.adjustment {
+            LifeAdjustment::Gain(a) | LifeAdjustment::Lose(a) => a.clone(),
+            LifeAdjustment::Set(_) => 0.into(),
+        };
+        match chosen.kind {
+            LifeReplacementKind::Skip => {}
+            LifeReplacementKind::Modify {
+                add,
+                multiply,
+                lose_instead,
+            } => {
+                let mut amt = raw_amount;
+                if add != 0 {
+                    amt = amt.plus(&RulesInteger::from(add)).max(0.into());
+                }
+                if multiply > 1 {
+                    let double_doublers = self.count_double_doubling_effects(&current);
+                    let eff = Self::adjust_doubling_factor(usize::from(multiply), double_doublers);
+                    amt = amt.times(&RulesInteger::from(i64::try_from(eff).unwrap_or(i64::MAX)));
+                }
+                if amt.is_positive() {
+                    let next_adj = if is_gain && lose_instead {
+                        LifeAdjustment::Lose(amt)
+                    } else if is_gain {
+                        LifeAdjustment::Gain(amt)
+                    } else {
+                        LifeAdjustment::Lose(amt)
+                    };
+                    remaining.insert(work.player, next_adj);
+                }
             }
-            Ok(Some(crate::life::LifeAdjustment::Lose(amount)))
-        } else {
-            Ok(Some(crate::life::LifeAdjustment::Gain(amount)))
+            LifeReplacementKind::InvertToLifeLoss => {
+                if raw_amount.is_positive() {
+                    remaining.insert(work.player, LifeAdjustment::Lose(raw_amount));
+                }
+            }
+            LifeReplacementKind::ReplaceWithBody { optional, rep } => {
+                if optional {
+                    self.pending_life_replacement =
+                        Some(Box::new(super::event_replacement::PendingLifeReplacement {
+                            cause,
+                            player: work.player,
+                            adjustment: work.adjustment,
+                            event_amount: Some(raw_amount),
+                            candidate: Some(*rep),
+                            order_candidates: Vec::new(),
+                            remaining,
+                            queued_events,
+                            declined,
+                            entry_object: work.entry_object,
+                        }));
+                    return Ok(());
+                }
+                self.execute_inline_replacement_body_with_amount(
+                    &rep,
+                    Some(raw_amount),
+                    cause.clone(),
+                    append,
+                )?;
+            }
         }
+        if !remaining.is_empty() {
+            match cause.clone() {
+                EventCause::Instruction { entry, instruction } => {
+                    self.adjust_players_at_cut_with_declined(
+                        entry,
+                        instruction,
+                        remaining,
+                        declined,
+                        append,
+                    )?;
+                }
+                other_cause => {
+                    self.adjust_players_with_cause_and_declined(
+                        other_cause,
+                        remaining,
+                        declined,
+                        append,
+                    )?;
+                }
+            }
+        }
+        self.drain_queued_life_events(cause, queued_events, append)?;
+        Ok(())
+    }
+
+    pub(super) fn drain_queued_life_events(
+        &mut self,
+        cause: EventCause,
+        queued_events: Vec<(SeatId, LifeAdjustment)>,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        if queued_events.is_empty() {
+            return Ok(());
+        }
+        if let Some(pending) = self.pending_life_replacement.as_deref_mut() {
+            pending.queued_events.extend(queued_events);
+            return Ok(());
+        }
+        let mut iter = queued_events.into_iter();
+        while let Some((player, adjustment)) = iter.next() {
+            let map = BTreeMap::from([(player, adjustment)]);
+            match cause.clone() {
+                EventCause::Instruction { entry, instruction } => {
+                    self.adjust_players_at_cut_with_declined(
+                        entry,
+                        instruction,
+                        map,
+                        BTreeSet::new(),
+                        append,
+                    )?;
+                }
+                other_cause => {
+                    self.adjust_players_with_cause_and_declined(
+                        other_cause,
+                        map,
+                        BTreeSet::new(),
+                        append,
+                    )?;
+                }
+            }
+            if let Some(pending) = self.pending_life_replacement.as_deref_mut() {
+                pending.queued_events.extend(iter);
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn adjust_lifelink_life_gain(
+        &self,
+        current: &crate::characteristics::EvaluatedCharacteristics,
+        player: SeatId,
+        raw: RulesInteger,
+        spell_or_ability_controller: Option<SeatId>,
+        allow_interactive: bool,
+    ) -> Result<
+        (
+            Option<crate::life::LifeAdjustment>,
+            super::event_replacement::LifeReplacementOutcome,
+        ),
+        EffectError,
+    > {
+        if !raw.is_positive() {
+            return Ok((
+                None,
+                super::event_replacement::LifeReplacementOutcome::default(),
+            ));
+        }
+        let mut single = BTreeMap::from([(player, crate::life::LifeAdjustment::Gain(raw))]);
+        let outcome = self.restrict_life_gains_inner(
+            current,
+            &mut single,
+            &BTreeSet::new(),
+            spell_or_ability_controller,
+            allow_interactive,
+            false,
+        )?;
+        let adjusted = single.remove(&player).and_then(|adj| match adj {
+            crate::life::LifeAdjustment::Gain(a) if a.is_positive() => {
+                Some(crate::life::LifeAdjustment::Gain(a))
+            }
+            crate::life::LifeAdjustment::Lose(a)
+                if a.is_positive() && !self.life_loss_prohibitions().contains(&player) =>
+            {
+                Some(crate::life::LifeAdjustment::Lose(a))
+            }
+            _ => None,
+        });
+        Ok((adjusted, outcome))
     }
 
     pub(super) fn restrict_life_gains(
@@ -537,6 +1000,42 @@ impl EffectWindow {
         adjustments: &mut BTreeMap<SeatId, LifeAdjustment>,
         declined: &BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
         spell_or_ability_controller: Option<SeatId>,
+    ) -> Result<super::event_replacement::LifeReplacementOutcome, EffectError> {
+        self.restrict_life_gains_with_mode(
+            current,
+            adjustments,
+            declined,
+            spell_or_ability_controller,
+            true,
+        )
+    }
+
+    pub(super) fn restrict_life_gains_with_mode(
+        &self,
+        current: &crate::characteristics::EvaluatedCharacteristics,
+        adjustments: &mut BTreeMap<SeatId, LifeAdjustment>,
+        declined: &BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+        spell_or_ability_controller: Option<SeatId>,
+        allow_interactive: bool,
+    ) -> Result<super::event_replacement::LifeReplacementOutcome, EffectError> {
+        self.restrict_life_gains_inner(
+            current,
+            adjustments,
+            declined,
+            spell_or_ability_controller,
+            allow_interactive,
+            true,
+        )
+    }
+
+    fn restrict_life_gains_inner(
+        &self,
+        current: &crate::characteristics::EvaluatedCharacteristics,
+        adjustments: &mut BTreeMap<SeatId, LifeAdjustment>,
+        declined: &BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+        spell_or_ability_controller: Option<SeatId>,
+        allow_interactive: bool,
+        apply_max_life_cap: bool,
     ) -> Result<super::event_replacement::LifeReplacementOutcome, EffectError> {
         let mut outcome = super::event_replacement::LifeReplacementOutcome::default();
         let frozen = self.life_total_cant_change_players(current);
@@ -565,6 +1064,7 @@ impl EffectWindow {
                     LifeAdjustment::Lose(_) => true,
                 }
         });
+        self.life.coalesce_shared_sets(adjustments);
         // CR 119.5: Setting a player's life total to a specific number means that player
         // gains or loses the necessary amount of life to end up with the new total, so
         // life-gain / life-loss replacement effects (e.g. Sulfuric Vortex, Tainted Remedy,
@@ -597,504 +1097,117 @@ impl EffectWindow {
             if !amount.is_positive() {
                 continue;
             }
+            let cands = self.collect_life_replacements_for_player(
+                current,
+                player,
+                is_gain,
+                is_loss,
+                declined,
+                spell_or_ability_controller,
+            )?;
+            if cands
+                .iter()
+                .any(|c| matches!(c.kind, LifeReplacementKind::Skip))
+            {
+                *amount = 0.into();
+                continue;
+            }
+            // CR 616.1: When multiple non-commuting replacement effects apply to this life event,
+            // the affected player chooses which one applies first, then remaining effects are
+            // re-evaluated against the modified event.
+            let has_add = cands
+                .iter()
+                .any(|c| matches!(c.kind, LifeReplacementKind::Modify { add, .. } if add != 0));
+            let has_mul = cands.iter().any(
+                |c| matches!(c.kind, LifeReplacementKind::Modify { multiply, .. } if multiply > 1),
+            );
+            let has_mod = has_add || has_mul;
+            let has_invert = cands.iter().any(|c| {
+                matches!(
+                    c.kind,
+                    LifeReplacementKind::InvertToLifeLoss
+                        | LifeReplacementKind::Modify {
+                            lose_instead: true,
+                            ..
+                        }
+                )
+            });
+            let body_cands: Vec<&super::event_replacement::EventBodyReplacement> = cands
+                .iter()
+                .filter_map(|c| match &c.kind {
+                    LifeReplacementKind::ReplaceWithBody { rep, .. }
+                        if allow_interactive || !rep.optional =>
+                    {
+                        Some(rep.as_ref())
+                    }
+                    _ => None,
+                })
+                .collect();
+            let has_distinct_bodies = body_cands.len() >= 2
+                && body_cands
+                    .iter()
+                    .skip(1)
+                    .any(|b| b.optional != body_cands[0].optional || b.body != body_cands[0].body);
+            let needs_order_choice = (has_add && has_mul)
+                || (has_mod && (has_invert || !body_cands.is_empty()))
+                || (has_invert && !body_cands.is_empty())
+                || has_distinct_bodies;
+            if allow_interactive && needs_order_choice && outcome.order_choice.is_none() {
+                let order_candidates: Vec<super::event_replacement::LifeReplacementOrderCandidate> =
+                    cands
+                        .iter()
+                        .filter(|c| {
+                            !matches!(
+                                c.kind,
+                                LifeReplacementKind::ReplaceWithBody { optional: true, .. }
+                            ) || allow_interactive
+                        })
+                        .map(
+                            |c| super::event_replacement::LifeReplacementOrderCandidate {
+                                key: c.key,
+                                label: c.label.clone(),
+                            },
+                        )
+                        .collect();
+                outcome.order_choice =
+                    Some((player, original_adjustment.clone(), order_candidates));
+                *amount = 0.into();
+                continue;
+            }
             let mut total_add = 0i64;
             let mut factors: Vec<u8> = Vec::new();
             let mut lose_instead = false;
-            let mut skip_event = false;
-            for active in &self.temporary_rules {
-                if let Some(ability) = self.active_temporary_static(active, current) {
-                    match ability {
-                        crate::characteristics::StaticContinuousAbility::Modifier {
-                            rule:
-                                crate::characteristics::StaticModifierRule::ModifyLifeGain {
-                                    player: relation,
-                                    add,
-                                    multiply,
-                                    lose_instead: invert,
-                                },
-                            ..
-                        } if is_gain => {
-                            let applies = match relation {
-                                crate::program::PlayerRelation::Controller => {
-                                    player == active.controller
-                                }
-                                crate::program::PlayerRelation::Opponent => {
-                                    self.opponents_of(active.controller)?.contains(&player)
-                                }
-                                crate::program::PlayerRelation::AnyParticipant => true,
-                            };
-                            if applies {
-                                if *multiply == 0 {
-                                    skip_event = true;
-                                } else {
-                                    total_add = total_add.saturating_add(i64::from(*add));
-                                    if *multiply > 1 {
-                                        factors.push(*multiply);
-                                    }
-                                    if *invert {
-                                        lose_instead = true;
-                                    }
-                                }
+            let mut optional_body: Option<super::event_replacement::EventBodyReplacement> = None;
+            let mut mandatory_body: Option<super::event_replacement::EventBodyReplacement> = None;
+            for cand in cands {
+                match cand.kind {
+                    LifeReplacementKind::Skip => {}
+                    LifeReplacementKind::Modify {
+                        add,
+                        multiply,
+                        lose_instead: inv,
+                    } => {
+                        total_add = total_add.saturating_add(add);
+                        if multiply > 1 {
+                            factors.push(multiply);
+                        }
+                        if inv {
+                            lose_instead = true;
+                        }
+                    }
+                    LifeReplacementKind::InvertToLifeLoss => {
+                        lose_instead = true;
+                    }
+                    LifeReplacementKind::ReplaceWithBody { optional, rep } => {
+                        if optional {
+                            if allow_interactive && optional_body.is_none() {
+                                optional_body = Some(*rep);
                             }
+                        } else if mandatory_body.is_none() {
+                            mandatory_body = Some(*rep);
                         }
-                        crate::characteristics::StaticContinuousAbility::EventReplacement {
-                            id,
-                            event,
-                            condition,
-                            action,
-                        } => {
-                            let rel_opt = match event {
-                                crate::characteristics::ReplaceableEvent::LifeGain {
-                                    player: rel,
-                                } if is_gain => Some(rel),
-                                crate::characteristics::ReplaceableEvent::LifeLoss {
-                                    player: rel,
-                                } if is_loss => Some(rel),
-                                _ => None,
-                            };
-                            if let Some(relation) = rel_opt {
-                                let applies = match relation {
-                                    crate::program::AffectedPlayers::BoundSlot(_) => false,
-                                    crate::program::AffectedPlayers::One(rp) => match rp {
-                                        crate::program::ResolvingPlayer::Controller => {
-                                            player == active.controller
-                                        }
-                                        crate::program::ResolvingPlayer::TargetPlayer => {
-                                            if !active.resolved_players.is_empty() {
-                                                active.resolved_players.contains(&player)
-                                            } else {
-                                                matches!(
-                                                    active.target,
-                                                    Some(TargetRef::Player(tp)) if tp == player
-                                                )
-                                            }
-                                        }
-                                        crate::program::ResolvingPlayer::TargetController => {
-                                            if !active.resolved_players.is_empty() {
-                                                active.resolved_players.contains(&player)
-                                            } else {
-                                                match active.target {
-                                                    Some(TargetRef::Player(tp)) => tp == player,
-                                                    Some(TargetRef::Object(obj)) => {
-                                                        current.get(obj).and_then(|v| v.controller)
-                                                            == Some(player)
-                                                    }
-                                                    _ => false,
-                                                }
-                                            }
-                                        }
-                                        _ => {
-                                            if !active.resolved_players.is_empty() {
-                                                active.resolved_players.contains(&player)
-                                            } else {
-                                                true
-                                            }
-                                        }
-                                    },
-                                    crate::program::AffectedPlayers::EachOpponent => {
-                                        self.opponents_of(active.controller)?.contains(&player)
-                                    }
-                                    crate::program::AffectedPlayers::EachOtherPlayer => {
-                                        player != active.controller
-                                            && crate::variants::seats_within_range_of_influence(
-                                                self.window.participants(),
-                                                self.range_of_influence,
-                                                active.controller,
-                                                player,
-                                            )
-                                    }
-                                    crate::program::AffectedPlayers::YourTeam => {
-                                        crate::variants::are_teammates(
-                                            &self.seat_teams,
-                                            active.controller,
-                                            player,
-                                        )
-                                    }
-                                    crate::program::AffectedPlayers::StonedPlayers => {
-                                        self.is_player_stoned(player)
-                                    }
-                                    crate::program::AffectedPlayers::EachPlayer
-                                    | crate::program::AffectedPlayers::OpponentsOf(_)
-                                    | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
-                                };
-                                let cond_ok = condition.as_deref().is_none_or(|cond| {
-                                    self.eval_static_source_condition_at(
-                                        current,
-                                        cond,
-                                        active.source_object,
-                                        active.controller,
-                                        Some(player),
-                                    )
-                                });
-                                if applies && cond_ok {
-                                    match action {
-                                        crate::characteristics::StaticReplacementAction::ModifyAmount {
-                                            add,
-                                            multiply,
-                                        } => {
-                                            if let crate::program::ValueExpr::Literal(v) = add.as_ref()
-                                                && let Some(u) = v.to_usize()
-                                            {
-                                                total_add = total_add.saturating_add(
-                                                    i64::try_from(u).unwrap_or(i64::MAX),
-                                                );
-                                            }
-                                            if *multiply > 1 {
-                                                factors.push(*multiply);
-                                            }
-                                        }
-                                        crate::characteristics::StaticReplacementAction::ReplaceTokensWith { .. }
-                                        | crate::characteristics::StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
-                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
-                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
-                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreChosen
-                        | crate::characteristics::StaticReplacementAction::PlaneswalkLookReorder { .. }
-                        | crate::characteristics::StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
-                        | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
-                        | crate::characteristics::StaticReplacementAction::RerollDieResult { .. }
-                        | crate::characteristics::StaticReplacementAction::RollMultipleDiceTakeTotal {
-                            ..
-                        }
-                                        | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
-                                        | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
-                                        | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
-                                        | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
-                                        | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
-                                        | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. }
-                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
-                        | crate::characteristics::StaticReplacementAction::ExileTopInstead
-                        | crate::characteristics::StaticReplacementAction::SearchTopN(_)
-                        | crate::characteristics::StaticReplacementAction::ControlSearch
-                        | crate::characteristics::StaticReplacementAction::NoteStatOnZoneChange { .. }
-                        | crate::characteristics::StaticReplacementAction::ExileSearchedCards { .. }
-                        | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_)
-                        | crate::characteristics::StaticReplacementAction::PutCountersInstead { .. } => {}
-                                        crate::characteristics::StaticReplacementAction::InvertToLifeLoss {
-                                            spell_or_ability_controller_only,
-                                        } => {
-                                            if is_gain
-                                                && (!*spell_or_ability_controller_only
-                                                    || spell_or_ability_controller == Some(player))
-                                            {
-                                                lose_instead = true;
-                                            }
-                                        }
-                                        crate::characteristics::StaticReplacementAction::Skip => {
-                                            skip_event = true;
-                                        }
-                                        crate::characteristics::StaticReplacementAction::ReplaceWithBody {
-                                            optional,
-                                            body,
-                                        } => {
-                                            let key = (active.source_object, *id);
-                                            if !self.active_event_replacements.contains(&key)
-                                                && !declined.contains(&key)
-                                            {
-                                                let rep = super::event_replacement::EventBodyReplacement {
-                                                    source: active.source_object,
-                                                    ability: *id,
-                                                    controller: active.controller,
-                                                    affected_player: player,
-                                                    optional: *optional,
-                                                    body: (**body).clone(),
-                                                };
-                                                if *optional {
-                                                    if outcome.optional.is_none() {
-                                                        outcome.optional = Some((
-                                                            player,
-                                                            original_adjustment.clone(),
-                                                            rep,
-                                                        ));
-                                                        skip_event = true;
-                                                    }
-                                                } else {
-                                                    outcome.mandatory.push(rep);
-                                                    skip_event = true;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        _ => {}
                     }
                 }
-            }
-            for source in current
-                .objects
-                .values()
-                .filter(|perm| perm.zone == ObjectZone::Battlefield)
-            {
-                let Some(source_ctrl) = source.controller else {
-                    continue;
-                };
-                for ability in source
-                    .printed_text
-                    .continuous
-                    .iter()
-                    .chain(&source.printed_text.additional_battlefield_abilities)
-                {
-                    let active = source.abilities.continuous == Some(ability.id())
-                        || source
-                            .abilities
-                            .additional_battlefield_abilities
-                            .contains(&ability.id());
-                    if !active {
-                        continue;
-                    }
-                    match ability {
-                        crate::characteristics::StaticContinuousAbility::Modifier {
-                            rule:
-                                crate::characteristics::StaticModifierRule::ModifyLifeGain {
-                                    player: relation,
-                                    add,
-                                    multiply,
-                                    lose_instead: invert,
-                                },
-                            ..
-                        } if is_gain => {
-                            let applies = match relation {
-                                crate::program::PlayerRelation::Controller => player == source_ctrl,
-                                crate::program::PlayerRelation::Opponent => {
-                                    self.opponents_of(source_ctrl)?.contains(&player)
-                                }
-                                crate::program::PlayerRelation::AnyParticipant => true,
-                            };
-                            if applies {
-                                if *multiply == 0 {
-                                    skip_event = true;
-                                } else {
-                                    total_add = total_add.saturating_add(i64::from(*add));
-                                    if *multiply > 1 {
-                                        factors.push(*multiply);
-                                    }
-                                    if *invert {
-                                        lose_instead = true;
-                                    }
-                                }
-                            }
-                        }
-                        crate::characteristics::StaticContinuousAbility::Modifier {
-                            rule:
-                                crate::characteristics::StaticModifierRule::ConditionalModifyLifeGain {
-                                    condition,
-                                    player: relation,
-                                    add,
-                                    multiply,
-                                },
-                            ..
-                        } if is_gain => {
-                            let applies = match relation {
-                                crate::program::PlayerRelation::Controller => player == source_ctrl,
-                                crate::program::PlayerRelation::Opponent => {
-                                    self.opponents_of(source_ctrl)?.contains(&player)
-                                }
-                                crate::program::PlayerRelation::AnyParticipant => true,
-                            };
-                            if applies {
-                                let ctx = crate::characteristics::WorldEvalCtx {
-                                    active_player: self.window.active_player(),
-                                    step: self.current_step,
-                                    participants: self.window.participants(),
-                                    life: Some(&self.life),
-                                    combat: self.combat.as_ref(),
-                                    cards: self.window.cards(),
-                                    programs: &self.programs,
-                                    state: &self.characteristics,
-                                    objects: &current.objects,
-                                    source: source.object,
-                                    controller: source_ctrl,
-                                    name_rules: &self.name_rules,
-                                    trigger_subject: None,
-                                    related_player: None,
-                                    defending_player: None,
-                                    mana: Some(&self.mana),
-                                };
-                                if crate::characteristics::eval_world_condition(&ctx, condition) {
-                                    total_add = total_add.saturating_add(i64::from(*add));
-                                    if *multiply > 1 {
-                                        factors.push(*multiply);
-                                    }
-                                }
-                            }
-                        }
-                        crate::characteristics::StaticContinuousAbility::EventReplacement {
-                            id,
-                            event,
-                            condition,
-                            action,
-                        } => {
-                            let rel_opt = match event {
-                                crate::characteristics::ReplaceableEvent::LifeGain {
-                                    player: rel,
-                                } if is_gain => Some(rel),
-                                crate::characteristics::ReplaceableEvent::LifeLoss {
-                                    player: rel,
-                                } if is_loss => Some(rel),
-                                _ => None,
-                            };
-                            if let Some(relation) = rel_opt {
-                                let applies = match relation {
-                                    crate::program::AffectedPlayers::BoundSlot(_) => false,
-                                    crate::program::AffectedPlayers::One(
-                                        crate::program::ResolvingPlayer::Controller,
-                                    ) => player == source_ctrl,
-                                    crate::program::AffectedPlayers::EachOpponent => {
-                                        self.opponents_of(source_ctrl)?.contains(&player)
-                                    }
-                                    crate::program::AffectedPlayers::EachOtherPlayer => {
-                                        player != source_ctrl
-                                            && crate::variants::seats_within_range_of_influence(
-                                                self.window.participants(),
-                                                self.range_of_influence,
-                                                source_ctrl,
-                                                player,
-                                            )
-                                    }
-                                    crate::program::AffectedPlayers::YourTeam => {
-                                        crate::variants::are_teammates(
-                                            &self.seat_teams,
-                                            source_ctrl,
-                                            player,
-                                        )
-                                    }
-                                    crate::program::AffectedPlayers::StonedPlayers => {
-                                        self.is_player_stoned(player)
-                                    }
-                                    crate::program::AffectedPlayers::EachPlayer
-                                    | crate::program::AffectedPlayers::One(_)
-                                    | crate::program::AffectedPlayers::OpponentsOf(_)
-                                    | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
-                                };
-                                let ctx = crate::characteristics::WorldEvalCtx {
-                                    active_player: self.window.active_player(),
-                                    step: self.current_step,
-                                    participants: self.window.participants(),
-                                    life: Some(&self.life),
-                                    combat: self.combat.as_ref(),
-                                    cards: self.window.cards(),
-                                    programs: &self.programs,
-                                    state: &self.characteristics,
-                                    objects: &current.objects,
-                                    source: source.object,
-                                    controller: source_ctrl,
-                                    name_rules: &self.name_rules,
-                                    trigger_subject: None,
-                                    related_player: Some(player),
-                                    defending_player: None,
-                                    mana: Some(&self.mana),
-                                };
-                                let cond_ok = condition.as_deref().is_none_or(|cond| {
-                                    self.eval_static_source_condition_at(
-                                        current,
-                                        cond,
-                                        Some(source.object),
-                                        source_ctrl,
-                                        Some(player),
-                                    )
-                                });
-                                if applies && cond_ok {
-                                    match action {
-                                        crate::characteristics::StaticReplacementAction::ModifyAmount {
-                                            add,
-                                            multiply,
-                                        } => {
-                                            let val = crate::characteristics::eval_world_value_expr(
-                                                &ctx, add,
-                                            );
-                                            if val.is_positive()
-                                                && let Some(u) = val.to_usize()
-                                            {
-                                                total_add = total_add.saturating_add(
-                                                    i64::try_from(u).unwrap_or(i64::MAX),
-                                                );
-                                            }
-                                            if *multiply > 1 {
-                                                factors.push(*multiply);
-                                            }
-                                        }
-                                        crate::characteristics::StaticReplacementAction::ReplaceTokensWith { .. }
-                                        | crate::characteristics::StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
-                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
-                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
-                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreChosen
-                        | crate::characteristics::StaticReplacementAction::PlaneswalkLookReorder { .. }
-                        | crate::characteristics::StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
-                        | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
-                        | crate::characteristics::StaticReplacementAction::RerollDieResult { .. }
-                        | crate::characteristics::StaticReplacementAction::RollMultipleDiceTakeTotal {
-                            ..
-                        }
-                                        | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
-                                        | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
-                                        | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
-                                        | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
-                                        | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
-                                        | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. }
-                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
-                        | crate::characteristics::StaticReplacementAction::ExileTopInstead
-                        | crate::characteristics::StaticReplacementAction::SearchTopN(_)
-                        | crate::characteristics::StaticReplacementAction::ControlSearch
-                        | crate::characteristics::StaticReplacementAction::NoteStatOnZoneChange { .. }
-                        | crate::characteristics::StaticReplacementAction::ExileSearchedCards { .. }
-                        | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_)
-                        | crate::characteristics::StaticReplacementAction::PutCountersInstead { .. } => {}
-                                        crate::characteristics::StaticReplacementAction::InvertToLifeLoss {
-                                            spell_or_ability_controller_only,
-                                        } => {
-                                            if is_gain
-                                                && (!*spell_or_ability_controller_only
-                                                    || spell_or_ability_controller == Some(player))
-                                            {
-                                                lose_instead = true;
-                                            }
-                                        }
-                                        crate::characteristics::StaticReplacementAction::Skip => {
-                                            skip_event = true;
-                                        }
-                                        crate::characteristics::StaticReplacementAction::ReplaceWithBody {
-                                            optional,
-                                            body,
-                                        } => {
-                                            let key = (Some(source.object), *id);
-                                            if !self.active_event_replacements.contains(&key)
-                                                && !declined.contains(&key)
-                                            {
-                                                let rep = super::event_replacement::EventBodyReplacement {
-                                                    source: Some(source.object),
-                                                    ability: *id,
-                                                    controller: source_ctrl,
-                                                    affected_player: player,
-                                                    optional: *optional,
-                                                    body: (**body).clone(),
-                                                };
-                                                if *optional {
-                                                    if outcome.optional.is_none() {
-                                                        outcome.optional = Some((
-                                                            player,
-                                                            original_adjustment.clone(),
-                                                            rep,
-                                                        ));
-                                                        skip_event = true;
-                                                    }
-                                                } else {
-                                                    outcome.mandatory.push(rep);
-                                                    skip_event = true;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            if skip_event {
-                *amount = 0.into();
-                continue;
             }
             if total_add != 0 {
                 *amount = amount.plus(&RulesInteger::from(total_add)).max(0.into());
@@ -1103,6 +1216,24 @@ impl EffectWindow {
             for factor in factors {
                 let eff = Self::adjust_doubling_factor(usize::from(factor), double_doublers);
                 *amount = amount.times(&RulesInteger::from(i64::try_from(eff).unwrap_or(i64::MAX)));
+            }
+            if !amount.is_positive() {
+                *amount = 0.into();
+                continue;
+            }
+            if allow_interactive
+                && let Some(rep) = optional_body
+                && outcome.optional.is_none()
+            {
+                outcome.optional_event_amount = Some(amount.clone());
+                outcome.optional = Some((player, original_adjustment.clone(), rep));
+                *amount = 0.into();
+                continue;
+            }
+            if let Some(rep) = mandatory_body {
+                outcome.mandatory.push((rep, Some(amount.clone())));
+                *amount = 0.into();
+                continue;
             }
             if is_gain && lose_instead {
                 *adjustment = LifeAdjustment::Lose(amount.clone());
@@ -1124,44 +1255,50 @@ impl EffectWindow {
                 && let Some(rep) = self.find_life_to_zero_replacement(current, player, declined)?
             {
                 if rep.optional {
-                    if outcome.optional.is_none() {
+                    if allow_interactive && outcome.optional.is_none() {
                         outcome.optional = Some((player, adjustment.clone(), rep));
                         replaced_zero_players.insert(player);
                     }
                 } else {
-                    outcome.mandatory.push(rep);
+                    let loss_amt = match adjustment {
+                        LifeAdjustment::Lose(a) => Some(a.clone()),
+                        _ => None,
+                    };
+                    outcome.mandatory.push((rep, loss_amt));
                     replaced_zero_players.insert(player);
                 }
             }
         }
         let mut suppressed_set_players = BTreeSet::new();
-        for (&player, adjustment) in adjustments.iter_mut() {
-            if let Some(max_life) = self.player_maximum_life_total(current, player)? {
-                match adjustment {
-                    LifeAdjustment::Gain(amount) if amount.is_positive() => {
-                        if let Some(cur) = self.life.get(player) {
-                            if *cur >= max_life {
-                                *amount = 0.into();
-                            } else {
-                                let room = max_life.minus(cur);
-                                if *amount > room {
-                                    *amount = room;
+        if apply_max_life_cap {
+            for (&player, adjustment) in adjustments.iter_mut() {
+                if let Some(max_life) = self.player_maximum_life_total(current, player)? {
+                    match adjustment {
+                        LifeAdjustment::Gain(amount) if amount.is_positive() => {
+                            if let Some(cur) = self.life.get(player) {
+                                if *cur >= max_life {
+                                    *amount = 0.into();
+                                } else {
+                                    let room = max_life.minus(cur);
+                                    if *amount > room {
+                                        *amount = room;
+                                    }
                                 }
                             }
                         }
-                    }
-                    LifeAdjustment::Set(target) => {
-                        if let Some(cur) = self.life.get(player)
-                            && *target > *cur
-                        {
-                            if *cur >= max_life {
-                                suppressed_set_players.insert(player);
-                            } else if *target > max_life {
-                                *target = max_life;
+                        LifeAdjustment::Set(target) => {
+                            if let Some(cur) = self.life.get(player)
+                                && *target > *cur
+                            {
+                                if *cur >= max_life {
+                                    suppressed_set_players.insert(player);
+                                } else if *target > max_life {
+                                    *target = max_life;
+                                }
                             }
                         }
+                        _ => {}
                     }
-                    _ => {}
                 }
             }
         }
@@ -1192,7 +1329,9 @@ impl EffectWindow {
                 crate::program::PlayerRelation::Opponent => {
                     self.opponents_of(source_ctrl)?.contains(&player)
                 }
-                crate::program::PlayerRelation::AnyParticipant => true,
+                crate::program::PlayerRelation::AnyParticipant => {
+                    self.seats_within_range_of_influence(source_ctrl, player)
+                }
             };
             if applies {
                 let candidate = RulesInteger::from(i64::from(max));
@@ -1262,12 +1401,18 @@ impl EffectWindow {
         amount: &RulesInteger,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
-        let losses = self
+        let before = self.rules_snapshot(None)?;
+        let cant_change = self.life_total_cant_change_players(&before.view().evaluated);
+        let cant_lose = self.life_loss_prohibitions();
+        let losses: BTreeMap<SeatId, LifeAdjustment> = self
             .opponents_of(controller)?
             .into_iter()
+            .filter(|player| !cant_change.contains(player) && !cant_lose.contains(player))
             .map(|player| (player, LifeAdjustment::Lose(amount.clone())))
             .collect();
-        let before = self.rules_snapshot(None)?;
+        if losses.is_empty() {
+            return Ok(());
+        }
         let changed = self
             .life
             .apply_adjustments(&losses)
@@ -1332,18 +1477,7 @@ impl EffectWindow {
             else {
                 return false;
             };
-            let player_ok = match rel {
-                crate::program::AffectedPlayers::One(
-                    crate::program::ResolvingPlayer::Controller,
-                ) => player == ctrl,
-                crate::program::AffectedPlayers::EachOpponent => {
-                    player != ctrl
-                        && !crate::variants::are_teammates(&self.seat_teams, ctrl, player)
-                }
-                crate::program::AffectedPlayers::EachOtherPlayer => player != ctrl,
-                crate::program::AffectedPlayers::EachPlayer => true,
-                _ => false,
-            };
+            let player_ok = self.affected_players_matches(rel, ctrl, src, player);
             if !player_ok {
                 return false;
             }
@@ -1375,8 +1509,10 @@ impl EffectWindow {
         false
     }
 
-    /// Whether `player` can currently pay `amount` life, accounting for `PayLife` ->
-    /// `ExileTopInstead` replacement effects (CR 119.4 / 614.1a).
+    /// Whether `player` can currently pay `amount` life (CR 119.4 / 119.8).
+    /// Replacement effects such as Ashiok, Wicked Manipulator do not allow paying
+    /// more life than the player's life total or paying while life loss / life-total
+    /// change is prohibited.
     pub(super) fn can_pay_life_at(
         &self,
         evaluated: &EvaluatedCharacteristics,
@@ -1389,8 +1525,12 @@ impl EffectWindow {
         if !self.window.participants().contains(&player) {
             return false;
         }
-        if self.pay_life_exile_top_active(evaluated, player, amount) {
-            return true;
+        if self
+            .life_total_cant_change_players(evaluated)
+            .contains(&player)
+            || self.life_loss_prohibitions().contains(&player)
+        {
+            return false;
         }
         self.life.get(player).is_some_and(|total| total >= amount)
     }
@@ -1410,10 +1550,23 @@ impl EffectWindow {
             return Err(EffectError::InvalidCastResource);
         }
         let before = self.rules_snapshot(turn)?;
-        if matches!(
-            cause,
-            EventCause::ActivatedAbilityCost { .. } | EventCause::CastLifePayment { .. }
-        ) && before.view().evaluated.life_and_creature_costs_prohibited()
+        let prohibited_by_cost_scope = match cause {
+            EventCause::ActivatedAbilityCost { .. } | EventCause::CastLifePayment { .. } => {
+                before.view().evaluated.life_and_creature_costs_prohibited()
+            }
+            EventCause::ManaAbilityCost { .. } => {
+                before.view().evaluated.mana_ability_life_costs_prohibited()
+            }
+            _ => false,
+        };
+        if prohibited_by_cost_scope {
+            return Err(EffectError::InvalidCastResource);
+        }
+        if self.life.get(player).is_none_or(|total| total < &amount)
+            || self
+                .life_total_cant_change_players(&before.view().evaluated)
+                .contains(&player)
+            || self.life_loss_prohibitions().contains(&player)
         {
             return Err(EffectError::InvalidCastResource);
         }
@@ -1447,24 +1600,99 @@ impl EffectWindow {
                 });
             }
         }
-        if self.life.get(player).is_none_or(|total| total < &amount)
-            || self
-                .life_total_cant_change_players(&before.view().evaluated)
-                .contains(&player)
-            || self.life_loss_prohibitions().contains(&player)
+        let mut adjustments = BTreeMap::from([(player, LifeAdjustment::Lose(amount))]);
+        let source_controller = match &cause {
+            EventCause::Instruction { entry, .. } => self
+                .window
+                .resolving()
+                .filter(|e| e.id() == *entry)
+                .map(crate::stack_window::StackEntry::controller)
+                .or_else(|| {
+                    self.window
+                        .entries()
+                        .iter()
+                        .find(|e| e.id() == *entry)
+                        .map(crate::stack_window::StackEntry::controller)
+                }),
+            _ => Some(player),
+        };
+        let allow_interactive = matches!(cause, EventCause::Instruction { .. })
+            && self.pending_work.is_some()
+            && self.pending_life_replacement.is_none();
+        let outcome = self.restrict_life_gains_with_mode(
+            &before.view().evaluated,
+            &mut adjustments,
+            &BTreeSet::new(),
+            source_controller,
+            allow_interactive,
+        )?;
+        let pending_order = if allow_interactive
+            && let Some((opt_player, opt_adj, order_candidates)) = outcome.order_choice
+            && let EventCause::Instruction { entry, instruction } = cause
         {
-            return Err(EffectError::InvalidCastResource);
-        }
+            Some((entry, instruction, opt_player, opt_adj, order_candidates))
+        } else {
+            None
+        };
+        let pending_opt = if pending_order.is_none()
+            && allow_interactive
+            && let Some((opt_player, opt_adj, candidate)) = outcome.optional
+            && let EventCause::Instruction { entry, instruction } = cause
+        {
+            Some((entry, instruction, opt_player, opt_adj, candidate))
+        } else {
+            None
+        };
         let changes = self
             .life
-            .apply_adjustments(&BTreeMap::from([(player, LifeAdjustment::Lose(amount))]))
+            .apply_adjustments(&adjustments)
             .map_err(|_| EffectError::InconsistentProgram)?;
-        self.emit_from(cause, &before, turn, append, |_, _, _| {
-            Ok(changes
-                .into_iter()
-                .map(RulesOccurrence::LifeChanged)
-                .collect())
-        })
+        if !changes.is_empty() {
+            self.emit_from(cause.clone(), &before, turn, append, |_, _, _| {
+                Ok(changes
+                    .into_iter()
+                    .map(RulesOccurrence::LifeChanged)
+                    .collect())
+            })?;
+        }
+        for (rep, event_amount) in outcome.mandatory {
+            self.execute_inline_replacement_body_with_amount(
+                &rep,
+                event_amount,
+                cause.clone(),
+                append,
+            )?;
+        }
+        if let Some((entry, instruction, opt_player, opt_adj, order_candidates)) = pending_order {
+            self.pending_life_replacement =
+                Some(Box::new(super::event_replacement::PendingLifeReplacement {
+                    cause: EventCause::Instruction { entry, instruction },
+                    player: opt_player,
+                    adjustment: opt_adj,
+                    event_amount: None,
+                    candidate: None,
+                    order_candidates,
+                    remaining: BTreeMap::new(),
+                    queued_events: Vec::new(),
+                    declined: BTreeSet::new(),
+                    entry_object: None,
+                }));
+        } else if let Some((entry, instruction, opt_player, opt_adj, candidate)) = pending_opt {
+            self.pending_life_replacement =
+                Some(Box::new(super::event_replacement::PendingLifeReplacement {
+                    cause: EventCause::Instruction { entry, instruction },
+                    player: opt_player,
+                    adjustment: opt_adj,
+                    event_amount: outcome.optional_event_amount,
+                    candidate: Some(candidate),
+                    order_candidates: Vec::new(),
+                    remaining: BTreeMap::new(),
+                    queued_events: Vec::new(),
+                    declined: BTreeSet::new(),
+                    entry_object: None,
+                }));
+        }
+        Ok(())
     }
 
     /// Resolve life gain belonging to a mana ability, with no fabricated stack entry.
@@ -1483,39 +1711,63 @@ impl EffectWindow {
             .evaluated
             .get(source)
             .and_then(|o| o.controller);
-        let outcome = self.restrict_life_gains(
+        let allow_interactive = self.pending_life_replacement.is_none();
+        let outcome = self.restrict_life_gains_with_mode(
             &before.view().evaluated,
             &mut adjustments,
             &BTreeSet::new(),
             source_controller,
+            allow_interactive,
         )?;
-        if let Some((opt_player, opt_adj, _)) = outcome.optional {
-            adjustments.insert(opt_player, opt_adj);
-        }
+        let cause = EventCause::ManaAbilityActivated { source, ability };
         let changes = self
             .life
             .apply_adjustments(&adjustments)
             .map_err(|_| EffectError::InconsistentProgram)?;
         if !changes.is_empty() {
-            self.emit_from(
-                EventCause::ManaAbilityActivated { source, ability },
-                &before,
-                None,
+            self.emit_from(cause.clone(), &before, None, append, |_, _, _| {
+                Ok(changes
+                    .into_iter()
+                    .map(RulesOccurrence::LifeChanged)
+                    .collect())
+            })?;
+        }
+        for (rep, event_amount) in outcome.mandatory {
+            self.execute_inline_replacement_body_with_amount(
+                &rep,
+                event_amount,
+                cause.clone(),
                 append,
-                |_, _, _| {
-                    Ok(changes
-                        .into_iter()
-                        .map(RulesOccurrence::LifeChanged)
-                        .collect())
-                },
             )?;
         }
-        for rep in outcome.mandatory {
-            self.execute_inline_replacement_body(
-                &rep,
-                EventCause::ManaAbilityActivated { source, ability },
-                append,
-            )?;
+        if let Some((opt_player, opt_adj, order_candidates)) = outcome.order_choice {
+            self.pending_life_replacement =
+                Some(Box::new(super::event_replacement::PendingLifeReplacement {
+                    cause,
+                    player: opt_player,
+                    adjustment: opt_adj,
+                    event_amount: None,
+                    candidate: None,
+                    order_candidates,
+                    remaining: BTreeMap::new(),
+                    queued_events: Vec::new(),
+                    declined: BTreeSet::new(),
+                    entry_object: None,
+                }));
+        } else if let Some((opt_player, opt_adj, candidate)) = outcome.optional {
+            self.pending_life_replacement =
+                Some(Box::new(super::event_replacement::PendingLifeReplacement {
+                    cause,
+                    player: opt_player,
+                    adjustment: opt_adj,
+                    event_amount: outcome.optional_event_amount,
+                    candidate: Some(candidate),
+                    order_candidates: Vec::new(),
+                    remaining: BTreeMap::new(),
+                    queued_events: Vec::new(),
+                    declined: BTreeSet::new(),
+                    entry_object: None,
+                }));
         }
         Ok(())
     }
@@ -1576,22 +1828,15 @@ impl EffectWindow {
                     .find(|e| e.id() == entry)
                     .map(crate::stack_window::StackEntry::controller)
             });
-        let outcome = self.restrict_life_gains(
+        let allow_interactive =
+            self.pending_work.is_some() && self.pending_life_replacement.is_none();
+        let outcome = self.restrict_life_gains_with_mode(
             &before.view().evaluated,
             &mut adjustments,
             &declined,
             source_controller,
+            allow_interactive,
         )?;
-        let pending_opt = if let Some((opt_player, opt_adj, candidate)) = outcome.optional {
-            if self.pending_work.is_some() && self.pending_life_replacement.is_none() {
-                Some((opt_player, opt_adj, candidate))
-            } else {
-                adjustments.insert(opt_player, opt_adj);
-                None
-            }
-        } else {
-            None
-        };
         let changes = self
             .life
             .apply_adjustments(&adjustments)
@@ -1610,23 +1855,120 @@ impl EffectWindow {
                 },
             )?;
         }
-        for rep in outcome.mandatory {
-            self.execute_inline_replacement_body(
+        for (rep, event_amount) in outcome.mandatory {
+            self.execute_inline_replacement_body_with_amount(
                 &rep,
+                event_amount,
                 EventCause::Instruction { entry, instruction },
                 append,
             )?;
         }
-        if let Some((opt_player, opt_adj, candidate)) = pending_opt {
+        if allow_interactive
+            && let Some((opt_player, opt_adj, order_candidates)) = outcome.order_choice
+        {
             self.pending_life_replacement =
                 Some(Box::new(super::event_replacement::PendingLifeReplacement {
-                    entry,
-                    instruction,
+                    cause: EventCause::Instruction { entry, instruction },
                     player: opt_player,
                     adjustment: opt_adj,
-                    candidate,
+                    event_amount: None,
+                    candidate: None,
+                    order_candidates,
                     remaining: BTreeMap::new(),
+                    queued_events: Vec::new(),
                     declined,
+                    entry_object: None,
+                }));
+        } else if allow_interactive && let Some((opt_player, opt_adj, candidate)) = outcome.optional
+        {
+            self.pending_life_replacement =
+                Some(Box::new(super::event_replacement::PendingLifeReplacement {
+                    cause: EventCause::Instruction { entry, instruction },
+                    player: opt_player,
+                    adjustment: opt_adj,
+                    event_amount: outcome.optional_event_amount,
+                    candidate: Some(candidate),
+                    order_candidates: Vec::new(),
+                    remaining: BTreeMap::new(),
+                    queued_events: Vec::new(),
+                    declined,
+                    entry_object: None,
+                }));
+        }
+        Ok(())
+    }
+
+    pub(super) fn adjust_players_with_cause_and_declined(
+        &mut self,
+        cause: EventCause,
+        mut adjustments: BTreeMap<SeatId, LifeAdjustment>,
+        declined: BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        adjustments.retain(|player, _| self.window.participants().contains(player));
+        if adjustments.is_empty() {
+            return Ok(());
+        }
+        let before = self.rules_snapshot(None)?;
+        let source_controller = adjustments.keys().next().copied();
+        let allow_interactive = self.pending_life_replacement.is_none();
+        let outcome = self.restrict_life_gains_with_mode(
+            &before.view().evaluated,
+            &mut adjustments,
+            &declined,
+            source_controller,
+            allow_interactive,
+        )?;
+        let changes = self
+            .life
+            .apply_adjustments(&adjustments)
+            .map_err(|_| EffectError::InconsistentProgram)?;
+        if !changes.is_empty() {
+            self.emit_from(cause.clone(), &before, None, append, |_, _, _| {
+                Ok(changes
+                    .into_iter()
+                    .map(RulesOccurrence::LifeChanged)
+                    .collect())
+            })?;
+        }
+        for (rep, event_amount) in outcome.mandatory {
+            self.execute_inline_replacement_body_with_amount(
+                &rep,
+                event_amount,
+                cause.clone(),
+                append,
+            )?;
+        }
+        if allow_interactive
+            && let Some((opt_player, opt_adj, order_candidates)) = outcome.order_choice
+        {
+            self.pending_life_replacement =
+                Some(Box::new(super::event_replacement::PendingLifeReplacement {
+                    cause,
+                    player: opt_player,
+                    adjustment: opt_adj,
+                    event_amount: None,
+                    candidate: None,
+                    order_candidates,
+                    remaining: BTreeMap::new(),
+                    queued_events: Vec::new(),
+                    declined,
+                    entry_object: None,
+                }));
+        } else if allow_interactive && let Some((opt_player, opt_adj, candidate)) = outcome.optional
+        {
+            self.pending_life_replacement =
+                Some(Box::new(super::event_replacement::PendingLifeReplacement {
+                    cause,
+                    player: opt_player,
+                    adjustment: opt_adj,
+                    event_amount: outcome.optional_event_amount,
+                    candidate: Some(candidate),
+                    order_candidates: Vec::new(),
+                    remaining: BTreeMap::new(),
+                    queued_events: Vec::new(),
+                    declined,
+                    entry_object: None,
                 }));
         }
         Ok(())
@@ -1649,11 +1991,16 @@ impl EffectWindow {
             return Err(EffectError::InvalidCastResource);
         }
         let before = self.rules_snapshot(turn)?;
-        if matches!(
-            cause,
-            EventCause::ActivatedAbilityCost { .. } | EventCause::CastLifePayment { .. }
-        ) && before.view().evaluated.life_and_creature_costs_prohibited()
-        {
+        let prohibited_by_cost_scope = match cause {
+            EventCause::ActivatedAbilityCost { .. } | EventCause::CastLifePayment { .. } => {
+                before.view().evaluated.life_and_creature_costs_prohibited()
+            }
+            EventCause::ManaAbilityCost { .. } => {
+                before.view().evaluated.mana_ability_life_costs_prohibited()
+            }
+            _ => false,
+        };
+        if prohibited_by_cost_scope {
             return Err(EffectError::InvalidCastResource);
         }
         if self
@@ -1749,15 +2096,13 @@ impl EffectWindow {
                 (p, adj)
             })
             .collect();
-        let outcome = self.restrict_life_gains(
+        let outcome = self.restrict_life_gains_with_mode(
             &before.view().evaluated,
             &mut probe_adjustments,
             &BTreeSet::new(),
             source_controller,
+            false,
         )?;
-        if let Some((opt_player, opt_adj, _)) = outcome.optional {
-            probe_adjustments.insert(opt_player, opt_adj);
-        }
         let mut changes = Vec::new();
         let mut affected_count: usize = 0;
         for (p, survived_adj) in probe_adjustments {
@@ -1810,9 +2155,10 @@ impl EffectWindow {
                 },
             )?;
         }
-        for rep in outcome.mandatory {
-            self.execute_inline_replacement_body(
+        for (rep, event_amount) in outcome.mandatory {
+            self.execute_inline_replacement_body_with_amount(
                 &rep,
+                event_amount,
                 EventCause::Instruction { entry, instruction },
                 append,
             )?;

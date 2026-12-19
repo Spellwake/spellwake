@@ -97,6 +97,33 @@ fn contains_ci(list: &[String], needle: &str) -> bool {
     list.iter().any(|entry| entry.eq_ignore_ascii_case(needle))
 }
 
+/// Collapse alternate reversible printings of a single Oracle identity. Preserve
+/// other face-only records separately from cards with a top-level Oracle ID.
+#[must_use]
+pub fn audit_card_key<'a>(
+    oracle: Option<&str>,
+    layout: &str,
+    faces: impl Iterator<Item = &'a str>,
+    printing: &str,
+    sequence: usize,
+) -> String {
+    if let Some(id) = oracle.map(str::trim).filter(|id| !id.is_empty()) {
+        return id.to_owned();
+    }
+    let mut ids = faces.map(str::trim).filter(|id| !id.is_empty());
+    if let Some(first) = ids.next() {
+        if layout == "reversible_card" && ids.all(|id| id == first) {
+            return first.to_owned();
+        }
+        return format!("face-oracle:{first}");
+    }
+    if printing.trim().is_empty() {
+        format!("seq:{sequence}")
+    } else {
+        format!("id:{printing}")
+    }
+}
+
 impl CataloguePolicy {
     /// Returns the embedded canonical catalogue policy (`catalogue-policy.v1.json`).
     #[must_use]
@@ -283,6 +310,19 @@ impl CataloguePolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reversible_reprints_count_once_but_distinct_faces_stay_separate() {
+        let original = audit_card_key(Some("a"), "normal", std::iter::empty(), "p1", 1);
+        let variant =
+            |back| audit_card_key(None, "reversible_card", ["a", back].into_iter(), "p2", 2);
+        assert_eq!(original, variant("a"));
+        assert_ne!(original, variant("b"));
+        assert_ne!(
+            original,
+            audit_card_key(None, "normal", std::iter::empty(), "p1", 1)
+        );
+    }
 
     #[test]
     fn canonical_policy_classifies_all_three_buckets() {

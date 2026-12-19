@@ -26,6 +26,10 @@ pub struct CardId(pub u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ObjectId(u64);
 impl ObjectId {
+    // GameObjects starts at one and allocates once per card in seed order.
+    pub(crate) fn for_seed_index(index: usize) -> Option<Self> {
+        u64::try_from(index).ok()?.checked_add(1).map(Self)
+    }
     pub(crate) const SENTINEL: Self = Self(u64::MAX);
     #[must_use]
     pub(crate) const fn raw(self) -> u64 {
@@ -644,6 +648,45 @@ impl GameObjects {
         }
         Ok(next)
     }
+    /// CR 614.12: Produce a read-only prospective snapshot with `object` placed on the battlefield
+    /// under `controller` (optionally using `definition_override` for a copied permanent) so full
+    /// layer evaluation can determine how continuous effects already on the battlefield affect it.
+    pub(crate) fn with_prospective_battlefield_entrant(
+        &self,
+        object: ObjectId,
+        controller: SeatId,
+        definition_override: Option<&Program>,
+    ) -> Option<Self> {
+        let prev_zone = self.current.get(&object)?.zone;
+        let mut next = self.clone();
+        if let Some(ordered) = OrderedZone::from_zone(prev_zone)
+            && let Some(list) = next.ordered_zones.get_mut(&ordered)
+        {
+            list.retain(|&id| id != object);
+        }
+        let card = next.current.get_mut(&object)?;
+        card.zone = ObjectZone::Battlefield;
+        card.controller = Some(controller);
+        if card.default_controller.is_none() {
+            card.default_controller = Some(controller);
+        }
+        if card.tapped.is_none() {
+            card.tapped = Some(false);
+        }
+        if let Some(def) = definition_override {
+            card.adventure = false;
+            card.prototype = false;
+            card.split_half = None;
+            card.transformed = false;
+            card.face_down = None;
+            if !matches!(card.origin, ObjectOrigin::Card(_)) {
+                card.origin = ObjectOrigin::Token {
+                    definition: Box::new(def.clone()),
+                };
+            }
+        }
+        Some(next)
+    }
     pub fn new(revision: u64) -> Self {
         Self {
             revision,
@@ -824,8 +867,20 @@ impl GameObjects {
     pub(crate) fn remove_departed_owners(
         &mut self,
         players: &BTreeSet<SeatId>,
+        planar_custody: Option<(&crate::variants::PlanechaseState, SeatId)>,
     ) -> Result<(), ObjectIdentityError> {
         let revision = self.next_revision(self.revision)?;
+        // A shared planar deck stays in the game if its original custodian leaves.
+        if let Some((deck, survivor)) = planar_custody {
+            for card in deck.active_planes().iter().chain(deck.planar_deck()) {
+                if let Some(object) = self.current.get_mut(&card.object_id)
+                    && object.zone == ObjectZone::Command
+                    && players.contains(&object.owner)
+                {
+                    object.owner = survivor;
+                }
+            }
+        }
         self.current
             .retain(|_, object| !players.contains(&object.owner()));
         self.phased_out
@@ -972,7 +1027,7 @@ impl GameObjects {
     /// Apply both sides of the untap phasing event from the same pre-event state.
     pub(crate) fn phase_at_untap(
         &mut self,
-        active: SeatId,
+        active_seats: &[SeatId],
         roots: &[ObjectId],
         skipped_turns: &BTreeSet<SeatId>,
         locked: &BTreeSet<ObjectId>,
@@ -984,7 +1039,8 @@ impl GameObjects {
                 .iter()
                 .filter_map(|(&id, &controller)| {
                     (!locked.contains(&id)
-                        && (controller == active || skipped_turns.contains(&controller)))
+                        && (active_seats.contains(&controller)
+                            || skipped_turns.contains(&controller)))
                     .then_some(id)
                 })
                 .collect::<Vec<_>>()

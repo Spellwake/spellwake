@@ -315,3 +315,14 @@ export const empty = style({
   padding: 24,
   gap: 16,
 });
+export const loadingStack = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: 10,
+});
+export const loadingLabel = style({
+  margin: 0,
+  color: t.ink.secondary,
+  font: `500 ${t.type.md}/1.3 ${t.font.face}`,
+});

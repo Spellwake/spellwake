@@ -78,10 +78,17 @@ export async function followLaunch(
       if (result.status === "error") return result;
       return { status: "fail", data: { event: "You’re already at another table." } };
     }
-    // The event commits before deck admission. A lost HTTP response between
-    // those steps is common on a cold server. Confirm the same running event
-    // before resuming, and give the in-flight handler time to finish first.
-    if (event?.state !== "running" && match?.eventId !== eventId) {
+    // The event commits before deck admission for tournaments, while player-hosted
+    // constructed single matches keep the lobby open (`state: "lobby"`) and return
+    // `state: "preparing"` until bots finish provisioning. Confirm the same lobby
+    // or running event before resuming.
+    const preCommitPreparing =
+      result.status === "success" &&
+      result.data.preparing === true &&
+      result.data.state === "preparing" &&
+      event?.eventId === eventId &&
+      event.state === "lobby";
+    if (!preCommitPreparing && event?.state !== "running" && match?.eventId !== eventId) {
       if (++missedReads >= 3) {
         if (result.status === "error") return result;
         throw new Error("Table status unavailable");

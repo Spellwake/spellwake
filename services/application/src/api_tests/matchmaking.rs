@@ -42,61 +42,6 @@ async fn enqueue_forwards_original_consent_and_keeps_both_acknowledgment_ids() {
     );
 }
 #[tokio::test]
-async fn enqueue_recovery_requires_both_ids_and_filters_unknown_private_failures() {
-    let (token, mut session) = identity();
-    session["data"]["state"] = json!("active");
-    session["data"]["accountId"] = json!(Uuid::new_v4());
-    let mut steps = vec![];
-    let responses = [
-        json!({"status":"success","data":{"state":"unknown","response":null}}),
-        json!({"status":"success","data":{"state":"accepted","response":{"status":"success","data":{"resourceId":Uuid::new_v4()}}}}),
-        json!({"status":"fail","data":{"intent":"invalid envelope"}}),
-        json!({"status":"success","data":{"state":"rejected","response":{"status":"fail","data":{"provider":"private-sentinel"}}}}),
-    ];
-    for response in responses {
-        steps.push(caller_step(
-            "/rest/v1/rpc/read_current_session",
-            &token,
-            session.clone(),
-        ));
-        steps.push(Step::json(
-            "/rest/v1/rpc/read_matchmaking_command",
-            response,
-        ));
-    }
-    let mock = Mock::new(steps);
-    let app = router(config(&mock.base));
-    for expected in [
-        StatusCode::OK,
-        StatusCode::SERVICE_UNAVAILABLE,
-        StatusCode::CONFLICT,
-        StatusCode::SERVICE_UNAVAILABLE,
-    ] {
-        let response = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/v1/queue/disposition")
-                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .body(Body::from(intent().to_string()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), expected);
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-        assert!(
-            !body(response)
-                .await
-                .to_string()
-                .contains("private-sentinel")
-        );
-    }
-    mock.finish();
-}
-#[tokio::test]
 async fn profile_configuration_read_binds_original_bearer_target_and_ordinal_page() {
     let (token, mut session) = identity();
     let owner = Uuid::new_v4();

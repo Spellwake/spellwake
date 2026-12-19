@@ -47,6 +47,7 @@ export type PackCard = {
   finish: string;
   setCode?: string | null;
   layout?: string | null;
+  typeLine?: string | null;
   collectorNumber?: string | null;
   /** "known" starts face-up immediately (precons, buy-a-box promos, bundle lands); "mystery" starts face-down. */
   reveal?: "mystery" | "known";

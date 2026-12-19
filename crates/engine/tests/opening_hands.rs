@@ -206,6 +206,15 @@ fn declare(game: &GameState, choice: MulliganChoice) -> NativeCandidate {
     reply(game, DecisionReply::Mulligan(choice))
 }
 
+fn keep_redraw(game: &GameState, player: SeatId, taken: u8) -> GameState {
+    assert_declare(game, player, taken);
+    assert_eq!(hand(game, player).len(), 7);
+    let kept = declare(game, MulliganChoice::Keep);
+    assert_no_physical_facts(&kept);
+    assert_eq!(cards(kept.state()), cards(game));
+    kept.into_state()
+}
+
 fn bottom(game: &GameState, selected: Vec<ObjectId>) -> NativeCandidate {
     assert!(matches!(
         opening_frame(game),
@@ -590,7 +599,8 @@ fn cohort_bottoms_are_staged_until_every_selection_then_moved_as_one_batch() {
     state = declare(&state, MulliganChoice::Mulligan).into_state();
     let redraw = declare(&state, MulliganChoice::Mulligan);
     assert_draws(&redraw, &[B, A]);
-    let state = redraw.into_state();
+    let state = keep_redraw(redraw.state(), B, 1);
+    let state = keep_redraw(&state, A, 1);
     let b_selected = assert_bottom(&state, B, 1)[3];
     let a_selected = hand(&state, A)[5];
     let saved = cards(&state).clone();
@@ -624,7 +634,7 @@ fn cohort_bottoms_are_staged_until_every_selection_then_moved_as_one_batch() {
     // B's physical batch is applied first even though A's selection closed it.
     let objects = cards(committed.state());
     assert!(objects.current_identity(b_card).unwrap() < objects.current_identity(a_card).unwrap());
-    assert_declare(committed.state(), B, 1);
+    assert!(committed.state().opening().unwrap().complete());
 }
 
 #[test]
@@ -642,15 +652,16 @@ fn kept_players_are_skipped_permanently_and_never_redraw_again() {
         [B]
     );
     assert_draws(&first, &[B]);
-    let selected = assert_bottom(first.state(), B, 1)[0];
-    let state = bottom(first.state(), vec![selected]).into_state();
+    let state = first.into_state();
+    assert_eq!(hand(&state, B).len(), 7);
     assert_declare(&state, B, 1);
     let second = declare(&state, MulliganChoice::Mulligan);
     assert_draws(&second, &[B]);
     assert_eq!(second.shuffle_journal().len(), 1);
-    let selected = assert_bottom(second.state(), B, 2)[..2].to_vec();
-    let state = bottom(second.state(), selected).into_state();
-    assert_declare(&state, B, 2);
+    let state = keep_redraw(second.state(), B, 2);
+    let selected = assert_bottom(&state, B, 2)[..2].to_vec();
+    let state = bottom(&state, selected).into_state();
+    assert!(state.opening().unwrap().complete());
     assert!(state.opening().unwrap().kept(A));
     assert_eq!(state.opening().unwrap().mulligans_taken(A), 0);
     assert_eq!(hand(&state, A), kept_hand);
@@ -658,32 +669,28 @@ fn kept_players_are_skipped_permanently_and_never_redraw_again() {
 }
 
 #[test]
-fn literal_london_bottoms_after_each_redraw_and_keeps_the_order_of_selected_cards() {
+fn london_bottoms_once_after_keep_and_preserves_selection_order() {
     let mut state = game(vec![A, B], A);
     state = declare(&state, MulliganChoice::Mulligan).into_state();
     let first = declare(&state, MulliganChoice::Keep);
     assert_draws(&first, &[A]);
-    let selected = assert_bottom(first.state(), A, 1)[0];
-    let state = bottom(first.state(), vec![selected]).into_state();
-    assert_eq!(hand(&state, A).len(), 6);
+    let state = first.into_state();
+    assert_eq!(hand(&state, A).len(), 7);
     assert_declare(&state, A, 1);
     let second = declare(&state, MulliganChoice::Mulligan);
     assert_draws(&second, &[A]);
-    let current = assert_bottom(second.state(), A, 2);
+    let kept = keep_redraw(second.state(), A, 2);
+    let current = assert_bottom(&kept, A, 2);
     let selection = vec![current[5], current[1]];
     let expected = names(cards(second.state()), &selection);
-    let state = bottom(second.state(), selection).into_state();
+    let state = bottom(&kept, selection).into_state();
     assert_eq!(hand(&state, A).len(), 5);
     let library = cards(&state).library(A);
     assert_eq!(
         names(cards(&state), &library[library.len() - 2..]),
         expected
     );
-    assert_declare(&state, A, 2);
-    let kept = declare(&state, MulliganChoice::Keep);
-    assert_no_physical_facts(&kept);
-    assert_eq!(hand(kept.state(), A).len(), 5);
-    assert!(kept.state().opening().unwrap().complete());
+    assert!(state.opening().unwrap().complete());
 }
 
 #[test]
@@ -701,7 +708,7 @@ fn first_multiplayer_mulligan_is_free_but_two_player_first_mulligan_is_charged()
         assert_eq!(state.opening().unwrap().mulligans_taken(A), 1);
         if seats.len() == 2 {
             assert_eq!(state.opening().unwrap().charged(A), 1);
-            assert_bottom(&state, A, 1);
+            assert_bottom(&keep_redraw(&state, A, 1), A, 1);
         } else {
             assert_eq!(state.opening().unwrap().charged(A), 0);
             assert_eq!(hand(&state, A).len(), 7);
@@ -709,13 +716,13 @@ fn first_multiplayer_mulligan_is_free_but_two_player_first_mulligan_is_charged()
             let paid = declare(&state, MulliganChoice::Mulligan);
             assert_draws(&paid, &[A]);
             assert_eq!(paid.state().opening().unwrap().charged(A), 1);
-            assert_bottom(paid.state(), A, 1);
+            assert_bottom(&keep_redraw(paid.state(), A, 2), A, 1);
         }
     }
 }
 
 #[test]
-fn seven_charged_mulligans_bottom_all_seven_then_force_keep_without_another_prompt() {
+fn seven_charged_mulligans_force_keep_and_bottom_all_seven_without_another_vote() {
     for seats in [vec![A, B], vec![A, B, C]] {
         let mut state = game(seats.clone(), A);
         let total = if seats.len() == 2 { 7 } else { 8 };
@@ -730,14 +737,12 @@ fn seven_charged_mulligans_bottom_all_seven_then_force_keep_without_another_prom
             assert_draws(&candidate, &[A]);
             let charge = usize::from(taken - u8::from(seats.len() > 2));
             assert_eq!(candidate.state().opening().unwrap().charged(A), charge);
-            if charge == 0 {
-                state = candidate.into_state();
-            } else {
-                let selected = assert_bottom(candidate.state(), A, charge)[..charge].to_vec();
-                state = bottom(candidate.state(), selected).into_state();
-            }
-            assert_eq!(hand(&state, A).len(), 7 - charge);
+            state = candidate.into_state();
+            assert_eq!(hand(&state, A).len(), 7);
         }
+        let selected = assert_bottom(&state, A, 7);
+        state = bottom(&state, selected).into_state();
+        assert!(hand(&state, A).is_empty());
         let opening = state.opening().unwrap();
         assert!(opening.complete());
         assert!(opening.kept(A));
@@ -763,7 +768,8 @@ fn seven_card_library_redraws_same_cards_with_new_incarnations_before_bottoming(
     let state = declare(&original, MulliganChoice::Mulligan).into_state();
     let redraw = declare(&state, MulliganChoice::Keep);
     assert_draws(&redraw, &[A]);
-    let new_ids = assert_bottom(redraw.state(), A, 1);
+    let kept = keep_redraw(redraw.state(), A, 1);
+    let new_ids = assert_bottom(&kept, A, 1);
     let new_names: BTreeSet<_> = names(cards(redraw.state()), &new_ids).into_iter().collect();
     assert_eq!(old_names, new_names);
     for id in &old_ids {
@@ -774,8 +780,8 @@ fn seven_card_library_redraws_same_cards_with_new_incarnations_before_bottoming(
     assert!(redraw.state().execution().state_based_losses().is_empty());
     assert!(redraw.state().outcome().is_none());
     reject(
-        redraw.state(),
-        reply_request(redraw.state(), DecisionReply::Bottom(vec![old_ids[0]])),
+        &kept,
+        reply_request(&kept, DecisionReply::Bottom(vec![old_ids[0]])),
         GameError::Opening(OpeningError::InvalidBottom),
     );
 }
@@ -880,6 +886,7 @@ fn declaration_and_bottom_frames_reject_other_reply_kinds_unchanged() {
     }
     let state = declare(&initial, MulliganChoice::Mulligan).into_state();
     let state = declare(&state, MulliganChoice::Keep).into_state();
+    let state = keep_redraw(&state, A, 1);
     for choice in [
         DecisionReply::Mulligan(MulliganChoice::Keep),
         DecisionReply::ManaColor(ManaType::Blue),
@@ -898,9 +905,9 @@ fn bottom_rejects_wrong_count_duplicates_other_hand_library_and_retired_incarnat
     let retired = hand(&original, A)[0];
     let state = declare(&original, MulliganChoice::Mulligan).into_state();
     let state = declare(&state, MulliganChoice::Keep).into_state();
-    let selected = assert_bottom(&state, A, 1)[0];
-    let state = bottom(&state, vec![selected]).into_state();
+    assert_declare(&state, A, 1);
     let state = declare(&state, MulliganChoice::Mulligan).into_state();
+    let state = keep_redraw(&state, A, 2);
     let current = assert_bottom(&state, A, 2);
     let foreign = hand(&state, B)[0];
     let library = cards(&state).library(A)[0];
@@ -990,7 +997,9 @@ fn cohort_entropy_exhaustion_rolls_back_last_vote_and_prior_cohort_work_then_ref
             .collect::<Vec<_>>(),
         [(A, 16, 24), (B, 24, 32)]
     );
-    assert_bottom(retried.state(), A, 1);
+    let state = keep_redraw(retried.state(), A, 1);
+    let state = keep_redraw(&state, B, 1);
+    assert_bottom(&state, A, 1);
 }
 
 #[test]
@@ -1034,6 +1043,8 @@ fn entropy_supply_between_bottoms_preserves_prior_staged_selection() {
     let state = game(vec![A, B], A);
     let state = declare(&state, MulliganChoice::Mulligan).into_state();
     let state = declare(&state, MulliganChoice::Mulligan).into_state();
+    let state = keep_redraw(&state, A, 1);
+    let state = keep_redraw(&state, B, 1);
     let a = assert_bottom(&state, A, 1)[0];
     let state = bottom(&state, vec![a]).into_state();
     let b = assert_bottom(&state, B, 1)[0];

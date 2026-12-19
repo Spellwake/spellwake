@@ -16,5 +16,6 @@
     "jsx": "react-jsx",
     "types": ["vite/client"]
   },
-  "include": ["scripts", "src", "../../packages/ui/src", "vite.config.ts"]
+  "include": ["scripts", "src", "../../packages/ui/src", "vite.config.ts"],
+  "exclude": ["../../packages/ui/src/**/*.test.ts"]
 }

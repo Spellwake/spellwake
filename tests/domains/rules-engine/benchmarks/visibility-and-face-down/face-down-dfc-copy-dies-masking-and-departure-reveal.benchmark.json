@@ -1,0 +1,557 @@
+{
+  "schema_version": 1,
+  "id": "visibility-and-face-down/face-down-dfc-copy-dies-masking-and-departure-reveal",
+  "title": "CR 708 / 712 Face-Down Invariants: Ixidron vs TDFC, Face-Down Clone, Suppressed Midnight Reaper Dies Trigger, and CR 708.9 Public Reveal on Departure",
+  "category": "visibility-and-face-down",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-18T08:15:37Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "406.3",
+        "summary": "Cards exiled face down can only be examined by players explicitly permitted by the exiling effect."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copying a face-down permanent produces a face-up colorless 2/2 with no abilities."
+      },
+      {
+        "rule": "708.2",
+        "summary": "Face-down permanents have no name, no colors, no subtypes, no mana cost, and no abilities."
+      },
+      {
+        "rule": "708.9",
+        "summary": "When a face-down permanent leaves the battlefield, it is revealed publicly; dies triggers look back at its face-down state (no abilities)."
+      },
+      {
+        "rule": "712.16",
+        "summary": "A transforming double-faced permanent on the battlefield cannot be turned face down."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Clean-room CR 406.3 / 708 / 712 suite using exact engine public-reveal (face-down-revealed) and private face-down exile viewer (face-down-exile-viewer) assertions.",
+    "scope_notes": "Verifies pre-departure hidden state, CR 708.9 public reveal on death, and CR 406.3 Gonti single-viewer face-down exile."
+  },
+  "required_capabilities": [
+    "facedown.characteristic-masking",
+    "facedown.copy-characteristics",
+    "facedown.dfc-stays-face-up",
+    "facedown.exile-viewer",
+    "facedown.public-departure-reveal"
+  ],
+  "cards": {
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "delver": {
+      "name": "Delver of Secrets // Insectile Aberration",
+      "oracle_id": "edd531b9-f615-4399-8c8c-1c5e18c4acbf",
+      "mana_cost": "{U}",
+      "type_line": "Creature — Human Wizard // Creature — Human Insect",
+      "oracle_text": "At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform this creature.\n//\nFlying",
+      "layout": "transform",
+      "faces": [
+        {
+          "name": "Delver of Secrets",
+          "mana_cost": "{U}",
+          "type_line": "Creature — Human Wizard",
+          "oracle_text": "At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform this creature.",
+          "power": "1",
+          "toughness": "1"
+        },
+        {
+          "name": "Insectile Aberration",
+          "mana_cost": "",
+          "type_line": "Creature — Human Insect",
+          "oracle_text": "Flying",
+          "power": "3",
+          "toughness": "2",
+          "color_indicator": [
+            "U"
+          ]
+        }
+      ]
+    },
+    "gonti": {
+      "name": "Gonti, Lord of Luxury",
+      "oracle_id": "d5be0ff6-39d9-4f9f-a028-e62dc38463f2",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Legendary Creature — Aetherborn Rogue",
+      "oracle_text": "Deathtouch\nWhen Gonti enters, look at the top four cards of target opponent's library, exile one of them face down, then put the rest on the bottom of that library in a random order. You may cast that card for as long as it remains exiled, and mana of any type can be spent to cast that spell.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "ixidron": {
+      "name": "Ixidron",
+      "oracle_id": "a86587ea-14ec-45db-8bac-10b6b9eaeb25",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Creature — Illusion",
+      "oracle_text": "As this creature enters, turn all other nontoken creatures face down. (They're 2/2 creatures.)\nIxidron's power and toughness are each equal to the number of face-down creatures on the battlefield.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "midnight_reaper": {
+      "name": "Midnight Reaper",
+      "oracle_id": "e8c7566d-7cc0-48af-a986-83223ec7e06c",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Zombie Knight",
+      "oracle_text": "Whenever a nontoken creature you control dies, this creature deals 1 damage to you and you draw a card.",
+      "power": "3",
+      "toughness": "2"
+    }
+  },
+  "cases": [
+    {
+      "id": "ixidron-turns-bear-face-down-while-delver-tdfc-stays-face-up",
+      "name": "Ixidron turns Grizzly Bears face down while Delver of Secrets stays face up (CR 712.16)",
+      "summary": "A casts Ixidron; Bears turns face down while Delver (TDFC) remains face up.",
+      "rules": [
+        "712.16"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ixidron_a",
+            "card": "ixidron",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "delver_b",
+            "card": "delver",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Ixidron",
+            "source": "ixidron_a"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Ixidron"
+          },
+          "checkpoint": {
+            "id": "after-ixidron",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "bear_b",
+                "face_down": true
+              },
+              {
+                "kind": "object-face-down",
+                "object": "delver_b",
+                "face_down": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dfc-cannot-turn-face-down",
+          "rules": [
+            "712.16"
+          ],
+          "description": "TDFCs stay face up under Ixidron."
+        }
+      ]
+    },
+    {
+      "id": "clone-of-face-down-permanent-is-face-up-colorless-2-2",
+      "name": "Clone explicitly copying B's face-down creature enters face up as a colorless 2/2 (CR 707.2)",
+      "summary": "A casts Clone with explicit copy_donor=morphed_b; Clone enters face up as a colorless 2/2.",
+      "rules": [
+        "707.2",
+        "708.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "clone_a",
+            "card": "clone",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "morphed_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Clone explicitly copying morphed_b",
+            "source": "clone_a",
+            "choices": {
+              "copy_donor": "morphed_b"
+            }
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Clone"
+          },
+          "checkpoint": {
+            "id": "after-clone-facedown",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "clone_a",
+                "face_down": false
+              },
+              {
+                "kind": "object-stats",
+                "object": "clone_a",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-colors",
+                "object": "clone_a",
+                "colors": []
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "face-down-copy-is-face-up",
+          "rules": [
+            "707.2"
+          ],
+          "description": "Copy of a face-down permanent is face up with 2/2 colorless characteristics."
+        }
+      ]
+    },
+    {
+      "id": "face-down-midnight-reaper-does-not-trigger-and-reveals-publicly-on-death",
+      "name": "Face-down Midnight Reaper is unrevealed on battlefield, suppresses its dies trigger, and reveals publicly on death (CR 708.2 / 708.9)",
+      "summary": "B's face-down Midnight Reaper is initially not publicly revealed; A kills it with Lightning Bolt; Reaper does not trigger (B=20 life, 0 cards drawn) and IS publicly revealed on departure.",
+      "rules": [
+        "708.2",
+        "708.9"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bolt_a",
+            "card": "lightning_bolt",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "reaper_b",
+            "card": "midnight_reaper",
+            "owner": "b",
+            "controller": "b",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "lib_b",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Verify face-down Reaper is not publicly revealed on battlefield"
+          },
+          "checkpoint": {
+            "id": "before-death-hidden",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "reaper_b",
+                "face_down": true
+              },
+              {
+                "kind": "face-down-revealed",
+                "object": "reaper_b",
+                "revealed": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Lightning Bolt targeting face-down Reaper",
+            "source": "bolt_a",
+            "target": "reaper_b"
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt killing face-down Reaper"
+          },
+          "checkpoint": {
+            "id": "after-death-revealed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "reaper_b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "b",
+                "life": 20
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "b",
+                "count": 0
+              },
+              {
+                "kind": "face-down-revealed",
+                "object": "reaper_b",
+                "revealed": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "facedown-dies-silent-then-reveals",
+          "rules": [
+            "708.2",
+            "708.9"
+          ],
+          "description": "Face-down creature has no dies trigger when killed, then reveals publicly upon leaving the battlefield."
+        }
+      ]
+    },
+    {
+      "id": "gonti-exiles-opponent-library-card-face-down-with-controller-as-sole-viewer",
+      "name": "Gonti, Lord of Luxury exiles opponent B's top library card face down with A as its sole permitted viewer (CR 406.3)",
+      "summary": "A casts Gonti, Lord of Luxury targeting B (who has Lightning Bolt as the sole card in library); Gonti exiles b_top face down and records A as the permitted viewer.",
+      "rules": [
+        "406.3"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "a",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "b",
+            "life": 20
+          }
+        ],
+        "active_player": "a",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "gonti_a",
+            "card": "gonti",
+            "owner": "a",
+            "controller": "a",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_top",
+            "card": "lightning_bolt",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_second",
+            "card": "grizzly_bears",
+            "owner": "b",
+            "controller": "b",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "a",
+            "description": "A casts Gonti, Lord of Luxury targeting opponent B",
+            "source": "gonti_a",
+            "choices": {
+              "trigger_target": "b",
+              "exile": "b_top"
+            }
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Gonti and its ETB face-down exile"
+          },
+          "checkpoint": {
+            "id": "after-gonti-exile",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_top",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "b_top",
+                "face_down": true
+              },
+              {
+                "kind": "face-down-exile-viewer",
+                "object": "b_top",
+                "viewer": "a"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "gonti-private-exile-viewer",
+          "rules": [
+            "406.3"
+          ],
+          "description": "Gonti exiles the chosen card face down and grants viewing permission exclusively to Gonti's controller."
+        }
+      ]
+    }
+  ]
+}

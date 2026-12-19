@@ -191,3 +191,70 @@ test("reconcileCollectionImportEntries enforces exact requested printings, fills
     ]),
   );
 });
+
+test("reconcileCollectionImportEntries fills bare alternate-name imports from owned foil reskins or CR 201.3 equivalents while keeping explicit printings strict", () => {
+  const cecilyDef = "90000000-0000-4000-8000-000000000001";
+  const elevenNonfoil = "90000000-0000-4000-8000-000000000002";
+  const elevenFoil = "90000000-0000-4000-8000-000000000003";
+  const cecilyBase = "90000000-0000-4000-8000-000000000004";
+
+  // Bare "1 Eleven, the Mage": player owns foil Eleven (not nonfoil), should prefer foil Eleven!
+  const foilOwned = reconcileCollectionImportEntries(
+    [{ definitionId: cecilyDef, printingId: elevenNonfoil, quantity: "1", section: "commander" }],
+    {
+      ownedPrintingsByDef: new Map([
+        [
+          cecilyDef,
+          [
+            { printingId: cecilyBase, available: 1, flavorName: null },
+            { printingId: elevenFoil, available: 1, flavorName: "Eleven, the Mage" },
+          ],
+        ],
+      ]),
+      unlimitedBasicPrintingByDef: new Map(),
+    },
+    1,
+    new Map([[elevenNonfoil, "Eleven, the Mage"]]),
+  );
+  expect(foilOwned.importedCount).toBe(1);
+  expect(foilOwned.entries).toEqual([
+    { definitionId: cecilyDef, printingId: elevenFoil, quantity: "1", section: "commander" },
+  ]);
+
+  // Bare "1 Eleven, the Mage": player only owns Cecily (CR 201.3 equivalent), still fills!
+  const uwOwned = reconcileCollectionImportEntries(
+    [{ definitionId: cecilyDef, printingId: elevenNonfoil, quantity: "1", section: "commander" }],
+    {
+      ownedPrintingsByDef: new Map([
+        [cecilyDef, [{ printingId: cecilyBase, available: 1, flavorName: null }]],
+      ]),
+      unlimitedBasicPrintingByDef: new Map(),
+    },
+    1,
+    new Map([[elevenNonfoil, "Eleven, the Mage"]]),
+  );
+  expect(uwOwned.importedCount).toBe(1);
+  expect(uwOwned.entries).toEqual([
+    { definitionId: cecilyDef, printingId: cecilyBase, quantity: "1", section: "commander" },
+  ]);
+
+  // Explicit "1 Eleven, the Mage (SLD) 343" (not in flexibleFlavorPrintings): stays strict!
+  const explicitMissing = reconcileCollectionImportEntries(
+    [{ definitionId: cecilyDef, printingId: elevenNonfoil, quantity: "1", section: "commander" }],
+    {
+      ownedPrintingsByDef: new Map([
+        [
+          cecilyDef,
+          [
+            { printingId: elevenFoil, available: 1, flavorName: "Eleven, the Mage" },
+            { printingId: cecilyBase, available: 1, flavorName: null },
+          ],
+        ],
+      ]),
+      unlimitedBasicPrintingByDef: new Map(),
+    },
+    1,
+  );
+  expect(explicitMissing.importedCount).toBe(0);
+  expect(explicitMissing.missingCount).toBe(1);
+});

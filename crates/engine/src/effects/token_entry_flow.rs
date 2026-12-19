@@ -827,7 +827,7 @@ impl EffectWindow {
             _ => crate::token::AttackingDefenderScope::AnyLegal,
         };
         let defenders = if enters_attacking
-            && self.window.active_participant() == Some(controller)
+            && self.is_active_seat(controller)
             && self.combat.is_some()
         {
             let mut all = self.attack_destinations(controller, &current)?;
@@ -1073,7 +1073,7 @@ impl EffectWindow {
             _ => crate::token::AttackingDefenderScope::AnyLegal,
         };
         let defenders = if enters_attacking
-            && self.window.active_participant() == Some(controller)
+            && self.is_active_seat(controller)
             && self.combat.is_some()
         {
             let mut all = self.attack_destinations(controller, &current)?;
@@ -2088,10 +2088,9 @@ impl EffectWindow {
                 crate::land::EntryTap::UnlessPayLife(amount),
                 crate::land::EntryChoice::PayLife(true),
             ) if amount > 0
-                && self
-                    .life
-                    .get(actor)
-                    .is_some_and(|life| *life >= i64::from(amount).into()) => {}
+                && self.evaluated_characteristics().ok().is_some_and(|ev| {
+                    self.can_pay_life_at(&ev, actor, &i64::from(amount).into())
+                }) => {}
             _ => return Err(EffectError::IllegalTarget),
         }
         let mut next = self.clone();
@@ -2710,7 +2709,7 @@ impl EffectWindow {
                     .cards()
                     .get(object.id())
                     .and_then(GameObject::controller)
-                    == Some(self.window.active_player())
+                    .is_some_and(|ctrl| self.is_active_seat(ctrl))
             {
                 self.put_attacking_at(object.id(), defenders[&target], target)?;
             }

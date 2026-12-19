@@ -35,6 +35,8 @@ export interface ActionMenuProps {
   onCommand: (id: string) => void;
   disabled?: boolean;
   defaultOpen?: boolean;
+  heading?: string;
+  onOpenChange?: (open: boolean) => void;
   className?: string;
   alignOffset?: number;
   /** Optional portal container (e.g. inside a native <dialog> top layer). */
@@ -48,6 +50,8 @@ export function ActionMenu({
   onCommand,
   disabled = false,
   defaultOpen = false,
+  heading,
+  onOpenChange,
   className = "",
   alignOffset = 0,
   portalContainer,
@@ -61,7 +65,11 @@ export function ActionMenu({
   }, [portalContainer]);
   const resolvedContainer = portalContainer ?? autoDialog ?? undefined;
   return (
-    <Menu.Root defaultOpen={defaultOpen} modal={false}>
+    <Menu.Root
+      {...(onOpenChange ? { onOpenChange } : {})}
+      defaultOpen={defaultOpen}
+      modal={false}
+    >
       <span ref={probeRef} style={{ display: "none" }} aria-hidden="true" />
       <Menu.Trigger asChild disabled={disabled}>
         {trigger}
@@ -84,6 +92,14 @@ export function ActionMenu({
           className={[s.menu, className].join(" ")}
         >
           <div className={s.scrollArea}>
+            {heading && (
+              <>
+                <Menu.Label className={s.menuHeading}>{heading}</Menu.Label>
+                <Menu.Separator asChild>
+                  <hr className={s.divider} />
+                </Menu.Separator>
+              </>
+            )}
             {commands.map((command) => {
               const itemClass = [s.item, command.danger ? s.danger : ""].join(
                 " ",

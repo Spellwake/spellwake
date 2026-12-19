@@ -1,0 +1,2441 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/boss-fights-combat-replacements-loops-and-turn-control",
+  "title": "Boss Fights (Source #7): Banding+Deathtouch+Trample, Caged Sun vs Stifle, Torbran+Furnace, Equinox, 3 O-Rings & Mindslaver",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T10:28:08Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "702.2c",
+        "summary": "Any nonzero amount of combat damage from a source with deathtouch is considered lethal damage for damage assignment."
+      },
+      {
+        "rule": "702.7b",
+        "summary": "First strike creates an additional combat damage step before regular combat damage."
+      },
+      {
+        "rule": "702.12b",
+        "summary": "Indestructible prevents destruction by lethal damage without changing what constitutes lethal damage for trample assignment."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "Trample allows excess combat damage beyond lethal on all blockers to be assigned to the defending player."
+      },
+      {
+        "rule": "702.22j",
+        "summary": "When a creature with banding blocks an attacker, the defending player chooses how that attacker's combat damage is assigned."
+      },
+      {
+        "rule": "605.1b",
+        "summary": "A triggered ability that triggers from an activated mana ability and could add mana without targeting is a triggered mana ability."
+      },
+      {
+        "rule": "605.4a",
+        "summary": "Triggered mana abilities resolve immediately without using the stack and cannot be responded to or countered."
+      },
+      {
+        "rule": "616.1e",
+        "summary": "When multiple replacement effects apply to the same event, the affected player chooses which to apply first."
+      },
+      {
+        "rule": "616.1f",
+        "summary": "After applying the chosen replacement effect, remaining applicable replacement effects are re-evaluated and applied."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "Spell resolution follows instructions in order using current game state."
+      },
+      {
+        "rule": "701.8",
+        "summary": "Destroy moves a permanent to the graveyard unless prevented by indestructible or regeneration."
+      },
+      {
+        "rule": "104.4b",
+        "summary": "If a game enters an unstoppable mandatory loop with no player able to make a choice to break it, the game ends in a draw."
+      },
+      {
+        "rule": "732.4",
+        "summary": "Mandatory loops with no optional break point result in a drawn game."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "Oblivion Ring's exile and return triggers are linked abilities."
+      },
+      {
+        "rule": "723.1",
+        "summary": "Controlling another player's turn lets the controller make all choices and decisions for that player during that turn."
+      },
+      {
+        "rule": "723.5",
+        "summary": "The turn controller makes state-based action choices such as Commander zone returns on behalf of the controlled player."
+      },
+      {
+        "rule": "903.9a",
+        "summary": "When a Commander enters graveyard or exile, its owner may choose to move it to the command zone as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2C Source #7 — Notorious MTG Boss Fights (combat overrides, triggered mana abilities, replacement ordering, Equinox, mandatory draw loops, turn control).",
+    "scope_notes": "Strict-mode L3 judge edge cases with paired controls and explicit chooser assertions."
+  },
+  "required_capabilities": [
+    "combat.banding",
+    "loops.mandatory-draw",
+    "mana.triggered-mana",
+    "replacements.ordering",
+    "turn-control.mindslaver"
+  ],
+  "cards": {
+    "benalish_hero": {
+      "name": "Benalish Hero",
+      "oracle_id": "4c81cfb7-8765-4e28-ae33-4287fa9a86cc",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Banding (Any creatures with banding, and up to one without, can attack in a band. Bands are blocked as a group. If any creatures with banding you control are blocking or being blocked by a creature, you divide that creature's combat damage, not its controller, among any of the creatures it's being blocked by or is blocking.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "caged_sun": {
+      "mana_cost": "{6}",
+      "name": "Caged Sun",
+      "oracle_id": "09b895ff-e729-48d1-bfc1-ea5fd7adda6a",
+      "oracle_text": "As this artifact enters, choose a color.\nCreatures you control of the chosen color get +1/+1.\nWhenever a land's ability causes you to add one or more mana of the chosen color, add an additional one mana of that color.",
+      "type_line": "Artifact"
+    },
+    "darksteel_citadel": {
+      "mana_cost": "",
+      "name": "Darksteel Citadel",
+      "oracle_id": "8dc067bf-f78f-4ac4-b6e7-b305c42cf0bc",
+      "oracle_text": "Indestructible\n{T}: Add {C}.",
+      "type_line": "Artifact Land"
+    },
+    "darksteel_sentinel": {
+      "name": "Darksteel Sentinel",
+      "oracle_id": "b91c8946-591b-4c0d-a37e-36803df40db7",
+      "mana_cost": "{6}",
+      "type_line": "Artifact Creature — Golem",
+      "oracle_text": "Flash (You may cast this spell any time you could cast an instant.)\nVigilance\nIndestructible (Damage and effects that say \"destroy\" don't destroy this creature. If its toughness is 0 or less, it's still put into its owner's graveyard.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "equinox": {
+      "name": "Equinox",
+      "oracle_id": "0fa2cb01-476e-4e82-94e6-9639e53a7743",
+      "mana_cost": "{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant land\nEnchanted land has \"{T}: Counter target spell if it would destroy a land you control.\""
+    },
+    "forest": {
+      "mana_cost": "",
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "oracle_text": "({T}: Add {G}.)",
+      "type_line": "Basic Land — Forest"
+    },
+    "furnace_of_rath": {
+      "name": "Furnace of Rath",
+      "oracle_id": "68715465-6cf9-4006-87e9-31f227fe9ed3",
+      "mana_cost": "{1}{R}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "If a source would deal damage to a permanent or player, it deals double that damage to that permanent or player instead."
+    },
+    "glissa": {
+      "name": "Glissa, the Traitor",
+      "oracle_id": "cafacba9-195c-44ea-ba80-3e489274759c",
+      "mana_cost": "{B}{G}{G}",
+      "type_line": "Legendary Creature — Phyrexian Zombie Elf",
+      "oracle_text": "First strike, deathtouch\nWhenever a creature an opponent controls dies, you may return target artifact card from your graveyard to your hand.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "grizzly_bears": {
+      "mana_cost": "{1}{G}",
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "type_line": "Creature — Bear"
+    },
+    "island": {
+      "mana_cost": "",
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "oracle_text": "({T}: Add {U}.)",
+      "type_line": "Basic Land — Island"
+    },
+    "lightning_bolt": {
+      "mana_cost": "{R}",
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+      "type_line": "Instant"
+    },
+    "mindslaver": {
+      "mana_cost": "{6}",
+      "name": "Mindslaver",
+      "oracle_id": "a806f4ee-f48a-46c3-8772-5aaabebe4c7e",
+      "oracle_text": "{4}, {T}, Sacrifice Mindslaver: You control target player during that player's next turn. (You see all cards that player could see and make all decisions for them.)",
+      "type_line": "Legendary Artifact"
+    },
+    "mountain": {
+      "mana_cost": "",
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "oracle_text": "({T}: Add {R}.)",
+      "type_line": "Basic Land — Mountain"
+    },
+    "murder": {
+      "mana_cost": "{1}{B}{B}",
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "oracle_text": "Destroy target creature.",
+      "type_line": "Instant"
+    },
+    "oblivion_ring": {
+      "mana_cost": "{2}{W}",
+      "name": "Oblivion Ring",
+      "oracle_id": "bd9b9772-f5f9-4c6b-913e-7193bea5d0a7",
+      "oracle_text": "When this enchantment enters, exile another target nonland permanent.\nWhen this enchantment leaves the battlefield, return the exiled card to the battlefield under its owner's control.",
+      "type_line": "Enchantment"
+    },
+    "plains": {
+      "mana_cost": "",
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "oracle_text": "({T}: Add {W}.)",
+      "type_line": "Basic Land — Plains"
+    },
+    "predators_strike": {
+      "name": "Predator's Strike",
+      "oracle_id": "f62e9a9f-9989-4a62-b063-cca32e21fe8b",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 and gains trample until end of turn. (It can deal excess combat damage to the player or planeswalker it's attacking.)"
+    },
+    "reyhan": {
+      "mana_cost": "{1}{B}{G}",
+      "name": "Reyhan, Last of the Abzan",
+      "oracle_id": "3e7df01c-75af-440d-97fd-1b1b794281b9",
+      "oracle_text": "Reyhan enters with three +1/+1 counters on it.\nWhenever a creature you control dies or is put into the command zone, if it had one or more +1/+1 counters on it, you may put that many +1/+1 counters on target creature.\nPartner (You can have two commanders if both have partner.)",
+      "power": "0",
+      "toughness": "0",
+      "type_line": "Legendary Creature — Human Warrior"
+    },
+    "rishadan_port": {
+      "mana_cost": "",
+      "name": "Rishadan Port",
+      "oracle_id": "f3e8dc56-2810-474e-a6a7-9c3555f94ae9",
+      "oracle_text": "{T}: Add {C}.\n{1}, {T}: Tap target land.",
+      "type_line": "Land"
+    },
+    "stifle": {
+      "mana_cost": "{U}",
+      "name": "Stifle",
+      "oracle_id": "b3b00911-ece7-4484-bc36-f211ce72b6cc",
+      "oracle_text": "Counter target activated or triggered ability. (Mana abilities can't be targeted.)",
+      "type_line": "Instant"
+    },
+    "stone_rain": {
+      "mana_cost": "{2}{R}",
+      "name": "Stone Rain",
+      "oracle_id": "6e880df6-fc00-43d2-a9c8-f575f40b78c6",
+      "oracle_text": "Destroy target land.",
+      "type_line": "Sorcery"
+    },
+    "swamp": {
+      "mana_cost": "",
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "oracle_text": "({T}: Add {B}.)",
+      "type_line": "Basic Land — Swamp"
+    },
+    "torbran": {
+      "mana_cost": "{1}{R}{R}{R}",
+      "name": "Torbran, Thane of Red Fell",
+      "oracle_id": "8c3495bf-02e7-4ad9-949d-92eb3d2b662a",
+      "oracle_text": "If a red source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus 2 instead.",
+      "power": "2",
+      "toughness": "4",
+      "type_line": "Legendary Creature — Dwarf Noble"
+    }
+  },
+  "cases": [
+    {
+      "id": "boss-05a-deathtouch-trample-vs-indestructible-tramples-5-over-3-3",
+      "name": "Boss #5a: 6/6 First Strike Deathtouch Trample assigns 1 to 3/3 Indestructible Darksteel Sentinel and tramples 5 to B",
+      "summary": "Deathtouch makes 1 damage lethal even against a 3/3 Indestructible Darksteel Sentinel (CR 702.2c, 702.12b), allowing 5 excess trample damage to hit B in first strike combat damage.",
+      "rules": [
+        "702.2c",
+        "702.7b",
+        "702.12b",
+        "702.19b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "glissa",
+            "card": "glissa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "strike",
+            "card": "predators_strike",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sentinel",
+            "card": "darksteel_sentinel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "glissa",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks B with Glissa."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "sentinel",
+                "attacker": "glissa"
+              }
+            ],
+            "description": "B blocks Glissa with 3/3 Indestructible Darksteel Sentinel."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f1",
+            "description": "Tap Forest 1."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f2",
+            "description": "Tap Forest 2."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "strike",
+            "target": "glissa",
+            "description": "A casts Predator's Strike giving Glissa +3/+3 and Trample (6/6)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Predator's Strike."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "glissa",
+                "target": "sentinel",
+                "amount": 1
+              },
+              {
+                "source": "glissa",
+                "target": "B",
+                "amount": 5
+              }
+            ],
+            "description": "A assigns 1 deathtouch damage to Sentinel and 5 trample to B."
+          },
+          "checkpoint": {
+            "id": "sentinel-survives-with-1-and-b-at-15",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sentinel",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "sentinel",
+                "damage": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 15
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "deathtouch-trample-indestructible-702-2c",
+          "rules": [
+            "702.2c",
+            "702.12b",
+            "702.19b"
+          ],
+          "description": "1 deathtouch damage is lethal to Indestructible 3/3 so 5 tramples through."
+        }
+      ]
+    },
+    {
+      "id": "boss-05b-banding-blocker-dumps-all-6-trample-deathtouch-damage-onto-indestructible-sentinel",
+      "name": "Boss #5b: Adding Benalish Hero (Banding) lets B assign all 6 damage to Indestructible Sentinel so B takes 0",
+      "summary": "Paired Banding control: CR 702.22j hands combat damage assignment for the blocked attacker to defending player B, who assigns all 6 damage to Indestructible Darksteel Sentinel so B takes 0.",
+      "rules": [
+        "702.2c",
+        "702.7b",
+        "702.12b",
+        "702.19b",
+        "702.22j"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "glissa",
+            "card": "glissa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "strike",
+            "card": "predators_strike",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "sentinel",
+            "card": "darksteel_sentinel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "hero",
+            "card": "benalish_hero",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "glissa",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks B with Glissa."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [
+              {
+                "blocker": "sentinel",
+                "attacker": "glissa"
+              },
+              {
+                "blocker": "hero",
+                "attacker": "glissa"
+              }
+            ],
+            "description": "B blocks Glissa with Darksteel Sentinel and Benalish Hero."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f1",
+            "description": "Tap Forest 1."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_f2",
+            "description": "Tap Forest 2."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "strike",
+            "target": "glissa",
+            "description": "A casts Predator's Strike on Glissa (6/6)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Predator's Strike."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "B",
+            "assignments": [
+              {
+                "source": "glissa",
+                "target": "sentinel",
+                "amount": 6
+              },
+              {
+                "source": "glissa",
+                "target": "hero",
+                "amount": 0
+              },
+              {
+                "source": "glissa",
+                "target": "B",
+                "amount": 0
+              }
+            ],
+            "description": "B uses Banding to assign all 6 damage to Indestructible Sentinel."
+          },
+          "checkpoint": {
+            "id": "b-takes-zero-hero-and-sentinel-survive",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sentinel",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "hero",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "sentinel",
+                "damage": 6
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "banding-overrides-trample-702-22j",
+          "rules": [
+            "702.19b",
+            "702.22j"
+          ],
+          "description": "Defending Banding player dumps all 6 damage onto Indestructible Sentinel so B takes 0."
+        }
+      ]
+    },
+    {
+      "id": "boss-07a-caged-sun-triggered-mana-ability-adds-extra-u-without-stack",
+      "name": "Boss #7a: Caged Sun triggered mana ability produces {U}{U} with stack-empty (cannot be Stifled)",
+      "summary": "Tapping Island under Caged Sun (Blue) triggers a triggered mana ability (CR 605.1b, 605.4a) that adds the extra {U} immediately without using the stack.",
+      "rules": [
+        "605.1b",
+        "605.4a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "caged_sun",
+            "card": "caged_sun",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i2",
+            "description": "Tap Island 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i3",
+            "description": "Tap Island 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i4",
+            "description": "Tap Island 4."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i5",
+            "description": "Tap Island 5."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i6",
+            "description": "Tap Island 6."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "caged_sun",
+            "description": "A casts Caged Sun."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choice": "Blue",
+            "description": "Caged Sun enters choosing Blue."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i7",
+            "description": "A taps Island 7 under Caged Sun."
+          },
+          "checkpoint": {
+            "id": "caged-sun-adds-uu-stack-empty",
+            "assertions": [
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "pool": {
+                  "U": 2
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "caged-sun-triggered-mana-605-4a",
+          "rules": [
+            "605.1b",
+            "605.4a"
+          ],
+          "description": "Caged Sun adds extra U immediately with an empty stack."
+        }
+      ]
+    },
+    {
+      "id": "boss-07b-rishadan-port-uses-stack-and-can-be-stifled",
+      "name": "Boss #7b control: Rishadan Port's non-mana activated ability uses stack and is countered by Stifle",
+      "summary": "Paired positive Stifle control: unlike Caged Sun, Rishadan Port's targeted tap ability uses the stack and Stifle counters it cleanly, leaving B's Island untapped.",
+      "rules": [
+        "605.1b",
+        "605.4a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "port",
+            "card": "rishadan_port",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "stifle",
+            "card": "stifle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i1",
+            "description": "Tap Island for 1 mana."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "port",
+            "target": "b_i1",
+            "description": "A activates Rishadan Port targeting B's Island 1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i2",
+            "description": "B taps Island 2 for U."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "stifle",
+            "target": "port",
+            "description": "B Stifles Rishadan Port's ability."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Stifle."
+          },
+          "checkpoint": {
+            "id": "b-island-1-remains-untapped",
+            "assertions": [
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "b_i1",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "rishadan-port-stifled",
+          "rules": [
+            "605.4a"
+          ],
+          "description": "Non-mana activated ability uses stack and is countered by Stifle."
+        }
+      ]
+    },
+    {
+      "id": "boss-11a-torbran-plus-furnace-defender-chooses-furnace-first-for-8",
+      "name": "Boss #11a: Torbran + Furnace of Rath — affected player B chooses Furnace first (3*2+2 = 8 damage)",
+      "summary": "Under CR 616.1e-f, affected player B orders Furnace of Rath before Torbran on A's Lightning Bolt so B takes 8 damage (life 12).",
+      "rules": [
+        "616.1e",
+        "616.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "torbran",
+            "card": "torbran",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "furnace",
+            "card": "furnace_of_rath",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m1",
+            "description": "Tap Mountain."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "description": "A casts Lightning Bolt targeting B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "B",
+            "order": [
+              "furnace",
+              "torbran"
+            ],
+            "description": "B applies Furnace before Torbran."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Lightning Bolt with B's chosen replacement order."
+          },
+          "checkpoint": {
+            "id": "b-chooses-furnace-first-takes-8",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "player": "B"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 12
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "affected-player-orders-furnace-first-616-1e",
+          "rules": [
+            "616.1e",
+            "616.1f"
+          ],
+          "description": "Affected player B chooses Furnace first to take 8 instead of 10."
+        }
+      ]
+    },
+    {
+      "id": "boss-11b-torbran-plus-furnace-defender-chooses-torbran-first-for-10",
+      "name": "Boss #11b control: Torbran + Furnace of Rath — B chooses Torbran first ((3+2)*2 = 10 damage)",
+      "summary": "Paired ordering control: when B chooses Torbran before Furnace of Rath, Bolt deals (3+2)*2 = 10 damage (life 10).",
+      "rules": [
+        "616.1e",
+        "616.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "torbran",
+            "card": "torbran",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "furnace",
+            "card": "furnace_of_rath",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_m1",
+            "description": "Tap Mountain."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "description": "A casts Lightning Bolt targeting B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "B",
+            "order": [
+              "torbran",
+              "furnace"
+            ],
+            "description": "B applies Torbran before Furnace."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Lightning Bolt with B's chosen replacement order."
+          },
+          "checkpoint": {
+            "id": "b-chooses-torbran-first-takes-10",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "player": "B"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 10
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "affected-player-orders-torbran-first-616-1e",
+          "rules": [
+            "616.1e",
+            "616.1f"
+          ],
+          "description": "Choosing Torbran first deals (3+2)*2 = 10 damage."
+        }
+      ]
+    },
+    {
+      "id": "boss-12a-equinox-counters-stone-rain-targeting-controllers-land",
+      "name": "Boss #12a: Equinox counters Stone Rain targeting A's Plains",
+      "summary": "Equinox evaluates on resolution whether target spell would destroy a land A controls; since Stone Rain would destroy A's Plains, Equinox counters Stone Rain.",
+      "rules": [
+        "608.2c",
+        "701.8"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_plains",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "equinox",
+            "card": "equinox",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "a_plains"
+          },
+          {
+            "alias": "stone_rain",
+            "card": "stone_rain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_m1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_m2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_m3",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_m1",
+            "description": "Tap Mountain 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_m2",
+            "description": "Tap Mountain 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_m3",
+            "description": "Tap Mountain 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "stone_rain",
+            "target": "a_plains",
+            "description": "B casts Stone Rain targeting A's Plains."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "a_plains",
+            "target": "stone_rain",
+            "description": "A activates Equinox's granted ability targeting Stone Rain."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Equinox countering Stone Rain."
+          },
+          "checkpoint": {
+            "id": "stone-rain-countered-plains-survives",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "stone_rain",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_plains",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "equinox-counters-land-destruction",
+          "rules": [
+            "608.2c",
+            "701.8"
+          ],
+          "description": "Equinox counters Stone Rain targeting A's destructible Plains."
+        }
+      ]
+    },
+    {
+      "id": "boss-12b-equinox-does-not-counter-stone-rain-on-indestructible-citadel",
+      "name": "Boss #12b control: Equinox does not counter Stone Rain targeting A's Indestructible Darksteel Citadel",
+      "summary": "Because Darksteel Citadel is indestructible, Stone Rain would not destroy it (CR 702.12b), so Equinox resolves without countering Stone Rain (and Citadel still survives).",
+      "rules": [
+        "608.2c",
+        "701.8",
+        "702.12b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_plains",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "equinox",
+            "card": "equinox",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "attached_to": "a_plains"
+          },
+          {
+            "alias": "citadel",
+            "card": "darksteel_citadel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "stone_rain",
+            "card": "stone_rain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_m1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_m2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_m3",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_m1",
+            "description": "Tap Mountain 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_m2",
+            "description": "Tap Mountain 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_m3",
+            "description": "Tap Mountain 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "stone_rain",
+            "target": "citadel",
+            "description": "B casts Stone Rain targeting Indestructible Darksteel Citadel."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "B passes priority."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "a_plains",
+            "target": "stone_rain",
+            "description": "A activates Equinox targeting Stone Rain."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "description": "Resolve Equinox ability only; Stone Rain remains on stack."
+          },
+          "checkpoint": {
+            "id": "stone-rain-not-countered-still-on-stack",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "object": "stone_rain"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Stone Rain cleanly; Citadel survives."
+          },
+          "checkpoint": {
+            "id": "citadel-survives-stone-rain",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "citadel",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "stone_rain",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "equinox-respects-indestructible-702-12b",
+          "rules": [
+            "608.2c",
+            "702.12b"
+          ],
+          "description": "Equinox does not counter a spell targeting an indestructible land."
+        }
+      ]
+    },
+    {
+      "id": "boss-14a-three-oblivion-rings-mandatory-loop-ends-in-draw",
+      "name": "Boss #14a: Three Oblivion Rings with no other nonland permanents forces a CR 104.4b draw",
+      "summary": "Ring 1 is exiled by Ring 2; resolving Ring 3 exiles Ring 2 which returns Ring 1 to exile Ring 3 forever with no optional break, forcing a draw under CR 104.4b / 732.4.",
+      "rules": [
+        "104.4b",
+        "607.2a",
+        "732.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 9,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ring_1",
+            "card": "oblivion_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ring_2",
+            "card": "oblivion_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ring_3",
+            "card": "oblivion_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_p1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p6",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p7",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p8",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p9",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p1",
+            "description": "Tap Plains 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p2",
+            "description": "Tap Plains 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p3",
+            "description": "Tap Plains 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ring_1",
+            "description": "Cast Oblivion Ring 1 (no other nonland targets)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Ring 1."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p4",
+            "description": "Tap Plains 4."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p5",
+            "description": "Tap Plains 5."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p6",
+            "description": "Tap Plains 6."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ring_2",
+            "description": "Cast Oblivion Ring 2 exiling Ring 1."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choices": {
+              "trigger_target": "ring_1"
+            },
+            "description": "Resolve Ring 2 exiling Ring 1."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p7",
+            "description": "Tap Plains 7."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p8",
+            "description": "Tap Plains 8."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p9",
+            "description": "Tap Plains 9."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ring_3",
+            "description": "Cast Oblivion Ring 3 triggering the mandatory loop."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve mandatory Oblivion Ring loop until CR 104.4b draw."
+          },
+          "checkpoint": {
+            "id": "three-o-rings-forced-draw",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "draw"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "three-oblivion-rings-draw-104-4b",
+          "rules": [
+            "104.4b",
+            "607.2a",
+            "732.4"
+          ],
+          "description": "Three Oblivion Rings with no alternative nonland permanent forces a draw."
+        }
+      ]
+    },
+    {
+      "id": "boss-14b-three-oblivion-rings-with-bears-breaks-loop-cleanly",
+      "name": "Boss #14b control: Three Oblivion Rings with Grizzly Bears breaks the loop without a draw",
+      "summary": "Paired control: introducing Grizzly Bears provides an alternative nonland target for Ring 3, ending cleanly with the game still ongoing.",
+      "rules": [
+        "104.4b",
+        "607.2a",
+        "732.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 9,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ring_1",
+            "card": "oblivion_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ring_2",
+            "card": "oblivion_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ring_3",
+            "card": "oblivion_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p6",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p7",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p8",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_p9",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p1",
+            "description": "Tap Plains 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p2",
+            "description": "Tap Plains 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p3",
+            "description": "Tap Plains 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ring_1",
+            "description": "Cast Ring 1 exiling Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choices": {
+              "trigger_target": "bears"
+            },
+            "description": "Ring 1 exiles Bears."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p4",
+            "description": "Tap Plains 4."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p5",
+            "description": "Tap Plains 5."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p6",
+            "description": "Tap Plains 6."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ring_2",
+            "description": "Cast Ring 2 exiling Ring 1 (returning Bears)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choices": {
+              "trigger_target": "ring_1"
+            },
+            "description": "Ring 2 exiles Ring 1 and returns Bears."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p7",
+            "description": "Tap Plains 7."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p8",
+            "description": "Tap Plains 8."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_p9",
+            "description": "Tap Plains 9."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ring_3",
+            "description": "Cast Ring 3 targeting Bears to avoid looping."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choices": {
+              "trigger_target": "bears"
+            },
+            "description": "Ring 3 exiles Bears cleanly."
+          },
+          "checkpoint": {
+            "id": "game-ongoing-and-bears-exiled",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "three-o-rings-breakable-control",
+          "rules": [
+            "104.4b",
+            "732.4"
+          ],
+          "description": "Alternative nonland permanent target breaks the Oblivion Ring loop cleanly."
+        }
+      ]
+    },
+    {
+      "id": "boss-15-mindslaver-turn-control-declines-commander-return-to-command-zone",
+      "name": "Boss #15: Mindslaver turn controller declines CR 903.9a leaving B's Commander Reyhan in graveyard",
+      "summary": "Under CR 723.1 / 723.5, while A controls B's turn via Mindslaver, B casts Murder killing B's Commander Reyhan and A declines CR 903.9a (return_commander: false) leaving Reyhan trapped in graveyard.",
+      "rules": [
+        "723.1",
+        "723.5",
+        "903.9a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40
+          },
+          {
+            "id": "B",
+            "life": 40
+          }
+        ],
+        "commander_format": true,
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "mindslaver",
+            "card": "mindslaver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 4
+          },
+          {
+            "alias": "a_s1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "reyhan",
+            "card": "reyhan",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 3,
+            "is_commander": true,
+            "counters": {
+              "+1/+1": 3
+            }
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_s1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_s2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_s3",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s1",
+            "description": "Tap Swamp 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s2",
+            "description": "Tap Swamp 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s3",
+            "description": "Tap Swamp 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s4",
+            "description": "Tap Swamp 4."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mindslaver",
+            "target": "B",
+            "description": "A activates Mindslaver targeting B."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Mindslaver."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "description": "Advance to B's controlled turn."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "B",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Enter B's precombat main."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_s1",
+            "description": "Tap B's Swamp 1 under A's control."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_s2",
+            "description": "Tap B's Swamp 2 under A's control."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_s3",
+            "description": "Tap B's Swamp 3 under A's control."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "reyhan",
+            "description": "A makes B cast Murder targeting B's commander Reyhan."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "choices": {
+              "return_commander": false
+            },
+            "description": "Resolve Murder and decline CR 903.9a under Mindslaver control."
+          },
+          "checkpoint": {
+            "id": "reyhan-left-in-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "reyhan",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "choice-accepted",
+                "player": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mindslaver-declines-commander-return-723-5",
+          "rules": [
+            "723.1",
+            "723.5",
+            "903.9a"
+          ],
+          "description": "Turn controller A declines CR 903.9a leaving B's Commander in graveyard."
+        }
+      ]
+    }
+  ]
+}

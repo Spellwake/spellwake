@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { Group, Mesh, MeshBasicMaterial, ShaderLib, ShaderMaterial, Texture, type WebGLRenderer } from "three";
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, ShaderLib, ShaderMaterial, Texture, type WebGLRenderer } from "three";
+import { fitIslandOutlet } from "./island-outlet";
 import { mountRoomEffects } from "./room-effects";
 
 test("only the study adds two warm halos to each moving candle", async () => {
@@ -32,12 +33,49 @@ test("Floating Islands animates the falls and cloud sea without moving the table
   const shader = { ...ShaderLib.basic, uniforms: {} } as Parameters<typeof falls.material.onBeforeCompile>[0];
   falls.material.onBeforeCompile(shader, {} as WebGLRenderer);
   expect(shader.fragmentShader).toContain("cascadeTime");
+  expect(shader.vertexShader).toContain("smoothstep(.32, .72, fall)");
+  expect(falls.material.forceSinglePass).toBe(true);
   effects.beginFrame(1);
   expect(shader.uniforms.cascadeTime?.value).toBe(1);
   expect(sea.material.map!.offset.x).toBeGreaterThan(0);
   expect(island.position.y).toBeGreaterThan(0);
   expect(table.position.y).toBe(0);
   effects.dispose();
+});
+
+test("the outlet clears the rim at every garden scale and follows its parent", async () => {
+  for (const radius of [.033, .116]) {
+    const island = new Group();
+    island.userData.skyDrift = true;
+    const stream = new Mesh(new BufferGeometry(), new MeshBasicMaterial());
+    stream.userData.skyWater = true;
+    const positions = new Float32BufferAttribute([
+      -.2, .22, .65,  .2, .22, .65,
+      -.2, .06, .90,  .2, .06, .90,
+      -.1, -2.30, .91, .1, -2.30, .91,
+    ].map(v => v * radius), 3);
+    stream.geometry.setAttribute("position", positions);
+    stream.geometry.setAttribute("uv", new Float32BufferAttribute([0,0, 1,0, 0,.25, 1,.25, 0,1, 1,1], 2));
+    const bank = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ name: "Spring pasture" }));
+    const moss = new Float32BufferAttribute([0,.28,.95, .8,.28,.95].map(v => v * radius), 3);
+    bank.geometry.setAttribute("position", moss);
+    island.add(bank, stream);
+    const effects = await mountRoomEffects(new Group().add(island), undefined, "floating-islands");
+    expect(moss.getY(0)).toBeLessThan(positions.getY(0));
+    expect(moss.getY(1)).toBeCloseTo(.28 * radius);
+    expect(positions.getZ(2)).toBeGreaterThan(radius);
+    expect(positions.getZ(4) - .0012).toBeGreaterThan(radius);
+    expect(stream.geometry.boundingBox!.max.z).toBeGreaterThan(radius);
+    const outlet = positions.array.slice();
+    fitIslandOutlet(island);
+    expect(positions.array).toEqual(outlet);
+    for (const t of [0, Math.PI / 1.12, 3 * Math.PI / 1.12]) {
+      effects?.beginFrame(t);
+      island.updateMatrixWorld();
+      expect(bank.matrixWorld.equals(stream.matrixWorld)).toBe(true);
+    }
+    effects?.dispose();
+  }
 });
 
 function prop(kind: string) {

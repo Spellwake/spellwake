@@ -1,12 +1,8 @@
 export {
   CAMERA_ANGLE_OPTIONS,
-  CameraAngleModeSchema,
   GRAPHICS_QUALITY_OPTIONS,
-  GraphicsQualitySchema,
   parseCameraAngleMode,
   parseGraphicsQuality,
-  RenderLightingModeSchema,
-  resolveGraphicsProfile,
   type CameraAngleMode,
   type GraphicsProfile,
   type GraphicsQuality,
@@ -21,11 +17,6 @@ export {
   fetchRoomCatalog,
   fetchRoomManifest,
   joinAssetUrl,
-  RoomCatalogEntrySchema,
-  RoomCatalogSchema,
-  RoomHeroConfigSchema,
-  RoomManifestSchema,
-  SpecularLightSpecSchema,
   type RoomCatalog,
   type RoomCatalogEntry,
   type RoomHeroConfig,
@@ -34,51 +25,35 @@ export {
   type SpecularLightSpec,
 } from "./room-manifest";
 
-export {
-  loadBakedRoom,
-  type LoadedRoomInstance,
-  type LoadRoomOptions,
-} from "./room-loader";
+export type { LoadedRoomInstance, LoadRoomOptions } from "./room-loader";
 
 export {
-  createDeckStackEdgeNormalMap,
   createNeopreneRubberNormalMap,
   createTabletopMicroDetailSet,
   type TabletopMicroDetailSet,
 } from "./micro-detail-maps";
 
-export {
-  SceneVfxManager,
-  type SceneEffectEvent,
-  type TablePoint,
-  type VfxImpactTier,
-} from "./vfx";
+export type { SceneEffectEvent, TablePoint, VfxImpactTier } from "./vfx";
 
-export {
-  TabletopPropsRig,
-  type TabletopDeckBoxColor,
-  type TabletopDiceStyle,
-  type TabletopDieSides,
-  type TabletopPropsOptions,
+export type {
+  TabletopDeckBoxColor,
+  TabletopDiceStyle,
+  TabletopDieSides,
+  TabletopPropsOptions,
 } from "./tabletop-props";
 
-export {
-  SeatSeals3DRig,
-  type LiveSceneSeatSeal,
-  type LiveSealGemAttachment,
-  type LiveSealPortraitCrop,
-  type SeatPlaymatWorldPose,
-  type SeatSealWorldAnchor,
+export type {
+  LiveSceneSeatSeal,
+  LiveSealGemAttachment,
+  LiveSealPortraitCrop,
+  SeatPlaymatWorldPose,
+  SeatSealWorldAnchor,
 } from "./seat-seals-3d";
 
 export type { OpeningGrip } from "./opening-roll";
 
 export {
-  cardTargetQuaternion,
   mountLiveMatchScene,
-  stageToHandLocal,
-  stageToTableWorld,
-  tableCameraDistance,
   type CameraEventCue,
   type LiveCameraSnapshot,
   type LiveCameraTuning,
@@ -106,9 +81,7 @@ export {
 } from "./folded-fan";
 
 export {
-  HarnessScreenshotRequestSchema,
   parseHarnessScreenshotRequest,
-  readWindowSceneHarness,
   registerWindowSceneHarness,
   type HarnessScreenshotRequest,
   type HarnessViewState,
@@ -117,9 +90,6 @@ export {
 } from "./harness";
 
 export {
-  PATREON_SLEEVE_CONFIGS,
-  PREMIUM_SLEEVE_CONFIGS,
-  isPatreonTierSlug,
   mountCosmeticSleeve3D,
   paintCosmeticSleeve2D,
   renderCosmeticSleeveTile3D,
@@ -142,10 +112,6 @@ export {
   STORE_DICE_CANONICAL_IDS,
   buildDice3DAssembly,
   createCosmeticDiceTileSubject,
-  createBeveledD20Geometry,
-  createBeveledD6Geometry,
-  createDoubleSidedCoinGeometry,
-  dieLanding,
   type DieSides,
   resolveDice3DSpec,
   type BuildDice3DAssemblyOptions,
@@ -158,4 +124,5 @@ export {
 
 export { petForId, type PetSpec } from "./pets";
 
-export {createDicePreview,type DicePreviewInput} from "./dice-preview";
+export { createDicePreview, type DicePreviewInput } from "./dice-preview";
+export type { PlanarOutcome } from "./planar-die";

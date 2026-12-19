@@ -2859,11 +2859,18 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                                 .peek_word()
                                 .is_some_and(|w| w.eq_ignore_ascii_case("except")))
                     {
-                        targets.push(SubjectRef::TargetObject {
-                            filter: Box::new(flt2),
-                            count,
-                            another,
-                        });
+                        if let [SubjectRef::TargetObject { filter, .. }] = targets.as_mut_slice() {
+                            let first = std::mem::take(filter.as_mut());
+                            filter
+                                .predicates
+                                .push(FilterPredicate::AnyOf(vec![first, flt2]));
+                        } else {
+                            targets.push(SubjectRef::TargetObject {
+                                filter: Box::new(flt2),
+                                count,
+                                another,
+                            });
+                        }
                         continue;
                     }
                     ts.restore(ocp);
@@ -3020,17 +3027,32 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         return Ok(SubjectRef::All(Box::new(flt)));
     }
 
-    // Strictly-typed `the player [or planeswalker] that creature is attacking` MUST run before
-    // `parse_player_ref` so `the player` does not greedily consume the head.
+    // Strictly-typed `the player [or planeswalker | , planeswalker, or battle] that creature is attacking`
+    // MUST run before `parse_player_ref` so `the player` does not greedily consume the head.
     {
         let acp = ts.checkpoint();
         if ts.eat_phrase(&["the", "player"]) {
-            let _ = ts.eat_phrase(&["or", "planeswalker"]);
+            let attacked_pw = if ts.eat_comma()
+                && ts.eat_word("planeswalker")
+                && ts.eat_comma()
+                && ts.eat_phrase(&["or", "battle"])
+            {
+                Some(true)
+            } else if ts.eat_phrase(&["or", "planeswalker"]) {
+                Some(false)
+            } else {
+                None
+            };
             if ts.eat_phrase(&["that", "creature", "is", "attacking"])
                 || ts.eat_phrase(&["it", "is", "attacking"])
                 || ts.eat_phrase(&["it's", "attacking"])
             {
-                return Ok(SubjectRef::Player(PlayerRef::DefendingPlayer));
+                return Ok(match attacked_pw {
+                    Some(include_battles) => {
+                        SubjectRef::AttackedPlayerOrPlaneswalker { include_battles }
+                    }
+                    None => SubjectRef::Player(PlayerRef::DefendingPlayer),
+                });
             }
         }
         ts.restore(acp);

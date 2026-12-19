@@ -13,6 +13,8 @@ const targets = {
   deb: ["linux-x64", ".deb"],
 } as const;
 
+const macDarkKeys = { macArm64: "macArm64Dark", macX64: "macX64Dark" } as const;
+
 const updateTargets = {
   windowsX64: "windows-x86_64",
   macArm64: "darwin-aarch64",
@@ -44,16 +46,9 @@ async function fingerprint(stream: ReadableStream<Uint8Array>) {
 }
 
 export async function desktopInstallers(root: string) {
-  const files = [];
+  const files: { key: string; path: string; name: string; size: number; digest: string }[] = [];
   const names = new Set<string>();
-  for (const [key, [platform, extension]] of Object.entries(targets)) {
-    const cwd = join(root, "spellwake-" + platform);
-    const matches = [
-      ...new Bun.Glob("**/*" + extension).scanSync({ cwd, onlyFiles: true }),
-    ];
-    if (matches.length !== 1)
-      throw new Error(`Expected exactly one installer for ${key}.`);
-    const path = join(cwd, matches[0]!);
+  async function add(key: string, path: string) {
     const name = basename(path);
     if (
       !/^[A-Za-z0-9][A-Za-z0-9_.-]+$/.test(name) ||
@@ -66,6 +61,27 @@ export async function desktopInstallers(root: string) {
     if (!fingerprinted.size) throw new Error(`Empty installer for ${key}.`);
     files.push({ key, path, name, ...fingerprinted });
   }
+  let darkCount = 0;
+  for (const [key, [platform, extension]] of Object.entries(targets)) {
+    const cwd = join(root, "spellwake-" + platform);
+    const matches = [
+      ...new Bun.Glob("**/*" + extension).scanSync({ cwd, onlyFiles: true }),
+    ];
+    const standard = matches.filter((file) => !file.endsWith("-dark.dmg"));
+    if (standard.length !== 1)
+      throw new Error(`Expected exactly one installer for ${key}.`);
+    const file = standard[0]!;
+    await add(key, join(cwd, file));
+    if ((key === "macArm64" || key === "macX64") && matches.length > 1) {
+      const dark = file.replace(/\.dmg$/, "-dark.dmg");
+      if (matches.length !== 2 || !matches.includes(dark))
+        throw new Error(`Unexpected dark installer for ${key}.`);
+      await add(macDarkKeys[key], join(cwd, dark));
+      darkCount++;
+    }
+  }
+  // Earlier published releases have no dark images. Never accept a partial pair.
+  if (darkCount === 1) throw new Error("Missing dark installer for one Mac architecture.");
   return files;
 }
 
@@ -178,7 +194,8 @@ export async function publishedLinks(
       throw new Error(
         `Public download differs from the tested installer for ${file.key}.`,
       );
-    if (Object.hasOwn(targets, file.key)) links[file.key] = url;
+    if (Object.hasOwn(targets, file.key) || Object.values(macDarkKeys).some((key) => key === file.key))
+      links[file.key] = url;
   }
   return links;
 }

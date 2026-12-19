@@ -52,7 +52,7 @@
       },
       {
         "kind": "cargo",
-        "label": "declarative rules engine benchmarks (passing)",
+        "label": "declarative rules engine benchmarks (passing) and harness",
         "args": [
           "cargo",
           "test",
@@ -60,13 +60,12 @@
           "-p",
           "spellwake-card-programs",
           "--test",
-          "rules_benchmarks_runner",
-          "passing_declarative_benchmarks_pass_live_engine"
+          "rules_benchmarks_runner"
         ],
         "cwd": ".",
         "envExtra": {
           "CARGO_TARGET_DIR": "{ROOT}/target",
-          "RUST_MIN_STACK": "67108864"
+          "RUST_MIN_STACK": "134217728"
         }
       },
       {

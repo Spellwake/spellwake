@@ -17,15 +17,25 @@ pub(super) struct EntryCopyResult {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CopyWorldSnapshot {
     active_player: SeatId,
+    active_planes: Vec<ObjectId>,
     step: Option<crate::turn::Step>,
     participants: Vec<SeatId>,
     life: crate::life::LifeState,
+    entry_creature_types: BTreeMap<ObjectId, CreatureTypeId>,
+    mana: BTreeMap<(SeatId, crate::mana::ManaType), RulesInteger>,
     combat: Option<crate::combat::CombatState>,
     cards: GameObjects,
     programs: Arc<BTreeMap<CardId, Program>>,
     state: CharacteristicState,
+    vocabulary: Arc<CreatureTypeVocabulary>,
     objects: BTreeMap<ObjectId, ObjectCharacteristics>,
     name_rules: Arc<spellwake_contracts::names::NameRules>,
+    has_all_ability_removal: bool,
+    temp_ability_removals: Vec<(
+        Option<ObjectId>,
+        SeatId,
+        crate::characteristics::PermanentSelector,
+    )>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -161,19 +171,126 @@ impl EntryCopyPool {
             pool.battlefield_replacements.entry(player).or_default().push((source.object, source.object));
             pool.token_replacements.entry(player).or_default().push((source.object, source.object));
         }
+        let active_planes: Vec<ObjectId> = window
+            .planechase
+            .as_ref()
+            .map(|pc| pc.active_planes().iter().map(|p| p.object_id).collect())
+            .unwrap_or_default();
+        let has_all_ability_removal = window.has_active_all_ability_removal(current);
+        let temp_ability_removals: Vec<_> = if has_all_ability_removal {
+            window
+                .temporary_rules
+                .iter()
+                .filter_map(|active| {
+                    if active.consumed {
+                        return None;
+                    }
+                    if let Some(crate::characteristics::StaticContinuousAbility::Battlefield {
+                        selector,
+                        parts,
+                        ..
+                    }) = window.active_temporary_static(active, current)
+                        && EffectWindow::static_parts_remove_all_abilities(parts)
+                    {
+                        return Some((active.source_object, active.controller, selector.clone()));
+                    }
+                    None
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         pool.world = Some(Arc::new(CopyWorldSnapshot {
             active_player: window.window.active_player(),
+            active_planes,
             step: window.current_step,
             participants: window.window.participants().to_vec(),
             life: window.life.clone(),
+            entry_creature_types: window.entry_creature_type_choices.clone(),
+            mana: window.mana.clone(),
             combat: window.combat.clone(),
             cards: window.window.cards().clone(),
             programs: Arc::clone(&window.programs),
             state: (*window.characteristics).clone(),
+            vocabulary: Arc::clone(&window.creature_vocabulary),
             objects: current.objects.clone(),
             name_rules: Arc::clone(&window.name_rules),
+            has_all_ability_removal,
+            temp_ability_removals,
         }));
         Ok(pool)
+    }
+    /// CR 614.12: Re-evaluate whether `object` entering as `copied_def` under `controller`
+    /// loses all abilities due to continuous effects already on the battlefield (e.g.
+    /// `March of the Machines` + `Dress Down` or `Humility`).
+    pub(super) fn prospective_copy_loses_all_abilities(
+        &self,
+        object: ObjectId,
+        controller: SeatId,
+        copied_def: &Program,
+    ) -> bool {
+        let Some(world) = &self.world else {
+            return false;
+        };
+        if !world.has_all_ability_removal {
+            return false;
+        }
+        let Some(prospective_cards) =
+            world
+                .cards
+                .with_prospective_battlefield_entrant(object, controller, Some(copied_def))
+        else {
+            return false;
+        };
+        let mut prospective_state = world.state.clone();
+        prospective_state.ensure_prospective_battlefield_timestamp(object);
+        let programs_cow: std::borrow::Cow<'_, BTreeMap<CardId, Program>> =
+            if let Some(card_id) = prospective_cards.get(object).and_then(GameObject::card_id) {
+                let mut cloned = (*world.programs).clone();
+                cloned.insert(card_id, copied_def.clone());
+                std::borrow::Cow::Owned(cloned)
+            } else {
+                std::borrow::Cow::Borrowed(&world.programs)
+            };
+        let Ok(prospective_eval) = evaluate(CharacteristicWorld {
+            active_player: world.active_player,
+            active_planes: &world.active_planes,
+            step: world.step,
+            participants: &world.participants,
+            life: Some(&world.life),
+            entry_creature_types: &world.entry_creature_types,
+            mana: &world.mana,
+            combat: world.combat.as_ref(),
+            cards: &prospective_cards,
+            programs: programs_cow.as_ref(),
+            state: &prospective_state,
+            vocabulary: &world.vocabulary,
+            name_rules: &world.name_rules,
+        }) else {
+            return false;
+        };
+        if prospective_eval
+            .get(object)
+            .is_some_and(|view| view.abilities.layer6_all_removed)
+        {
+            return true;
+        }
+        for (src_opt, ctrl, selector) in &world.temp_ability_removals {
+            let src = src_opt.unwrap_or(ObjectId::SENTINEL);
+            if crate::characteristics::selector_matches_prospective_permanent_with_state(
+                &prospective_cards,
+                &prospective_eval,
+                src,
+                *ctrl,
+                selector,
+                object,
+                &world.name_rules,
+                Some(&prospective_state),
+            ) {
+                return true;
+            }
+        }
+        false
     }
     pub(super) fn battlefield_donors(&self, controller: SeatId) -> &[(ObjectId, ObjectId)] {
         self.battlefield_replacements

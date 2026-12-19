@@ -1,0 +1,6234 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/corpus-triggers-and-timing-part01-wave3",
+  "title": "Wave 3 External Corpus (triggers-and-timing, Part 01): Clean-Room Paired Rules Verification",
+  "category": "triggers-and-timing",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability’s trigger event, that ability automatically triggers. The ability doesn’t do anything..."
+      },
+      {
+        "rule": "111.1",
+        "summary": "Some effects put tokens onto the battlefield. A token is a marker used to represent any permanent that isn’t represented by a card."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can’t happen, the “can’t” effect takes precedence."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Some zone-change triggers look back in time. These are leaves-the-battlefield abilities, abilities that trigger when a player sacrifices a permanent,..."
+      },
+      {
+        "rule": "700.4",
+        "summary": "The term dies means “is put into a graveyard from the battlefield.”"
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word “instead” are replacement effects. Most replacement effects use the word “instead” to indicate what events will be replaced..."
+      },
+      {
+        "rule": "119.3",
+        "summary": "If an effect causes a player to gain life or lose life, that player’s life total is adjusted accordingly."
+      },
+      {
+        "rule": "121.1",
+        "summary": "A player draws a card by putting the top card of their library into their hand. This is done as a turn-based action during each player’s draw step. It..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 3 4-Engine External Corpus clean-room paired verification (Forge, XMage, Argentum, Magarena, Forge Puzzles)",
+    "scope_notes": "Clean-room paired positive and negative-control strict scenarios exercising printed card mechanics from novel Wave 3 corpus cards in triggers-and-timing (part 1)."
+  },
+  "required_capabilities": [
+    "wave3.triggers-and-timing-corpus-part-01"
+  ],
+  "cards": {
+    "c_arashin_cleric": {
+      "name": "Arashin Cleric",
+      "oracle_id": "69bcdb42-c170-4848-b95b-f4621867d084",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "When this creature enters, you gain 3 life.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "c_armada_wurm": {
+      "name": "Armada Wurm",
+      "oracle_id": "33598888-0367-4085-9415-f4e21da08354",
+      "mana_cost": "{2}{G}{G}{W}{W}",
+      "type_line": "Creature — Wurm",
+      "oracle_text": "Trample\nWhen this creature enters, create a 5/5 green Wurm creature token with trample.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "c_aspiring_aeronaut": {
+      "name": "Aspiring Aeronaut",
+      "oracle_id": "b2e31c0f-8914-4a18-bc05-44efb7e0f18c",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Human Artificer",
+      "oracle_text": "Flying (This creature can't be blocked except by creatures with flying or reach.)\nWhen this creature enters, create a 1/1 colorless Thopter artifact creature token with flying.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "c_beetleback_chief": {
+      "name": "Beetleback Chief",
+      "oracle_id": "f5c5f64c-6911-430c-a825-b32b96d39c7d",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Creature — Goblin Warrior",
+      "oracle_text": "When this creature enters, create two 1/1 red Goblin creature tokens.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_cloudkin_seer": {
+      "name": "Cloudkin Seer",
+      "oracle_id": "09bd4e1c-9861-481f-80dc-4de955c8d3af",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Elemental Wizard",
+      "oracle_text": "Flying\nWhen this creature enters, draw a card.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "c_coral_barrier": {
+      "name": "Coral Barrier",
+      "oracle_id": "f03474ce-b687-489f-add3-a82d77e18355",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Wall",
+      "oracle_text": "Defender (This creature can't attack.)\nWhen this creature enters, create a 1/1 blue Squid creature token with islandwalk. (It can't be blocked as long as defending player controls an Island.)",
+      "power": "1",
+      "toughness": "3"
+    },
+    "c_dawning_angel": {
+      "name": "Dawning Angel",
+      "oracle_id": "a7d88510-d2ce-4dd6-938c-964cc74ff7d7",
+      "mana_cost": "{4}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nWhen this creature enters, you gain 4 life.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "c_devout_monk": {
+      "name": "Devout Monk",
+      "oracle_id": "8a0f4e8e-b541-4327-80fe-4fecc23e0df3",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Monk Cleric",
+      "oracle_text": "When this creature enters, you gain 1 life.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "c_enatu_golem": {
+      "name": "Enatu Golem",
+      "oracle_id": "1cb3f27c-2670-43b8-9305-8adf2e7bd3ae",
+      "mana_cost": "{6}",
+      "type_line": "Artifact Creature — Golem",
+      "oracle_text": "When this creature dies, you gain 4 life.",
+      "power": "3",
+      "toughness": "5"
+    },
+    "c_falcon_abomination": {
+      "name": "Falcon Abomination",
+      "oracle_id": "21eea63f-72b2-4155-bfad-f9937a8f8614",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Zombie Bird",
+      "oracle_text": "Flying\nWhen this creature enters, create a 2/2 black Zombie creature token with decayed. (It can't block. When it attacks, sacrifice it at end of combat.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_filigree_familiar": {
+      "name": "Filigree Familiar",
+      "oracle_id": "b544f690-e4bf-4a5b-984d-9256518fd574",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Fox",
+      "oracle_text": "When this creature enters, you gain 2 life.\nWhen this creature dies, draw a card.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_guardian_automaton": {
+      "name": "Guardian Automaton",
+      "oracle_id": "cd29d0fd-685f-4c26-b69c-e96f1c0d59c4",
+      "mana_cost": "{4}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "When this creature dies, you gain 3 life.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "c_highland_game": {
+      "name": "Highland Game",
+      "oracle_id": "0e0d40a6-e0a4-4fb2-be72-314f7d66b7eb",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elk",
+      "oracle_text": "When this creature dies, you gain 2 life.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "c_joraga_visionary": {
+      "name": "Joraga Visionary",
+      "oracle_id": "7854f475-5470-4f2b-99df-af9026895595",
+      "mana_cost": "{3}{G}",
+      "type_line": "Creature — Elf Wizard",
+      "oracle_text": "When this creature enters, draw a card.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "c_lone_missionary": {
+      "name": "Lone Missionary",
+      "oracle_id": "626f1dc3-3b14-4873-902f-ffec5487a97d",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Kor Monk",
+      "oracle_text": "When this creature enters, you gain 4 life.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "c_palace_familiar": {
+      "name": "Palace Familiar",
+      "oracle_id": "dab9e40f-b73a-4c55-8bb3-63b32c23f07b",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying\nWhen this creature dies, draw a card.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "c_prosperous_pirates": {
+      "name": "Prosperous Pirates",
+      "oracle_id": "9dc6281b-08e0-4c66-9aef-abc7184ca36a",
+      "mana_cost": "{4}{U}",
+      "type_line": "Creature — Human Pirate",
+      "oracle_text": "When this creature enters, create two Treasure tokens. (They're artifacts with \"{T}, Sacrifice this token: Add one mana of any color.\")",
+      "power": "3",
+      "toughness": "4"
+    },
+    "c_resolute_reinforcements": {
+      "name": "Resolute Reinforcements",
+      "oracle_id": "eaaed253-9b11-47e2-8624-0340ab2207f6",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Flash (You may cast this spell any time you could cast an instant.)\nWhen this creature enters, create a 1/1 white Soldier creature token.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "c_sailor_of_means": {
+      "name": "Sailor of Means",
+      "oracle_id": "c4efae03-99de-4439-925b-504602623bfd",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Human Pirate",
+      "oracle_text": "When this creature enters, create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")",
+      "power": "1",
+      "toughness": "4"
+    },
+    "c_skyscanner": {
+      "name": "Skyscanner",
+      "oracle_id": "974f788a-039f-4310-a2fe-16b14a1e2d35",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying\nWhen this creature enters, draw a card.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "c_staunch_defenders": {
+      "name": "Staunch Defenders",
+      "oracle_id": "ec8bf245-4b2c-432b-9b2a-8d7b9224258c",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "When this creature enters, you gain 4 life.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "c_tattered_mummy": {
+      "name": "Tattered Mummy",
+      "oracle_id": "066e7379-d439-41cb-a8c9-60964040b110",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Zombie Jackal",
+      "oracle_text": "When this creature dies, each opponent loses 2 life.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "c_venerable_monk": {
+      "name": "Venerable Monk",
+      "oracle_id": "5c5cfa6d-857f-44a9-80f7-46f016ef71e4",
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature — Human Monk Cleric",
+      "oracle_text": "When this creature enters, you gain 2 life.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "c_wall_of_blossoms": {
+      "name": "Wall of Blossoms",
+      "oracle_id": "ef4d5fb3-70a3-433d-a9d3-18b2beb8d79f",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Plant Wall",
+      "oracle_text": "Defender\nWhen this creature enters, draw a card.",
+      "power": "0",
+      "toughness": "4"
+    },
+    "c_wily_goblin": {
+      "name": "Wily Goblin",
+      "oracle_id": "d27ffb4c-3a34-41aa-b464-6b897132c4ea",
+      "mana_cost": "{R}{R}",
+      "type_line": "Creature — Goblin Pirate",
+      "oracle_text": "When this creature enters, create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")",
+      "power": "1",
+      "toughness": "1"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "rest_in_peace": {
+      "name": "Rest in Peace",
+      "oracle_id": "087f9ad7-e74f-40e2-8102-1ed2925d0418",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+    },
+    "torpor_orb": {
+      "name": "Torpor Orb",
+      "oracle_id": "97326cad-b13c-4e52-82ce-850a39e5ff08",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Creatures entering don't cause abilities to trigger."
+    }
+  },
+  "cases": [
+    {
+      "id": "w3-etbtok-falcon-abomination-creates-1-tokens",
+      "name": "Falcon Abomination positive control: ETB creates 1 token(s) alongside Falcon Abomination (CR 603.2 / 111.1)",
+      "summary": "Casting Falcon Abomination leaves A with 2 permanents on battlefield.",
+      "rules": [
+        "603.2",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_falcon_abomination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Falcon Abomination."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Falcon Abomination enters and creates 1 token(s)."
+          },
+          "checkpoint": {
+            "id": "etb-tokens-created",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-falcon-abomination-creates-1-tokens-inv",
+          "description": "Falcon Abomination ETB creates 1 token(s).",
+          "rules": [
+            "603.2",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-falcon-abomination-suppressed-by-torpor-orb",
+      "name": "Falcon Abomination negative control: Torpor Orb suppresses ETB token creation",
+      "summary": "Under Torpor Orb, Falcon Abomination enters alone (battlefield count = 1).",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_falcon_abomination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Falcon Abomination under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Torpor Orb prevents token creation."
+          },
+          "checkpoint": {
+            "id": "torpor-no-tokens",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-falcon-abomination-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Falcon Abomination ETB tokens.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-dies-enatu-golem-triggers-on-murder",
+      "name": "Enatu Golem positive control: dying to Murder triggers dies ability and gains 4 life (CR 603.10a)",
+      "summary": "B casts Murder on A's Enatu Golem; dying triggers its ability and gains 4 life.",
+      "rules": [
+        "603.10a",
+        "700.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_enatu_golem",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "c",
+            "description": "B casts Murder on Enatu Golem."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Enatu Golem dies and its trigger resolves."
+          },
+          "checkpoint": {
+            "id": "dies-triggered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 24
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-dies-enatu-golem-triggers-on-murder-inv",
+          "description": "Enatu Golem dies trigger gains 4 life.",
+          "rules": [
+            "603.10a",
+            "700.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-dies-enatu-golem-suppressed-by-rest-in-peace",
+      "name": "Enatu Golem negative control: Rest in Peace exiles instead of graveyard so dies trigger never fires (CR 700.4 / 614.1a)",
+      "summary": "Under Rest in Peace, Murder sends Enatu Golem to exile so it never dies and its trigger does not fire.",
+      "rules": [
+        "700.4",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_enatu_golem",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "c",
+            "description": "B casts Murder on Enatu Golem under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Enatu Golem is exiled instead of dying; trigger does not fire."
+          },
+          "checkpoint": {
+            "id": "rip-no-dies-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-dies-enatu-golem-suppressed-by-rest-in-peace-inv",
+          "description": "Rest in Peace prevents Enatu Golem dies trigger.",
+          "rules": [
+            "700.4",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-coral-barrier-creates-1-tokens",
+      "name": "Coral Barrier positive control: ETB creates 1 token(s) alongside Coral Barrier (CR 603.2 / 111.1)",
+      "summary": "Casting Coral Barrier leaves A with 2 permanents on battlefield.",
+      "rules": [
+        "603.2",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_coral_barrier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Coral Barrier."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Coral Barrier enters and creates 1 token(s)."
+          },
+          "checkpoint": {
+            "id": "etb-tokens-created",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-coral-barrier-creates-1-tokens-inv",
+          "description": "Coral Barrier ETB creates 1 token(s).",
+          "rules": [
+            "603.2",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-coral-barrier-suppressed-by-torpor-orb",
+      "name": "Coral Barrier negative control: Torpor Orb suppresses ETB token creation",
+      "summary": "Under Torpor Orb, Coral Barrier enters alone (battlefield count = 1).",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_coral_barrier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Coral Barrier under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Torpor Orb prevents token creation."
+          },
+          "checkpoint": {
+            "id": "torpor-no-tokens",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-coral-barrier-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Coral Barrier ETB tokens.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-venerable-monk-gains-2-life",
+      "name": "Venerable Monk positive control: ETB trigger gains 2 life (CR 603.2)",
+      "summary": "Casting Venerable Monk gains 2 life (20 -> 22).",
+      "rules": [
+        "603.2",
+        "119.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_venerable_monk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Venerable Monk."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A gains 2 life."
+          },
+          "checkpoint": {
+            "id": "etb-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-venerable-monk-gains-2-life-inv",
+          "description": "Venerable Monk ETB trigger gains 2 life.",
+          "rules": [
+            "603.2",
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-venerable-monk-life-suppressed-by-torpor-orb",
+      "name": "Venerable Monk negative control: Torpor Orb suppresses ETB life gain",
+      "summary": "Under Torpor Orb, Venerable Monk enters and A remains at 20 life.",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_venerable_monk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Venerable Monk under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A remains at 20 life."
+          },
+          "checkpoint": {
+            "id": "torpor-no-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-venerable-monk-life-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Venerable Monk ETB life gain.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-dies-guardian-automaton-triggers-on-murder",
+      "name": "Guardian Automaton positive control: dying to Murder triggers dies ability and gains 3 life (CR 603.10a)",
+      "summary": "B casts Murder on A's Guardian Automaton; dying triggers its ability and gains 3 life.",
+      "rules": [
+        "603.10a",
+        "700.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_guardian_automaton",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "c",
+            "description": "B casts Murder on Guardian Automaton."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Guardian Automaton dies and its trigger resolves."
+          },
+          "checkpoint": {
+            "id": "dies-triggered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 23
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-dies-guardian-automaton-triggers-on-murder-inv",
+          "description": "Guardian Automaton dies trigger gains 3 life.",
+          "rules": [
+            "603.10a",
+            "700.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-dies-guardian-automaton-suppressed-by-rest-in-peace",
+      "name": "Guardian Automaton negative control: Rest in Peace exiles instead of graveyard so dies trigger never fires (CR 700.4 / 614.1a)",
+      "summary": "Under Rest in Peace, Murder sends Guardian Automaton to exile so it never dies and its trigger does not fire.",
+      "rules": [
+        "700.4",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_guardian_automaton",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "c",
+            "description": "B casts Murder on Guardian Automaton under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Guardian Automaton is exiled instead of dying; trigger does not fire."
+          },
+          "checkpoint": {
+            "id": "rip-no-dies-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-dies-guardian-automaton-suppressed-by-rest-in-peace-inv",
+          "description": "Rest in Peace prevents Guardian Automaton dies trigger.",
+          "rules": [
+            "700.4",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-aspiring-aeronaut-creates-1-tokens",
+      "name": "Aspiring Aeronaut positive control: ETB creates 1 token(s) alongside Aspiring Aeronaut (CR 603.2 / 111.1)",
+      "summary": "Casting Aspiring Aeronaut leaves A with 2 permanents on battlefield.",
+      "rules": [
+        "603.2",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_aspiring_aeronaut",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Aspiring Aeronaut."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Aspiring Aeronaut enters and creates 1 token(s)."
+          },
+          "checkpoint": {
+            "id": "etb-tokens-created",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-aspiring-aeronaut-creates-1-tokens-inv",
+          "description": "Aspiring Aeronaut ETB creates 1 token(s).",
+          "rules": [
+            "603.2",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-aspiring-aeronaut-suppressed-by-torpor-orb",
+      "name": "Aspiring Aeronaut negative control: Torpor Orb suppresses ETB token creation",
+      "summary": "Under Torpor Orb, Aspiring Aeronaut enters alone (battlefield count = 1).",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_aspiring_aeronaut",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Aspiring Aeronaut under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Torpor Orb prevents token creation."
+          },
+          "checkpoint": {
+            "id": "torpor-no-tokens",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-aspiring-aeronaut-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Aspiring Aeronaut ETB tokens.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-dies-highland-game-triggers-on-murder",
+      "name": "Highland Game positive control: dying to Murder triggers dies ability and gains 2 life (CR 603.10a)",
+      "summary": "B casts Murder on A's Highland Game; dying triggers its ability and gains 2 life.",
+      "rules": [
+        "603.10a",
+        "700.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_highland_game",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "c",
+            "description": "B casts Murder on Highland Game."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Highland Game dies and its trigger resolves."
+          },
+          "checkpoint": {
+            "id": "dies-triggered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-dies-highland-game-triggers-on-murder-inv",
+          "description": "Highland Game dies trigger gains 2 life.",
+          "rules": [
+            "603.10a",
+            "700.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-dies-highland-game-suppressed-by-rest-in-peace",
+      "name": "Highland Game negative control: Rest in Peace exiles instead of graveyard so dies trigger never fires (CR 700.4 / 614.1a)",
+      "summary": "Under Rest in Peace, Murder sends Highland Game to exile so it never dies and its trigger does not fire.",
+      "rules": [
+        "700.4",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_highland_game",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "c",
+            "description": "B casts Murder on Highland Game under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Highland Game is exiled instead of dying; trigger does not fire."
+          },
+          "checkpoint": {
+            "id": "rip-no-dies-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-dies-highland-game-suppressed-by-rest-in-peace-inv",
+          "description": "Rest in Peace prevents Highland Game dies trigger.",
+          "rules": [
+            "700.4",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-lone-missionary-gains-4-life",
+      "name": "Lone Missionary positive control: ETB trigger gains 4 life (CR 603.2)",
+      "summary": "Casting Lone Missionary gains 4 life (20 -> 24).",
+      "rules": [
+        "603.2",
+        "119.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_lone_missionary",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Lone Missionary."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A gains 4 life."
+          },
+          "checkpoint": {
+            "id": "etb-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 24
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-lone-missionary-gains-4-life-inv",
+          "description": "Lone Missionary ETB trigger gains 4 life.",
+          "rules": [
+            "603.2",
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-lone-missionary-life-suppressed-by-torpor-orb",
+      "name": "Lone Missionary negative control: Torpor Orb suppresses ETB life gain",
+      "summary": "Under Torpor Orb, Lone Missionary enters and A remains at 20 life.",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_lone_missionary",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Lone Missionary under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A remains at 20 life."
+          },
+          "checkpoint": {
+            "id": "torpor-no-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-lone-missionary-life-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Lone Missionary ETB life gain.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-beetleback-chief-creates-2-tokens",
+      "name": "Beetleback Chief positive control: ETB creates 2 token(s) alongside Beetleback Chief (CR 603.2 / 111.1)",
+      "summary": "Casting Beetleback Chief leaves A with 3 permanents on battlefield.",
+      "rules": [
+        "603.2",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_beetleback_chief",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Beetleback Chief."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Beetleback Chief enters and creates 2 token(s)."
+          },
+          "checkpoint": {
+            "id": "etb-tokens-created",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-beetleback-chief-creates-2-tokens-inv",
+          "description": "Beetleback Chief ETB creates 2 token(s).",
+          "rules": [
+            "603.2",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-beetleback-chief-suppressed-by-torpor-orb",
+      "name": "Beetleback Chief negative control: Torpor Orb suppresses ETB token creation",
+      "summary": "Under Torpor Orb, Beetleback Chief enters alone (battlefield count = 1).",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_beetleback_chief",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Beetleback Chief under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Torpor Orb prevents token creation."
+          },
+          "checkpoint": {
+            "id": "torpor-no-tokens",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-beetleback-chief-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Beetleback Chief ETB tokens.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-dawning-angel-gains-4-life",
+      "name": "Dawning Angel positive control: ETB trigger gains 4 life (CR 603.2)",
+      "summary": "Casting Dawning Angel gains 4 life (20 -> 24).",
+      "rules": [
+        "603.2",
+        "119.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_dawning_angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Dawning Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A gains 4 life."
+          },
+          "checkpoint": {
+            "id": "etb-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 24
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-dawning-angel-gains-4-life-inv",
+          "description": "Dawning Angel ETB trigger gains 4 life.",
+          "rules": [
+            "603.2",
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-dawning-angel-life-suppressed-by-torpor-orb",
+      "name": "Dawning Angel negative control: Torpor Orb suppresses ETB life gain",
+      "summary": "Under Torpor Orb, Dawning Angel enters and A remains at 20 life.",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_dawning_angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Dawning Angel under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A remains at 20 life."
+          },
+          "checkpoint": {
+            "id": "torpor-no-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-dawning-angel-life-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Dawning Angel ETB life gain.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-cloudkin-seer-draws-1",
+      "name": "Cloudkin Seer positive control: ETB trigger draws 1 card(s) (CR 603.2)",
+      "summary": "Casting Cloudkin Seer triggers its ETB ability, drawing 1 card(s).",
+      "rules": [
+        "603.2",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_cloudkin_seer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Cloudkin Seer."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cloudkin Seer enters and draws 1."
+          },
+          "checkpoint": {
+            "id": "etb-drew",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-cloudkin-seer-draws-1-inv",
+          "description": "Cloudkin Seer ETB trigger draws 1.",
+          "rules": [
+            "603.2",
+            "121.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-cloudkin-seer-suppressed-by-torpor-orb",
+      "name": "Cloudkin Seer negative control: Torpor Orb suppresses ETB draw trigger",
+      "summary": "With Torpor Orb on battlefield, Cloudkin Seer enters without drawing any cards.",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_cloudkin_seer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Cloudkin Seer under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Torpor Orb suppresses ETB draw."
+          },
+          "checkpoint": {
+            "id": "torpor-suppressed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-cloudkin-seer-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Cloudkin Seer ETB draw.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-sailor-of-means-creates-1-tokens",
+      "name": "Sailor of Means positive control: ETB creates 1 token(s) alongside Sailor of Means (CR 603.2 / 111.1)",
+      "summary": "Casting Sailor of Means leaves A with 2 permanents on battlefield.",
+      "rules": [
+        "603.2",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_sailor_of_means",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Sailor of Means."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sailor of Means enters and creates 1 token(s)."
+          },
+          "checkpoint": {
+            "id": "etb-tokens-created",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-sailor-of-means-creates-1-tokens-inv",
+          "description": "Sailor of Means ETB creates 1 token(s).",
+          "rules": [
+            "603.2",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-sailor-of-means-suppressed-by-torpor-orb",
+      "name": "Sailor of Means negative control: Torpor Orb suppresses ETB token creation",
+      "summary": "Under Torpor Orb, Sailor of Means enters alone (battlefield count = 1).",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_sailor_of_means",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Sailor of Means under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Torpor Orb prevents token creation."
+          },
+          "checkpoint": {
+            "id": "torpor-no-tokens",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-sailor-of-means-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Sailor of Means ETB tokens.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-skyscanner-draws-1",
+      "name": "Skyscanner positive control: ETB trigger draws 1 card(s) (CR 603.2)",
+      "summary": "Casting Skyscanner triggers its ETB ability, drawing 1 card(s).",
+      "rules": [
+        "603.2",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_skyscanner",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Skyscanner."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Skyscanner enters and draws 1."
+          },
+          "checkpoint": {
+            "id": "etb-drew",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-skyscanner-draws-1-inv",
+          "description": "Skyscanner ETB trigger draws 1.",
+          "rules": [
+            "603.2",
+            "121.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-skyscanner-suppressed-by-torpor-orb",
+      "name": "Skyscanner negative control: Torpor Orb suppresses ETB draw trigger",
+      "summary": "With Torpor Orb on battlefield, Skyscanner enters without drawing any cards.",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_skyscanner",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Skyscanner under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Torpor Orb suppresses ETB draw."
+          },
+          "checkpoint": {
+            "id": "torpor-suppressed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-skyscanner-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Skyscanner ETB draw.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-dies-palace-familiar-triggers-on-murder",
+      "name": "Palace Familiar positive control: dying to Murder triggers dies ability and draws 1 card(s) (CR 603.10a)",
+      "summary": "B casts Murder on A's Palace Familiar; dying triggers its ability and draws 1 card(s).",
+      "rules": [
+        "603.10a",
+        "700.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_palace_familiar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "c",
+            "description": "B casts Murder on Palace Familiar."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Palace Familiar dies and its trigger resolves."
+          },
+          "checkpoint": {
+            "id": "dies-triggered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-dies-palace-familiar-triggers-on-murder-inv",
+          "description": "Palace Familiar dies trigger draws 1 card(s).",
+          "rules": [
+            "603.10a",
+            "700.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-dies-palace-familiar-suppressed-by-rest-in-peace",
+      "name": "Palace Familiar negative control: Rest in Peace exiles instead of graveyard so dies trigger never fires (CR 700.4 / 614.1a)",
+      "summary": "Under Rest in Peace, Murder sends Palace Familiar to exile so it never dies and its trigger does not fire.",
+      "rules": [
+        "700.4",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_palace_familiar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "c",
+            "description": "B casts Murder on Palace Familiar under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Palace Familiar is exiled instead of dying; trigger does not fire."
+          },
+          "checkpoint": {
+            "id": "rip-no-dies-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-dies-palace-familiar-suppressed-by-rest-in-peace-inv",
+          "description": "Rest in Peace prevents Palace Familiar dies trigger.",
+          "rules": [
+            "700.4",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-wily-goblin-creates-1-tokens",
+      "name": "Wily Goblin positive control: ETB creates 1 token(s) alongside Wily Goblin (CR 603.2 / 111.1)",
+      "summary": "Casting Wily Goblin leaves A with 2 permanents on battlefield.",
+      "rules": [
+        "603.2",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_wily_goblin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Wily Goblin."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wily Goblin enters and creates 1 token(s)."
+          },
+          "checkpoint": {
+            "id": "etb-tokens-created",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-wily-goblin-creates-1-tokens-inv",
+          "description": "Wily Goblin ETB creates 1 token(s).",
+          "rules": [
+            "603.2",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-wily-goblin-suppressed-by-torpor-orb",
+      "name": "Wily Goblin negative control: Torpor Orb suppresses ETB token creation",
+      "summary": "Under Torpor Orb, Wily Goblin enters alone (battlefield count = 1).",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_wily_goblin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Wily Goblin under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Torpor Orb prevents token creation."
+          },
+          "checkpoint": {
+            "id": "torpor-no-tokens",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-wily-goblin-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Wily Goblin ETB tokens.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-dies-filigree-familiar-triggers-on-murder",
+      "name": "Filigree Familiar positive control: dying to Murder triggers dies ability and draws 1 card(s) (CR 603.10a)",
+      "summary": "B casts Murder on A's Filigree Familiar; dying triggers its ability and draws 1 card(s).",
+      "rules": [
+        "603.10a",
+        "700.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_filigree_familiar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "c",
+            "description": "B casts Murder on Filigree Familiar."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Filigree Familiar dies and its trigger resolves."
+          },
+          "checkpoint": {
+            "id": "dies-triggered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-dies-filigree-familiar-triggers-on-murder-inv",
+          "description": "Filigree Familiar dies trigger draws 1 card(s).",
+          "rules": [
+            "603.10a",
+            "700.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-dies-filigree-familiar-suppressed-by-rest-in-peace",
+      "name": "Filigree Familiar negative control: Rest in Peace exiles instead of graveyard so dies trigger never fires (CR 700.4 / 614.1a)",
+      "summary": "Under Rest in Peace, Murder sends Filigree Familiar to exile so it never dies and its trigger does not fire.",
+      "rules": [
+        "700.4",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_filigree_familiar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "c",
+            "description": "B casts Murder on Filigree Familiar under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Filigree Familiar is exiled instead of dying; trigger does not fire."
+          },
+          "checkpoint": {
+            "id": "rip-no-dies-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-dies-filigree-familiar-suppressed-by-rest-in-peace-inv",
+          "description": "Rest in Peace prevents Filigree Familiar dies trigger.",
+          "rules": [
+            "700.4",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-prosperous-pirates-creates-2-tokens",
+      "name": "Prosperous Pirates positive control: ETB creates 2 token(s) alongside Prosperous Pirates (CR 603.2 / 111.1)",
+      "summary": "Casting Prosperous Pirates leaves A with 3 permanents on battlefield.",
+      "rules": [
+        "603.2",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_prosperous_pirates",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Prosperous Pirates."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Prosperous Pirates enters and creates 2 token(s)."
+          },
+          "checkpoint": {
+            "id": "etb-tokens-created",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-prosperous-pirates-creates-2-tokens-inv",
+          "description": "Prosperous Pirates ETB creates 2 token(s).",
+          "rules": [
+            "603.2",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-prosperous-pirates-suppressed-by-torpor-orb",
+      "name": "Prosperous Pirates negative control: Torpor Orb suppresses ETB token creation",
+      "summary": "Under Torpor Orb, Prosperous Pirates enters alone (battlefield count = 1).",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_prosperous_pirates",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Prosperous Pirates under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Torpor Orb prevents token creation."
+          },
+          "checkpoint": {
+            "id": "torpor-no-tokens",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-prosperous-pirates-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Prosperous Pirates ETB tokens.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-joraga-visionary-draws-1",
+      "name": "Joraga Visionary positive control: ETB trigger draws 1 card(s) (CR 603.2)",
+      "summary": "Casting Joraga Visionary triggers its ETB ability, drawing 1 card(s).",
+      "rules": [
+        "603.2",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_joraga_visionary",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Joraga Visionary."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Joraga Visionary enters and draws 1."
+          },
+          "checkpoint": {
+            "id": "etb-drew",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-joraga-visionary-draws-1-inv",
+          "description": "Joraga Visionary ETB trigger draws 1.",
+          "rules": [
+            "603.2",
+            "121.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-joraga-visionary-suppressed-by-torpor-orb",
+      "name": "Joraga Visionary negative control: Torpor Orb suppresses ETB draw trigger",
+      "summary": "With Torpor Orb on battlefield, Joraga Visionary enters without drawing any cards.",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_joraga_visionary",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Joraga Visionary under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Torpor Orb suppresses ETB draw."
+          },
+          "checkpoint": {
+            "id": "torpor-suppressed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-joraga-visionary-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Joraga Visionary ETB draw.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-dies-tattered-mummy-triggers-on-murder",
+      "name": "Tattered Mummy positive control: dying to Murder triggers dies ability and causes B to lose 2 life (CR 603.10a)",
+      "summary": "B casts Murder on A's Tattered Mummy; dying triggers its ability and causes B to lose 2 life.",
+      "rules": [
+        "603.10a",
+        "700.4"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_tattered_mummy",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "c",
+            "description": "B casts Murder on Tattered Mummy."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Tattered Mummy dies and its trigger resolves."
+          },
+          "checkpoint": {
+            "id": "dies-triggered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-dies-tattered-mummy-triggers-on-murder-inv",
+          "description": "Tattered Mummy dies trigger causes B to lose 2 life.",
+          "rules": [
+            "603.10a",
+            "700.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-dies-tattered-mummy-suppressed-by-rest-in-peace",
+      "name": "Tattered Mummy negative control: Rest in Peace exiles instead of graveyard so dies trigger never fires (CR 700.4 / 614.1a)",
+      "summary": "Under Rest in Peace, Murder sends Tattered Mummy to exile so it never dies and its trigger does not fire.",
+      "rules": [
+        "700.4",
+        "614.1a"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "B",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_tattered_mummy",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "m",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "m",
+            "target": "c",
+            "description": "B casts Murder on Tattered Mummy under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Tattered Mummy is exiled instead of dying; trigger does not fire."
+          },
+          "checkpoint": {
+            "id": "rip-no-dies-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-dies-tattered-mummy-suppressed-by-rest-in-peace-inv",
+          "description": "Rest in Peace prevents Tattered Mummy dies trigger.",
+          "rules": [
+            "700.4",
+            "614.1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-devout-monk-gains-1-life",
+      "name": "Devout Monk positive control: ETB trigger gains 1 life (CR 603.2)",
+      "summary": "Casting Devout Monk gains 1 life (20 -> 21).",
+      "rules": [
+        "603.2",
+        "119.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_devout_monk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Devout Monk."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A gains 1 life."
+          },
+          "checkpoint": {
+            "id": "etb-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-devout-monk-gains-1-life-inv",
+          "description": "Devout Monk ETB trigger gains 1 life.",
+          "rules": [
+            "603.2",
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-devout-monk-life-suppressed-by-torpor-orb",
+      "name": "Devout Monk negative control: Torpor Orb suppresses ETB life gain",
+      "summary": "Under Torpor Orb, Devout Monk enters and A remains at 20 life.",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_devout_monk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Devout Monk under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A remains at 20 life."
+          },
+          "checkpoint": {
+            "id": "torpor-no-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-devout-monk-life-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Devout Monk ETB life gain.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-resolute-reinforcements-creates-1-tokens",
+      "name": "Resolute Reinforcements positive control: ETB creates 1 token(s) alongside Resolute Reinforcements (CR 603.2 / 111.1)",
+      "summary": "Casting Resolute Reinforcements leaves A with 2 permanents on battlefield.",
+      "rules": [
+        "603.2",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_resolute_reinforcements",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Resolute Reinforcements."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolute Reinforcements enters and creates 1 token(s)."
+          },
+          "checkpoint": {
+            "id": "etb-tokens-created",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-resolute-reinforcements-creates-1-tokens-inv",
+          "description": "Resolute Reinforcements ETB creates 1 token(s).",
+          "rules": [
+            "603.2",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-resolute-reinforcements-suppressed-by-torpor-orb",
+      "name": "Resolute Reinforcements negative control: Torpor Orb suppresses ETB token creation",
+      "summary": "Under Torpor Orb, Resolute Reinforcements enters alone (battlefield count = 1).",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_resolute_reinforcements",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Resolute Reinforcements under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Torpor Orb prevents token creation."
+          },
+          "checkpoint": {
+            "id": "torpor-no-tokens",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-resolute-reinforcements-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Resolute Reinforcements ETB tokens.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-staunch-defenders-gains-4-life",
+      "name": "Staunch Defenders positive control: ETB trigger gains 4 life (CR 603.2)",
+      "summary": "Casting Staunch Defenders gains 4 life (20 -> 24).",
+      "rules": [
+        "603.2",
+        "119.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_staunch_defenders",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Staunch Defenders."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A gains 4 life."
+          },
+          "checkpoint": {
+            "id": "etb-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 24
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-staunch-defenders-gains-4-life-inv",
+          "description": "Staunch Defenders ETB trigger gains 4 life.",
+          "rules": [
+            "603.2",
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-staunch-defenders-life-suppressed-by-torpor-orb",
+      "name": "Staunch Defenders negative control: Torpor Orb suppresses ETB life gain",
+      "summary": "Under Torpor Orb, Staunch Defenders enters and A remains at 20 life.",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3,
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_staunch_defenders",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Staunch Defenders under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A remains at 20 life."
+          },
+          "checkpoint": {
+            "id": "torpor-no-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-staunch-defenders-life-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Staunch Defenders ETB life gain.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-wall-of-blossoms-draws-1",
+      "name": "Wall of Blossoms positive control: ETB trigger draws 1 card(s) (CR 603.2)",
+      "summary": "Casting Wall of Blossoms triggers its ETB ability, drawing 1 card(s).",
+      "rules": [
+        "603.2",
+        "121.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_wall_of_blossoms",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Wall of Blossoms."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wall of Blossoms enters and draws 1."
+          },
+          "checkpoint": {
+            "id": "etb-drew",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-wall-of-blossoms-draws-1-inv",
+          "description": "Wall of Blossoms ETB trigger draws 1.",
+          "rules": [
+            "603.2",
+            "121.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-wall-of-blossoms-suppressed-by-torpor-orb",
+      "name": "Wall of Blossoms negative control: Torpor Orb suppresses ETB draw trigger",
+      "summary": "With Torpor Orb on battlefield, Wall of Blossoms enters without drawing any cards.",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_wall_of_blossoms",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Wall of Blossoms under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Torpor Orb suppresses ETB draw."
+          },
+          "checkpoint": {
+            "id": "torpor-suppressed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-wall-of-blossoms-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Wall of Blossoms ETB draw.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-arashin-cleric-gains-3-life",
+      "name": "Arashin Cleric positive control: ETB trigger gains 3 life (CR 603.2)",
+      "summary": "Casting Arashin Cleric gains 3 life (20 -> 23).",
+      "rules": [
+        "603.2",
+        "119.3"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_arashin_cleric",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Arashin Cleric."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A gains 3 life."
+          },
+          "checkpoint": {
+            "id": "etb-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 23
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-arashin-cleric-gains-3-life-inv",
+          "description": "Arashin Cleric ETB trigger gains 3 life.",
+          "rules": [
+            "603.2",
+            "119.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etb-arashin-cleric-life-suppressed-by-torpor-orb",
+      "name": "Arashin Cleric negative control: Torpor Orb suppresses ETB life gain",
+      "summary": "Under Torpor Orb, Arashin Cleric enters and A remains at 20 life.",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_arashin_cleric",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Arashin Cleric under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A remains at 20 life."
+          },
+          "checkpoint": {
+            "id": "torpor-no-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etb-arashin-cleric-life-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Arashin Cleric ETB life gain.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-armada-wurm-creates-1-tokens",
+      "name": "Armada Wurm positive control: ETB creates 1 token(s) alongside Armada Wurm (CR 603.2 / 111.1)",
+      "summary": "Casting Armada Wurm leaves A with 2 permanents on battlefield.",
+      "rules": [
+        "603.2",
+        "111.1"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "G": 2,
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_armada_wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Armada Wurm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Armada Wurm enters and creates 1 token(s)."
+          },
+          "checkpoint": {
+            "id": "etb-tokens-created",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-armada-wurm-creates-1-tokens-inv",
+          "description": "Armada Wurm ETB creates 1 token(s).",
+          "rules": [
+            "603.2",
+            "111.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "w3-etbtok-armada-wurm-suppressed-by-torpor-orb",
+      "name": "Armada Wurm negative control: Torpor Orb suppresses ETB token creation",
+      "summary": "Under Torpor Orb, Armada Wurm enters alone (battlefield count = 1).",
+      "rules": [
+        "603.2",
+        "101.2"
+      ],
+      "initial_state": {
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2,
+              "G": 2,
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "c",
+            "card": "c_armada_wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orb",
+            "card": "torpor_orb",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "lib_a_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_a_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib_b_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c",
+            "description": "A casts Armada Wurm under Torpor Orb."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Torpor Orb prevents token creation."
+          },
+          "checkpoint": {
+            "id": "torpor-no-tokens",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "w3-etbtok-armada-wurm-suppressed-by-torpor-orb-inv",
+          "description": "Torpor Orb suppresses Armada Wurm ETB tokens.",
+          "rules": [
+            "603.2",
+            "101.2"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T18:00:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

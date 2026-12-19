@@ -766,6 +766,11 @@ export const dividerLineVertical = style({
   alignSelf: "stretch",
   flexShrink: 0,
   background: dividerTokens.cutY,
+  selectors: {
+    '&[data-tone="accent"]': {
+      background: dividerTokens.cutAccentY,
+    },
+  },
 });
 
 export const selectSearchRow = style({

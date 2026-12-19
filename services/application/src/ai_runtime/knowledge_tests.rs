@@ -1810,7 +1810,19 @@ fn opening_policy_uses_only_current_seat_offers_and_stops_at_four_cards() {
         drop(scope);
         h.apply_candidate(candidate);
     }
-    assert_eq!(bottoms, [1, 1, 2, 2, 3, 3]);
+    // Each player bottoms cards once, after keeping the final London mulligan.
+    assert_eq!(bottoms, [3, 3]);
+    for seat in [SEAT_A, SEAT_B] {
+        let kept = h
+            .state
+            .execution()
+            .window()
+            .cards()
+            .iter()
+            .filter(|card| card.zone() == ObjectZone::Hand(seat))
+            .count();
+        assert_eq!(kept, 4);
+    }
     assert!(h.state.pending_decision().is_none());
     let (playing, _, _) = h.project_and_knowledge(uuid_a());
     assert!(super::opening::opening_command(&playing).is_none());

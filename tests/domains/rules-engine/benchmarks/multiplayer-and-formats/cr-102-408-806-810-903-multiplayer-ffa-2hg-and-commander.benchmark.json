@@ -1,0 +1,1320 @@
+{
+  "schema_version": 1,
+  "id": "multiplayer-and-formats/cr-102-408-806-810-903-multiplayer-ffa-2hg-and-commander",
+  "title": "Multiplayer FFA (CR 806), Two-Headed Giant (CR 810), Players (CR 102), Command Zone (CR 408) & Commander Damage/Tax (CR 903)",
+  "category": "multiplayer-and-formats",
+  "strict_mode": true,
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "806.1",
+        "summary": "In Free-for-All multiplayer games, a group of players compete as individuals against each other."
+      },
+      {
+        "rule": "102.1",
+        "summary": "A player is one of the people in the game. The active player is the player whose turn it is. The other players are nonactive players."
+      },
+      {
+        "rule": "102.2",
+        "summary": "In a two-player game, a player’s opponent is the other player."
+      },
+      {
+        "rule": "800.4a",
+        "summary": "When a player leaves the game, all objects (see rule 109) owned by that player leave the game and any effects which give that player control of any..."
+      },
+      {
+        "rule": "810.1",
+        "summary": "Two-Headed Giant games are played with two teams of two players each."
+      },
+      {
+        "rule": "810.4",
+        "summary": "Each team has a shared life total, which starts at 30 life."
+      },
+      {
+        "rule": "102.3",
+        "summary": "In a multiplayer game between teams, a player’s teammates are the other players on their team, and the player’s opponents are all players not on their..."
+      },
+      {
+        "rule": "810.8",
+        "summary": "The Two-Headed Giant variant uses the normal rules for winning or losing the game (see rule 104), with the following additions and specifications."
+      },
+      {
+        "rule": "408.1",
+        "summary": "The command zone is a game area reserved for certain specialized objects that have an overarching effect on the game, yet are not permanents and cannot..."
+      },
+      {
+        "rule": "903.8",
+        "summary": "A player may cast a commander they own from the command zone. A commander cast from the command zone costs an additional {2} for each previous time the..."
+      },
+      {
+        "rule": "903.10a",
+        "summary": "A player who’s been dealt 21 or more combat damage by the same commander over the course of the game loses the game. (This is a state-based action. See..."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Closes uncited CR 102, 408, 806, and 810 multiplayer/format sections plus Commander tax underpayment and exact 20 vs 21 commander combat damage boundary controls.",
+    "scope_notes": "Milestone 5B Wave 4 strict pack with paired positive and negative controls."
+  },
+  "required_capabilities": [
+    "commander.combat-damage-21",
+    "commander.tax-enforcement",
+    "multiplayer.ffa-combat-and-elimination",
+    "multiplayer.two-headed-giant"
+  ],
+  "cards": {
+    "centaur_courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "giant_growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "kudo": {
+      "name": "Kudo, King Among Bears",
+      "oracle_id": "070d22cf-2eed-4d04-b932-4b8339ea9b7a",
+      "mana_cost": "{G}{W}",
+      "type_line": "Legendary Creature — Bear",
+      "oracle_text": "Other creatures have base power and toughness 2/2 and are Bears in addition to their other types.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    }
+  },
+  "cases": [
+    {
+      "id": "cr806-1-ffa-split-attack-across-two-opponents",
+      "name": "CR 806.1 & 102.1: In 3-player Free-for-All, active player splits attackers across two opponents in one combat",
+      "summary": "A attacks B with Grizzly Bears (2) and C with Centaur Courser (3) simultaneously; B drops to 18 and C drops to 17.",
+      "rules": [
+        "806.1",
+        "102.1"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "DECLARE_ATTACKERS",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "courser",
+            "card": "centaur_courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "bears",
+                "target": "B"
+              },
+              {
+                "attacker": "courser",
+                "target": "C"
+              }
+            ],
+            "description": "A attacks B with Grizzly Bears and C with Centaur Courser."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "B declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "C",
+            "blockers": [],
+            "description": "C declares no blockers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve FFA combat damage."
+          },
+          "checkpoint": {
+            "id": "ffa-split-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "player-life",
+                "player": "C",
+                "life": 17
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ffa-split-attackers-806-1",
+          "description": "In Free-for-All multiplayer, the active player may attack multiple opponents in the same combat phase.",
+          "rules": [
+            "806.1",
+            "102.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr806-1-ffa-eliminating-one-opponent-keeps-game-ongoing-until-last-standing",
+      "name": "CR 806.1 & 800.4a: Eliminating B in 3-player FFA leaves B's owned permanents gone while game continues between A and C",
+      "summary": "A kills B (at 2 life) with Shock; B leaves the game (B's owned permanent leaves too), A and C remain alive and the game continues.",
+      "rules": [
+        "806.1",
+        "800.4a"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 2
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "c_bears",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock",
+            "target": "B",
+            "description": "A casts Shock eliminating B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock eliminating B via SBA."
+          },
+          "checkpoint": {
+            "id": "ffa-b-eliminated-game-continues",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "C",
+                "alive": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "OUTSIDE_THE_GAME"
+              },
+              {
+                "kind": "object-zone",
+                "object": "c_bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ffa-continues-after-one-elimination-806-1",
+          "description": "A Free-for-All game continues until only one player remains.",
+          "rules": [
+            "806.1",
+            "800.4a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr806-1-ffa-eliminating-last-opponent-wins-game",
+      "name": "CR 806.1 control: Eliminating the final remaining opponent wins the FFA game",
+      "summary": "When B leaves the game and A then eliminates C (at 3 life) with Lightning Bolt, A wins the game.",
+      "rules": [
+        "806.1",
+        "800.4a"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 3
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "B",
+            "description": "B leaves the game."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "C",
+            "description": "A casts Lightning Bolt eliminating C."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Lightning Bolt."
+          },
+          "checkpoint": {
+            "id": "ffa-a-wins-last-standing",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "C",
+                "alive": false
+              },
+              {
+                "kind": "game-result",
+                "winner": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ffa-last-player-wins-806-1",
+          "description": "The last remaining player in a Free-for-All game wins.",
+          "rules": [
+            "806.1",
+            "800.4a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr810-4-2hg-shared-life-total-aggregates-damage-to-both-teammates",
+      "name": "CR 810.1, 810.4 & 102.3: In 2HG, damage to teammate C and teammate D both reduce Team 1's shared 30 life total",
+      "summary": "A casts Lightning Bolt at C (-3) and B casts Shock at D (-2); Team 1 (both C and D) drops from 30 to 25 shared life.",
+      "rules": [
+        "810.1",
+        "810.4",
+        "102.3"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "A": 0,
+          "B": 0,
+          "C": 1,
+          "D": 1
+        },
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 30,
+            "starting_life": 30,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 30,
+            "starting_life": 30,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "C",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "D",
+            "life": 30,
+            "starting_life": 30
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "C",
+            "description": "A casts Lightning Bolt targeting C."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "shock",
+            "target": "D",
+            "description": "Teammate B casts Shock targeting D."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Shock."
+          },
+          "checkpoint": {
+            "id": "2hg-shared-life-25",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "C",
+                "life": 25
+              },
+              {
+                "kind": "player-life",
+                "player": "D",
+                "life": 25
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 30
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 30
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "2hg-shared-life-810-4",
+          "description": "Damage to either member of a Two-Headed Giant team reduces the team's shared life total.",
+          "rules": [
+            "810.1",
+            "810.4",
+            "102.3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr810-8-2hg-team-loses-when-shared-life-hits-zero",
+      "name": "CR 810.8: In 2HG, reducing Team 1's shared life total to 0 eliminates both C and D simultaneously",
+      "summary": "With Team 1 at 3 shared life, A's Lightning Bolt reduces Team 1 to 0, causing both C and D to lose simultaneously.",
+      "rules": [
+        "810.8",
+        "810.4"
+      ],
+      "initial_state": {
+        "table_variant": "two_headed_giant",
+        "teams": {
+          "A": 0,
+          "B": 0,
+          "C": 1,
+          "D": 1
+        },
+        "turn_number": 3,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 30,
+            "starting_life": 30,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 30,
+            "starting_life": 30
+          },
+          {
+            "id": "C",
+            "life": 3,
+            "starting_life": 30
+          },
+          {
+            "id": "D",
+            "life": 3,
+            "starting_life": 30
+          }
+        ],
+        "objects": [
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "C",
+            "description": "A casts lethal Lightning Bolt at Team 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Bolt reducing Team 1 shared life to 0."
+          },
+          "checkpoint": {
+            "id": "2hg-team-1-eliminated",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "C",
+                "alive": false
+              },
+              {
+                "kind": "player-alive",
+                "player": "D",
+                "alive": false
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "2hg-team-loss-810-8",
+          "description": "A Two-Headed Giant team loses together when its shared life total is 0 or less.",
+          "rules": [
+            "810.8",
+            "810.4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr408-1-903-8-commander-cast-from-command-zone-and-tax-underpayment-rejected",
+      "name": "CR 408.1 & 903.8: Casting commander from command zone succeeds at base cost, and second cast without +{2} tax is rejected",
+      "summary": "A casts commander Kudo from the command zone for {G}{W}, B kills it with Murder (returns to command zone), and attempting to recast Kudo with only {G}{W} (omitting +{2} commander tax) is rejected.",
+      "rules": [
+        "408.1",
+        "903.8"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "turn_number": 4,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "G": 2,
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kudo_cmd",
+            "card": "kudo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "COMMAND",
+            "is_commander": true
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "kudo_cmd",
+            "description": "A casts commander Kudo from command zone for {G}{W}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Kudo."
+          },
+          "checkpoint": {
+            "id": "kudo-entered-from-command",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kudo_cmd",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "kudo_cmd",
+            "description": "B casts Murder on Kudo."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": {
+              "return_commander": true
+            },
+            "description": "Resolve Murder and return Kudo to command zone."
+          },
+          "checkpoint": {
+            "id": "kudo-returned-to-command",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kudo_cmd",
+                "zone": "COMMAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "kudo_cmd",
+            "description": "A attempts to recast Kudo from command zone without paying +{2} tax."
+          },
+          "checkpoint": {
+            "id": "kudo-tax-underpayment-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "kudo_cmd",
+                "zone": "COMMAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "commander-tax-enforced-903-8",
+          "description": "Recasting a commander from the command zone requires +{2} per previous cast from the command zone.",
+          "rules": [
+            "408.1",
+            "903.8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr903-10a-21-commander-combat-damage-loses-at-positive-life",
+      "name": "CR 903.10a: Taking exact 21 combat damage from the same commander loses the player even while at 19 life",
+      "summary": "Commander Kudo (2/2 with one +1/+1 counter plus 6x Giant Growth = 21/21) deals exact 21 combat damage to B (starting at 40 life); B drops to 19 life and immediately loses via CR 903.10a.",
+      "rules": [
+        "102.2",
+        "903.10a"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "turn_number": 5,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "G": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 40,
+            "starting_life": 40
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kudo_cmd",
+            "card": "kudo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "is_commander": true,
+            "counters": {
+              "+1/+1": 1
+            }
+          },
+          {
+            "alias": "gg1",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gg2",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gg3",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gg4",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gg5",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gg6",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg1",
+            "target": "kudo_cmd",
+            "description": "A casts Giant Growth 1 on Kudo."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg2",
+            "target": "kudo_cmd",
+            "description": "A casts Giant Growth 2 on Kudo."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg3",
+            "target": "kudo_cmd",
+            "description": "A casts Giant Growth 3 on Kudo."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg4",
+            "target": "kudo_cmd",
+            "description": "A casts Giant Growth 4 on Kudo."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg5",
+            "target": "kudo_cmd",
+            "description": "A casts Giant Growth 5 on Kudo."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg6",
+            "target": "kudo_cmd",
+            "description": "A casts Giant Growth 6 on Kudo."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve all 6 Giant Growths (Kudo becomes 21/21)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to declare attackers."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "kudo_cmd",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks B with 21/21 commander Kudo."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "B declares no blockers."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve exact 21 commander combat damage and CR 903.10a SBA."
+          },
+          "checkpoint": {
+            "id": "commander-21-damage-loss",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              },
+              {
+                "kind": "game-result",
+                "winner": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "commander-21-combat-damage-903-10a",
+          "description": "A player dealt 21 or more combat damage by a single commander loses as a state-based action even at positive life.",
+          "rules": [
+            "102.2",
+            "903.10a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cr903-10a-20-commander-combat-damage-survives",
+      "name": "CR 903.10a control: Taking 20 combat damage from the same commander does NOT lose the player at 40 starting life",
+      "summary": "Paired boundary control: 20/20 commander Kudo (6x Giant Growth) deals 20 combat damage (below 21 threshold), so B survives at 20 life.",
+      "rules": [
+        "903.10a"
+      ],
+      "initial_state": {
+        "table_variant": "standard_ffa",
+        "turn_number": 5,
+        "active_player": "A",
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "starting_life": 40,
+            "mana_pool": {
+              "G": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 40,
+            "starting_life": 40
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kudo_cmd",
+            "card": "kudo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "is_commander": true
+          },
+          {
+            "alias": "gg1",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gg2",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gg3",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gg4",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gg5",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gg6",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg1",
+            "target": "kudo_cmd",
+            "description": "A casts Giant Growth 1 on Kudo."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg2",
+            "target": "kudo_cmd",
+            "description": "A casts Giant Growth 2 on Kudo."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg3",
+            "target": "kudo_cmd",
+            "description": "A casts Giant Growth 3 on Kudo."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg4",
+            "target": "kudo_cmd",
+            "description": "A casts Giant Growth 4 on Kudo."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg5",
+            "target": "kudo_cmd",
+            "description": "A casts Giant Growth 5 on Kudo."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gg6",
+            "target": "kudo_cmd",
+            "description": "A casts Giant Growth 6 on Kudo."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve all 6 Giant Growths (Kudo becomes 20/20)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to declare attackers."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "attacker": "kudo_cmd",
+                "target": "B"
+              }
+            ],
+            "description": "A attacks B with 20/20 commander Kudo."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "B declares no blockers."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_OF_COMBAT",
+            "description": "Resolve 20 commander combat damage."
+          },
+          "checkpoint": {
+            "id": "commander-20-damage-survives",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "commander-20-combat-damage-survives-903-10a",
+          "description": "20 combat damage from a commander is strictly below the 21-damage CR 903.10a threshold.",
+          "rules": [
+            "903.10a"
+          ]
+        }
+      ]
+    }
+  ],
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T16:40:00Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  }
+}

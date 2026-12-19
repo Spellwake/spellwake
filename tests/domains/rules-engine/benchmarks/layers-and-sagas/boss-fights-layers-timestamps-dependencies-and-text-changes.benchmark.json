@@ -1,0 +1,2139 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/boss-fights-layers-timestamps-dependencies-and-text-changes",
+  "title": "Boss Fights (Source #7): Opalescence+Humility, Blood Moon+Urborg/Dryad/Magus, Dress Down+Clone, Volrath's Shapeshifter, Animate Dead, & Lattice Locks",
+  "category": "layers-and-sagas",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored",
+    "verified_at": "2026-12-18T10:28:08Z",
+    "engine_target": "spellwake-engine + spellwake-card-programs (rules_benchmarks_runner strict_mode)"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "613.1c",
+        "summary": "Layer 3 applies text-changing effects before type, color, ability, and power/toughness layers."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing effects."
+      },
+      {
+        "rule": "613.2a",
+        "summary": "Layer 1a applies copy effects, copying merged permanent characteristics as a single object."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies effects that set power and/or toughness to a specific number or value."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies effects that modify power and/or toughness without setting them to a specific number."
+      },
+      {
+        "rule": "613.6",
+        "summary": "If an effect starts to apply in one layer, it continues to apply in later layers even if its source loses the ability."
+      },
+      {
+        "rule": "613.7a",
+        "summary": "Within the same layer or sublayer, independent continuous effects apply in timestamp order."
+      },
+      {
+        "rule": "613.8a",
+        "summary": "An effect depends on another if applying the other changes the text, existence, or what the first applies to."
+      },
+      {
+        "rule": "613.8b",
+        "summary": "Dependent effects wait to apply after the effect they depend on, regardless of timestamp order."
+      },
+      {
+        "rule": "613.11",
+        "summary": "Effects that change game rules (such as activation prohibitions) apply outside the layer system."
+      },
+      {
+        "rule": "612.6",
+        "summary": "Volrath's Shapeshifter's text-changing effect operates in Layer 3, copying printed text from the top creature card of its controller's graveyard."
+      },
+      {
+        "rule": "614.12",
+        "summary": "Replacement effects that modify how a permanent enters the battlefield evaluate continuous effects that would already apply to it, such as Dress Down."
+      },
+      {
+        "rule": "305.7",
+        "summary": "Setting a land's subtype to Mountain removes its printed abilities and other land subtypes."
+      },
+      {
+        "rule": "303.4d",
+        "summary": "An Aura that is also a creature cannot be attached to anything."
+      },
+      {
+        "rule": "704.5m",
+        "summary": "An Aura attached to an illegal object or that cannot legally be attached is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect prohibits an action, that prohibition takes precedence over effects allowing it."
+      },
+      {
+        "rule": "602.5",
+        "summary": "Restrictions on activating abilities prevent players from activating them even if they are mana abilities."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2C Source #7 — Notorious MTG Boss Fights (layers, dependencies, timestamps, text-changing, aura detachment, activation locks).",
+    "scope_notes": "Strict-mode L3 judge edge cases with paired timestamp orders and positive/negative controls."
+  },
+  "required_capabilities": [
+    "auras.sba",
+    "layers.dependencies",
+    "layers.text-change",
+    "layers.timestamps",
+    "mana.activation-restrictions"
+  ],
+  "cards": {
+    "animate_dead": {
+      "mana_cost": "{1}{B}",
+      "name": "Animate Dead",
+      "oracle_id": "c0d8fef4-65f4-4769-982d-b397d2b7e977",
+      "oracle_text": "Enchant creature card in a graveyard\nWhen this Aura enters, if it's on the battlefield, it loses \"enchant creature card in a graveyard\" and gains \"enchant creature put onto the battlefield with this Aura.\" Return enchanted creature card to the battlefield under your control and attach this Aura to it. When this Aura leaves the battlefield, that creature's controller sacrifices it.\nEnchanted creature gets -1/-0.",
+      "type_line": "Enchantment — Aura"
+    },
+    "blood_moon": {
+      "mana_cost": "{2}{R}",
+      "name": "Blood Moon",
+      "oracle_id": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+      "oracle_text": "Nonbasic lands are Mountains.",
+      "type_line": "Enchantment"
+    },
+    "breeding_pool": {
+      "mana_cost": "",
+      "name": "Breeding Pool",
+      "oracle_id": "20283c4a-f1f0-42f0-bc08-6da87474426b",
+      "oracle_text": "({T}: Add {G} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+      "type_line": "Land — Forest Island"
+    },
+    "clone": {
+      "mana_cost": "{3}{U}",
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0",
+      "type_line": "Creature — Shapeshifter"
+    },
+    "dress_down": {
+      "mana_cost": "{1}{U}",
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment.",
+      "type_line": "Enchantment"
+    },
+    "dryad": {
+      "name": "Dryad of the Ilysian Grove",
+      "oracle_id": "bdbde5d0-f5e4-44da-b27c-b4ad6f374cc9",
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment Creature — Nymph Dryad",
+      "oracle_text": "You may play an additional land on each of your turns.\nLands you control are every basic land type in addition to their other types.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "forest": {
+      "mana_cost": "",
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "oracle_text": "({T}: Add {G}.)",
+      "type_line": "Basic Land — Forest"
+    },
+    "grizzly_bears": {
+      "mana_cost": "{1}{G}",
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "type_line": "Creature — Bear"
+    },
+    "humility": {
+      "mana_cost": "{2}{W}{W}",
+      "name": "Humility",
+      "oracle_id": "ed7bdb3e-5c51-4547-9266-76a791e0b2b0",
+      "oracle_text": "All creatures lose all abilities and have base power and toughness 1/1.",
+      "type_line": "Enchantment"
+    },
+    "island": {
+      "mana_cost": "",
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "oracle_text": "({T}: Add {U}.)",
+      "type_line": "Basic Land — Island"
+    },
+    "karn_great_creator": {
+      "loyalty": "5",
+      "mana_cost": "{4}",
+      "name": "Karn, the Great Creator",
+      "oracle_id": "a20dd48d-d344-4db1-b0e9-a2b71c3cc9d1",
+      "oracle_text": "Activated abilities of artifacts your opponents control can't be activated.\n+1: Until your next turn, up to one target noncreature artifact becomes an artifact creature with power and toughness each equal to its mana value.\n−2: You may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile. Put that card into your hand.",
+      "type_line": "Legendary Planeswalker — Karn"
+    },
+    "magus_of_the_moon": {
+      "mana_cost": "{2}{R}",
+      "name": "Magus of the Moon",
+      "oracle_id": "6800d01c-345d-4932-a2a4-8df0fb1902f2",
+      "oracle_text": "Nonbasic lands are Mountains.",
+      "power": "2",
+      "toughness": "2",
+      "type_line": "Creature — Human Wizard"
+    },
+    "march_of_the_machines": {
+      "mana_cost": "{3}{U}",
+      "name": "March of the Machines",
+      "oracle_id": "51092634-308e-4779-aa51-182715dbc734",
+      "oracle_text": "Each noncreature artifact is an artifact creature with power and toughness each equal to its mana value. (Equipment that's a creature can't equip a creature.)",
+      "type_line": "Enchantment"
+    },
+    "mycosynth_lattice": {
+      "mana_cost": "{6}",
+      "name": "Mycosynth Lattice",
+      "oracle_id": "ae1f2ab5-c6a5-4d49-a746-3cb4668bf805",
+      "oracle_text": "All permanents are artifacts in addition to their other types.\nAll cards that aren't on the battlefield, spells, and permanents are colorless.\nPlayers may spend mana as though it were mana of any color.",
+      "type_line": "Artifact"
+    },
+    "opalescence": {
+      "mana_cost": "{2}{W}{W}",
+      "name": "Opalescence",
+      "oracle_id": "59489b46-9d02-4f3c-bcd0-884e7605e9a5",
+      "oracle_text": "Each other non-Aura enchantment is a creature in addition to its other types and has base power and base toughness each equal to its mana value.",
+      "type_line": "Enchantment"
+    },
+    "sculpting_steel": {
+      "mana_cost": "{3}",
+      "name": "Sculpting Steel",
+      "oracle_text": "You may have this artifact enter as a copy of any artifact on the battlefield.",
+      "type_line": "Artifact",
+      "oracle_id": "6c85271c-c711-49b0-a72e-9e576c33714d"
+    },
+    "serra_angel": {
+      "mana_cost": "{3}{W}{W}",
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4",
+      "type_line": "Creature — Angel"
+    },
+    "sol_ring": {
+      "mana_cost": "{1}",
+      "name": "Sol Ring",
+      "oracle_text": "{T}: Add {C}{C}.",
+      "type_line": "Artifact",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487"
+    },
+    "stony_silence": {
+      "name": "Stony Silence",
+      "oracle_id": "12c63a45-7eb2-4262-b571-3358182f5610",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Activated abilities of artifacts can't be activated."
+    },
+    "swamp": {
+      "mana_cost": "",
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "oracle_text": "({T}: Add {B}.)",
+      "type_line": "Basic Land — Swamp"
+    },
+    "urborg": {
+      "mana_cost": "",
+      "name": "Urborg, Tomb of Yawgmoth",
+      "oracle_id": "db6174d7-211d-4817-b8e4-8384594c83f9",
+      "oracle_text": "Each land is a Swamp in addition to its other land types.",
+      "type_line": "Legendary Land"
+    },
+    "volraths_shapeshifter": {
+      "mana_cost": "{1}{U}{U}",
+      "name": "Volrath's Shapeshifter",
+      "oracle_id": "16e9a4ee-0398-4e76-bc7e-dd2d52056aaf",
+      "oracle_text": "As long as the top card of your graveyard is a creature card, this creature has the full text of that card and has the text \"{2}: Discard a card.\" (This creature has that card's name, mana cost, color, types, abilities, power, and toughness.)\n{2}: Discard a card.",
+      "power": "0",
+      "toughness": "1",
+      "type_line": "Creature — Phyrexian Shapeshifter"
+    }
+  },
+  "cases": [
+    {
+      "id": "boss-01a-opalescence-older-humility-newer-makes-humility-1-1",
+      "name": "Boss #1a: Opalescence older than Humility makes Humility a 1/1 with no abilities",
+      "summary": "Opalescence animates Humility in Layer 4, Humility removes all abilities in Layer 6, yet Humility's Layer 7b 1/1 effect still applies (CR 613.6) after Opalescence's Layer 7b 4/4 because Humility has the newer timestamp.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.4b",
+        "613.6",
+        "613.7a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "opalescence",
+            "card": "opalescence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 1
+          },
+          {
+            "alias": "humility",
+            "card": "humility",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2,
+            "timestamp_order": 2
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "A",
+            "description": "Evaluate Layer 4/6/7b with Opalescence older than Humility."
+          },
+          "checkpoint": {
+            "id": "humility-is-1-1-and-bears-1-1",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "humility",
+                "types": [
+                  "Enchantment",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "humility",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "opalescence-then-humility-613-7a",
+          "rules": [
+            "613.4b",
+            "613.6",
+            "613.7a"
+          ],
+          "description": "Newer Humility overwrites Opalescence's Layer 7b P/T so Humility is 1/1."
+        }
+      ]
+    },
+    {
+      "id": "boss-01b-humility-older-opalescence-newer-makes-humility-4-4",
+      "name": "Boss #1b: Humility older than Opalescence makes Humility a 4/4 with no abilities",
+      "summary": "Paired timestamp control: when Opalescence enters after Humility, Opalescence's Layer 7b effect applies after Humility's, leaving Humility a 4/4 creature while Grizzly Bears remains 1/1.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.4b",
+        "613.6",
+        "613.7a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "humility",
+            "card": "humility",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 1
+          },
+          {
+            "alias": "opalescence",
+            "card": "opalescence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2,
+            "timestamp_order": 2
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "A",
+            "description": "Evaluate Layer 4/6/7b with Humility older than Opalescence."
+          },
+          "checkpoint": {
+            "id": "humility-is-4-4-and-bears-1-1",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "humility",
+                "types": [
+                  "Enchantment",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "humility",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "humility-then-opalescence-613-7a",
+          "rules": [
+            "613.4b",
+            "613.6",
+            "613.7a"
+          ],
+          "description": "Newer Opalescence overwrites Humility's Layer 7b P/T so Humility is 4/4."
+        }
+      ]
+    },
+    {
+      "id": "boss-02a-blood-moon-urborg-dependency-overrides-newer-urborg",
+      "name": "Boss #2a: Blood Moon + newer Urborg dependency leaves Breeding Pool as Mountain only",
+      "summary": "Urborg depends on Blood Moon in Layer 4 (CR 613.8a-b) because Blood Moon removes Urborg's static ability; even with a newer timestamp, Urborg never grants Swamp.",
+      "rules": [
+        "305.7",
+        "613.1d",
+        "613.8a",
+        "613.8b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "moon",
+            "card": "blood_moon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 1
+          },
+          {
+            "alias": "urborg",
+            "card": "urborg",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2,
+            "timestamp_order": 2
+          },
+          {
+            "alias": "pool",
+            "card": "breeding_pool",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "A",
+            "description": "Check Layer 4 dependency between Blood Moon and newer Urborg."
+          },
+          "checkpoint": {
+            "id": "pool-and-urborg-are-mountains-only",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "pool",
+                "subtypes": [
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "urborg",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "blood-moon-urborg-dependency-613-8b",
+          "rules": [
+            "613.8a",
+            "613.8b"
+          ],
+          "description": "Dependency forces Blood Moon before Urborg regardless of timestamp."
+        }
+      ]
+    },
+    {
+      "id": "boss-02b-blood-moon-older-dryad-newer-grants-all-five-types",
+      "name": "Boss #2b: Blood Moon older than Dryad of the Ilysian Grove gives Breeding Pool all 5 basic land types",
+      "summary": "Dryad is not a nonbasic land, so Blood Moon and Dryad are independent in Layer 4; newer Dryad adds all 5 basic land types on top of Mountain.",
+      "rules": [
+        "305.7",
+        "613.1d",
+        "613.7a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "moon",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 1
+          },
+          {
+            "alias": "dryad",
+            "card": "dryad",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2,
+            "timestamp_order": 2
+          },
+          {
+            "alias": "pool",
+            "card": "breeding_pool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "A",
+            "description": "Check Layer 4 timestamps with Blood Moon older than Dryad."
+          },
+          "checkpoint": {
+            "id": "pool-has-all-five-basic-land-types",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "pool",
+                "subtypes": [
+                  "Plains",
+                  "Island",
+                  "Swamp",
+                  "Mountain",
+                  "Forest"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "newer-dryad-adds-all-5-613-7a",
+          "rules": [
+            "613.1d",
+            "613.7a"
+          ],
+          "description": "Newer Dryad adds all five basic land types after older Blood Moon."
+        }
+      ]
+    },
+    {
+      "id": "boss-02c-dryad-older-blood-moon-newer-leaves-mountain-only",
+      "name": "Boss #2c: Dryad older than Blood Moon leaves Breeding Pool as Mountain only",
+      "summary": "Paired timestamp control: when Blood Moon has the newer timestamp after Dryad, Blood Moon overwrites all land subtypes to Mountain only.",
+      "rules": [
+        "305.7",
+        "613.1d",
+        "613.7a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "dryad",
+            "card": "dryad",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 1
+          },
+          {
+            "alias": "moon",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2,
+            "timestamp_order": 2
+          },
+          {
+            "alias": "pool",
+            "card": "breeding_pool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "A",
+            "description": "Check Layer 4 timestamps with Dryad older than Blood Moon."
+          },
+          "checkpoint": {
+            "id": "pool-is-mountain-only",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "pool",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "newer-blood-moon-overwrites-dryad-613-7a",
+          "rules": [
+            "305.7",
+            "613.1d",
+            "613.7a"
+          ],
+          "description": "Newer Blood Moon overwrites older Dryad to Mountain only."
+        }
+      ]
+    },
+    {
+      "id": "boss-02d-magus-of-the-moon-under-humility-still-turns-nonbasics-into-mountains",
+      "name": "Boss #2d: Magus of the Moon under Humility still turns Breeding Pool into a Mountain (Layer 4 before Layer 6)",
+      "summary": "Magus of the Moon's static ability applies in Layer 4 before Humility removes abilities in Layer 6, so Breeding Pool is still a Mountain even though Magus is a 1/1 with no abilities.",
+      "rules": [
+        "305.7",
+        "613.1d",
+        "613.1f",
+        "613.4b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "magus",
+            "card": "magus_of_the_moon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 1
+          },
+          {
+            "alias": "humility",
+            "card": "humility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2,
+            "timestamp_order": 2
+          },
+          {
+            "alias": "pool",
+            "card": "breeding_pool",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "timestamp_order": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "A",
+            "description": "Evaluate Layer 4 Magus under Layer 6 Humility."
+          },
+          "checkpoint": {
+            "id": "pool-mountain-and-magus-1-1",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "pool",
+                "subtypes": [
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "magus",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer4-before-layer6-magus-humility",
+          "rules": [
+            "613.1d",
+            "613.1f"
+          ],
+          "description": "Magus's Layer 4 effect applies before Humility removes its abilities in Layer 6."
+        }
+      ]
+    },
+    {
+      "id": "boss-06a-clone-entering-under-dress-down-dies-as-0-0",
+      "name": "Boss #6a: Clone entering under existing Dress Down cannot copy and dies as 0/0",
+      "summary": "Under CR 614.12, Dress Down removes Clone's copy replacement ability as it enters the battlefield, so Clone enters as an uncopied 0/0 and dies to SBA.",
+      "rules": [
+        "613.1f",
+        "614.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "dress",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 4
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i2",
+            "description": "Tap Island 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i3",
+            "description": "Tap Island 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i4",
+            "description": "Tap Island 4."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone",
+            "description": "A casts Clone while Dress Down is already on battlefield."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Clone under Dress Down."
+          },
+          "checkpoint": {
+            "id": "clone-enters-0-0-and-dies",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "clone",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dress-down-suppresses-clone-614-12",
+          "rules": [
+            "613.1f",
+            "614.12"
+          ],
+          "description": "Pre-existing Dress Down prevents Clone's copy replacement so it dies as a 0/0."
+        }
+      ]
+    },
+    {
+      "id": "boss-06b-clone-already-copied-before-dress-down-survives-as-2-2",
+      "name": "Boss #6b control: Clone already copying Grizzly Bears survives subsequent Dress Down as 2/2",
+      "summary": "Paired timing control: when Clone resolves before Dress Down, its Layer 1 copy effect persists after Dress Down removes abilities in Layer 6, leaving Clone a 2/2.",
+      "rules": [
+        "613.1f",
+        "613.2a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dress",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i2",
+            "description": "Tap Island 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i3",
+            "description": "Tap Island 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i4",
+            "description": "Tap Island 4."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone",
+            "description": "A casts Clone."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choices": {
+              "copy_donor": "bears"
+            },
+            "description": "Clone enters as a copy of Grizzly Bears."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i1",
+            "description": "B taps Island 1."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i2",
+            "description": "B taps Island 2."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "dress",
+            "description": "B flashes in Dress Down."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Dress Down."
+          },
+          "checkpoint": {
+            "id": "clone-survives-as-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "clone",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "clone",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer1-copy-survives-dress-down-613-2a",
+          "rules": [
+            "613.1f",
+            "613.2a"
+          ],
+          "description": "Already-resolved Clone retains its 2/2 copy characteristics under Dress Down."
+        }
+      ]
+    },
+    {
+      "id": "boss-09-volraths-shapeshifter-layer3-text-change-and-discard-swap",
+      "name": "Boss #9: Volrath's Shapeshifter uses Layer 3 text-changing and swaps on {2} discard resolution",
+      "summary": "With Serra Angel on top of A's graveyard, Volrath's Shapeshifter is a 4/4 Flying Vigilance Serra Angel; activating {2} discards Grizzly Bears on resolution turning it immediately into a 2/2 Grizzly Bears.",
+      "rules": [
+        "612.6",
+        "613.1c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "shifter",
+            "card": "volraths_shapeshifter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "angel",
+            "card": "serra_angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hand_island",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "A",
+            "description": "Inspect Volrath's Shapeshifter with Serra Angel on top of graveyard."
+          },
+          "checkpoint": {
+            "id": "shapeshifter-is-serra-angel",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "shifter",
+                "name": "Serra Angel"
+              },
+              {
+                "kind": "object-stats",
+                "object": "shifter",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "shifter",
+                "abilities": [
+                  "Flying",
+                  "Vigilance"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i2",
+            "description": "Tap Island 2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "shifter",
+            "description": "Activate Shapeshifter's {2}: Discard a card ability."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choices": {
+              "discard": "bears"
+            },
+            "description": "Resolve discard putting Grizzly Bears on top of graveyard."
+          },
+          "checkpoint": {
+            "id": "shapeshifter-now-grizzly-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-name",
+                "object": "shifter",
+                "name": "Grizzly Bears"
+              },
+              {
+                "kind": "object-stats",
+                "object": "shifter",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "volraths-shapeshifter-612-6",
+          "rules": [
+            "612.6",
+            "613.1c"
+          ],
+          "description": "Volrath's Shapeshifter dynamically tracks the top creature card of graveyard in Layer 3."
+        }
+      ]
+    },
+    {
+      "id": "boss-10a-animate-dead-under-humility-leaves-reanimated-bear-0-1",
+      "name": "Boss #10a: Animate Dead under Humility makes reanimated Grizzly Bears 0/1",
+      "summary": "Humility sets Grizzly Bears to 1/1 in Layer 7b and Animate Dead applies -1/-0 in Layer 7c, leaving Bears a 0/1 creature while Animate Dead remains attached.",
+      "rules": [
+        "613.1f",
+        "613.4b",
+        "613.4c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "humility",
+            "card": "humility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "animate",
+            "card": "animate_dead",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_s1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s1",
+            "description": "Tap Swamp 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s2",
+            "description": "Tap Swamp 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "animate",
+            "target": "bears",
+            "description": "A casts Animate Dead targeting Grizzly Bears in graveyard."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Animate Dead and its ETB reanimation."
+          },
+          "checkpoint": {
+            "id": "bears-is-0-1-with-animate-dead-attached",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "animate",
+                "target": "bears"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 0,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "animate-dead-humility-0-1",
+          "rules": [
+            "613.4b",
+            "613.4c"
+          ],
+          "description": "Layer 7b (1/1) plus Layer 7c (-1/-0) produces a 0/1 creature."
+        }
+      ]
+    },
+    {
+      "id": "boss-10b-lattice-plus-march-animates-animate-dead-detaching-and-sacrificing-bears",
+      "name": "Boss #10b: Mycosynth Lattice + March of the Machines turns Animate Dead into a creature, detaching it via CR 704.5m and sacrificing Bears",
+      "summary": "When March of the Machines resolves alongside Mycosynth Lattice, Animate Dead becomes a 2/2 artifact creature Aura, immediately unattaches to graveyard (CR 303.4d/704.5m), and its LTB trigger sacrifices Grizzly Bears.",
+      "rules": [
+        "303.4d",
+        "613.1d",
+        "704.5m"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lattice",
+            "card": "mycosynth_lattice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "animate",
+            "card": "animate_dead",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "march",
+            "card": "march_of_the_machines",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_s1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_s2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_i4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s1",
+            "description": "Tap Swamp 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_s2",
+            "description": "Tap Swamp 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "animate",
+            "target": "bears",
+            "description": "A casts Animate Dead reanimating Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Animate Dead."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i2",
+            "description": "Tap Island 2."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i3",
+            "description": "Tap Island 3."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_i4",
+            "description": "Tap Island 4."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "march",
+            "description": "A casts March of the Machines."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve March, Animate Dead SBA detachment, and LTB sacrifice."
+          },
+          "checkpoint": {
+            "id": "animate-dead-and-bears-both-in-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "animate",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "creature-aura-detaches-704-5m",
+          "rules": [
+            "303.4d",
+            "704.5m"
+          ],
+          "description": "Animating Animate Dead detaches it via CR 704.5m and sacrifices the reanimated creature."
+        }
+      ]
+    },
+    {
+      "id": "boss-13a-lattice-plus-karn-blocks-opponent-lands-only",
+      "name": "Boss #13a: Mycosynth Lattice + Karn blocks opponent's Forest mana ability while controller's Forest works",
+      "summary": "Mycosynth Lattice turns all permanents into artifacts in Layer 4, and Karn's game-rule prohibition blocks opponent B from activating mana abilities of their Forest while A can still tap A's Forest.",
+      "rules": [
+        "101.2",
+        "602.5",
+        "613.1d",
+        "613.11"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lattice",
+            "card": "mycosynth_lattice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "karn",
+            "card": "karn_great_creator",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1,
+            "counters": {
+              "loyalty": 5
+            }
+          },
+          {
+            "alias": "a_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_forest",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_forest",
+            "description": "A taps A's own Forest for G."
+          },
+          "checkpoint": {
+            "id": "a-forest-produces-green",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "pool": {
+                  "G": 1
+                }
+              },
+              {
+                "kind": "object-tapped",
+                "object": "a_forest",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "A passes priority to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "B",
+            "source": "b_forest",
+            "description": "B attempts to tap artifact Forest under Karn lock."
+          },
+          "checkpoint": {
+            "id": "b-forest-rejected-by-karn",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "state-unchanged"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "b_forest",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "karn-lattice-lock-asymmetric",
+          "rules": [
+            "101.2",
+            "602.5",
+            "613.1d",
+            "613.11"
+          ],
+          "description": "Karn + Lattice locks opponent's land mana abilities while leaving controller's unaffected."
+        }
+      ]
+    },
+    {
+      "id": "boss-13b-lattice-plus-stony-silence-blocks-both-players-lands",
+      "name": "Boss #13b control: Mycosynth Lattice + Stony Silence locks out controller's own Forest too",
+      "summary": "Paired symmetrical control: Stony Silence stops all players from activating artifact abilities, including A's own Forest under Mycosynth Lattice.",
+      "rules": [
+        "101.2",
+        "602.5",
+        "613.1d",
+        "613.11"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lattice",
+            "card": "mycosynth_lattice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "stony",
+            "card": "stony_silence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "a_forest",
+            "description": "A attempts to tap A's Forest under Lattice + Stony Silence."
+          },
+          "checkpoint": {
+            "id": "a-forest-rejected-by-stony-silence",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "state-unchanged"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "a_forest",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "stony-silence-lattice-symmetric",
+          "rules": [
+            "101.2",
+            "602.5",
+            "613.1d",
+            "613.11"
+          ],
+          "description": "Stony Silence + Lattice blocks even its own controller's land mana abilities."
+        }
+      ]
+    },
+    {
+      "id": "bf-sculpting-steel-under-march-and-dress-down-loses-copy-614-12",
+      "name": "CR 614.12 + Layer 4/6: Sculpting Steel entering under March of the Machines and Dress Down cannot copy an artifact",
+      "summary": "March of the Machines animates Sculpting Steel into a 3/3 artifact creature as it would enter, so Dress Down removes its 'enter as a copy' replacement ability under CR 614.12; it enters as a 3/3 Sculpting Steel rather than copying Sol Ring.",
+      "rules": [
+        "614.12",
+        "613.1d",
+        "613.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "march",
+            "card": "march_of_the_machines",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "dress_down",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 2
+          },
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "steel",
+            "card": "sculpting_steel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "i1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "i3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i1",
+            "description": "Tap Island 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i2",
+            "description": "Tap Island 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "i3",
+            "description": "Tap Island 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "steel",
+            "description": "A casts Sculpting Steel while March of the Machines and Dress Down are on the battlefield."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Sculpting Steel with no entry copy choice offered."
+          },
+          "checkpoint": {
+            "id": "steel-is-3-3-not-sol-ring",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "steel",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "steel",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "sculpting-steel-march-dress-down-614-12",
+          "rules": [
+            "614.12",
+            "613.1d",
+            "613.1f"
+          ],
+          "description": "Prospective Layer 4 animation + Layer 6 ability removal suppresses Sculpting Steel's entry copy ability."
+        }
+      ]
+    }
+  ]
+}

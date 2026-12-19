@@ -2,12 +2,10 @@ import {
   createContext,
   useContext,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
-  type KeyboardEvent,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -52,7 +50,6 @@ import {
   resolveSleeveFinish,
 } from "../../cosmetics/card-backs";
 import {
-  KIND_LABEL,
   displayCosmeticName,
   type CosmeticItem,
   type CosmeticKind,
@@ -857,85 +854,6 @@ export function ItemPreview({
 }
 
 export const COSMETIC_KIND_ICON = KIND_ICON;
-
-/** Horizontal animated category strip for the Split Stage Appearance modal. */
-export function CategoryStrip({
-  categories,
-  current,
-  onChange,
-  panelId,
-}: {
-  categories: readonly CosmeticKind[];
-  current: CosmeticKind;
-  onChange: (kind: CosmeticKind) => void;
-  panelId: string;
-}): ReactElement {
-  const plateId = useId();
-  return (
-    <div
-      className={s.splitTabs}
-      role="tablist"
-      aria-label="Cosmetic categories"
-      onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
-        const index = categories.indexOf(current);
-        if (index < 0) return;
-        let nextIndex: number | null = null;
-        if (event.key === "ArrowRight") {
-          nextIndex = (index + 1) % categories.length;
-        } else if (event.key === "ArrowLeft") {
-          nextIndex = (index - 1 + categories.length) % categories.length;
-        } else if (event.key === "Home") {
-          nextIndex = 0;
-        } else if (event.key === "End") {
-          nextIndex = categories.length - 1;
-        }
-        if (nextIndex === null) return;
-        event.preventDefault();
-        const nextKind = categories[nextIndex];
-        if (!nextKind) return;
-        onChange(nextKind);
-        const tabs =
-          event.currentTarget.querySelectorAll<HTMLButtonElement>(
-            '[role="tab"]',
-          );
-        tabs[nextIndex]?.focus();
-      }}
-    >
-      {categories.map((kind) => {
-        const Icon = KIND_ICON[kind];
-        const isActive = kind === current;
-        return (
-          <button
-            key={kind}
-            type="button"
-            role="tab"
-            aria-selected={isActive}
-            aria-controls={panelId}
-            tabIndex={isActive ? 0 : -1}
-            className={s.splitTab}
-            onClick={() => onChange(kind)}
-          >
-            {isActive && (
-              <motion.span
-                layoutId={`split-cat-${plateId}`}
-                className={s.splitTabPlate}
-                transition={{
-                  type: "spring",
-                  stiffness: 480,
-                  damping: 36,
-                }}
-              />
-            )}
-            <span className={s.splitTabInner}>
-              <Icon aria-hidden="true" />
-              <span>{KIND_LABEL[kind]}</span>
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 export type Tile = {
   /** Null is the None choice. */

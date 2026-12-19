@@ -279,6 +279,14 @@ export const editorScroll = style({
   gap: "16px",
 });
 
+/** Responsive centered measure for the Rules editor: dynamic horizontal gutters cap line/field width on wide panes and collapse cleanly to 20px on narrow viewports. */
+export const rulesScroll = style([
+  editorScroll,
+  {
+    paddingInline: "max(20px, calc((100% - 560px) / 2))",
+  },
+]);
+
 export const fieldRow2 = style({
   display: "grid",
   gridTemplateColumns: "minmax(0, 1.5fr) minmax(0, 1fr)",

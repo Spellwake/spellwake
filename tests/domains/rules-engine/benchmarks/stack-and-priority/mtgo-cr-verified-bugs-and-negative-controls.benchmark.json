@@ -1,0 +1,2737 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/mtgo-cr-verified-bugs-and-negative-controls",
+  "title": "CR-Verified MTGO Rules Regressions & Negative Controls",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "strict_mode": true,
+  "execution_receipt": {
+    "command": "SPELLWAKE_QUALIFY_BENCHMARKS=stack-and-priority/mtgo-cr-verified-bugs-and-negative-controls cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner qualify_selected_benchmarks_strict -- --ignored --nocapture",
+    "engine_target": "spellwake-card-programs::rules_benchmarks_runner",
+    "verified_at": "2026-12-18T12:58:02Z"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "Prohibition ('can't') effects take precedence over permissive effects."
+      },
+      {
+        "rule": "106.3",
+        "summary": "Mana is produced by the source of the ability that adds it (Caged Sun's triggered mana ability is a nonsnow source)."
+      },
+      {
+        "rule": "107.4h",
+        "summary": "The snow mana symbol {S} can be paid only with mana produced by a snow source."
+      },
+      {
+        "rule": "110.1",
+        "summary": "A permanent is a card or token on the battlefield; cards in a library are permanent cards, not permanents."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Triggered abilities fire only when their trigger event actually occurs."
+      },
+      {
+        "rule": "603.6a",
+        "summary": "Enters-the-battlefield abilities trigger when a permanent enters the battlefield."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "A spell whose targets are all illegal on resolution fails to resolve and is put into its owner's graveyard without being countered."
+      },
+      {
+        "rule": "614.12",
+        "summary": "Replacement effects that modify how other permanents enter apply only if their source is already on the battlefield before the entry event."
+      },
+      {
+        "rule": "615.1",
+        "summary": "Prevention effects prevent damage only while their stated condition (such as 'during your turn') is met."
+      },
+      {
+        "rule": "702.35a",
+        "summary": "Madness exiles a discarded card and allows casting it for its madness cost; entering after paying madness satisfies 'if its madness cost was paid'."
+      },
+      {
+        "rule": "702.37a",
+        "summary": "A face-down Morph spell is a 2/2 colorless creature spell with no artifact type and is still a nonartifact spell for Ethersworn Canonist."
+      },
+      {
+        "rule": "702.40a",
+        "summary": "Storm creates copies of the spell on the stack; each copy that targets a creature triggers abilities watching becoming the target of a spell."
+      },
+      {
+        "rule": "702.69a",
+        "summary": "Gravestorm copies a spell for each permanent put into a graveyard from the battlefield this turn, not milled cards."
+      },
+      {
+        "rule": "707.10",
+        "summary": "Copies of spells placed directly on the stack were not cast, so 'whenever a spell you've cast is countered' does not trigger for them."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 2G Source #3 — CR-Verified PennyDreadfulMTG/modo-bugs Regressions & Negative Controls (#1160 Snow/Caged Sun, #1015 Gravestorm, #1076 Giada, #583 Metallic Mimic, #874 Canonist/Morph, #1120 Frodo, #878 Kunoros, #1148 Rotpriest/Storm, #137/#826 Multani's Presence, #615 Nullstone Gargoyle, #1124 Grave Scrabbler).",
+    "scope_notes": "Every report independently verified against pinned MagicCompRules (2026-09-25) with paired positive and negative controls."
+  },
+  "required_capabilities": [
+    "casting.madness-702-35a",
+    "casting.morph-702-37a",
+    "damage.prevention-615-1",
+    "mana.provenance-106-3",
+    "mana.snow-mana-107-4h",
+    "replacements.simultaneous-entry-614-12",
+    "triggers.countered-vs-fizzled-608-2b",
+    "triggers.gravestorm-702-69a",
+    "triggers.storm-702-40a"
+  ],
+  "cards": {
+    "aethersnatch": {
+      "name": "Aethersnatch",
+      "oracle_id": "45892ec2-8996-444f-a61c-5151926baa0b",
+      "mana_cost": "{4}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Gain control of target spell. You may choose new targets for it. (If that spell becomes a permanent, it enters under your control.)"
+    },
+    "ashnods_altar": {
+      "name": "Ashnod's Altar",
+      "oracle_id": "4d18bcba-a346-445e-a182-6cc30b7e066d",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Sacrifice a creature: Add {C}{C}."
+    },
+    "bitter_ordeal": {
+      "name": "Bitter Ordeal",
+      "oracle_id": "c02fdb2e-10bb-49fc-bce0-b31b6fad8e38",
+      "mana_cost": "{2}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Search target player's library for a card and exile it. Then that player shuffles.\nGravestorm (When you cast this spell, copy it for each permanent put into a graveyard this turn. You may choose new targets for the copies.)"
+    },
+    "caged_sun": {
+      "mana_cost": "{6}",
+      "name": "Caged Sun",
+      "oracle_id": "09b895ff-e729-48d1-bfc1-ea5fd7adda6a",
+      "oracle_text": "As this artifact enters, choose a color.\nCreatures you control of the chosen color get +1/+1.\nWhenever a land's ability causes you to add one or more mana of the chosen color, add an additional one mana of that color.",
+      "type_line": "Artifact"
+    },
+    "counterspell": {
+      "mana_cost": "{U}{U}",
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "oracle_text": "Counter target spell.",
+      "type_line": "Instant"
+    },
+    "ertais_meddling": {
+      "name": "Ertai's Meddling",
+      "oracle_id": "609c529a-b3b3-46d5-b9d0-ae0117507d6e",
+      "mana_cost": "{X}{U}",
+      "type_line": "Instant",
+      "oracle_text": "X can't be 0.\nTarget spell's controller exiles it with X delay counters on it.\nAt the beginning of each of that player's upkeeps, if that card is exiled, remove a delay counter from it. If the card has no delay counters on it, the player puts it onto the stack as a copy of the original spell."
+    },
+    "ethersworn_canonist": {
+      "name": "Ethersworn Canonist",
+      "oracle_id": "ec3471ad-b65c-4e35-a7d1-68da9555a9ec",
+      "mana_cost": "{1}{W}",
+      "type_line": "Artifact Creature — Human Cleric",
+      "oracle_text": "Each player who has cast a nonartifact spell this turn can't cast additional nonartifact spells.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "forest": {
+      "mana_cost": "",
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "oracle_text": "({T}: Add {G}.)",
+      "type_line": "Basic Land — Forest"
+    },
+    "frodo": {
+      "name": "Frodo, Determined Hero",
+      "oracle_id": "ae50be07-c8bc-45db-b47d-701c5d9ee633",
+      "mana_cost": "{1}{W}",
+      "type_line": "Legendary Creature — Halfling Warrior",
+      "oracle_text": "Whenever Frodo enters or attacks, you may attach target Equipment you control with mana value 2 or 3 to Frodo.\nDuring your turn, prevent all damage that would be dealt to Frodo.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "giada": {
+      "name": "Giada, Font of Hope",
+      "oracle_id": "48e6d3d8-2f27-4017-acdd-40bce8cdbc02",
+      "mana_cost": "{1}{W}",
+      "type_line": "Legendary Creature — Angel",
+      "oracle_text": "Flying, vigilance\nEach other Angel you control enters with an additional +1/+1 counter on it for each Angel you already control.\n{T}: Add {W}. Spend this mana only to cast an Angel spell.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "glimpse": {
+      "name": "Glimpse the Unthinkable",
+      "oracle_id": "552f0163-a19d-4671-888f-044fc0354875",
+      "mana_cost": "{U}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target player mills ten cards."
+    },
+    "grapeshot": {
+      "name": "Grapeshot",
+      "oracle_id": "ebd2d760-5ad8-4027-b124-171822f3edfe",
+      "mana_cost": "{1}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Grapeshot deals 1 damage to any target.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)"
+    },
+    "grave_scrabbler": {
+      "name": "Grave Scrabbler",
+      "oracle_id": "b1afaf1c-2311-4fdc-b78c-98bf1892d1de",
+      "mana_cost": "{3}{B}",
+      "type_line": "Creature — Zombie",
+      "oracle_text": "Madness {1}{B} (If you discard this card, discard it into exile. When you do, cast it for its madness cost or put it into your graveyard.)\nWhen this creature enters, if its madness cost was paid, you may return target creature card from a graveyard to its owner's hand.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "grizzly_bears": {
+      "mana_cost": "{1}{G}",
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "type_line": "Creature — Bear"
+    },
+    "island": {
+      "mana_cost": "",
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "oracle_text": "({T}: Add {U}.)",
+      "type_line": "Basic Land — Island"
+    },
+    "kunoros": {
+      "name": "Kunoros, Hound of Athreos",
+      "oracle_id": "d297ce39-da98-4351-be9d-24f4d09bee7f",
+      "mana_cost": "{1}{W}{B}",
+      "type_line": "Legendary Creature — Dog",
+      "oracle_text": "Vigilance, menace, lifelink\nCreature cards in graveyards can't enter the battlefield.\nPlayers can't cast spells from graveyards.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "lightning_bolt": {
+      "mana_cost": "{R}",
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+      "type_line": "Instant"
+    },
+    "living_death": {
+      "name": "Living Death",
+      "oracle_id": "9e6a3df4-67a3-452e-a6ef-f04dbadb21ef",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield."
+    },
+    "metallic_mimic": {
+      "name": "Metallic Mimic",
+      "oracle_id": "1f91297a-ec2b-4ea8-9198-aa1daac20ff8",
+      "mana_cost": "{2}",
+      "type_line": "Artifact Creature — Shapeshifter",
+      "oracle_text": "As this creature enters, choose a creature type.\nThis creature is the chosen type in addition to its other types.\nEach other creature you control of the chosen type enters with an additional +1/+1 counter on it.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "mountain": {
+      "mana_cost": "",
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "oracle_text": "({T}: Add {R}.)",
+      "type_line": "Basic Land — Mountain"
+    },
+    "multanis_presence": {
+      "name": "Multani's Presence",
+      "oracle_id": "adad1be7-8d3d-4857-a3b0-be33db4c5746",
+      "mana_cost": "{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a spell you've cast is countered, draw a card."
+    },
+    "narfi": {
+      "name": "Narfi, Betrayer King",
+      "oracle_id": "18beb8eb-6f67-482f-9a7d-282f1e7ecbc1",
+      "mana_cost": "{3}{U}{B}",
+      "type_line": "Legendary Snow Creature — Zombie Wizard",
+      "oracle_text": "Other snow and Zombie creatures you control get +1/+1.\n{S}{S}{S}: Return this card from your graveyard to the battlefield tapped. ({S} can be paid with one mana from a snow source.)",
+      "power": "4",
+      "toughness": "3"
+    },
+    "nullstone_gargoyle": {
+      "name": "Nullstone Gargoyle",
+      "oracle_id": "7b175a33-a05c-49fa-802a-36f7013c892a",
+      "mana_cost": "{9}",
+      "type_line": "Artifact Creature — Gargoyle",
+      "oracle_text": "Flying\nWhenever the first noncreature spell of a turn is cast, counter that spell.",
+      "power": "4",
+      "toughness": "5"
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "ornithopter": {
+      "name": "Ornithopter",
+      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying",
+      "power": "0",
+      "toughness": "2"
+    },
+    "plains": {
+      "mana_cost": "",
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "oracle_text": "({T}: Add {W}.)",
+      "type_line": "Basic Land — Plains"
+    },
+    "putrid_imp": {
+      "name": "Putrid Imp",
+      "oracle_id": "7192ff07-9a84-49ad-a40c-ce255ce21544",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Zombie Imp",
+      "oracle_text": "Discard a card: This creature gains flying until end of turn.\nThreshold — As long as there are seven or more cards in your graveyard, this creature gets +1/+1 and can't block.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "reanimate": {
+      "name": "Reanimate",
+      "oracle_id": "a044474a-cd72-4e9d-bd8d-a08f2de9cdc0",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value."
+    },
+    "serra_angel": {
+      "mana_cost": "{3}{W}{W}",
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4",
+      "type_line": "Creature — Angel"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "snow_swamp": {
+      "name": "Snow-Covered Swamp",
+      "oracle_id": "d8239a86-7184-4005-ba1e-2dddcd756c47",
+      "mana_cost": "",
+      "type_line": "Basic Snow Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "swamp": {
+      "mana_cost": "",
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "oracle_text": "({T}: Add {B}.)",
+      "type_line": "Basic Land — Swamp"
+    },
+    "twincast": {
+      "name": "Twincast",
+      "oracle_id": "8f878efc-850f-43d2-a6fe-5ea8d1dd5afb",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Copy target instant or sorcery spell. You may choose new targets for the copy."
+    },
+    "unsummon": {
+      "name": "Unsummon",
+      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target creature to its owner's hand."
+    },
+    "venerated_rotpriest": {
+      "name": "Venerated Rotpriest",
+      "oracle_id": "eafd7ba5-691d-4f8d-94bb-70a5612245a1",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Phyrexian Druid",
+      "oracle_text": "Toxic 1 (Players dealt combat damage by this creature also get a poison counter.)\nWhenever a creature you control becomes the target of a spell, target opponent gets a poison counter.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "willbender": {
+      "name": "Willbender",
+      "oracle_id": "0aae277e-e58e-4115-b5fd-0459451e17ec",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Morph {1}{U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, change the target of target spell or ability with a single target.",
+      "power": "1",
+      "toughness": "2"
+    }
+  },
+  "cases": [
+    {
+      "id": "mtgo-1160-caged-sun-extra-mana-is-nonsnow-rejected-for-narfi",
+      "name": "MTGO #1160 negative control (CR 106.3 + 107.4h): Two Snow-Covered Swamps + Caged Sun cannot pay Narfi's {S}{S}{S}",
+      "summary": "Caged Sun is a nonsnow source, so its extra {B} mana is nonsnow; with only 2 snow {B} and 2 nonsnow {B}, activating Narfi's {S}{S}{S} graveyard ability is rejected.",
+      "rules": [
+        "106.3",
+        "107.4h"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "narfi",
+            "card": "narfi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "sun",
+            "card": "caged_sun",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ss1",
+            "card": "snow_swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ss2",
+            "card": "snow_swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sun",
+            "description": "A casts Caged Sun."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "chosen_color": "B",
+            "description": "Caged Sun enters choosing Black."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "ss1",
+            "description": "Tap Snow-Covered Swamp 1 (+1 snow B, +1 nonsnow B from Caged Sun)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "ss2",
+            "description": "Tap Snow-Covered Swamp 2 (+1 snow B, +1 nonsnow B from Caged Sun)."
+          },
+          "checkpoint": {
+            "id": "four-black-mana-available",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "pool": {
+                  "B": 4
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "narfi",
+            "description": "Attempt to pay Narfi's {S}{S}{S} with only 2 snow mana and 2 nonsnow Caged Sun mana."
+          },
+          "checkpoint": {
+            "id": "narfi-rejected-nonsnow",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "narfi",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-1160-nonsnow-rejected",
+          "rules": [
+            "106.3",
+            "107.4h"
+          ],
+          "description": "Caged Sun's extra mana is nonsnow and cannot pay {S}."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-1160-three-snow-swamps-return-narfi-positive",
+      "name": "MTGO #1160 positive control (CR 107.4h): Three Snow-Covered Swamps pay Narfi's {S}{S}{S} and return it tapped",
+      "summary": "Paired positive control proving 3 snow mana from three Snow-Covered Swamps legally activate Narfi, returning it tapped to the battlefield.",
+      "rules": [
+        "107.4h"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "narfi",
+            "card": "narfi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "ss1",
+            "card": "snow_swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ss2",
+            "card": "snow_swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ss3",
+            "card": "snow_swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "ss1",
+            "description": "Tap Snow-Covered Swamp 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "ss2",
+            "description": "Tap Snow-Covered Swamp 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "ss3",
+            "description": "Tap Snow-Covered Swamp 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "narfi",
+            "description": "Activate Narfi's {S}{S}{S} graveyard return."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Narfi return."
+          },
+          "checkpoint": {
+            "id": "narfi-returned-tapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "narfi",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "narfi",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-1160-snow-positive",
+          "rules": [
+            "107.4h"
+          ],
+          "description": "Three snow sources pay {S}{S}{S} and return Narfi tapped."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-1015-gravestorm-ignores-milled-cards",
+      "name": "MTGO #1015 negative control (CR 110.1 + 702.69a): Milled permanent cards produce 0 Gravestorm copies on Bitter Ordeal",
+      "summary": "Cards milled from library are permanent cards, not permanents; Bitter Ordeal gets 0 Gravestorm copies and exiles only 1 card from B's library.",
+      "rules": [
+        "110.1",
+        "702.69a"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "B": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "glimpse",
+            "card": "glimpse",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ordeal",
+            "card": "bitter_ordeal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib2",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib3",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "glimpse",
+            "target": "A",
+            "description": "A mills 2 creature cards from A's library."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Glimpse the Unthinkable."
+          },
+          "checkpoint": {
+            "id": "two-cards-milled-to-gy",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_lib1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib2",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ordeal",
+            "target": "B",
+            "description": "A casts Bitter Ordeal targeting B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "search_choice": "b_lib1",
+            "description": "Resolve Bitter Ordeal with 0 Gravestorm copies."
+          },
+          "checkpoint": {
+            "id": "ordeal-exiled-only-one",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_lib1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib2",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib3",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-1015-mill-zero-gravestorm",
+          "rules": [
+            "110.1",
+            "702.69a"
+          ],
+          "description": "Milled cards do not count toward Gravestorm."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-1015-gravestorm-counts-sacrificed-battlefield-permanents",
+      "name": "MTGO #1015 positive control (CR 702.69a): Sacrificing 2 battlefield permanents produces 2 Gravestorm copies (3 cards exiled)",
+      "summary": "Sacrificing two Ornithopters to Ashnod's Altar puts 2 permanents into a graveyard this turn, so Bitter Ordeal creates 2 Gravestorm copies and exiles 3 cards from B's library.",
+      "rules": [
+        "702.69a",
+        "110.1"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "altar",
+            "card": "ashnods_altar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "thop1",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "thop2",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "ordeal",
+            "card": "bitter_ordeal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib3",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib4",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "altar",
+            "sacrifice": "thop1",
+            "description": "Sacrifice Ornithopter 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "altar",
+            "sacrifice": "thop2",
+            "description": "Sacrifice Ornithopter 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ordeal",
+            "target": "B",
+            "description": "A casts Bitter Ordeal targeting B (Gravestorm 2)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Bitter Ordeal + 2 Gravestorm copies."
+          },
+          "checkpoint": {
+            "id": "ordeal-exiled-three",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_lib1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib2",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib3",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib4",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-1015-sac-gravestorm-copies",
+          "rules": [
+            "702.69a",
+            "110.1"
+          ],
+          "description": "Two sacrificed permanents generate 2 Gravestorm copies (3 total resolutions)."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-1076-giada-simultaneous-entry-gives-zero-counters",
+      "name": "MTGO #1076 (CR 614.12): Giada and Serra Angel entering simultaneously via Living Death give Serra Angel 0 +1/+1 counters",
+      "summary": "Giada's replacement effect only applies if Giada is already on the battlefield before another Angel enters; entering simultaneously via Living Death yields a 4/4 Serra Angel.",
+      "rules": [
+        "614.12"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "living_death",
+            "card": "living_death",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "giada",
+            "card": "giada",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "angel",
+            "card": "serra_angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "living_death",
+            "description": "A casts Living Death returning Giada and Serra Angel simultaneously."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Living Death."
+          },
+          "checkpoint": {
+            "id": "serra-angel-zero-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "giada",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "angel",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "angel",
+                "counter": "+1/+1",
+                "count": 0
+              },
+              {
+                "kind": "object-stats",
+                "object": "angel",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-1076-giada-simultaneous-614-12",
+          "rules": [
+            "614.12"
+          ],
+          "description": "Co-entering Giada does not grant +1/+1 counters to co-entering Serra Angel."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-1076-giada-already-on-bf-grants-counter",
+      "name": "MTGO #1076 positive control (CR 614.12): Giada already on battlefield gives entering Serra Angel one +1/+1 counter",
+      "summary": "Paired positive control proving Giada already on the battlefield causes Serra Angel to enter as a 5/5 with 1 +1/+1 counter.",
+      "rules": [
+        "614.12"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "giada",
+            "card": "giada",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "angel",
+            "card": "serra_angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "angel",
+            "description": "A casts Serra Angel while Giada is already on the battlefield."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Serra Angel."
+          },
+          "checkpoint": {
+            "id": "serra-angel-one-counter",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "angel",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "angel",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-1076-giada-preexisting-614-12",
+          "rules": [
+            "614.12"
+          ],
+          "description": "Pre-existing Giada grants 1 +1/+1 counter to entering Angel."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-583-metallic-mimic-simultaneous-entry-gives-zero-counters",
+      "name": "MTGO #583 (CR 614.12): Metallic Mimic and Grizzly Bears entering simultaneously via Living Death give Bears 0 counters",
+      "summary": "Metallic Mimic choosing Bear as it enters simultaneously with Grizzly Bears cannot apply its counter replacement to co-entering Bears.",
+      "rules": [
+        "614.12"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "living_death",
+            "card": "living_death",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mimic",
+            "card": "metallic_mimic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "living_death",
+            "description": "A casts Living Death."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "chosen_type": "Bear",
+            "description": "Resolve Living Death choosing Bear for Metallic Mimic."
+          },
+          "checkpoint": {
+            "id": "bears-zero-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mimic",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counter": "+1/+1",
+                "count": 0
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-583-mimic-simultaneous-614-12",
+          "rules": [
+            "614.12"
+          ],
+          "description": "Co-entering Metallic Mimic does not add a +1/+1 counter to co-entering Grizzly Bears."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-874-ethersworn-canonist-blocks-morph-after-nonartifact",
+      "name": "MTGO #874 (CR 702.37a + 101.2): Ethersworn Canonist prevents casting a face-down Morph creature after a nonartifact spell",
+      "summary": "A face-down Morph spell is a nonartifact creature spell; after casting Shock, Ethersworn Canonist rejects casting Willbender face down via Morph.",
+      "rules": [
+        "702.37a",
+        "101.2"
+      ],
+      "initial_state": {
+        "active_player": "B",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 3
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "canonist",
+            "card": "ethersworn_canonist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "willbender",
+            "card": "willbender",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "shock",
+            "target": "A",
+            "description": "B casts Shock (1st nonartifact spell)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Shock."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "willbender",
+            "alternative_cost": "morph",
+            "description": "B attempts to cast Willbender face down via Morph under Ethersworn Canonist."
+          },
+          "checkpoint": {
+            "id": "morph-blocked-by-canonist",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "willbender",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-874-canonist-blocks-morph",
+          "rules": [
+            "702.37a",
+            "101.2"
+          ],
+          "description": "Face-down Morph is a nonartifact spell blocked by Ethersworn Canonist."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-874-morph-succeeds-without-ethersworn-canonist-control",
+      "name": "MTGO #874 positive control (CR 702.37a): Casting Willbender face down via Morph for {3} succeeds without Canonist",
+      "summary": "Paired positive control with identical {R} + {3} mana pool and no Ethersworn Canonist: after Shock, B casts Willbender face down via Morph for {3} and it enters as a 2/2 face-down creature.",
+      "rules": [
+        "702.37a"
+      ],
+      "initial_state": {
+        "active_player": "B",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 3
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "willbender",
+            "card": "willbender",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "shock",
+            "target": "A",
+            "description": "B casts Shock."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Shock."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "willbender",
+            "alternative_cost": "morph",
+            "description": "B casts Willbender face down via Morph for {3}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Willbender enters face down as a 2/2 creature."
+          },
+          "checkpoint": {
+            "id": "morph-resolved-face-down",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "willbender",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "willbender",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "willbender",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-874-morph-positive-702-37a",
+          "rules": [
+            "702.37a"
+          ],
+          "description": "Without Canonist, the exact same {3} Morph cast resolves as a face-down 2/2 creature."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-1120-frodo-prevents-only-on-controllers-turn",
+      "name": "MTGO #1120 (CR 615.1): Frodo, Determined Hero prevents Lightning Bolt on A's turn but dies to Lightning Bolt on B's turn",
+      "summary": "Frodo prevents all damage dealt to it during its controller's turn (survives Bolt on A's turn), but does NOT prevent damage on B's turn (dies to Bolt on B's turn).",
+      "rules": [
+        "615.1"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "frodo",
+            "card": "frodo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "bolt1",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt2",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_m1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_lib1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass priority to B on A's turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt1",
+            "target": "frodo",
+            "description": "B Bolts Frodo during A's turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Damage prevented during A's turn."
+          },
+          "checkpoint": {
+            "id": "frodo-survives-a-turn",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "frodo",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "B",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Enter B's main phase."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_m1",
+            "description": "Tap Mountain for {R}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt2",
+            "target": "frodo",
+            "description": "B Bolts Frodo during B's turn."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Damage NOT prevented during B's turn; Frodo dies."
+          },
+          "checkpoint": {
+            "id": "frodo-dies-b-turn",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "frodo",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-1120-frodo-turn-bound-615-1",
+          "rules": [
+            "615.1"
+          ],
+          "description": "Frodo's damage prevention applies strictly during its controller's turn."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-878-kunoros-blocks-reanimate-creature-entry",
+      "name": "MTGO #878 (CR 101.2): Kunoros prevents Reanimate from putting a creature from graveyard onto the battlefield while life loss still occurs",
+      "summary": "Kunoros prevents creature cards in graveyards from entering the battlefield; Reanimate leaves Grizzly Bears in graveyard while A still loses 2 life.",
+      "rules": [
+        "101.2"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "kunoros",
+            "card": "kunoros",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "reanimate",
+            "card": "reanimate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "reanimate",
+            "target": "bears",
+            "description": "A casts Reanimate targeting Grizzly Bears under Kunoros."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Resolve Reanimate: Bears stays in graveyard, A loses 2 life."
+          },
+          "checkpoint": {
+            "id": "kunoros-blocked-reanimate",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-878-kunoros-101-2",
+          "rules": [
+            "101.2"
+          ],
+          "description": "Kunoros prevents creature cards from entering from graveyards."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-1148-venerated-rotpriest-triggers-on-grapeshot-storm-copies",
+      "name": "MTGO #1148 (CR 702.40a + 603.2): Venerated Rotpriest triggers for both original Grapeshot and its Storm copy",
+      "summary": "After B casts Opt, B casts Grapeshot targeting A's Venerated Rotpriest; the Storm copy also targets Rotpriest, triggering Rotpriest twice for 2 poison counters on B.",
+      "rules": [
+        "702.40a",
+        "603.2"
+      ],
+      "initial_state": {
+        "active_player": "B",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "R": 2
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "rotpriest",
+            "card": "venerated_rotpriest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "grapeshot",
+            "card": "grapeshot",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "opt",
+            "description": "B casts Opt (spell #1 this turn)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Resolve Opt."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "grapeshot",
+            "target": "rotpriest",
+            "description": "B casts Grapeshot targeting A's Venerated Rotpriest."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "choices": {
+              "copy_targets": {
+                "B": "rotpriest"
+              },
+              "trigger_target": "B"
+            },
+            "description": "Storm copy targets Rotpriest; Rotpriest triggers twice giving B 2 poison."
+          },
+          "checkpoint": {
+            "id": "b-has-2-poison",
+            "assertions": [
+              {
+                "kind": "player-poison",
+                "player": "B",
+                "counters": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "rotpriest",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-1148-rotpriest-storm-702-40a",
+          "rules": [
+            "702.40a",
+            "603.2"
+          ],
+          "description": "Storm copy targeting Rotpriest triggers Rotpriest separately from the original spell."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-137-826-multanis-presence-countered-vs-fizzled-vs-copy",
+      "name": "MTGO #137 & #826 (CR 608.2b + 707.10): Multani's Presence draws on countered cast spell, not fizzled spell or countered copy",
+      "summary": "Multani's Presence draws 1 card when Counterspell counters A's cast Shock, draws 0 when Lightning Bolt fails to resolve for illegal target (CR 608.2b), and draws 0 when a Twincast copy is countered (CR 707.10).",
+      "rules": [
+        "608.2b",
+        "707.10",
+        "603.2"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 3,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 5
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "presence",
+            "card": "multanis_presence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "shock1",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shock2",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "twincast",
+            "card": "twincast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs1",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "unsummon",
+            "card": "unsummon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs2",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock1",
+            "target": "B",
+            "description": "A casts Shock 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cs1",
+            "target": "shock1",
+            "description": "B Counterspells Shock 1."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Multani's Presence draws 1 card."
+          },
+          "checkpoint": {
+            "id": "presence-drew-1-on-counter",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "bears",
+            "description": "A casts Bolt targeting B's Bears."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass to B."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "unsummon",
+            "target": "bears",
+            "description": "B Unsummons Bears making Bolt fizzle under CR 608.2b."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Bolt fails to resolve without being countered; no draw."
+          },
+          "checkpoint": {
+            "id": "presence-no-draw-on-fizzle",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock2",
+            "target": "B",
+            "description": "A casts Shock 2."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "twincast",
+            "target": "shock2",
+            "description": "A copies Shock 2 with Twincast."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "description": "Twincast resolves putting a Shock copy on the stack."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass to B."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cs2",
+            "target": "top-of-stack",
+            "description": "B Counterspells the Shock copy."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Countering a non-cast copy does not trigger Multani's Presence; original Shock 2 resolves for 2 damage."
+          },
+          "checkpoint": {
+            "id": "presence-no-draw-on-copy",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-137-826-presence-exact",
+          "rules": [
+            "608.2b",
+            "707.10",
+            "603.2"
+          ],
+          "description": "Multani's Presence draws strictly 1 card across countered cast spell, fizzled spell, and countered copy."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-multanis-presence-control-change-draws-and-ertais-meddling-does-not",
+      "name": "CR 603.2 + 707.10: Multani's Presence draws when A's cast spell is stolen then countered, but NOT when an uncast Ertai's Meddling return is countered",
+      "summary": "Part 1: A casts Shock 1, B steals control with Aethersnatch, then B counters it; Multani's Presence still triggers for A (1 draw) because A cast it. Part 2: B delays A's Shock 2 with Ertai's Meddling (X=1); on A's upkeep it returns to the stack without being cast, so B countering it draws 0 cards.",
+      "rules": [
+        "603.2",
+        "707.10"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 12
+            }
+          }
+        ],
+        "objects": [
+          {
+            "alias": "presence",
+            "card": "multanis_presence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "shock1",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shock2",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "snatch",
+            "card": "aethersnatch",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs1",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "meddling",
+            "card": "ertais_meddling",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs2",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_i1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "b_i2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "a_lib1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a_lib3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock1",
+            "target": "B",
+            "description": "A casts Shock 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass to B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "snatch",
+            "target": "shock1",
+            "description": "B steals Shock 1 with Aethersnatch."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "B",
+            "description": "Aethersnatch resolves; B now controls Shock 1 (originally cast by A)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cs1",
+            "target": "shock1",
+            "description": "B counters stolen Shock 1."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Multani's Presence triggers for A because A cast Shock 1."
+          },
+          "checkpoint": {
+            "id": "stolen-cast-spell-drew-1",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock2",
+            "target": "B",
+            "description": "A casts Shock 2."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass to B."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "meddling",
+            "target": "shock2",
+            "x_value": 1,
+            "description": "B exiles Shock 2 with Ertai's Meddling (X=1)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Ertai's Meddling exiles Shock 2 with 1 delay counter."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "description": "Advance to B's turn."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "description": "Advance to A's next turn."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "UPKEEP",
+            "description": "Stop at A's upkeep with Ertai's Meddling trigger on stack."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "description": "Resolve Ertai's Meddling upkeep trigger putting Shock 2 onto stack (uncast)."
+          },
+          "checkpoint": {
+            "id": "meddling-returned-shock-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "shock2",
+                "zone": "STACK"
+              }
+            ]
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Pass priority to B."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i1",
+            "description": "B taps Island 1."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_i2",
+            "description": "B taps Island 2."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cs2",
+            "target": "top-of-stack",
+            "description": "B counters the uncast returned Shock 2."
+          }
+        },
+        {
+          "step": 19,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Uncast returned Shock 2 does not trigger Multani's Presence."
+          },
+          "checkpoint": {
+            "id": "uncast-meddling-no-draw",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "shock2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "multanis-presence-caster-vs-uncast-603-2",
+          "rules": [
+            "603.2",
+            "707.10"
+          ],
+          "description": "Multani's Presence triggers for a stolen spell cast by A, but not for an uncast spell put onto the stack by Ertai's Meddling."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-615-nullstone-gargoyle-counters-only-first-noncreature",
+      "name": "MTGO #615 (CR 603.2): Nullstone Gargoyle counters the first noncreature spell of a turn and lets the second resolve",
+      "summary": "Nullstone Gargoyle counters A's first noncreature spell (Opt) and does NOT counter A's second noncreature spell (Lightning Bolt) in the same turn.",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "gargoyle",
+            "card": "nullstone_gargoyle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt",
+            "description": "A casts Opt (1st noncreature spell this turn)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Nullstone Gargoyle counters Opt."
+          },
+          "checkpoint": {
+            "id": "opt-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "opt",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "description": "A casts Lightning Bolt (2nd noncreature spell this turn)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "description": "Bolt resolves uncountered dealing 3 damage to B."
+          },
+          "checkpoint": {
+            "id": "bolt-resolved-uncountered",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-615-first-noncreature-only",
+          "rules": [
+            "603.2"
+          ],
+          "description": "Nullstone Gargoyle counters only the first noncreature spell each turn."
+        }
+      ]
+    },
+    {
+      "id": "mtgo-1124-grave-scrabbler-madness-etb-returns-creature",
+      "name": "MTGO #1124 (CR 702.35a + 603.6a): Grave Scrabbler cast for its Madness cost triggers its ETB to return a creature card",
+      "summary": "Discarding Grave Scrabbler to Putrid Imp and casting it for Madness {1}{B} triggers its ETB returning Grizzly Bears from graveyard to hand.",
+      "rules": [
+        "702.35a",
+        "603.6a"
+      ],
+      "initial_state": {
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "objects": [
+          {
+            "alias": "imp",
+            "card": "putrid_imp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "entered_turn": 1
+          },
+          {
+            "alias": "scrabbler",
+            "card": "grave_scrabbler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "imp",
+            "discard": "scrabbler",
+            "description": "A discards Grave Scrabbler to Putrid Imp triggering Madness."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "choices": {
+              "madness_cast": true,
+              "trigger_target": "bears"
+            },
+            "description": "A casts Grave Scrabbler for Madness {1}{B} and returns Grizzly Bears to hand."
+          },
+          "checkpoint": {
+            "id": "scrabbler-returned-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "scrabbler",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mtgo-1124-madness-etb-702-35a",
+          "rules": [
+            "702.35a",
+            "603.6a"
+          ],
+          "description": "Madness-cast Grave Scrabbler triggers its ETB creature return."
+        }
+      ]
+    }
+  ]
+}
