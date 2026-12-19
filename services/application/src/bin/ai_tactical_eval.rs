@@ -21,7 +21,7 @@ use spellwake_application::{
         ManaSourceInfo, PriorityAffordances, ReasoningEffort, SeatKnowledgeView,
         StaticScriptedProvider,
         affordances::auto_tap_plan_with_affordances,
-        compact::{AiActionPlan, compact_prompt_with_knowledge, compact_reply_schema_for_snapshot},
+        compact::{AiActionPlan, compact_prompt_with_knowledge, compact_reply_schema_for_boundary},
         provider_from_env,
         triage::{
             DecisionComplexity, JevSystemOneConfig, JevTriageGate, TriageDecision,
@@ -8361,7 +8361,7 @@ fn main() -> Result<(), String> {
                     None,
                 )
                 .map_err(|e| format!("compact_prompt failed on {}: {e}", c.id))?;
-                let schema = compact_reply_schema_for_snapshot(&c.snapshot);
+                let schema = compact_reply_schema_for_boundary(&c.snapshot, &c.affordances);
                 out.push(ExportedPrompt {
                     id: c.id.to_owned(),
                     category: c.category.to_owned(),
@@ -8786,7 +8786,7 @@ fn main() -> Result<(), String> {
                 None,
             )
             .map_err(|e| format!("compact_prompt failed on {}: {e}", case.id))?;
-            let schema = compact_reply_schema_for_snapshot(&case.snapshot);
+            let schema = compact_reply_schema_for_boundary(&case.snapshot, &case.affordances);
             let req = AiModelRequest {
                 tier,
                 game_id: case.snapshot.basis.game_id,

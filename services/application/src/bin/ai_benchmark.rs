@@ -15,7 +15,7 @@ use spellwake_application::{
         classify_boundary_complexity,
         compact::{
             AiActionPlan, QueuedFollowUp, compact_prompt_with_knowledge,
-            compact_reply_schema_for_snapshot, resolve_queued_follow_up,
+            compact_reply_schema_for_boundary, resolve_queued_follow_up,
         },
         diagnose_rejection,
         driver::seat_must_act,
@@ -1248,7 +1248,7 @@ fn run_game(
                 spellwake_application::ai_runtime::WakeReason::NoGrant
             }
         };
-        let schema = compact_reply_schema_for_snapshot(&snap);
+        let schema = compact_reply_schema_for_boundary(&snap, &affordances);
         let cache_key = format!("bench:{}:{}:{seat_idx}", tiers[seat_idx].as_str(), game_id);
         let own_recent: Vec<String> = recents[seat_idx].iter().cloned().collect();
         let seat_knowledge = knowledge.view_for_seat(actor, &state, &display, Some(&scope), &snap);

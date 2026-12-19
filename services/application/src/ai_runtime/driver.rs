@@ -15,7 +15,7 @@ use super::{
     },
     compact::{
         AiActionPlan, QueuedFollowUp, compact_prompt_with_knowledge,
-        compact_reply_schema_for_snapshot, resolve_queued_follow_up,
+        compact_reply_schema_for_boundary, resolve_queued_follow_up,
     },
     knowledge::SeatKnowledgeView,
     langfuse::{
@@ -1200,7 +1200,7 @@ impl AiRuntimeService {
         complexity_hint: Option<DecisionComplexity>,
         state_map: &Mutex<HashMap<Uuid, SeatDriverState>>,
     ) -> bool {
-        let schema = compact_reply_schema_for_snapshot(snapshot);
+        let schema = compact_reply_schema_for_boundary(snapshot, affordances);
         let cache_key = format!(
             "spellwake:{}:{}:{}",
             seat.ai_tier.as_str(),

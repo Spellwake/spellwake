@@ -1784,6 +1784,115 @@ pub fn compact_reply_schema_for_snapshot(snapshot: &PlayerSnapshot) -> Value {
     ))
 }
 
+fn serialized_action_kind(action: &PlayerAction) -> Option<String> {
+    serde_json::to_value(action)
+        .ok()
+        .and_then(|v| v.get("kind").and_then(Value::as_str).map(ToOwned::to_owned))
+}
+
+/// Select the boundary-locked AND affordance-pruned strict JSON schema for a live boundary.
+///
+/// On `required_decision` boundaries, locks to the exact decision domain (identical to
+/// `compact_reply_schema_for_snapshot`).
+/// On `priority` boundaries, prunes the 37-variant priority `anyOf` down to only the
+/// action kinds verified legal in `affordances` (plus `"pass"`), typically shrinking the
+/// schema from 37 variants to 2–6 variants so constrained decoders cannot hallucinate
+/// unrelated action variants (e.g. `"suspend"` when activating a land ability).
+pub fn compact_reply_schema_for_boundary(
+    snapshot: &PlayerSnapshot,
+    affordances: &PriorityAffordances,
+) -> Value {
+    if !snapshot.decisions.is_empty() {
+        return compact_reply_schema_for_snapshot(snapshot);
+    }
+
+    let mut allowed: BTreeSet<String> = BTreeSet::new();
+    allowed.insert("pass".to_owned());
+
+    for act in &affordances.basic_actions {
+        if let Some(kind) = serialized_action_kind(act) {
+            allowed.insert(kind);
+        }
+    }
+    if !affordances.mana_sources.is_empty() {
+        allowed.insert("activate-mana".to_owned());
+    }
+
+    let mut any_cast = false;
+    for sp in &affordances.castable_spells {
+        any_cast = true;
+        if sp.untargeted {
+            allowed.insert("cast-untargeted".to_owned());
+        }
+        if !sp.legal_targets.is_empty() {
+            allowed.insert("cast-targeted".to_owned());
+        }
+        if let Some(sample) = &sp.sample_action
+            && let Some(kind) = serialized_action_kind(sample)
+        {
+            allowed.insert(kind);
+        }
+        if sp.modes.is_some()
+            || sp.choose.is_some()
+            || sp.kicker_options.is_some()
+            || sp.x_choices.is_some()
+            || sp.slots.is_some()
+            || sp.cost_options.is_some()
+            || !sp.resources.is_empty()
+        {
+            allowed.insert("cast-with-resources".to_owned());
+        }
+    }
+    if !affordances.castable_hand.is_empty() && affordances.castable_spells.is_empty() {
+        any_cast = true;
+        allowed.insert("cast-untargeted".to_owned());
+        allowed.insert("cast-targeted".to_owned());
+    }
+    if any_cast {
+        allowed.insert("cast-batch".to_owned());
+    }
+
+    if !affordances.activatable_abilities.is_empty() {
+        allowed.insert("activate-ability".to_owned());
+        allowed.insert("activate-untargeted-ability".to_owned());
+    }
+
+    for act in &affordances.special_actions {
+        if let Some(kind) = serialized_action_kind(act) {
+            allowed.insert(kind);
+        }
+    }
+
+    let mut schema = compact_priority_reply_schema();
+    if let Some(variants) = schema
+        .get_mut("properties")
+        .and_then(|p| p.get_mut("action"))
+        .and_then(|a| a.get_mut("anyOf"))
+        .and_then(Value::as_array_mut)
+    {
+        let filtered: Vec<Value> = variants
+            .iter()
+            .filter(|v| {
+                v.get("properties")
+                    .and_then(|p| p.get("kind"))
+                    .and_then(|k| {
+                        k.get("enum")
+                            .and_then(Value::as_array)
+                            .and_then(|arr| arr.first())
+                            .and_then(Value::as_str)
+                            .or_else(|| k.get("const").and_then(Value::as_str))
+                    })
+                    .is_some_and(|kind| allowed.contains(kind))
+            })
+            .cloned()
+            .collect();
+        if !filtered.is_empty() {
+            *variants = filtered;
+        }
+    }
+    schema
+}
+
 fn schema_mode_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> SchemaMode {
     match domain {
         PlayerDomain::SplitCast { right, .. } => schema_mode_for_domain(right, kind),
@@ -3768,6 +3877,84 @@ mod tests {
                 } if source == src_native && ability == ab_native && handle == tgt_native
             )),
             _ => panic!("expected Single ActivateAbility"),
+        }
+    }
+
+    #[test]
+    fn prunes_priority_schema_to_affordance_legal_action_kinds() {
+        let snap = empty_snapshot(Uuid::from_u128(1), Uuid::from_u128(2));
+        let mut aff = PriorityAffordances {
+            has_any_legal_non_pass: true,
+            ..Default::default()
+        };
+        aff.mana_sources
+            .push(crate::ai_runtime::ManaSourceInfo::fixed_one(
+                h(9301),
+                h(9302),
+                crate::player_wire::ManaColor::White,
+                false,
+                false,
+            ));
+        aff.castable_spells.push(crate::ai_runtime::CastableSpell {
+            source: h(9303),
+            zone: crate::player_wire::PlayerZoneKind::Hand,
+            untargeted: false,
+            legal_targets: vec![crate::player_wire::PlayerTarget::Object { handle: h(9304) }],
+            cost_text: "{W}".into(),
+            pay_sources: vec![],
+            taps: vec![],
+            payment: None,
+            modes: None,
+            choose: None,
+            kicker_options: None,
+            x_choices: None,
+            slots: None,
+            use_slot_targets: false,
+            cost_options: None,
+            resources: vec![],
+            sample_action: None,
+        });
+        aff.activatable_abilities.push((h(9305), h(9306)));
+
+        let pruned = compact_reply_schema_for_boundary(&snap, &aff);
+        let kinds: Vec<&str> = pruned["properties"]["action"]["anyOf"]
+            .as_array()
+            .expect("anyOf array")
+            .iter()
+            .filter_map(|v| {
+                v["properties"]["kind"]["enum"]
+                    .as_array()
+                    .and_then(|a| a.first())
+                    .and_then(Value::as_str)
+            })
+            .collect();
+
+        assert_eq!(kinds.len(), 6);
+        for expected in [
+            "pass",
+            "cast-targeted",
+            "cast-batch",
+            "activate-mana",
+            "activate-ability",
+            "activate-untargeted-ability",
+        ] {
+            assert!(
+                kinds.contains(&expected),
+                "expected pruned schema to include {expected}, got {kinds:?}"
+            );
+        }
+        for excluded in [
+            "suspend",
+            "plot",
+            "foretell",
+            "play-land",
+            "ninjutsu",
+            "cast-untargeted",
+        ] {
+            assert!(
+                !kinds.contains(&excluded),
+                "expected pruned schema to exclude {excluded}, got {kinds:?}"
+            );
         }
     }
 }
