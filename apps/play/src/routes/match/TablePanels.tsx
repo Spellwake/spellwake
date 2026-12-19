@@ -42,6 +42,7 @@ import {
   SelectMenu,
   isLongOptionList,
   SettingSwitch,
+  Tooltip,
   toast,
 } from "@spellwake/ui";
 import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
@@ -59,6 +60,7 @@ import {
   matchPreferences,
   parseAiChatAuthor,
   readPreferences,
+  resolveTableChatSender,
   settleDraft,
   type DevSceneOptions,
   type MatchPreferences,
@@ -82,6 +84,7 @@ export function TableChat({
   fastMode = false,
   matchId = null,
   humanOpponents = [],
+  seatNames,
   messages,
   send,
   watching,
@@ -94,6 +97,7 @@ export function TableChat({
   fastMode?: boolean;
   matchId?: string | null;
   humanOpponents?: ReadonlyArray<{ accountId: string; username: string }> | undefined;
+  seatNames?: ReadonlyMap<string, string> | undefined;
   messages: readonly MatchChatEntry[];
   /** Null where this table cannot send. */
   send: ((body: string) => Promise<boolean>) | null;
@@ -116,12 +120,17 @@ export function TableChat({
   } | null>(null);
   const newest = messages.at(-1);
 
-  const aiSenderTierById = new Map<string, "normal" | "advanced">();
+  const senderMetaById = new Map<
+    string,
+    { aiTier: "normal" | "advanced" | null; tooltipLabel: string }
+  >();
   for (const m of messages) {
-    const ai = parseAiChatAuthor(m.senderName);
-    if (ai && m.senderId) {
-      aiSenderTierById.set(m.senderId, ai.aiTier);
-    }
+    if (!m.senderId) continue;
+    const resolved = resolveTableChatSender(m.senderId, m.senderName, seatNames);
+    senderMetaById.set(m.senderId, {
+      aiTier: resolved.aiTier,
+      tooltipLabel: resolved.tooltipLabel,
+    });
   }
 
   const chatSenderIds = new Set(
@@ -241,13 +250,17 @@ export function TableChat({
               if (atEnd.current && newest) onSeen(newest.id);
             }}
             messages={messages.map((message): ConversationMessage => {
-              const ai = parseAiChatAuthor(message.senderName);
+              const resolved = resolveTableChatSender(
+                message.senderId,
+                message.senderName,
+                seatNames,
+              );
               return {
                 id: message.id,
                 body: message.body,
                 createdAt: message.sentAt,
                 senderKey: message.senderId,
-                senderName: ai ? ai.displayName : message.senderName,
+                senderName: resolved.displayName,
                 isMine: message.isMine,
               };
             })}
@@ -264,16 +277,25 @@ export function TableChat({
               </div>
             }
             renderAvatar={(msg) => {
-              const botTier = msg.senderKey
-                ? (aiSenderTierById.get(msg.senderKey) ?? null)
-                : null;
+              const meta = msg.senderKey
+                ? senderMetaById.get(msg.senderKey)
+                : undefined;
+              const botTier = meta?.aiTier ?? null;
+              const label = meta?.tooltipLabel ?? msg.senderName ?? "Player";
               return (
-                <TableSeatAvatar
-                  accountId={botTier ? null : msg.senderKey || null}
-                  isBot={botTier !== null}
-                  aiTier={botTier}
-                  diameter={30}
-                />
+                <Tooltip
+                  text={label}
+                  placement="top"
+                  className={inbox.avatarTrigger}
+                  aria-label={label}
+                >
+                  <TableSeatAvatar
+                    accountId={botTier ? null : msg.senderKey || null}
+                    isBot={botTier !== null}
+                    aiTier={botTier}
+                    diameter={30}
+                  />
+                </Tooltip>
               );
             }}
             composer={

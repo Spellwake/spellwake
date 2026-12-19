@@ -2167,6 +2167,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
           fastMode={preferences.spikeFastMode}
           matchId={source.matchId}
           humanOpponents={source.humanOpponents}
+          seatNames={source.seatNames}
           messages={source.chat.messages}
           send={source.chat.send}
           watching={watching}

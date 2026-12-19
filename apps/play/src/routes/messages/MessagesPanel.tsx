@@ -57,7 +57,6 @@ import { useCommand } from "../account/operation";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
-  exactTimeOf,
   formatRelativeStamp,
   GROUP_GAP_MS,
   MessageBubble,
@@ -1347,7 +1346,6 @@ const Event = memo(function Event({
         isMine={event.isMine}
         groupPos={groupPos}
         groupedWithNext={groupedWithNext}
-        title={exactTimeOf(event.sentAt)}
         avatar={
           !event.isMine && showAvatar ? (
             <PersonPortrait
@@ -1416,10 +1414,7 @@ const Event = memo(function Event({
           : "Join table"
         : "Join";
   const cardBody = (
-    <div
-      className={isMine ? s.cardMine : s.cardTheirs}
-      title={exactTimeOf(event.sentAt)}
-    >
+    <div className={isMine ? s.cardMine : s.cardTheirs}>
       <div className={s.cardInfo}>
         <span className={s.cardIcon} aria-hidden="true">
           {event.kind === "trade" ? <Repeat2 /> : <Swords />}

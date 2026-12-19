@@ -85,14 +85,12 @@ export const MessageBubble = memo(function MessageBubble({
   isMine,
   groupPos = "solo",
   groupedWithNext = false,
-  title,
   avatar,
 }: {
   body: string;
   isMine: boolean;
   groupPos?: MessageGroupPosition;
   groupedWithNext?: boolean;
-  title?: string;
   /** Shown on the trailing incoming message in a burst; omit to render spacer. */
   avatar?: ReactNode;
 }): ReactElement {
@@ -106,7 +104,7 @@ export const MessageBubble = memo(function MessageBubble({
     >
       {!isMine &&
         (avatar ?? <span className={s.avatarSpacer} aria-hidden="true" />)}
-      <span className={s.bubble} data-pos={groupPos} title={title}>
+      <span className={s.bubble} data-pos={groupPos}>
         {body}
       </span>
     </motion.div>
@@ -208,7 +206,7 @@ export type ConversationMessage = {
   createdAt: string;
   /** Grouping key for consecutive messages (e.g. sender account ID or name). */
   senderKey: string;
-  /** Optional display name shown in hover tooltip before the timestamp. */
+  /** Optional display name shown above incoming bursts when `showSenderNames` is enabled. */
   senderName?: string;
   isMine: boolean;
 };
@@ -311,13 +309,6 @@ export const MessageConversation = memo(function MessageConversation({
                         : sameNext
                           ? "first"
                           : "solo";
-                  const stampLabel = !Number.isNaN(currMs)
-                    ? exactTimeOf(msg.createdAt)
-                    : undefined;
-                  const tooltip =
-                    msg.senderName && stampLabel
-                      ? `${msg.senderName} · ${stampLabel}`
-                      : stampLabel ?? msg.senderName;
 
                   return (
                     <div key={msg.id}>
@@ -337,7 +328,6 @@ export const MessageConversation = memo(function MessageConversation({
                         isMine={msg.isMine}
                         groupPos={groupPos}
                         groupedWithNext={sameNext}
-                        {...(tooltip ? { title: tooltip } : {})}
                         avatar={
                           !msg.isMine && !sameNext && renderAvatar
                             ? renderAvatar(msg)

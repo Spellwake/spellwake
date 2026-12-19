@@ -447,6 +447,20 @@ export const avatarSpacer = style({
   height: "1px",
 });
 
+export const avatarTrigger = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "var(--chat-avatar-size, 30px)",
+  height: "var(--chat-avatar-size, 30px)",
+  padding: 0,
+  border: 0,
+  background: "transparent",
+  borderRadius: "50%",
+  cursor: "default",
+  flexShrink: 0,
+});
+
 export const senderLabel = style({
   margin: "4px 0 3px calc(var(--chat-avatar-size, 30px) + 10px)",
   font: `500 ${t.type.xs}/1.2 ${t.font.face}`,

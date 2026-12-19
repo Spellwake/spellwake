@@ -155,7 +155,7 @@ export interface ParsedAiChatAuthor {
 
 const AI_CHAT_AUTHOR_RE = /^AI_(Advanced|Bot)_([1-9]\d*)$/;
 
-/** Recognizes native AI seat authors in table chat for bot portraits and display labels. */
+/** Recognizes native AI seat authors in table chat for bot portraits and fallback labels. */
 export function parseAiChatAuthor(
   author: string | null | undefined,
 ): ParsedAiChatAuthor | null {
@@ -164,9 +164,31 @@ export function parseAiChatAuthor(
   if (!match) return null;
   const aiTier = match[1] === "Advanced" ? "advanced" : "normal";
   const seatNumber = Number(match[2]);
-  const displayName =
-    aiTier === "advanced"
-      ? `Advanced AI (Seat ${seatNumber})`
-      : `AI Bot (Seat ${seatNumber})`;
+  const displayName = aiTier === "advanced" ? "Advanced AI" : "Basic Bot";
   return { aiTier, seatNumber, displayName };
+}
+
+/** Resolves the table-chat display label and optional app-tooltip label for a sender. */
+export function resolveTableChatSender(
+  senderId: string,
+  rawSenderName: string,
+  seatNames?: ReadonlyMap<string, string>,
+): {
+  displayName: string;
+  tooltipLabel: string;
+  aiTier: "normal" | "advanced" | null;
+} {
+  const ai = parseAiChatAuthor(rawSenderName);
+  const resolvedSeatName = senderId ? seatNames?.get(senderId)?.trim() : undefined;
+  if (ai) {
+    const displayName = resolvedSeatName || ai.displayName;
+    const tierTag = ai.aiTier === "advanced" ? "Advanced AI" : "Basic Bot";
+    const tooltipLabel =
+      resolvedSeatName && resolvedSeatName !== tierTag
+        ? `${resolvedSeatName} · ${tierTag}`
+        : displayName;
+    return { displayName, tooltipLabel, aiTier: ai.aiTier };
+  }
+  const displayName = resolvedSeatName || rawSenderName || "Player";
+  return { displayName, tooltipLabel: displayName, aiTier: null };
 }
