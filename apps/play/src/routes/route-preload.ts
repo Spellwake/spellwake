@@ -10,6 +10,72 @@ import {
 
 const CHUNK_RETRY_DELAYS_MS = [300, 800, 1600] as const;
 
+const retryingStylesheets = new Set<string>();
+
+/**
+ * Retries any failed Vite lazy-chunk `<link rel="stylesheet">` tags with
+ * exponential backoff so a transient single-hit CSS preload drop does not
+ * leave a lazy modal or route permanently unstyled.
+ */
+export function retryPreloadStylesheet(
+  payload?: unknown,
+  doc: Document | null = typeof document !== "undefined" ? document : null,
+): void {
+  if (!doc?.head) return;
+  const message =
+    payload instanceof Error
+      ? payload.message
+      : typeof payload === "string"
+        ? payload
+        : "";
+  const match = /Unable to preload CSS for\s+(\S+)/i.exec(message);
+  const failedHref = match?.[1]?.replace(/[.)]+$/, "") ?? null;
+
+  const links = Array.from(
+    doc.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href]'),
+  );
+  const targets = links.filter((link) => {
+    const rawHref = link.getAttribute("href") ?? "";
+    if (failedHref && (rawHref === failedHref || link.href.endsWith(failedHref))) {
+      return true;
+    }
+    // Also detect any CSS link whose stylesheet failed to attach (sheet === null).
+    return failedHref === null && link.sheet === null && rawHref.includes("/assets/");
+  });
+
+  for (const original of targets) {
+    const baseHref = original.getAttribute("href");
+    if (!baseHref || retryingStylesheets.has(baseHref)) continue;
+    retryingStylesheets.add(baseHref);
+
+    const attemptLoad = (attempt: number, prev: HTMLLinkElement): void => {
+      const delayMs = CHUNK_RETRY_DELAYS_MS[attempt];
+      if (delayMs === undefined) {
+        retryingStylesheets.delete(baseHref);
+        return;
+      }
+      globalThis.setTimeout(() => {
+        const next = doc.createElement("link");
+        next.rel = "stylesheet";
+        if (prev.crossOrigin) next.crossOrigin = prev.crossOrigin;
+        const sep = baseHref.includes("?") ? "&" : "?";
+        next.href = `${baseHref}${sep}css_retry=${attempt + 1}`;
+        next.onload = () => {
+          prev.remove();
+          retryingStylesheets.delete(baseHref);
+        };
+        next.onerror = () => {
+          next.remove();
+          attemptLoad(attempt + 1, prev);
+        };
+        doc.head.appendChild(next);
+      }, delayMs);
+    };
+
+    attemptLoad(0, original);
+  }
+}
+
 export function loadWithRetry<T>(loader: () => Promise<T>): () => Promise<T> {
   return async () => {
     let lastError: unknown;

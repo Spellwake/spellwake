@@ -165,6 +165,7 @@ export function UnifiedEventLobbyRoute({
   }, [hostParam, hostFormatParam, hostDeckParam, hostCubeParam, searchParams, setSearchParams]);
   const [joinTarget, setJoinTarget] = useState<TableSummary | null>(null);
   const [submittingHost, setSubmittingHost] = useState(false);
+  const [hostSubmitError, setHostSubmitError] = useState<string | null>(null);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
   const [issue, setIssue] = useState<{ event: string; revision: string | null | undefined; text: string; kind?: "ready" } | null>(null);
@@ -621,9 +622,12 @@ export function UnifiedEventLobbyRoute({
 
   async function handleCreateTable(payload: HostTablePayload) {
     if (!owner || !services) {
-      toast.error("Sign in to create a table.");
+      const msg = "Sign in to create a table.";
+      setHostSubmitError(msg);
+      toast.error(msg);
       return;
     }
+    setHostSubmitError(null);
     setSubmittingHost(true);
     const lobbyModule = import("./TableLobbyView").catch(() => null);
     try {
@@ -679,6 +683,7 @@ export function UnifiedEventLobbyRoute({
       });
       if (res.status === "success") {
         const created = res.data.eventId;
+        setHostSubmitError(null);
         setHostDialogOpen(false);
         setHostDeckId(null);
         setHostInitialFormat(null);
@@ -700,10 +705,16 @@ export function UnifiedEventLobbyRoute({
         void invalidateTables();
         await navigate(`/events/${created}`, { state: { hostDeckId } });
       } else {
-        toast.error(gameModeErrorMessage(extractFailMessage(res, "Could not create table.")));
+        const msg = gameModeErrorMessage(
+          extractFailMessage(res, "Could not create table."),
+        );
+        setHostSubmitError(msg);
+        toast.error(msg);
       }
     } catch {
-      toast.error("Couldn’t create the table. Try again.");
+      const msg = "Couldn’t create the table. Try again.";
+      setHostSubmitError(msg);
+      toast.error(msg);
     } finally {
       setSubmittingHost(false);
     }
@@ -1624,6 +1635,7 @@ export function UnifiedEventLobbyRoute({
           setHostDeckId(null);
           setHostInitialFormat(null);
           setHostInitialCubeId(null);
+          setHostSubmitError(null);
           setHostDialogOpen(true);
         }}
         onJoinTable={(table) => {
@@ -1657,8 +1669,11 @@ export function UnifiedEventLobbyRoute({
             hostPrizeAssets={resolvedHostPrizeAssets}
             tradeRestricted={tradeRestricted}
             submitting={submittingHost}
+            error={hostSubmitError}
+            onDismissError={() => setHostSubmitError(null)}
             onClose={() => {
               setHostDialogOpen(false);
+              setHostSubmitError(null);
               setHostDeckId(null);
               setHostInitialFormat(null);
             }}

@@ -199,8 +199,9 @@ function WearLookCanvas({
   tier: WearTierId;
   size: "tile" | "preview";
 }): ReactElement {
+  const frameRef = useRef<HTMLSpanElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const nearViewport = useTileNearViewport(canvasRef, size === "preview");
+  const nearViewport = useTileNearViewport(frameRef, size === "preview");
   const previewCtx = useContext(CosmeticPreviewContext);
   const { seedFor } = useWearSeeds();
   const seed = seedFor(target, tier);
@@ -352,13 +353,15 @@ function WearLookCanvas({
   }
 
   return (
-    <span className={s.wearFrame} aria-hidden="true">
-      <canvas
-        ref={canvasRef}
-        width={width}
-        height={height}
-        className={s.wearCanvas}
-      />
+    <span ref={frameRef} className={s.wearFrame} aria-hidden="true">
+      {nearViewport && (
+        <canvas
+          ref={canvasRef}
+          width={width}
+          height={height}
+          className={s.wearCanvas}
+        />
+      )}
     </span>
   );
 }
@@ -419,8 +422,9 @@ function PlaymatLookCanvas({
   effectSeed?: number;
   size: "tile" | "preview";
 }): ReactElement {
+  const frameRef = useRef<HTMLSpanElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const nearViewport = useTileNearViewport(canvasRef, size === "preview");
+  const nearViewport = useTileNearViewport(frameRef, size === "preview");
   const width = 260;
   const height = 164;
   const cacheKey = `3d:${playmatId}:${effectId ?? "clean"}:${effectSeed ?? 0}`;
@@ -471,13 +475,15 @@ function PlaymatLookCanvas({
   }
 
   return (
-    <span className={s.playmatFrame} aria-hidden="true">
-      <canvas
-        ref={canvasRef}
-        width={width}
-        height={height}
-        className={s.playmatCanvas}
-      />
+    <span ref={frameRef} className={s.playmatFrame} aria-hidden="true">
+      {nearViewport && (
+        <canvas
+          ref={canvasRef}
+          width={width}
+          height={height}
+          className={s.playmatCanvas}
+        />
+      )}
     </span>
   );
 }
@@ -513,8 +519,9 @@ function Sleeve3DLookCanvas({
 }: {
   sleeveId: string;
 }): ReactElement {
+  const frameRef = useRef<HTMLSpanElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const nearViewport = useTileNearViewport(canvasRef, false);
+  const nearViewport = useTileNearViewport(frameRef, false);
   const previewCtx = useContext(CosmeticPreviewContext);
   const spec = resolveSleeve3DSpec(sleeveId);
   const cardBackStyle =
@@ -584,13 +591,15 @@ function Sleeve3DLookCanvas({
   }, [spec, cardBackStyle, nearViewport, cacheKey]);
 
   return (
-    <span className={s.sleeveTileFrame} aria-hidden="true">
-      <canvas
-        ref={canvasRef}
-        width={width}
-        height={height}
-        className={s.sleeveTileCanvas}
-      />
+    <span ref={frameRef} className={s.sleeveTileFrame} aria-hidden="true">
+      {nearViewport && (
+        <canvas
+          ref={canvasRef}
+          width={width}
+          height={height}
+          className={s.sleeveTileCanvas}
+        />
+      )}
     </span>
   );
 }

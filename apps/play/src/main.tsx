@@ -7,11 +7,14 @@ import { registerWebApp } from "./pwa/runtime";
 import { listenForInstall } from "./pwa/install-offer";
 import "./pwa/ui-font.css";
 import { Application } from "./routes/Application";
+import { retryPreloadStylesheet } from "./routes/route-preload";
 
-// Let loadWithRetry and scoped overlay boundaries recover transient chunk/CSS
-// drops instead of letting Vite trigger an unguarded full-page reload mid-match.
+// Let loadWithRetry, stylesheet retry, and scoped overlay boundaries recover
+// transient chunk/CSS drops instead of letting Vite trigger an unguarded
+// full-page reload mid-match.
 window.addEventListener("vite:preloadError", (event) => {
   event.preventDefault();
+  retryPreloadStylesheet(event.payload);
 });
 
 listenForInstall();

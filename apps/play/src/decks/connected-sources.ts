@@ -1383,6 +1383,13 @@ export function useConnectedDeckBuilder(
         if (entries.status === "fail") {
           return failed(`Couldn’t match ${entries.name}. Remove it, then save.`);
         }
+        if (
+          entries.customEntries.length > 0 &&
+          patreonAccount.isFetched &&
+          !hasCustomCardsAccess
+        ) {
+          return failed(refusalMessage({ supporter: "supporter_required" }));
+        }
         const created = await submit(createDraftDeck, {
           kind: "create",
           command: {
@@ -1437,10 +1444,19 @@ export function useConnectedDeckBuilder(
                   : {}),
               });
               if (saveRes.status !== "success") {
+                // Clean up the brand-new empty deck shell so a rejected save
+                // (e.g. 403 supporter_required for custom cards) never leaks an
+                // orphan 0-card deck onto the user's shelf.
+                await services.api
+                  .deleteDeck(bearer, newDeckId, crypto.randomUUID())
+                  .catch(() => undefined);
+                await queries.invalidateQueries({
+                  queryKey: ["deck-library", owner.accountId],
+                });
                 return failed(
                   saveRes.status === "fail"
                     ? refusalMessage(saveRes.data)
-                    : "Deck created, but couldn’t save cards.",
+                    : "Couldn’t save deck cards.",
                 );
               }
             }
@@ -1617,6 +1633,13 @@ export function useConnectedDeckBuilder(
       const entries = entriesFrom(draft.lines, mapped.kept, mapped.keptCustom);
       if (entries.status === "fail")
         return failed(`Couldn’t match ${entries.name}. Remove it, then save.`);
+      if (
+        entries.customEntries.length > 0 &&
+        patreonAccount.isFetched &&
+        !hasCustomCardsAccess
+      ) {
+        return failed(refusalMessage({ supporter: "supporter_required" }));
+      }
       if (
         !sameEntries(entries.entries, current.revision?.entries ?? []) ||
         !sameCustomEntries(
