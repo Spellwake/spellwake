@@ -4,6 +4,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useReducer,
   useState,
   type ReactElement,
 } from "react";
@@ -504,6 +505,7 @@ export function PredictionsPage({
 }): ReactElement {
   const [params, setParams] = useQueryStates(queryParsers);
   const [isCreating, setIsCreating] = useState(false);
+  const [filterKey, resetDrafts] = useReducer((key: number) => key + 1, 0);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
   const scryfallSets = useScryfallSets();
@@ -579,7 +581,8 @@ export function PredictionsPage({
     [setParams],
   );
 
-  const resetFilters = (): void =>
+  const resetFilters = (): void => {
+    resetDrafts();
     updateFilters({
       format: null,
       sets: [],
@@ -592,6 +595,7 @@ export function PredictionsPage({
       finish: "any",
       includeUniversesBeyond: true,
     });
+  };
 
   const clearSearchAndFilters = (): void => {
     void setParams({
@@ -746,6 +750,7 @@ export function PredictionsPage({
 
   const filters = ready ? (
     <CardFilters
+      key={filterKey}
       query={cardFilterQuery}
       facets={PREDICTION_CARD_FACETS}
       sets={sets}

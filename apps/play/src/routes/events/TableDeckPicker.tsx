@@ -1,15 +1,8 @@
 import { useMemo, type ReactElement } from "react";
-import {
-  DeckBoxStill,
-  DEFAULT_APPEARANCE,
-  type BoxAppearance,
-} from "@spellwake/deck-box";
+import { DeckThumbnail } from "../../components/DeckThumbnail";
 import { SelectMenu, type SelectOption } from "@spellwake/ui";
 import type { LobbyDeckOption } from "./TableLobbyView";
 import * as s from "./table-lobby.css";
-
-const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?v=9c6e2b10`;
-const DECK_BOX_ARTWORK_URL = import.meta.env.BASE_URL;
 
 export function TableDeckPicker({
   decks,
@@ -27,22 +20,11 @@ export function TableDeckPicker({
   const deckOptions = useMemo<SelectOption[]>(
     () =>
       decks.map((d) => {
-        const appearance: BoxAppearance = d.appearance ?? {
-          ...DEFAULT_APPEARANCE,
-          faceArt: d.showcaseArtUrl ?? null,
-        };
         return {
           value: d.revisionId,
           label: d.name,
           disabled: Boolean(d.hasIssues),
-          leading: (
-            <DeckBoxStill
-              appearance={appearance}
-              modelUrl={DECK_BOX_MODEL_URL}
-              artworkUrl={DECK_BOX_ARTWORK_URL}
-              className={s.boxOptionStill}
-            />
-          ),
+          leading: <DeckThumbnail deck={d} className={s.boxOptionStill} />,
           ...(d.lentByHost
             ? {
                 secondary: (

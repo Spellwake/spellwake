@@ -81,11 +81,10 @@ function Ranks({
   ranks,
   overallRecord,
 }: {
-  /** "blank" is a profile that could not be read at all: the body stays empty. */
-  ranks: readonly RankRow[] | null | "blank";
+  ranks: readonly RankRow[] | null;
   overallRecord?: { wins: number; losses: number; draws: number } | null;
 }): ReactElement {
-  const rows = ranks === "blank" || ranks === null ? [] : ranks;
+  const rows = ranks ?? [];
   const peak = peakRankOf(rows);
   const seasonRecord = overallRecord ?? peak?.record ?? rows[0]?.record ?? null;
   const totalGames = seasonRecord
@@ -148,7 +147,6 @@ function Ranks({
       {ranks === null ? (
         <p className={s.note}>Ranks unavailable</p>
       ) : (
-        ranks !== "blank" &&
         ranks.length === 0 && (
           <div className={s.emptyState}>
             <EmptyState title="No ranked matches" illustration="ranked" />
@@ -176,27 +174,27 @@ export function PublicProfileDialog({
     "remove" | "block" | null
   >(null);
   const [reportOpen, setReportOpen] = useState(false);
-  const hasFailed = source.status === "failed";
   const isStale = source.status === "ready" && source.isStale;
   useEffect(() => {
-    if (hasFailed) toast.error("Couldn’t load profile.");
-    else if (isStale) toast.error("Couldn’t refresh profile.");
-  }, [hasFailed, isStale]);
+    if (isStale) toast.error("Couldn’t refresh profile.");
+  }, [isStale]);
 
-  if (source.status === "unavailable")
+  if (source.status === "unavailable" || source.status === "failed") {
+    const title = source.status === "failed" ? "Couldn’t load profile." : "Player unavailable";
     return (
       <Dialog
         open
-        title="Player unavailable"
+        title={title}
         chrome="bare"
         className={s.unavailableShell}
         onClose={onClose}
       >
-        <p className={s.unavailable} data-public-profile="unavailable">
-          Player unavailable
+        <p className={s.unavailable} data-public-profile={source.status}>
+          {title}
         </p>
       </Dialog>
     );
+  }
 
   const ready = source.status === "ready" ? source : null;
   const message = ready?.message ?? null;
@@ -474,10 +472,7 @@ export function PublicProfileDialog({
                 </span>
               )}
             </header>
-            <Ranks
-            ranks={ready ? ready.ranks : "blank"}
-            overallRecord={ready?.overallRecord ?? null}
-          />
+            <Ranks ranks={source.ranks} overallRecord={source.overallRecord ?? null} />
           </>
         )}
       </div>

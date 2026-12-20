@@ -1129,14 +1129,6 @@ export const pluginWell = style({
   backgroundColor: t.glass.recessed,
 });
 
-export const pluginEmptyMono = style({
-  margin: 0,
-  fontFamily: t.font.mono,
-  fontSize: t.type.xs,
-  lineHeight: 1.4,
-  color: t.ink.muted,
-});
-
 export const pluginCodeList = style({
   display: "flex",
   flexDirection: "column",

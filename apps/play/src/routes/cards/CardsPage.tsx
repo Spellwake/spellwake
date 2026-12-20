@@ -4,6 +4,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useReducer,
   useState,
   type ReactElement,
 } from "react";
@@ -100,6 +101,7 @@ const queryParsers = {
 export function CardsPage({ source }: { source: CardsSource }): ReactElement {
   const [params, setParams] = useQueryStates(queryParsers);
   const isCompact = useShellLayout() === "compact";
+  const [filterKey, resetDrafts] = useReducer((key: number) => key + 1, 0);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -198,7 +200,8 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
     },
     [setParams],
   );
-  const resetFilters = (): void =>
+  const resetFilters = (): void => {
+    resetDrafts();
     update({
       format: null,
       sets: [],
@@ -211,6 +214,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
       finish: "any",
       includeUniversesBeyond: true,
     });
+  };
   const clearAll = (): void => {
     update({ ...NEUTRAL_QUERY, sort: query.sort });
     searchRegion.current?.querySelector("input")?.focus();
@@ -272,6 +276,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
   const filters =
     ready && facets ? (
       <CardFilters
+        key={filterKey}
         query={query}
         facets={facets}
         sets={sets}

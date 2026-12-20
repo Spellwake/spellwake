@@ -25,10 +25,10 @@ import {
   marketplaceFeeCoins,
   readWhole,
   type ListableAsset,
-  type ListingItem,
   type Operation,
 } from "../../market/listing-sources";
 import { useScryfallCatalogSearch } from "../../market/scryfall-catalog-search";
+import { BidProductRow } from "./BidProductRow";
 import { SetBadge } from "../../components/SetBadge";
 import type { BuyOrderTarget } from "./BuyOrderDialog";
 import {
@@ -38,6 +38,7 @@ import {
   ListingArt,
   SplitShowcase,
 } from "./ListingDialogs";
+import { priceBand, productMatcher, productKey, suggestedOffer } from "./order-draft";
 import * as s from "./market.css";
 
 /**
@@ -108,7 +109,8 @@ export function CreateListingDialog({
   const [quantity, setQuantity] = useState(1);
   const [unitPrice, setUnitPrice] = useState("");
   const [touched, setTouched] = useState(false);
-  const [buyPending, setBuyPending] = useState(false);
+  const [pendingTarget, setPendingTarget] = useState<BuyOrderTarget | null>(null);
+  const buyPending = pendingTarget !== null;
 
   useEffect(() => {
     if (!open) return;
@@ -120,7 +122,7 @@ export function CreateListingDialog({
     setQuantity(1);
     setUnitPrice("");
     setTouched(false);
-    setBuyPending(false);
+    setPendingTarget(null);
   }, [open, canBuyOrder]);
 
   const held = operation?.kind === "create" ? operation : null;
@@ -128,15 +130,12 @@ export function CreateListingDialog({
   const isHolding =
     held !== null && (stageKind === "pending" || stageKind === "unconfirmed");
   useToastFeedback(
-    open && (stageKind === "unconfirmed" || stageKind === "rejected")
+    open && stageKind === "unconfirmed"
       ? [
           {
             id: "create-listing-stage",
             tone: "error",
-            text:
-              held?.stage.kind === "rejected"
-                ? held.stage.message
-                : "Listing not confirmed.",
+            text: "Listing not confirmed.",
           },
         ]
       : [],
@@ -176,28 +175,10 @@ export function CreateListingDialog({
     [listable, buyTargets],
   );
 
-  const tokens = needle.split(/\s+/).filter(Boolean);
-  const matchesItem = (item: ListingItem): boolean => {
-    if (tokens.length === 0) return true;
-    const treatment =
-      item.kind === "card"
-        ? (formatDisplayTreatment(item.finish) ?? "")
-        : "sealed pack";
-    const haystack = [
-      listingName(item),
-      item.setName,
-      item.setCode ?? "",
-      treatment,
-      treatment.toLowerCase().includes("borderless") ? "full art fullart" : "",
-    ]
-      .join(" ")
-      .toLowerCase();
-    return tokens.every((token) => haystack.includes(token));
-  };
-
+  const matchesItem = useMemo(() => productMatcher(needle), [needle]);
   const shownSell = useMemo(
     () => listable.filter((asset) => matchesItem(asset.item)),
-    [listable, needle],
+    [listable, matchesItem],
   );
 
   const catalogSearch = useScryfallCatalogSearch(
@@ -212,24 +193,18 @@ export function CreateListingDialog({
     const seenKeys = new Set<string>();
     const combined: BuyOrderTarget[] = [];
     for (const target of localMatches) {
-      const key =
-        target.item.kind === "card"
-          ? `${target.item.name.toLowerCase()}::${(target.item.flavorName ?? "").toLowerCase()}::${(target.item.setCode ?? target.item.setName).toLowerCase()}::${(target.item.number ?? "").toLowerCase()}::${target.item.finish.toLowerCase()}`
-          : target.assetId;
+      const key = productKey(target);
       seenKeys.add(key);
       combined.push(target);
     }
     for (const target of catalogSearch.results) {
-      const key =
-        target.item.kind === "card"
-          ? `${target.item.name.toLowerCase()}::${(target.item.flavorName ?? "").toLowerCase()}::${(target.item.setCode ?? target.item.setName).toLowerCase()}::${(target.item.number ?? "").toLowerCase()}::${target.item.finish.toLowerCase()}`
-          : target.assetId;
+      const key = productKey(target);
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
       combined.push(target);
     }
     return combined;
-  }, [buyTargets, catalogSearch.results, needle]);
+  }, [buyTargets, catalogSearch.results, matchesItem]);
 
   const visibleSell = useMemo(
     () => shownSell.slice(0, visibleSellCount),
@@ -240,18 +215,21 @@ export function CreateListingDialog({
     [shownBuy, visibleBuyCount],
   );
 
-  const chosenSell =
-    (isHolding ? held?.asset : null) ??
-    listable.find((asset) => asset.id === chosenId) ??
-    held?.asset ??
-    shownSell[0] ??
-    null;
-  const chosenBuy =
-    shownBuy.find((target) => target.assetId === chosenId) ??
-    shownBuy[0] ??
-    null;
+  // Only the picker may fall back to another result. Never transfer entered
+  // terms to a different asset when inventory or catalogue results refresh.
+  const selectedSell = listable.find((asset) => asset.id === chosenId);
+  const selectedBuy = pendingTarget ?? shownBuy.find((target) => target.assetId === chosenId);
+  const missingItem = mode === "sell" ? !selectedSell : !selectedBuy;
+  const shownStage = isHolding ? "terms" : stage === "terms" && missingItem ? "pick" : stage;
+  const chosenSell = isHolding
+    ? held.asset
+    : shownStage === "pick"
+      ? visibleSell.find((asset) => asset.id === chosenId) ?? visibleSell[0]
+      : selectedSell;
+  const chosenBuy = shownStage === "pick"
+    ? visibleBuy.find((target) => target.assetId === chosenId) ?? visibleBuy[0]
+    : selectedBuy;
 
-  const shownStage = isHolding ? "terms" : stage;
   const effectiveMode = isHolding ? "sell" : mode;
   const activeItem =
     effectiveMode === "sell"
@@ -299,13 +277,7 @@ export function CreateListingDialog({
     effectiveMode === "sell"
       ? (topBid ?? lowestAsk)
       : (lowestAsk ?? topBid);
-  const restrictedBand =
-    tradeRestricted && refPrice !== null && refPrice > 0
-      ? {
-          min: Math.max(1, Math.floor(refPrice * 0.6)),
-          max: Math.max(1, Math.ceil(refPrice * 1.4)),
-        }
-      : null;
+  const restrictedBand = priceBand(tradeRestricted, refPrice);
   const outOfBand =
     !unitInvalid &&
     restrictedBand !== null &&
@@ -340,16 +312,13 @@ export function CreateListingDialog({
   };
 
   const enterTerms = (id: string) => {
+    if (query !== deferredQuery || isFrozen) return;
     setChosenId(id);
     setQuantity(1);
     setTouched(false);
     if (mode === "buy") {
       const target = shownBuy.find((t) => t.assetId === id);
-      const hint =
-        target?.highestBidPrice != null
-          ? target.highestBidPrice + 1
-          : target?.referenceUnitPrice;
-      setUnitPrice(hint ? String(hint) : "");
+      setUnitPrice(target ? suggestedOffer(target) : "");
     } else {
       const bid = topBidByAsset?.get(id) ?? null;
       setUnitPrice(bid ? String(bid) : "");
@@ -367,6 +336,7 @@ export function CreateListingDialog({
 
   const submitBuy = async () => {
     if (
+      buyPending ||
       !chosenBuy ||
       !onPlaceBuyOrder ||
       unitInvalid ||
@@ -376,7 +346,7 @@ export function CreateListingDialog({
       setTouched(true);
       return;
     }
-    setBuyPending(true);
+    setPendingTarget(chosenBuy);
     try {
       const res = await onPlaceBuyOrder({
         assetId: chosenBuy.assetId,
@@ -393,7 +363,7 @@ export function CreateListingDialog({
         );
       }
     } finally {
-      setBuyPending(false);
+      setPendingTarget(null);
     }
   };
 
@@ -619,67 +589,16 @@ export function CreateListingDialog({
                   </div>
                 )
               ) : visibleBuy.length > 0 ? (
-                visibleBuy.map((target) => {
-                  const selected = chosenBuy?.assetId === target.assetId;
-                  const treatment =
-                    target.item.kind === "card"
-                      ? formatDisplayTreatment(target.item.finish)
-                      : null;
-                  const thumbSrc =
-                    target.thumbUrl ??
-                    (target.item.kind === "card" ? target.item.faceUrl : null);
-                  return (
-                    <button
-                      key={target.assetId}
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      className={s.modalPickerRow}
-                      onClick={() => setChosenId(target.assetId)}
-                      onDoubleClick={() => enterTerms(target.assetId)}
-                    >
-                      <span className={s.modalPickerThumb} aria-hidden="true">
-                        {target.item.kind === "card" && thumbSrc ? (
-                          <img
-                            className={s.pickerThumbImg}
-                            src={thumbSrc}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                          />
-                        ) : (
-                          <ListingArt item={target.item} hideFinishTag />
-                        )}
-                      </span>
-                      <span className={s.myMarketRowBody}>
-                        <span className={s.myMarketRowTitleLine}>
-                          <span className={s.myMarketRowName}>
-                            {displayListingName(target.item)}
-                          </span>
-                        </span>
-                        <span className={s.myMarketRowMeta}>
-                          <SetBadge
-                            setCode={target.item.setCode}
-                            setName={target.item.setName}
-                            variant="full"
-                            size="sm"
-                          />
-                          {treatment && <span>{` · ${treatment}`}</span>}
-                        </span>
-                      </span>
-                      <span className={s.modalPickerEnd}>
-                        {target.referenceUnitPrice !== null ? (
-                          <>
-                            <img className={s.inlineCoin} src={COIN} alt="" />
-                            {target.referenceUnitPrice.toLocaleString("en-US")}
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                      </span>
-                    </button>
-                  );
-                })
+                visibleBuy.map((target) => (
+                  <BidProductRow
+                    key={target.assetId}
+                    target={target}
+                    selected={chosenBuy?.assetId === target.assetId}
+                    compactArt
+                    onSelect={() => setChosenId(target.assetId)}
+                    onConfirm={() => enterTerms(target.assetId)}
+                  />
+                ))
               ) : (
                 <div className={s.myMarketEmpty}>
                   <EmptyState title="No matching products." />
@@ -692,7 +611,7 @@ export function CreateListingDialog({
                 type="button"
                 className={s.splitPrimaryBtn}
                 disabled={
-                  effectiveMode === "sell" ? !chosenSell : !chosenBuy
+                  query !== deferredQuery || (effectiveMode === "sell" ? !chosenSell : !chosenBuy)
                 }
                 onClick={() => {
                   const nextId =

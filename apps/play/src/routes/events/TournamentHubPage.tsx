@@ -1,3 +1,4 @@
+import { DECK_BOX_MODEL_URL } from "../../lib/deck-box-model";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -721,7 +722,7 @@ export function TournamentHubPage(): ReactElement {
                 <DeckBoxStill
                   className={s.box}
                   appearance={appearance}
-                  modelUrl={`${import.meta.env.BASE_URL}models/deck-box-leather.glb?v=9c6e2b10`}
+                  modelUrl={DECK_BOX_MODEL_URL}
                   artworkUrl={import.meta.env.BASE_URL}
                 />
                 <span className={s.deckLabel}>
