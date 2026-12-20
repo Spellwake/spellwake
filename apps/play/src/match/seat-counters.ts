@@ -25,10 +25,17 @@ export interface CommanderDamageEntry {
   readonly commanderName: string;
   readonly ownerSeatId: string;
   readonly amount: number;
+  readonly lossThreshold: number | null;
 }
 
-export const COMMANDER_DAMAGE_LETHAL = 21;
-const COMMANDER_DAMAGE_DANGER = 15;
+function damageCount(entry: CommanderDamageEntry) {
+  return entry.lossThreshold ? `${entry.amount}/${entry.lossThreshold}` : String(entry.amount);
+}
+
+function damageTone(entry: CommanderDamageEntry) {
+  return entry.lossThreshold && entry.amount * 10 >= entry.lossThreshold * 7
+    ? "commander-danger" : "commander";
+}
 
 /** Collect all non-zero commander combat damage dealt to `targetSeatId` (optionally filtered to `ownerSeatId`), highest first (CR 903.10a). */
 export function collectCommanderDamage(
@@ -43,7 +50,8 @@ export function collectCommanderDamage(
     if (ownerSeatId && owner.seatId !== ownerSeatId) continue;
     for (const hit of owner.otherCommanderDamage ?? []) {
       if (hit.seatId !== targetSeatId) continue;
-      entries.push({ commanderName: "Commander", ownerSeatId: owner.seatId, amount: Number(hit.amount) });
+      entries.push({ commanderName: "Commander", ownerSeatId: owner.seatId, amount: Number(hit.amount),
+        lossThreshold: hit.lossThreshold ? Number(hit.lossThreshold) : null });
     }
   }
   for (const obj of visibleObjects ?? []) {
@@ -60,6 +68,7 @@ export function collectCommanderDamage(
       handle: obj.handle,
       commanderName,
       ownerSeatId: obj.ownerSeatId,
+      lossThreshold: hit.lossThreshold ? Number(hit.lossThreshold) : null,
       amount,
     });
   }
@@ -89,15 +98,15 @@ export function collectRelativeCommanderDamage(
 
   const dealtHits = seatId === focusedSeatId ? [] : collectCommanderDamage(visibleObjects, seatId, focusedSeatId, players);
   if (dealtHits.length > 0) {
-    const highest = dealtHits[0]!.amount;
+    const highest = dealtHits[0]!;
     const breakdown = dealtHits
-      .map((entry) => `${entry.commanderName} ${entry.amount}/${COMMANDER_DAMAGE_LETHAL}`)
+      .map((entry) => `${entry.commanderName} ${damageCount(entry)}`)
       .join(" · ");
     items.push({
       key: "commander-dealt",
       label: "Commander damage dealt",
-      count: `${highest}/${COMMANDER_DAMAGE_LETHAL}`,
-      tone: highest >= COMMANDER_DAMAGE_DANGER ? "commander-danger" : "commander",
+      count: damageCount(highest),
+      tone: damageTone(highest),
       direction: "dealt",
       detail: `Commander damage to ${seatLabel} from ${focusedLabel}’s ${breakdown}`,
     });
@@ -105,15 +114,15 @@ export function collectRelativeCommanderDamage(
 
   const takenHits = collectCommanderDamage(visibleObjects, focusedSeatId, seatId, players);
   if (takenHits.length > 0) {
-    const highest = takenHits[0]!.amount;
+    const highest = takenHits[0]!;
     const breakdown = takenHits
-      .map((entry) => `${entry.commanderName} ${entry.amount}/${COMMANDER_DAMAGE_LETHAL}`)
+      .map((entry) => `${entry.commanderName} ${damageCount(entry)}`)
       .join(" · ");
     items.push({
       key: "commander-taken",
       label: "Commander damage taken",
-      count: `${highest}/${COMMANDER_DAMAGE_LETHAL}`,
-      tone: highest >= COMMANDER_DAMAGE_DANGER ? "commander-danger" : "commander",
+      count: damageCount(highest),
+      tone: damageTone(highest),
       direction: "taken",
       detail: `Commander damage to ${focusedLabel} from ${seatLabel}’s ${breakdown}`,
     });

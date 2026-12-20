@@ -1,5 +1,5 @@
+import { RangeFields } from "./RangeFields";
 import {
-  useEffect,
   useId,
   useMemo,
   useRef,
@@ -88,30 +88,6 @@ export function CardFilters({
   const [setSearch, setSetSearch] = useState("");
   const setListRef = useRef<HTMLDivElement>(null);
   useScrollTopOnChange(setListRef, setSearch);
-  const [min, setMin] = useState(query.manaMin?.toString() ?? "");
-  const [max, setMax] = useState(query.manaMax?.toString() ?? "");
-  // Reset filters, or a removed chip, clears the typed bounds too.
-  useEffect(() => {
-    if (query.manaMin === null && query.manaMax === null) {
-      setMin((text) => (readBound(text) === null ? text : ""));
-      setMax((text) => (readBound(text) === null ? text : ""));
-    }
-  }, [query.manaMin, query.manaMax]);
-  const low = readBound(min);
-  const high = readBound(max);
-  const rangeError =
-    low === "invalid" || high === "invalid"
-      ? "Enter a whole number."
-      : low !== null && high !== null && high < low
-        ? "Maximum must be at least minimum."
-        : null;
-  const applyRange = (nextMin: string, nextMax: string) => {
-    const a = readBound(nextMin);
-    const b = readBound(nextMax);
-    if (a === "invalid" || b === "invalid") return;
-    if (a !== null && b !== null && b < a) return;
-    onChange({ manaMin: a, manaMax: b });
-  };
   const scryfallSets = useScryfallSets();
   const allSets = useMemo(() => {
     if (customSetsOnly) {
@@ -335,37 +311,12 @@ export function CardFilters({
           <h3 className={s.facetLabel} id={`${id}-mana`}>
             Mana value
           </h3>
-          <div className={s.range}>
-            <TextField
-              label="Min"
-              placeholder="Any"
-              inputMode="numeric"
-              value={min}
-              onValueChange={(value) => {
-                setMin(value);
-                applyRange(value, max);
-              }}
-              treatment="compact-form"
-              {...(rangeError ? { "aria-invalid": true } : {})}
-            />
-            <TextField
-              label="Max"
-              placeholder="Any"
-              inputMode="numeric"
-              value={max}
-              onValueChange={(value) => {
-                setMax(value);
-                applyRange(min, value);
-              }}
-              treatment="compact-form"
-              {...(rangeError ? { "aria-invalid": true } : {})}
-            />
-          </div>
-          {rangeError && (
-            <p className={s.rangeError} role="alert">
-              {rangeError}
-            </p>
-          )}
+          <RangeFields
+            minimum={query.manaMin}
+            maximum={query.manaMax}
+            parse={readBound}
+            onChange={(manaMin, manaMax) => onChange({ manaMin, manaMax })}
+          />
         </section>
       )}
       {facets.finish && (

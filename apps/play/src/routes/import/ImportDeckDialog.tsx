@@ -54,7 +54,7 @@ export function ImportDeckDialog({
       }}
       link={{
         label: "Deck URL",
-        placeholder: "moxfield.com/decks/… or archidekt.com/decks/…",
+        placeholder: "Paste deck link…",
         hint: "Supports public Moxfield and Archidekt deck links",
         validate: isDeckLink,
         invalidMessage: "Use a Moxfield or Archidekt deck link.",

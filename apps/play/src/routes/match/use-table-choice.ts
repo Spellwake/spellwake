@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useDecisionHistory } from "./use-decision-history";
 import {
   playerTargetKey,
   type PlayerDecision,
@@ -45,6 +45,11 @@ export function reachableTarget(
 
 /** Bind a table click to its issued reply without relying on a card name, a
  * seat number, or the order in which the server enumerated the choices. */
+/** Replacing a target preserves earlier choices, later occurrences and duplicates. */
+export function copyTargets(preview: NonNullable<PlayerDecision["copyPreview"]>, target?: PlayerTarget) {
+  return preview.targets.map((original, index) => index === preview.index && target ? target : original);
+}
+
 export function tableOptions(decision: Pick<PlayerDecision, "domain" | "kind"> | null) {
   if (!decision || (decision.kind !== "copy-targets" && decision.kind !== "modes") ||
       decision.domain.kind !== "options" || decision.domain.query)
@@ -77,6 +82,29 @@ export function tableOptions(decision: Pick<PlayerDecision, "domain" | "kind"> |
   };
 }
 
+/** Keep physical permanents separate when the reply requires exact handles. */
+export function permanentChoices(decision: Pick<PlayerDecision, "kind" | "domain"> | null) {
+  const legend = decision?.kind === "keep-legend" && decision.domain.kind === "legend"
+    ? decision.domain.conflicts[0] : undefined;
+  const trigger = decision?.kind === "trigger-target" && decision.domain.kind === "objects"
+    ? decision.domain : undefined;
+  const objects = legend?.objects ?? trigger?.objects;
+  if (!objects) return null;
+  return {
+    objects,
+    domain: {
+      kind: "target-list" as const,
+      targets: objects.map(handle => ({ kind: "object" as const, handle })),
+      minimum: trigger?.minimum ?? "1", maximum: trigger?.maximum ?? "1",
+    },
+    reply(handles: string[]) {
+      if (legend) return handles.length === 1 && objects.includes(handles[0]!)
+        ? { kind: "legend" as const, conflict: legend.conflict, keep: handles[0]! } : null;
+      return { kind: "objects" as const, objects: handles };
+    },
+  };
+}
+
 /** Use the table only when every possible answer can be reached on it.
  * Ordered clauses, divisions and dependent lists keep their full workspace. */
 export function useTableChoice(
@@ -84,18 +112,45 @@ export function useTableChoice(
   source: ReadyMatch,
   objects: ReadonlyMap<string, PlayerObject>,
 ) {
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const decisionId = decision?.decision ?? "";
+  const [selection, editSelection, undo, reset] = useDecisionHistory<Selection>(
+    () => ({ id: decisionId, draft: { chosen: [[]] } }),
+  );
+  if (selection.id !== decisionId) reset({ id: decisionId, draft: { chosen: [[]] } });
   const { snapshot, commandPending: pending } = source;
+  if (decision?.kind === "optional-effect" && decision.domain.kind === "options" &&
+      !decision.domain.query && decision.domain.options.length === 2 &&
+      snapshot.stack.at(-1)?.oracleText?.trim()) {
+    const take = decision.domain.options.find(o => o.takeEffect === true);
+    const skip = decision.domain.options.find(o => o.takeEffect === false);
+    if (take && skip) {
+      const answer = (option: string) => {
+        if (!pending) void source.sendAction({
+          kind: "choose", decision: decision.decision, response: { kind: "option", option },
+        });
+      };
+      const ui: CombatUi = {
+        marks: new Map(), seatMarks: new Map(), lines: [],
+        onCard: () => false, onSeat: () => false,
+        primary: { label: "Use effect", pending, onActivate: () => answer(take.handle) },
+        secondary: null,
+        skip: { label: "Skip effect", disabled: pending, onActivate: () => answer(skip.handle) },
+        status: null,
+      };
+      return { ui };
+    }
+  }
   const choice =
     decision?.domain.kind === "prompt-choice" ? decision.domain.prompt : null;
   // Public groups can be picked in place. Mixed zones and private prompts
   // retain the workspace so every candidate stays reachable.
   const group = choice?.kind === "objects" && !choice.hidden && choice.rules?.length
     ? choice : null;
+  const permanents = permanentChoices(decision);
   const options = tableOptions(decision);
   const copy = decision?.kind === "copy-targets" ? options : null;
   const domain: PlayerDecision["domain"] | undefined =
-    group ? {
+    permanents ? permanents.domain : group ? {
       kind: "target-list",
       targets: group.candidates.map(handle => ({ kind: "object" as const, handle })),
       minimum: group.minimum,
@@ -133,7 +188,7 @@ export function useTableChoice(
     return null;
   const id = decision.decision;
   const selected = (
-    selection?.id === id ? (selection.draft.chosen[0] ?? []) : []
+    selection.id === id ? (selection.draft.chosen[0] ?? []) : []
   ).filter((t) => offered.has(playerTargetKey(t)));
   const draft = { chosen: [selected] };
   const reply =
@@ -148,6 +203,7 @@ export function useTableChoice(
     ? promptObjectsReady(group, handles) && rules?.valid ? promptObjectsReply(handles) : null
     : options ? options.reply(selected[0]) : !reply
     ? null
+    : permanents ? permanents.reply(handles)
     : choice?.kind === "players"
       ? promptPlayersReply(
           selected.flatMap((t) => (t.kind === "seat" ? [t.seatId] : [])),
@@ -172,13 +228,13 @@ export function useTableChoice(
     const key = playerTargetKey(target);
     if (pending || !offered.has(key)) return false;
     if (group && (target.kind !== "object" || !marks.has(target.handle))) return false;
-    setSelection({
+    editSelection(() => ({
       id,
       draft:
         domain?.kind === "target-list"
           ? toggleTargetRow(domain, draft, 0, target)
           : { chosen: [active.has(key) ? [] : [target]] },
-    });
+    }));
     return true;
   }
   const min = domain.kind === "targets" ? 1 : Number(domain.minimum);
@@ -188,7 +244,9 @@ export function useTableChoice(
     (
       {
         modes: decision.subjectLabel ? "" : "Choose a permanent",
-        "copy-targets": copy?.targets.length ? "Choose a target for the copy" : "Spell copy",
+        "copy-targets": decision.copyPreview && decision.copyPreview.targets.length > 1
+          ? `Target ${decision.copyPreview.index + 1} of ${decision.copyPreview.targets.length}`
+          : copy?.targets.length ? "Choose a target for the copy" : "Spell copy",
         "opponent-choice": seatMarks.has(snapshot.viewerSeatId) ? "Choose a player" : "Choose an opponent",
         "token-defender": "Choose a defender",
         "reselect-attack-defender": "Choose a defender",
@@ -233,15 +291,17 @@ export function useTableChoice(
           void source.sendAction({ kind: "choose", decision: id, response });
       },
     },
-    secondary: selected.length
+    secondary: undo
       ? {
           label: "Undo",
           disabled: pending,
-          onActivate: () =>
-            setSelection({ id, draft: { chosen: [selected.slice(0, -1)] } }),
+          onActivate: undo,
         }
       : null,
-    status: group
+    status: decision.kind === "keep-legend" ? "Choose a legendary permanent to keep"
+      : permanents && min === 0 && max === offered.size
+      ? selected.length + " selected"
+      : group
       ? [decision.subjectLabel, rules?.label,
           min === 0 && max >= group.candidates.length
             ? selected.length + " selected" : selected.length + " selected of " + count]
@@ -261,8 +321,11 @@ export function useTableChoice(
   };
   return {
     ui,
-    individualCards: group ? new Set(group.candidates) : undefined,
-    copyTarget: copy ? selected[0] : undefined,
+    individualCards: permanents ? new Set(permanents.objects) : group ? new Set(group.candidates) : undefined,
+    previewTargets: copy && decision.copyPreview
+      ? { source: decision.copyPreview.source, targets: copyTargets(decision.copyPreview, selected[0]) }
+      : (copy || decision.kind === "trigger-target") && selected.length
+        ? { source: snapshot.stack.at(-1)?.handle, targets: selected } : undefined,
     castingTargets: decision.castingSource && choice?.kind === "targets"
       ? { locked: selected, cursor: selected.length < max }
       : undefined,

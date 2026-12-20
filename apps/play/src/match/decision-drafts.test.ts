@@ -914,6 +914,16 @@ describe("cast-on-resolution domains", () => {
 });
 
 describe("payment domain", () => {
+  test("a missing color is reserved without counting an unmade payment", () => {
+    const domain: Domain<"payment"> = {
+      kind: "payment", total: "2", allowDecline: true,
+      minimumSpend: [{ color: "red", amount: "1" }],
+      maximumSpend: [{ color: "blue", amount: "3" }, { color: "red", amount: "0" }],
+    };
+    const draft = initialPaymentDraft(domain);
+    expect(draft).toEqual({ blue: 1, red: 0 });
+    expect(paymentReady(domain, draft)).toBe(false);
+  });
   test("auto-fills generic mana up to total and supports stepping within bounds", () => {
     const domain: Domain<"payment"> = {
       kind: "payment",

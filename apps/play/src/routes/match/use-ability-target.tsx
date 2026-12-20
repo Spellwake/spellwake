@@ -4,9 +4,11 @@ import {
   type PlayerObject,
   type PlayerTarget,
 } from "@spellwake/application-contracts";
+import { activationTargets, targetGroupLabel, undoActivationTarget } from "../../match/activation-targets";
 import { abilityVariant } from "../../match/ability-variant";
 import {
   activationCreatures,
+  buildActivatePermanentTargetsAction,
   buildActivateWithCreaturesAction,
   buildNinjutsuAction,
   buildActivateLoyaltyXAction,
@@ -19,8 +21,9 @@ import {
 } from "../../match/action-wiring";
 import * as hud from "./match-hud.css";
 import type { ReadyMatch } from "../../match/match-sources";
+import { DraftCards } from "./DecisionCard";
 import { ActionSheet, type ActionSheetRequest } from "./ActionSheet";
-import { CastAmount, castMarks } from "./CastSteps";
+import { anchorOf, CastAmount, CastOptions, castMarks } from "./CastSteps";
 import type { CastSourceView } from "./casting";
 import type { CombatUi } from "./combat";
 import { reachableTarget } from "./use-table-choice";
@@ -34,7 +37,9 @@ type Draft = {
   index: number;
   previous: readonly number[];
   picks: readonly string[];
-  history: readonly (readonly string[])[];
+  useCounter: boolean;
+  history: readonly { picks: readonly string[]; useCounter: boolean }[];
+  groups: PlayerTarget[][];
   aiming: boolean;
   fallback: Extract<ActionSheetRequest, { kind: "target" }> | null;
 };
@@ -85,10 +90,24 @@ export function useAbilityTarget(
       const station = ability.kind === "station";
       const choices = activationCreatures(snapshot, object.handle, returning, ability);
       const picks = draft.picks;
-      const payment = powerPayment(ability, picks);
+      const payment = powerPayment(ability, picks, draft.useCounter);
+      const select = (next: readonly string[], useCounter: boolean) => {
+        if (pending) return;
+        setDraft({ ...draft, picks: next, useCounter,
+          history: [...draft.history, { picks, useCounter: draft.useCounter }] });
+      };
       if (payment) {
         const counter = payment.alternative;
-        controls = (
+        controls = payment.choice ? (
+          <CastOptions label="Payment" disabled={pending}
+            options={[
+              { value: "tap", label: "Tap" },
+              { value: "counter", label: `−${payment.choice.count} ${payment.choice.name}` },
+            ]}
+            value={counter ? "counter" : "tap"}
+            onValueChange={value => select(picks, value === "counter")}
+          />
+        ) : (
           <div className={hud.castControl} aria-live="polite">
             <span>{counter ? "Remove" : "Power"}</span>
             <span>{counter ? `${counter.count} ${counter.name}` :
@@ -107,7 +126,7 @@ export function useAbilityTarget(
         onCard: ({ handle }) => {
           if (pending || !choices.some(card => card.handle === handle)) return false;
           const next = toggleContributor(ability, picks, handle);
-          setDraft({ ...draft, picks: next, history: [...draft.history, picks] });
+          select(next, false);
           return true;
         },
         primary: {
@@ -116,16 +135,102 @@ export function useAbilityTarget(
             if (!valid || pending) return;
             void source.sendAction(returning
               ? buildNinjutsuAction(draft.source, draft.ability, picks[0]!)
-              : buildActivateWithCreaturesAction(draft.source, draft.ability, picks), cancel);
+              : buildActivateWithCreaturesAction(draft.source, draft.ability, picks, !!payment?.alternative), cancel);
           },
         },
         secondary: prior
           ? { label: "Undo", disabled: pending, onActivate: () =>
-              setDraft({ ...draft, picks: prior, history: draft.history.slice(0, -1) }) }
+              setDraft({ ...draft, ...prior, history: draft.history.slice(0, -1) }) }
           : { label: "Cancel", disabled: pending, onActivate: cancel },
         status: !payment && !returning ? "Power requirement unavailable"
           : returning ? choices.length ? "Return an unblocked attacker" : "No unblocked attackers"
           : station && !picks.length ? "Tap a creature" : null,
+      };
+      return { ui, controls, panel, sourceFace, stack, cancel, start };
+    }
+    if (ability.activation?.targetPlans?.length) {
+      const grouped = ability.activation.useSlotTargets;
+      const { groups } = draft;
+      const { targets, ready, last, width } = activationTargets(ability.activation.targetPlans, groups);
+      const locked = groups.flat();
+      const prior = undoActivationTarget(groups);
+      const choose = (target?: PlayerTarget) => {
+        if (pending || !target || !targets.some(t => playerTargetKey(t) === playerTargetKey(target)))
+          return false;
+        setDraft({ ...draft, fallback: null, groups: [...groups.slice(0, -1), [...groups.at(-1)!, target]] });
+        return true;
+      };
+      const ids = new Set(targets.flatMap(t => t.kind === "stack" ? [t.handle] : []));
+      if (ids.size) stack = { ids, choose: id => choose(targets.find(t => t.kind === "stack" && t.handle === id)) };
+      const offTable = targets.filter(t => !reachableTarget(source, t));
+      const count = groups.at(-1)!.length;
+      const groupLabel = targetGroupLabel(groups.length, width);
+      controls = offTable.length ? (
+        <button className={hud.castControl} type="button" disabled={pending} onClick={() => setDraft({
+          ...draft, fallback: { kind: "target", object, ability, targets: offTable, multi: false },
+        })}>
+          <span>{width > 1 ? groupLabel : `${count} selected`}</span>
+          <span>Choose card</span>
+        </button>
+      ) : (
+        <div className={hud.castControl} aria-live="polite">
+          <span>{groupLabel}</span>
+          <span>{count} selected</span>
+        </div>
+      );
+      const advanceGroup = () => {
+        if (pending || !ready) return;
+        if (!last) return setDraft({ ...draft, fallback: null, groups: [...groups, []] });
+        void source.sendAction(buildActivatePermanentTargetsAction(
+          draft.source, draft.ability, grouped ? [] : locked, grouped ? groups : undefined,
+        ), cancel);
+      };
+      const current = groups.at(-1)!;
+      const zoneOnly = offTable.length === targets.length &&
+        current.every(t => !reachableTarget(source, t));
+      if ((zoneOnly && (current.length || offTable.length)) || draft.fallback) {
+        const cards = [...current, ...offTable].flatMap(target => {
+          if (target.kind !== "object") return [];
+          const card = snapshot.visibleObjects.find(o => o.handle === target.handle);
+          if (!card) return [];
+          const name = card.identity.kind === "known" ? card.identity.characteristics.name : "Card";
+          return [{ id: card.handle, face: { name, src: faceOf(card) } }];
+        });
+        const selected = current.flatMap(t => t.kind === "object" ? [t.handle] : []);
+        const undo = () => prior && setDraft({ ...draft, fallback: null, groups: prior });
+        panel = (
+          <DraftCards title={width > 1 ? groupLabel : "Choose targets"} cards={cards}
+            selected={selected} enabled={ready} pending={pending} onCancel={cancel}
+            {...(prior && { onUndo: undo })}
+            onBack={zoneOnly ? undefined : () => setDraft({ ...draft, fallback: null })}
+            onConfirm={advanceGroup} confirmLabel={last ? "Confirm" : "Next"}
+            onPick={id => {
+              const i = current.findIndex(t => t.kind === "object" && t.handle === id);
+              if (i >= 0) {
+                // Later choices may depend on this one. Rewind to its prefix.
+                setDraft({ ...draft, groups: [...groups.slice(0, -1), current.slice(0, i)] });
+              } else choose(offTable.find(t => t.kind === "object" && t.handle === id));
+            }} />
+        );
+      }
+      const from = "card:" + draft.source;
+      ui = {
+        ...castMarks(draft.source, locked, targets, variant.paySources),
+        offeredSeats: new Set(targets.flatMap(t => t.kind === "seat" ? [t.seatId] : [])),
+        lines: [
+          ...locked.map(t => ({ from, to: anchorOf(t), tone: "gold" as const })),
+          ...(targets.length > offTable.length && !panel ? [{ from, to: "cursor", tone: "preview" as const }] : []),
+        ],
+        onCard: obj => choose(targets.find(t => t.kind === "object" && t.handle === obj.handle)),
+        onSeat: id => choose(targets.find(t => t.kind === "seat" && t.seatId === id)),
+        primary: {
+          label: last ? "Confirm" : "Next", disabled: !ready, pending,
+          onActivate: advanceGroup,
+        },
+        secondary: prior
+          ? { label: "Undo", disabled: pending, onActivate: () => setDraft({ ...draft, groups: prior }) }
+          : { label: "Cancel", disabled: pending, onActivate: cancel },
+        status: null,
       };
       return { ui, controls, panel, sourceFace, stack, cancel, start };
     }
@@ -257,7 +362,7 @@ export function useAbilityTarget(
         back,
         index: 0,
         previous: [],
-        picks: [], history: [],
+        picks: [], useCounter: false, history: [], groups: [[]],
         aiming: classifyAbility(object, action).kind === "target",
         fallback: null,
       });

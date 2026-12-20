@@ -1224,6 +1224,20 @@ fn assert_display_trace(snapshot: &PlayerSnapshot, view: &NativeScope<'_>, displ
         }
     }
     for entry in source.execution().window().entries() {
+        if let spellwake_engine::stack_window::StackKind::SpellCopy { copied_from, .. } =
+            entry.kind()
+        {
+            // A copy has no physical card for the display callback. Its public
+            // provenance is the original entry, for as long as that entry exists.
+            let find = |id| {
+                snapshot.stack.iter().find(|item|
+                matches!(view.reference(&item.handle), Ok(NativeReference::Stack(key)) if key == id))
+            };
+            let copy = find(entry.id()).expect("visible spell copy");
+            assert!(copy.copy_of.as_ref() == find(*copied_from).map(|item| &item.handle));
+            assert!(copy.label == "Spell copy" || copy.label.ends_with(" (copy)"));
+            continue;
+        }
         if matches!(
             entry.kind(),
             spellwake_engine::stack_window::StackKind::Speed
@@ -1254,14 +1268,34 @@ fn assert_display_trace(snapshot: &PlayerSnapshot, view: &NativeScope<'_>, displ
                     if source.execution().waiting_speed_trigger(*id).is_some() {
                         continue;
                     }
-                    expected.push(DisplayCall::Trigger(
-                        source
-                            .execution()
-                            .waiting_triggers()
-                            .find(|value| value.id == *id)
-                            .unwrap()
-                            .clone(),
-                    ));
+                    let instance = source
+                        .execution()
+                        .waiting_triggers()
+                        .find(|value| value.id == *id)
+                        .unwrap();
+                    let label = snapshot
+                        .decisions
+                        .iter()
+                        .find_map(|decision| {
+                            let PlayerDomain::Ordering { labels, .. } = &decision.domain else {
+                                return None;
+                            };
+                            labels.iter().find(|label| {
+                                matches!(view.reference(&label.handle),
+                            Ok(NativeReference::Trigger(key)) if key == *id)
+                            })
+                        })
+                        .expect("each actual waiting trigger has a label");
+                    let visible = snapshot.visible_objects.iter().find(|object| matches!(
+                        view.reference(&object.handle), Ok(NativeReference::Object(key)) if key == instance.source.object.id()));
+                    if instance.source.object.face_down().is_some() {
+                        assert!(label.source_object.is_none() && label.oracle_text.is_none());
+                    } else if let Some(object) = visible {
+                        assert!(label.source_object.as_ref() == Some(&object.handle));
+                    } else {
+                        assert!(label.source_object.is_none());
+                        expected.push(DisplayCall::Trigger(instance.clone()));
+                    }
                 }
             }
             RuleFrame::EntryChoice(frame) => {
@@ -1822,6 +1856,8 @@ fn typecycling_private_search_and_public_reveal_replay_through_player_inputs() {
         ManaCost::free(),
         LibrarySearch::land_subtype_to_hand(LandType::Island),
     ));
+    let mut castable = Program::artifact(Some(ManaCost::free()), vec![]);
+    castable.cast_while_searching_library = true;
     let source = main_state(vec![
         card(1, A, ObjectDestination::Hand, cycler),
         card(
@@ -1830,12 +1866,7 @@ fn typecycling_private_search_and_public_reveal_replay_through_player_inputs() {
             ObjectDestination::LibraryBottom,
             Program::land(BTreeSet::from([LandType::Island]), vec![]),
         ),
-        card(
-            3,
-            A,
-            ObjectDestination::LibraryBottom,
-            Program::land(BTreeSet::from([LandType::Forest]), vec![]),
-        ),
+        card(3, A, ObjectDestination::LibraryBottom, castable),
         card(
             4,
             B,
@@ -1873,6 +1904,7 @@ fn typecycling_private_search_and_public_reveal_replay_through_player_inputs() {
         panic!("expected one private search");
     };
     let PlayerDomain::LibrarySearch {
+        cast_offers,
         inspected,
         eligible,
         ..
@@ -1896,6 +1928,38 @@ fn typecycling_private_search_and_public_reveal_replay_through_player_inputs() {
     );
     assert!(!display.seen.borrow().contains(&Some(CardId(2))));
     assert!(!display.seen.borrow().contains(&Some(CardId(3))));
+    let [cast] = cast_offers.as_slice() else {
+        panic!("expected private cast during search")
+    };
+    assert!(cast.source != eligible[0].handle);
+    let cast_command = command(
+        &chooser,
+        PlayerAction::CastUntargeted {
+            source: cast.source.clone(),
+            payment: Some(cast.payment.clone()),
+        },
+    );
+    let played = chooser.propose(&cast_command).unwrap();
+    super::input_codec::verify(&chooser, &played);
+    let resumed = scope(played.candidate().state(), viewer_a())
+        .project(&metadata(), &Display::default())
+        .unwrap();
+    assert!(
+        matches!(&resumed.decisions[0].domain, PlayerDomain::LibrarySearch {
+        inspected, eligible, cast_offers, ..
+    } if inspected.len() == 1 && eligible.len() == 1 && cast_offers.is_empty())
+    );
+    assert!(
+        chooser
+            .propose(&command(
+                &chooser,
+                PlayerAction::CastUntargeted {
+                    source: eligible[0].handle.clone(),
+                    payment: None
+                }
+            ))
+            .is_err()
+    );
     let choice = command(
         &chooser,
         PlayerAction::Choose {
@@ -1988,6 +2052,7 @@ fn cast_escape_from_graveyard_replays_the_alternative_and_exact_object_payment()
             use_alternative: true,
             resources,
             additional: vec![],
+            intent: None,
             gift_recipient_seat_id: None,
             sticker_kicker: false,
         },
@@ -2258,6 +2323,7 @@ fn cast_bestowed_replays_its_target_and_projects_the_aura_to_both_seats() {
         use_alternative: true,
         payment: None,
         additional: vec![],
+        intent: None,
         gift_recipient_seat_id: None,
         sticker_kicker: false,
         resources: vec![],
@@ -2830,6 +2896,142 @@ fn phase4_cycle_with_x_translates_and_roundtrips() {
 }
 
 #[test]
+#[ignore = "requires explicitly supplied genuine vocabulary"]
+fn assist_routes_spending_to_the_helper_and_binds_the_remaining_price() {
+    use spellwake_engine::{
+        mana::FloatingMana,
+        turn::{Step, TurnStart},
+    };
+    let mut spell = Program::sorcery(
+        ManaCost::generic(3.into()),
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::AdjustLife(Box::new(
+                spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
+            ))],
+        ),
+    );
+    spell.assist = true;
+    let mut input = seed(vec![card(1, A, ObjectDestination::Hand, spell)]);
+    input.mana = vec![
+        FloatingMana {
+            player: A,
+            mana_type: ManaType::Blue,
+            amount: 1.into(),
+        },
+        FloatingMana {
+            player: B,
+            mana_type: ManaType::Blue,
+            amount: 2.into(),
+        },
+    ];
+    let state = GameState::initialize_scheduled(
+        GameId(90),
+        context(&input.creature_vocabulary),
+        input,
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .unwrap()
+    .into_state();
+    let requested = bridged(&state, viewer_a(), |caller| {
+        PlayerAction::CastWithResources {
+            source: caller
+                .issue(NativeReference::Object(object(&state, 1)))
+                .unwrap(),
+            intent: Some(PlayerCastIntent {
+                assistant_seat_id: Some(viewer_b()),
+                open_mana_window: true,
+                ..Default::default()
+            }),
+            target: None,
+            payment: None,
+            resources: vec![],
+            face: None,
+            adventure: false,
+            hybrid_choices: vec![],
+            fixed_targets: vec![],
+            permanent_targets: vec![],
+            slot_targets: vec![],
+            target_division: vec![],
+            chosen_x: None,
+            modes: vec![],
+            use_alternative: false,
+            additional: vec![],
+            gift_recipient_seat_id: None,
+            sticker_kicker: false,
+        }
+    });
+    let decision = |state: &GameState, viewer| {
+        scope(state, viewer)
+            .project(&metadata(), &Display::default())
+            .unwrap()
+            .decisions
+    };
+    assert!(decision(&requested, viewer_a()).is_empty());
+    let choice = decision(&requested, viewer_b()).remove(0);
+    assert!(
+        matches!(&choice.domain,PlayerDomain::Payment{total,up_to:true,..} if total.as_rules_integer()==&3.into())
+    );
+    // Decision handles are local to the scope that issued them.
+    let handle = |view: &mut NativeScope<'_>| {
+        view.project(&metadata(), &Display::default())
+            .unwrap()
+            .decisions
+            .remove(0)
+            .decision
+    };
+    let declined = bridged(&requested, viewer_b(), |view| PlayerAction::Choose {
+        decision: handle(view),
+        response: PlayerChoice::Decline {},
+    });
+    assert!(
+        matches!(&decision(&declined,viewer_a())[0].domain,PlayerDomain::Payment{total,up_to:false,..} if total.as_rules_integer()==&3.into())
+    );
+    let pay = |amount: &str| PlayerChoice::Pay {
+        payment: PlayerPayment {
+            spend: vec![crate::player_wire::ManaSpend {
+                color: ManaColor::Blue,
+                amount: RulesCount::try_from(amount.to_owned()).unwrap(),
+            }],
+            from_lots: Default::default(),
+            restricted_mana: vec![],
+            exile_cast_type: None,
+            graveyard_permission: None,
+            alternative_cost_source: None,
+            use_granted_flashback: false,
+        },
+    };
+    let approved = bridged(&requested, viewer_b(), |view| PlayerAction::Choose {
+        decision: handle(view),
+        response: pay("2"),
+    });
+    assert!(decision(&approved, viewer_b()).is_empty());
+    let remaining = decision(&approved, viewer_a()).remove(0);
+    assert!(
+        matches!(&remaining.domain,PlayerDomain::Payment{total,up_to:false,..} if total.as_rules_integer()==&1.into())
+    );
+    let cast = bridged(&approved, viewer_a(), |view| PlayerAction::Choose {
+        decision: handle(view),
+        response: pay("1"),
+    });
+    assert!(cast.pending_decision().is_none());
+    for seat in [A, B] {
+        assert_eq!(
+            cast.execution().unrestricted_mana(seat, ManaType::Blue),
+            0.into()
+        );
+    }
+}
+
+#[test]
 fn phase4_gift_cast_with_resources_translates_gift_recipient() {
     let mut gift_spell = Program::sorcery(
         ManaCost::free(),
@@ -2874,6 +3076,7 @@ fn phase4_gift_cast_with_resources_translates_gift_recipient() {
             modes: Vec::new(),
             use_alternative: false,
             additional: Vec::new(),
+            intent: None,
             gift_recipient_seat_id: Some(viewer_b()),
             sticker_kicker: false,
             source,

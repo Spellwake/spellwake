@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isTauri } from "@tauri-apps/api/core";
+import { openExternalUrl } from "../lib/external-url";
 import { parseAsString, useQueryStates } from "nuqs";
 import {
   cardArtProfileSchema,
@@ -349,9 +351,12 @@ export function useConnectedAccountSettings(
       manage: async () => {
         try {
           const bearer = await ownerBearer(services, owner);
+          const returnUrl = isTauri()
+            ? "https://app.spellwake.com/collection/decks"
+            : window.location.href;
           const res = await services.api.createBillingPortalSession(
             bearer,
-            window.location.href,
+            returnUrl,
           );
           if (res.status !== "success") {
             const noCustomer =
@@ -364,7 +369,7 @@ export function useConnectedAccountSettings(
                 : "Couldn’t open billing portal.",
             );
           }
-          window.open(res.data.url, "_blank", "noopener");
+          await openExternalUrl(res.data.url);
           return succeeded(undefined);
         } catch {
           return failed("Couldn’t reach the server.");

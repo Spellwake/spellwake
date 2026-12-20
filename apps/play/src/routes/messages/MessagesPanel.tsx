@@ -67,6 +67,7 @@ import {
   STAMP_GAP_MS,
   type MessageGroupPosition,
 } from "./MessageThread";
+import { recentReportMessageIds } from "../../messaging/report-messages";
 import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import * as s from "./messages.css";
 
@@ -1346,17 +1347,10 @@ function Thread({
           reportedAccountId={person.id}
           reportedUsername={person.name}
           sourceSurface="direct_message"
-          selectableMessages={thread.events
-            .filter(
-              (ev): ev is Extract<ThreadEvent, { kind: "message" }> =>
-                ev.kind === "message" && !ev.isMine,
-            )
-            .slice(-15)
-            .map((ev) => ({
-              id: ev.id,
-              body: ev.body,
-              sentAt: ev.sentAt,
-            }))}
+          recentMessageIds={recentReportMessageIds(
+            thread.events,
+            (ev) => ev.kind === "message" && !ev.isMine,
+          )}
           onBlockSeparately={
             !person.isBlocked ? () => act("block") : undefined
           }

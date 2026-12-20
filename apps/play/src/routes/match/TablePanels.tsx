@@ -44,6 +44,7 @@ import {
   SettingSwitch,
   toast,
 } from "@spellwake/ui";
+import { recentReportMessageIds } from "../../messaging/report-messages";
 import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import {
   ChatAvatarTooltip,
@@ -354,14 +355,10 @@ export function TableChat({
           reportedUsername={reportTarget.username}
           sourceSurface={reportTarget.surface}
           matchId={matchId}
-          selectableMessages={messages
-            .filter((m) => !m.isMine && m.senderId === reportTarget.accountId)
-            .slice(-15)
-            .map((m) => ({
-              id: m.id,
-              body: m.body,
-              sentAt: m.sentAt,
-            }))}
+          recentMessageIds={recentReportMessageIds(
+            messages,
+            (ev) => !ev.isMine && ev.senderId === reportTarget.accountId,
+          )}
           onClose={() => setReportTarget(null)}
         />
       )}

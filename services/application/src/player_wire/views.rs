@@ -236,6 +236,8 @@ pub struct PlayerAbilityBinding {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerFaceUpOption {
     pub ability: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_count: Option<u8>,
     pub generic: RulesCount,
     #[serde(deserialize_with = "crate::provider_json::objects")]
     pub required: Vec<ManaSpend>,
@@ -244,6 +246,8 @@ pub struct PlayerFaceUpOption {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerCommanderDamage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loss_threshold: Option<RulesCount>,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub seat_id: Uuid,
     pub amount: RulesCount,
@@ -793,6 +797,9 @@ impl PlayerTurn {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerStackEntry {
+    /// An announced spell still in its mana window, before commitment.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub awaiting_payment: bool,
     /// Public spell being copied, only while it remains on the stack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_of: Option<PlayerHandle>,
@@ -906,6 +913,12 @@ pub struct PlayerCastKickerOffer {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerCastXOffer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slots: Option<Vec<PlayerCastSlotOffer>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_plans: Vec<Vec<Vec<PlayerTarget>>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub use_slot_targets: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hybrid_choices: Vec<super::actions::PlayerHybridSide>,
     pub x: u32,
@@ -934,6 +947,9 @@ pub struct PlayerCastDivision {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerCastSlotOffer {
+    /// Consecutive picks with the same index belong to one engine target group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u8>,
     /// Jointly verified assignments on the first slot preserve cross-slot restrictions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tuples: Vec<Vec<PlayerTarget>>,
@@ -946,6 +962,20 @@ pub struct PlayerCastSlotOffer {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerCastCostOption {
+    /// Printed modes in announcement order. A true flag consumes the next target slot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mode_slots: Vec<(u8, bool)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_plans: Vec<Vec<Vec<PlayerTarget>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<super::actions::PlayerCastIntent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional: Vec<super::actions::PlayerAdditionalCost>,
+    /// Bound independently for each verified promise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gift_recipient_seat_id: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub face: Option<super::actions::PlayerCastFace>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -985,6 +1015,12 @@ pub struct PlayerCastCostOption {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerCastOffer {
+    /// Complete legal announcements. Each plan contains ordered groups, including
+    /// empty groups. A non-slot activation has exactly one group.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_plans: Vec<Vec<Vec<PlayerTarget>>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub x_resources: Vec<super::actions::PlayerCastResource>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hybrid_choices: Vec<super::actions::PlayerHybridSide>,
     /// Opaque object handle of the source.
@@ -1298,10 +1334,14 @@ impl PlayerSnapshot {
                 })
                 || o.commander.as_ref().is_some_and(|record| {
                     !unique(record.combat_damage.iter().map(|hit| hit.seat_id))
-                        || record
-                            .combat_damage
-                            .iter()
-                            .any(|hit| !positive(&hit.amount) || !f.roster.contains(&hit.seat_id))
+                        || record.combat_damage.iter().any(|hit| {
+                            !positive(&hit.amount)
+                                || !f.roster.contains(&hit.seat_id)
+                                || hit
+                                    .loss_threshold
+                                    .as_ref()
+                                    .is_some_and(|limit| !positive(limit))
+                        })
                 })
                 || (!o.free_exile_types.is_empty()
                     && (!o.may_cast_free_from_exile
@@ -1439,9 +1479,14 @@ impl PlayerSnapshot {
         }
         for p in &self.players {
             if !list(&p.other_commander_damage)
-                || p.other_commander_damage
-                    .iter()
-                    .any(|hit| !f.roster.contains(&hit.seat_id) || !positive(&hit.amount))
+                || p.other_commander_damage.iter().any(|hit| {
+                    !f.roster.contains(&hit.seat_id)
+                        || !positive(&hit.amount)
+                        || hit
+                            .loss_threshold
+                            .as_ref()
+                            .is_some_and(|limit| !positive(limit))
+                })
             {
                 return false;
             }
@@ -1571,6 +1616,22 @@ impl PlayerSnapshot {
                         })
                     }))
         };
+        let invalid_plans = |plans: &Vec<Vec<Vec<PlayerTarget>>>, grouped: bool| {
+            !list(plans)
+                || plans.iter().any(|plan| {
+                    plan.is_empty()
+                        || plan.len() > 8
+                        || plan.len() != plans[0].len()
+                        || (!grouped && plan.len() != 1)
+                        || plan.iter().any(|group| {
+                            !list(group)
+                                || !unique(group.iter())
+                                || group
+                                    .iter()
+                                    .any(|t| !target_in(t, &objects, &stack, f.roster))
+                        })
+                })
+        };
         let valid_slots = |slots: &Vec<PlayerCastSlotOffer>| {
             !slots.is_empty()
                 && slots.len() <= 8
@@ -1605,6 +1666,22 @@ impl PlayerSnapshot {
                     && unique(sources.iter())
                     && valid_tap_list(&offer.taps, &sources)
                     && match &offer.action {
+                        PlayerAction::ActivateEmblem {
+                            emblem_index,
+                            creature,
+                            payment,
+                        } => {
+                            objects.contains(creature)
+                                && payment.is_some()
+                                && self
+                                    .players
+                                    .iter()
+                                    .find(|p| p.seat_id == self.viewer_seat_id)
+                                    .and_then(|p| p.emblems.get(*emblem_index as usize))
+                                    .is_some_and(|e| {
+                                        matches!(e, PlayerEmblem::SacrificeCreatureGainLifeDraw {})
+                                    })
+                        }
                         PlayerAction::RevealCompanion { card }
                         | PlayerAction::CompanionPutIntoHand { card, .. } => objects.contains(card),
                         PlayerAction::PayToIgnoreStatic { source, .. }
@@ -1625,6 +1702,41 @@ impl PlayerSnapshot {
                         }
                         PlayerAction::Augment { source, host, .. } => {
                             objects.contains(source) && objects.contains(host)
+                        }
+                        PlayerAction::ActivateManaForPlayer {
+                            source, ability, ..
+                        }
+                        | PlayerAction::ActivateManaWithCostObjects {
+                            source, ability, ..
+                        }
+                        | PlayerAction::ActivateManaWithPayment {
+                            source, ability, ..
+                        }
+                        | PlayerAction::ActivateHybridMana {
+                            source, ability, ..
+                        }
+                        | PlayerAction::ActivateManaWithBundle {
+                            source, ability, ..
+                        } => {
+                            offer.taps.is_empty()
+                                && self.visible_objects.iter().any(|o| {
+                                    &o.handle == source
+                                        && o.abilities.iter().any(|a| {
+                                            &a.handle == ability
+                                                && a.kind == PlayerAbilityKind::Mana
+                                        })
+                                })
+                                && match &offer.action {
+                                    PlayerAction::ActivateManaForPlayer {
+                                        recipient_seat_id,
+                                        ..
+                                    } => f.roster.contains(recipient_seat_id),
+                                    PlayerAction::ActivateManaWithCostObjects {
+                                        objects: paid,
+                                        ..
+                                    } => paid.iter().all(|h| objects.contains(h)),
+                                    _ => true,
+                                }
                         }
                         PlayerAction::ActivateModalAbility {
                             source,
@@ -1687,6 +1799,14 @@ impl PlayerSnapshot {
                 }
                 if let Some(offer) = &ability.activation
                     && (offer.source != obj.handle
+                        || !offer.x_resources.is_empty()
+                        || offer.x_choices.as_ref().is_some_and(|xs| {
+                            xs.iter().any(|x| {
+                                x.slots.is_some()
+                                    || invalid_plans(&x.target_plans, x.use_slot_targets)
+                            })
+                        })
+                        || invalid_plans(&offer.target_plans, offer.use_slot_targets)
                         || !offer.cost.is_empty()
                         || !unique(offer.pay_sources.iter())
                         || offer.pay_sources.len() != offer.taps.len()
@@ -1710,6 +1830,25 @@ impl PlayerSnapshot {
             }
             for offer in cast_offers {
                 if !objects.contains(&offer.source)
+                    || offer.x_choices.as_ref().is_some_and(|xs|xs.iter().any(|x|invalid_plans(&x.target_plans,x.use_slot_targets)))
+                    || invalid_plans(&offer.target_plans,offer.use_slot_targets)
+                    || !list(&offer.x_resources)
+                    || (!offer.x_resources.is_empty() && (
+                        !offer.resources.is_empty() || offer.cost_options.is_some() ||
+                        offer.x_choices.as_ref().is_none_or(|xs| xs.is_empty() || xs.iter().any(|x| x.x as usize > offer.x_resources.len())) ||
+                        !unique(offer.x_resources.iter().map(|r|r.source())) ||
+                        offer.x_resources.iter().any(|r| !objects.contains(r.source()) || !matches!(r,super::actions::PlayerCastResource::ExileGraveyardCardForSpell{..}))))
+                    || offer.cost_options.as_ref().is_some_and(|options| {
+                        options.iter().any(|option| {
+                            invalid_plans(&option.target_plans,option.use_slot_targets) || option.intent.as_ref().is_some_and(|intent|!intent.valid() || intent.sources().any(|h|!objects.contains(h)) ||
+                                intent.assistant_seat_id.is_some_and(|seat|seat == self.viewer_seat_id || !f.roster.contains(&seat)))
+                            || !list(&option.additional)
+                            || option.x.is_some_and(|x|offer.x_choices.as_ref().is_none_or(|xs|!xs.iter().any(|row|row.x==x)))
+                            || option.gift_recipient_seat_id.is_some_and(|seat| {
+                                seat == self.viewer_seat_id || !f.roster.contains(&seat)
+                            })
+                        })
+                    })
                     || !valid_taps(offer)
                     || !display_text(&offer.cost, 256)
                     || !list(&offer.pay_sources)
@@ -1772,6 +1911,10 @@ impl PlayerSnapshot {
                             && list(xs)
                             && xs.iter().all(|choice| {
                                 display_text(&choice.cost, 256)
+                                    && choice.slots.as_ref().is_none_or(|slots| {
+                                        choice.targets.is_none() && choice.target_plans.is_empty()
+                                            && valid_slots(slots)
+                                    })
                                     && list(&choice.pay_sources)
                                     && unique(choice.pay_sources.iter())
                                     && choice.pay_sources.iter().all(|h| objects.contains(h))
@@ -1795,6 +1938,13 @@ impl PlayerSnapshot {
                             && opts.iter().all(|opt| {
                                 !opt.id.is_empty()
                                     && display_text(&opt.id, 128)
+                                    && opt.mode_slots.len() <= 8
+                                    && (opt.mode_slots.is_empty() || (
+                                        opt.mode_slots.iter().filter(|(_, targeted)| *targeted).count()
+                                            == opt.slots.as_ref().map_or(0, Vec::len)
+                                        && opt.targets.is_none()
+                                        && !opt.use_slot_targets
+                                        && opt.mode_slots.windows(2).all(|w| w[0].0 < w[1].0)))
                                     && !opt.label.is_empty()
                                     && display_text(&opt.label, 256)
                                     && display_text(&opt.cost, 256)

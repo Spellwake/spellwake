@@ -144,10 +144,12 @@ impl NativeScope<'_> {
                         | PlayerAction::CastTargeted { .. }
                         | PlayerAction::CastWithResources { .. }
                         | PlayerAction::CastFaceDown { .. }
+                        | PlayerAction::TurnFaceUp { .. }
                         | PlayerAction::ActivateAbility { .. }
                         | PlayerAction::ActivateUntargetedAbility { .. }
                         | PlayerAction::ActivateModalAbility { .. }
                         | PlayerAction::PayToIgnoreStatic { .. }
+                        | PlayerAction::ActivateEmblem { .. }
                         | PlayerAction::CompanionPutIntoHand { .. }
                         | PlayerAction::Augment { .. }
                         | PlayerAction::ActivateWithCostObjects { .. }

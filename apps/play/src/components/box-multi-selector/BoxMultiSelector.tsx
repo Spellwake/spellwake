@@ -1,31 +1,23 @@
 import { useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { EmptyState, TextField } from "@spellwake/ui";
 import { Check } from "@spellwake/ui/icons";
-import {
-  DeckBoxStill,
-  DEFAULT_APPEARANCE,
-  type BoxAppearance,
-} from "@spellwake/deck-box";
+import type { BoxAppearance } from "@spellwake/deck-box";
+import { DeckThumbnail } from "../DeckThumbnail";
 import * as s from "./box-multi-selector.css";
-
-const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?v=9c6e2b10`;
-const DECK_BOX_ARTWORK_URL = import.meta.env.BASE_URL;
 
 export interface BoxMultiOption {
   id: string;
   title: string;
-  subtitle?: string | null;
   leading: ReactNode;
   trailing?: ReactNode;
-  keywords?: string;
   disabled?: boolean;
 }
 
 export interface BoxMultiSelectorProps {
   label: string;
   options: readonly BoxMultiOption[];
-  selectedIds: readonly string[] | ReadonlySet<string>;
-  onChange: (nextIds: string[]) => void;
+  selectedIds: ReadonlySet<string>;
+  onChange: (nextIds: Set<string>) => void;
   searchPlaceholder?: string;
   emptyMessage?: string;
   noMatchesMessage?: string;
@@ -47,25 +39,17 @@ export function BoxMultiSelector({
   showSearch = true,
 }: BoxMultiSelectorProps): ReactElement {
   const [query, setQuery] = useState("");
-  const selectedSet = useMemo(
-    () => (selectedIds instanceof Set ? selectedIds : new Set(selectedIds)),
-    [selectedIds],
-  );
-
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return options;
-    return options.filter((opt) => {
-      const hay = `${opt.title} ${opt.subtitle ?? ""} ${opt.keywords ?? ""}`.toLowerCase();
-      return hay.includes(q);
-    });
+    return options.filter((opt) => opt.title.toLowerCase().includes(q));
   }, [options, query]);
 
   const toggle = (id: string) => {
-    const next = new Set(selectedSet);
+    const next = new Set(selectedIds);
     if (next.has(id)) next.delete(id);
     else next.add(id);
-    onChange(Array.from(next));
+    onChange(next);
   };
 
   const renderSearch = showSearch && (options.length > 5 || query.length > 0);
@@ -84,12 +68,7 @@ export function BoxMultiSelector({
         />
       )}
 
-      <div
-        className={s.list}
-        role="listbox"
-        aria-label={label}
-        aria-multiselectable="true"
-      >
+      <div className={s.list} role="group" aria-label={label}>
         {options.length === 0 ? (
           <div className={s.emptyWrap}>
             <EmptyState
@@ -108,13 +87,12 @@ export function BoxMultiSelector({
           </div>
         ) : (
           filtered.map((opt) => {
-            const isSelected = selectedSet.has(opt.id);
+            const isSelected = selectedIds.has(opt.id);
             return (
               <button
                 key={opt.id}
                 type="button"
-                role="option"
-                aria-selected={isSelected}
+                aria-pressed={isSelected}
                 disabled={opt.disabled}
                 className={s.optionRow}
                 onClick={() => toggle(opt.id)}
@@ -124,9 +102,6 @@ export function BoxMultiSelector({
                   <span className={s.optionTitle} title={opt.title}>
                     {opt.title}
                   </span>
-                  {opt.subtitle && (
-                    <span className={s.optionSubtitle}>{opt.subtitle}</span>
-                  )}
                 </span>
                 {opt.trailing && (
                   <span className={s.trailingBadge}>{opt.trailing}</span>
@@ -150,7 +125,6 @@ export function BoxMultiSelector({
 export interface DeckMultiOption {
   id: string;
   name: string;
-  formatName?: string | null;
   showcaseArtUrl?: string | null;
   appearance?: BoxAppearance;
   hasIssues?: boolean;
@@ -167,42 +141,25 @@ export function DeckMultiSelector({
 }: {
   label?: string;
   decks: readonly DeckMultiOption[];
-  selectedIds: readonly string[] | ReadonlySet<string>;
-  onChange: (nextIds: string[]) => void;
+  selectedIds: ReadonlySet<string>;
+  onChange: (nextIds: Set<string>) => void;
   searchPlaceholder?: string;
   emptyMessage?: string;
 }): ReactElement {
-  const selectedLookup = useMemo(
-    () => (selectedIds instanceof Set ? selectedIds : new Set(selectedIds)),
-    [selectedIds],
-  );
   const options = useMemo<BoxMultiOption[]>(
     () =>
       decks.map((deck) => {
-        const appearance: BoxAppearance = deck.appearance ?? {
-          ...DEFAULT_APPEARANCE,
-          faceArt: deck.showcaseArtUrl ?? null,
-        };
         return {
           id: deck.id,
           title: deck.name,
-          subtitle: deck.formatName ?? null,
-          ...(deck.formatName ? { keywords: deck.formatName } : {}),
-          disabled: Boolean(deck.hasIssues) && !selectedLookup.has(deck.id),
-          leading: (
-            <DeckBoxStill
-              appearance={appearance}
-              modelUrl={DECK_BOX_MODEL_URL}
-              artworkUrl={DECK_BOX_ARTWORK_URL}
-              className={s.boxStill}
-            />
-          ),
+          disabled: Boolean(deck.hasIssues) && !selectedIds.has(deck.id),
+          leading: <DeckThumbnail deck={deck} className={s.boxStill} />,
           ...(deck.hasIssues
             ? { trailing: <span className={s.issueBadge}>Issues</span> }
             : {}),
         };
       }),
-    [decks, selectedLookup],
+    [decks, selectedIds],
   );
 
   return (

@@ -30,16 +30,13 @@ use spellwake_engine::{
     mana::{CastingPayment, FloatingMana, ManaPayment, ManaSpend, ManaType},
     object_identity::{CardId, ObjectDestination, ObjectId, ObjectZone},
     priority::{PriorityPhase, SeatId},
-    program::{
-        Instruction, ObjectFilter, Program, ProgramKind, PublicZoneDestination, TemporaryRuleKind,
-    },
+    program::{Instruction, Program, ProgramKind, PublicZoneDestination, TemporaryRuleKind},
     setup::GameSeed,
     stack_window::WindowPhase,
     targets::TargetRef,
     toolbox::{
-        ContinuousPayload, LibraryOrderPos, ObjectQuery, PlayerKeywordAction, PlayerMutation,
-        PromptChoiceReply, QuerySlice, QueryZone, ResolvedPromptDomain, StackOpKind, TagKey,
-        TagValue, ZoneDest, ZoneOpSpec,
+        ContinuousPayload, LibraryOrderPos, PlayerKeywordAction, PlayerMutation, PromptChoiceReply,
+        ResolvedPromptDomain, StackOpKind, ZoneDest,
     },
     turn::{Step, TurnStart},
     variants::TeamId,
@@ -49,7 +46,6 @@ const ALICE: SeatId = SeatId(0);
 const BOB: SeatId = SeatId(1);
 const CAROL: SeatId = SeatId(2);
 const DAVE: SeatId = SeatId(3);
-const SPACE_SECTOR_PARTITION_ID: u16 = 0x5350;
 
 fn test_vocab() -> Arc<CreatureTypeVocabulary> {
     let mut members: Vec<String> = vec![
@@ -1436,60 +1432,7 @@ fn space_beleren_plus_one_restricts_blocking_to_same_sector() {
         "Space Beleren +1 must emit BlockingRestriction::BlockedOnlyBySameSector"
     );
 
-    // Live combat enforcement test: tag Alice's attacker & Bob's alpha blocker into sector 0
-    // and Bob's beta blocker into sector 1, apply BlockedOnlyBySameSector, and verify
-    // Beta cannot block Alpha while Alpha can block Alpha.
-    let sector_key = TagKey::Partition(SPACE_SECTOR_PARTITION_ID);
-    let mut tag_alpha_op = ZoneOpSpec::move_all(
-        ObjectQuery::ZoneScan {
-            zone: QueryZone::Battlefield,
-            filter: Box::new(
-                ObjectFilter::creature()
-                    .with_subtype(vocab.resolve_label("Soldier").expect("Soldier")),
-            ),
-            slice: QuerySlice::All,
-        },
-        ZoneDest::None,
-    );
-    tag_alpha_op.tag_moved = Some((sector_key.clone(), TagValue::Int(0.into())));
-    let mut tag_beta_op = ZoneOpSpec::move_all(
-        ObjectQuery::ZoneScan {
-            zone: QueryZone::Battlefield,
-            filter: Box::new(
-                ObjectFilter::creature().with_subtype(vocab.resolve_label("Bear").expect("Bear")),
-            ),
-            slice: QuerySlice::All,
-        },
-        ZoneDest::None,
-    );
-    tag_beta_op.tag_moved = Some((sector_key, TagValue::Int(1.into())));
-
-    let tag_spell = Program::sorcery(
-        spellwake_engine::mana::ManaCost::free(),
-        spellwake_engine::program::ExecutableBody::new(
-            spellwake_engine::program::BodyTarget::None,
-            vec![
-                Instruction::ZoneOp(Box::new(tag_alpha_op)),
-                Instruction::ZoneOp(Box::new(tag_beta_op)),
-                Instruction::ApplyContinuous(Box::new(
-                    spellwake_engine::toolbox::ApplyContinuousSpec::resolved_parts(
-                        ObjectQuery::ZoneScan {
-                            zone: QueryZone::Battlefield,
-                            filter: Box::new(ObjectFilter::creature()),
-                            slice: QuerySlice::All,
-                        },
-                        spellwake_engine::characteristics::ResolvedPartsSpec(vec![
-                            spellwake_engine::characteristics::ResolvedPartSpec::BlockingRestriction(
-                                BlockingRestriction::BlockedOnlyBySameSector,
-                            ),
-                        ]),
-                        spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
-                    ),
-                )),
-            ],
-        ),
-    );
-
+    let plus_one = space.activated[0].id;
     let soldier = compile_non_base(
         &vocab,
         "Alpha Soldier",
@@ -1533,22 +1476,74 @@ fn space_beleren_plus_one_restricts_blocking_to_same_sector() {
                 card: CardId(4),
                 owner: ALICE,
                 destination: ObjectDestination::Hand,
-                program: tag_spell,
+                program: space,
             },
         ],
-        &[],
+        &[(ALICE, ManaType::White, 1), (ALICE, ManaType::Blue, 3)],
         Step::PrecombatMain,
     );
 
-    // Cast & resolve sector-assignment + BlockedOnlyBySameSector spell.
-    let spell_obj = current_id(&game, 4);
     game = advance(
         &game,
         ALICE,
         GameCommand::CastWithResources {
-            spell: spell_obj,
+            spell: current_id(&game, 4),
             target: None,
-            payment: CastingPayment::default(),
+            payment: CastingPayment {
+                mana: Some(ManaPayment {
+                    spend: vec![
+                        ManaSpend {
+                            mana_type: ManaType::White,
+                            amount: 1.into(),
+                        },
+                        ManaSpend {
+                            mana_type: ManaType::Blue,
+                            amount: 3.into(),
+                        },
+                    ],
+                    from_lots: BTreeMap::new(),
+                }),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    game = pass(&pass(&game));
+    for player in [BOB, BOB, ALICE] {
+        let pending = game.pending_decision().expect("sector assignment");
+        assert_eq!(pending.chooser(), player);
+        let RuleFrame::Checks(spellwake_engine::checks::CheckDecision::AssignSector(frame)) =
+            pending.frame()
+        else {
+            panic!("expected an unassigned creature")
+        };
+        let [creature] = frame.domain() else {
+            panic!("one creature at a time")
+        };
+        let sector = u8::from(*creature == current_id(&game, 3));
+        game = advance(
+            &game,
+            player,
+            GameCommand::Reply {
+                decision: pending.id(),
+                choice: DecisionReply::OptionIndex(sector),
+            },
+        )
+        .into_state();
+    }
+    for (id, sector) in [(1, 0), (2, 0), (3, 1)] {
+        assert_eq!(
+            game.execution().space_sector(current_id(&game, id)),
+            Some(sector)
+        );
+    }
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: current_id(&game, 4),
+            ability: plus_one,
+            payment: None,
         },
     )
     .into_state();

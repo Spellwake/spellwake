@@ -1007,6 +1007,7 @@ impl NativeScope<'_> {
                 chosen_x,
                 modes,
                 gift_recipient_seat_id,
+                intent,
                 sticker_kicker,
                 source,
                 target,
@@ -1047,6 +1048,42 @@ impl NativeScope<'_> {
                     payment.chosen_x = chosen_x.as_ref().map(|x| x.as_rules_integer().clone());
                     payment.gift_recipient =
                         gift_recipient_seat_id.map(|id| self.seat(id)).transpose()?;
+                    if let Some(intent) = intent {
+                        if !intent.valid() || (intent.open_mana_window && allocation.is_some()) {
+                            return Err(NativeBridgeError::InvalidIntent);
+                        }
+                        payment.chosen_creature_type = intent
+                            .creature_type
+                            .as_deref()
+                            .map(|s| {
+                                self.source
+                                    .execution()
+                                    .creature_vocabulary()
+                                    .resolve_label(s)
+                                    .ok_or(NativeBridgeError::InvalidIntent)
+                            })
+                            .transpose()?;
+                        for handle in intent.life_source.iter().chain(&intent.extra_life_sources) {
+                            payment.static_optional_life.insert(self.object(handle)?);
+                        }
+                        if let (Some(handle), Some(amount)) =
+                            (&intent.counter_source, intent.counter_mana)
+                        {
+                            payment
+                                .static_optional_mana
+                                .insert(self.object(handle)?, i64::from(amount).into());
+                        }
+                        for (handle, amount) in &intent.extra_counter_payments {
+                            payment
+                                .static_optional_mana
+                                .insert(self.object(handle)?, i64::from(*amount).into());
+                        }
+                        payment.open_mana_window = intent.open_mana_window;
+                        payment.assist_player = intent
+                            .assistant_seat_id
+                            .map(|id| self.seat(id))
+                            .transpose()?;
+                    }
                     payment.sticker_kicker = *sticker_kicker;
                     payment.modes = modes
                         .iter()
@@ -1167,19 +1204,34 @@ impl NativeScope<'_> {
                 source,
                 ability,
                 creatures,
+                use_counter,
             } => {
-                if let Some(command) = self.granted_activation(
-                    source,
-                    ability,
-                    spellwake_engine::activated::ActivationOrigin::Contributors(
-                        self.objects(creatures)?,
-                    ),
-                    None,
-                    None,
-                )? {
+                use spellwake_engine::activated::ActivationOrigin;
+                let origin = if *use_counter {
+                    let [member] = creatures.as_slice() else {
+                        return Err(NativeBridgeError::InvalidIntent);
+                    };
+                    ActivationOrigin::PowerCounter(self.object(member)?)
+                } else {
+                    ActivationOrigin::Contributors(self.objects(creatures)?)
+                };
+                if let Some(command) =
+                    self.granted_activation(source, ability, origin.clone(), None, None)?
+                {
                     return Ok(command);
                 }
                 let (source, ability) = self.activated_source(source, ability)?;
+                if *use_counter {
+                    return Ok(GameCommand::ActivateWithRestrictedMana {
+                        source,
+                        ability,
+                        granting_effect: None,
+                        origin,
+                        chosen_x: None,
+                        payment: None,
+                        restricted_mana: vec![],
+                    });
+                }
                 GameCommand::ActivateWithCreatures {
                     source,
                     ability,
@@ -3381,7 +3433,10 @@ impl NativeScope<'_> {
                 };
                 DecisionReply::PromptChoice(translated)
             }
-            (RuleFrame::OptionIndex(_), PlayerChoice::Option { option }) => {
+            (
+                RuleFrame::OptionIndex(_) | RuleFrame::Checks(CheckDecision::AssignSector(_)),
+                PlayerChoice::Option { option },
+            ) => {
                 let NativeReference::OptionIndex(index) = self.reference(option)? else {
                     return Err(NativeBridgeError::WrongReferenceKind);
                 };

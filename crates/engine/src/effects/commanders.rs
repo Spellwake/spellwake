@@ -38,6 +38,11 @@ impl EffectWindow {
         // Commanders count toward the starting deck even when designated after seeding.
         self.qualify_companions();
     }
+    /// Combat damage from a single commander needed to lose in this format.
+    #[must_use]
+    pub fn commander_damage_threshold(&self) -> Option<&RulesInteger> {
+        self.commander_damage_threshold.as_ref()
+    }
     pub(crate) fn set_commander_damage_threshold(&mut self, threshold: Option<RulesInteger>) {
         self.commander_damage_threshold = threshold;
     }

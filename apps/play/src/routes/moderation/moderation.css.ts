@@ -70,21 +70,12 @@ export const messageList = style({
   backgroundColor: t.glass.recessed,
 });
 
-export const messageRow = style({
-  display: "flex",
-  alignItems: "flex-start",
-  gap: "8px",
-  padding: "6px 8px",
-  borderRadius: t.radius.sm,
-  cursor: "pointer",
+export const disclosure = style({
+  display: "grid",
+  gap: "4px",
   fontFamily: t.font.face,
   fontSize: t.type.xs,
-  color: t.ink.primary,
-  selectors: {
-    "&:hover": {
-      backgroundColor: t.chrome.hover,
-    },
-  },
+  color: t.ink.muted,
 });
 
 export const previewBox = style({

@@ -468,7 +468,8 @@ impl EffectWindow {
 
     /// Returns `true` when `spell` has CR 702.132 Assist (either printed on `program` or granted
     /// by an active battlefield/temporary `CastPermissionRule::GrantSpellAbility { grant: Assist }`).
-    fn spell_has_assist(
+    /// Includes effects granting assist, evaluated for the prospective caster.
+    pub fn spell_has_assist(
         &self,
         program: &Program,
         spell: ObjectId,
@@ -4630,6 +4631,21 @@ impl EffectWindow {
         } else {
             program.x_mana_symbols
         };
+        if payment.chosen_creature_type.is_some() {
+            use crate::activated::{ExtraActivationCost, SourceActivationCost};
+            use crate::program::AdditionalCastCost;
+            let chooses_type = |cost: &ExtraActivationCost| {
+                matches!(
+                    cost,
+                    ExtraActivationCost::SourceAction(SourceActivationCost::ChooseCreatureType)
+                )
+            };
+            if !program.extra_cast_costs.iter().any(chooses_type)
+                && !payment.additional.keys().any(|&index| matches!(current_spell.printed_text.additional_cast_costs.get(index),
+                    Some(AdditionalCastCost::KickerExtra{extra,..} | AdditionalCastCost::BuybackExtra{extra,..} | AdditionalCastCost::EntwineExtra{extra,..} | AdditionalCastCost::MultikickerExtra{extra,..} | AdditionalCastCost::ReplicateExtra{extra,..}) if extra.iter().any(chooses_type))) {
+                return Err(EffectError::InvalidCastResource);
+            }
+        }
         let active_kicker_extra_uses_x = current_spell
             .printed_text
             .additional_cast_costs
@@ -6718,10 +6734,26 @@ impl EffectWindow {
                 |kind| self.unrestricted_mana(actor, kind),
             );
         }
-        let (optional_life_discounts, zero_reduction_optional_life) =
-            self.optional_pay_life_color_discounts_for(&current, current_spell, actor);
+        let (optional_life_discounts, zero_reduction_optional_life) = self
+            .optional_pay_life_color_discounts_for(
+                &current,
+                current_spell,
+                actor,
+                &payment.static_optional_life,
+                &mut unpaid_mana,
+            );
+        if !payment.static_optional_life.iter().all(|id| {
+            zero_reduction_optional_life
+                .iter()
+                .any(|(source, _)| source == id)
+        }) {
+            return Err(EffectError::InvalidCastResource);
+        }
         let mut total_optional_life: RulesInteger = 0.into();
-        if !optional_life_discounts.is_empty() {
+        if !optional_life_discounts.is_empty()
+            && payment.static_optional_life.is_empty()
+            && !payment.open_mana_window
+        {
             let discounted_life = crate::mana::apply_optional_pay_life_color_discounts(
                 &mut unpaid_mana,
                 &optional_life_discounts,
@@ -6800,8 +6832,7 @@ impl EffectWindow {
         if let Some(recipient) = payment.gift_recipient
             && (program.gift.is_none()
                 || source.face_down().is_some()
-                || recipient == actor
-                || !self.window.participants().contains(&recipient))
+                || !self.opponents_of(actor)?.contains(&recipient))
         {
             return Err(EffectError::InvalidCastResource);
         }
@@ -7737,13 +7768,32 @@ impl EffectWindow {
                 restricted_mana: Vec::new(),
             };
             let chooser_override = resolving_cast.and_then(|c| c.chooser_override);
+            let helper = prepared
+                .payment
+                .assist_player
+                .filter(|_| prepared.payment.assist_mana.is_none());
+            if helper.is_some() && !prepared.unpaid_mana.generic.is_positive() {
+                return Err(EffectError::InvalidCastResource);
+            }
             let frame = CastRecoveryFrame {
+                assisting: helper.is_some(),
                 revision: next.revision,
-                chooser: chooser_override.unwrap_or(actor),
+                chooser: helper.or(chooser_override).unwrap_or(actor),
                 caster: actor,
                 spell: admitted_object,
-                life_cost: prepared.life_payment.clone().unwrap_or_else(|| 0.into()),
-                mana_cost: prepared.unpaid_mana.clone(),
+                life_cost: if helper.is_some() {
+                    0.into()
+                } else {
+                    prepared.life_payment.clone().unwrap_or_else(|| 0.into())
+                },
+                mana_cost: if helper.is_some() {
+                    ManaCost {
+                        generic: prepared.unpaid_mana.generic.clone(),
+                        required: BTreeMap::new(),
+                    }
+                } else {
+                    prepared.unpaid_mana.clone()
+                },
             };
             let parent_cursor = if resolving_cast.is_some() {
                 match next.pending_work.take() {
@@ -8612,6 +8662,8 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
         current_spell: &crate::characteristics::ObjectCharacteristics,
         actor: SeatId,
+        selected: &BTreeSet<ObjectId>,
+        unpaid: &mut ManaCost,
     ) -> PayLifeColorDiscounts {
         let mut spell_as_cast = current_spell.clone();
         spell_as_cast.controller = Some(actor);
@@ -8685,6 +8737,16 @@ impl EffectWindow {
                             crate::mana::ManaType::Colourless => None,
                         };
                         if only_reduce_color.is_some_and(|c| symbol_color != Some(c)) {
+                            zero_reduction.push((perm.object, u16::from(*life)));
+                        } else if selected.contains(&perm.object) {
+                            if let Some(required) = unpaid.required.get_mut(color)
+                                && required.is_positive()
+                            {
+                                *required = required.minus(&1.into());
+                                if !required.is_positive() {
+                                    unpaid.required.remove(color);
+                                }
+                            }
                             zero_reduction.push((perm.object, u16::from(*life)));
                         } else {
                             out.entry(*color).or_default().push(u16::from(*life));

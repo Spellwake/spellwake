@@ -15,9 +15,13 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         { "url": "https://checkout.stripe.com/*" },
+        { "url": "https://billing.stripe.com/*" },
         { "url": "https://www.patreon.com/*" },
-        { "url": "https://patreon.spellwake.com/membership" },
+        { "url": "https://patreon.spellwake.com/*" },
         { "url": "https://discord.gg/KBquKDGFuA" },
+        { "url": "https://scryfall.com/*" },
+        { "url": "https://mtgjson.com" },
+        { "url": "https://company.wizards.com/en/legal/fancontentpolicy" },
         { "url": "https://app.spellwake.com/auth/desktop-challenge?*" }
       ]
     }

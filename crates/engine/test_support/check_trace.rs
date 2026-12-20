@@ -156,6 +156,9 @@ pub fn check_decision_view(
             .collect::<Result<Vec<_>, String>>()
     };
     Ok(match frame {
+        CheckDecision::AssignSector(_) => {
+            return Err("historical check observer excludes sector assignments".into());
+        }
         CheckDecision::BattleProtector(_) => {
             return Err("historical check observer excludes battle protectors".into());
         }
@@ -287,6 +290,9 @@ pub fn check_journal_view(
                     .collect::<Result<Vec<_>, String>>()
             };
             let payload = match &choice.choice {
+                CheckChoice::AssignSector { .. } => {
+                    return Err("historical check journal excludes sector assignments".into());
+                }
                 CheckChoice::BattleProtector { .. } => {
                     return Err("historical check journal excludes battle protectors".into());
                 }

@@ -19,7 +19,7 @@ import {
   type ResolutionCastDraft,
   type CastFaceDomain,
 } from "../../match/decision-drafts";
-import { decisionMana } from "../../match/decision-mana";
+import { decisionMana, decisionManaCost as mana } from "../../match/decision-mana";
 import type { ReadyMatch } from "../../match/match-sources";
 import {
   immediateSpell, resolutionManaOptions, resolutionRoutes, resolutionStages, resolutionTargets,
@@ -49,10 +49,6 @@ type Progress = {
   previous?: Progress | null;
 };
 
-function mana(color: string, amount = 1) {
-  const symbol = "{" + decisionMana(color)?.symbol + "}";
-  return amount > 10 ? amount + " × " + symbol : symbol.repeat(amount);
-}
 function priceLabel(face: CastFaceDomain, draft: ResolutionCastDraft) {
   const price = castFacePrice(face, draft);
   const generic = price?.generic ?? 0;

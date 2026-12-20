@@ -1565,7 +1565,19 @@ fn crew_and_saddle_project_only_eligible_power_and_accept_the_combined_cost() {
                 .iter()
                 .all(|row| row.power == Some(2.into()) && row.alternative.is_none())
         );
+        // An explicit counter payment must never silently become a tap.
+        let invalid = command(
+            &view,
+            PlayerAction::ActivateWithCreatures {
+                use_counter: true,
+                source: object.handle.clone(),
+                ability: ability.handle.clone(),
+                creatures: vec![cost.contributors[0].source.clone()],
+            },
+        );
+        let _ = rejected_proposal(&view, &invalid);
         let action = PlayerAction::ActivateWithCreatures {
+            use_counter: false,
             source: object.handle.clone(),
             ability: ability.handle.clone(),
             creatures: cost
@@ -1895,6 +1907,21 @@ fn predicate_restricted_mana_projects_enforces_atomically_and_round_trips_wire()
             .as_ref()
             .unwrap()
             .makes_spell_uncounterable
+    );
+
+    let offers = snap.cast_offers.as_ref().expect("live cast offers");
+    let red = view.handle_of_object(object(&funded, 2)).unwrap();
+    let green = view.handle_of_object(object(&funded, 3)).unwrap();
+    assert!(!offers.iter().any(|o| o.source == red));
+    let quoted = offers
+        .iter()
+        .find(|o| o.source == green)
+        .expect("eligible legendary spell");
+    assert!(
+        quoted
+            .payment
+            .as_ref()
+            .is_some_and(|p| p.restricted_mana == [green_wire.clone()])
     );
 
     // Atomic rejection: trying to spend 2 no-generic {R} on {1}{R} must fail without mutating state.

@@ -1,6 +1,19 @@
 import { expect, test } from "bun:test";
-import { decisionOrder, disclosedPrints, nameChoices, orderTitle, secretCandidate } from "./decision-display";
+import { decisionOrder, timestampNames, orderedSearchChoices, disclosedPrints, nameChoices, orderTitle, secretCandidate } from "./decision-display";
 import { matchPrint } from "./match-prints";
+
+test("timestamp identities survive moves without reversing the submitted order", () => {
+  const names = timestampNames(["a", "b", "c"], h => h === "b" ? "Elf" : "Goblin");
+  expect(decisionOrder("timestamp-order", ["c", "b", "a"]).map(h => names.get(h)))
+    .toEqual(["Goblin #2", "Elf", "Goblin #1"]);
+});
+
+test("library search keeps all ordered slots draggable when the filter changes", () => {
+  const options = ["Island", "Mountain", "Forest", "Swamp"].map(label => ({ handle: label, label }));
+  const sorted = orderedSearchChoices(options, ["Forest", "Island"], "swa");
+  expect(sorted.map(o => o.label)).toEqual(["Forest", "Island", "Swamp"]);
+  expect(orderedSearchChoices(options, [], "swa")).toEqual([options[3]!]);
+});
 
 test("a nonland name prompt checks the type of each face independently", () => {
   expect(nameChoices("Mountain", "Basic Land — Mountain", true)[0]?.excluded).toBe(true);

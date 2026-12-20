@@ -1,9 +1,8 @@
+import { DECK_BOX_MODEL_URL } from "../../lib/deck-box-model";
 import type { ReactNode } from "react";
 import { DeckBoxStill, type BoxAppearance } from "@spellwake/deck-box";
 import { Divider } from "@spellwake/ui";
 import * as s from "./ranked-search.css";
-
-export const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?v=9c6e2b10`;
 
 export type SearchDeck = {
   name: string;
