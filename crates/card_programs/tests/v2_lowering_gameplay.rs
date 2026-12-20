@@ -26801,6 +26801,13 @@ fn wave_b10_mana_spend_conversion_and_non_mana_attack_tax_gameplay() {
             defending_planeswalker: None,
         }]),
     );
+    game_attack = reply(
+        &game_attack,
+        DecisionReply::PayAttackCost {
+            life_symbols: 0.into(),
+            mana: spellwake_engine::mana::ManaPayment::default(),
+        },
+    );
     assert_eq!(
         object(&game_attack, 4).zone(),
         ObjectZone::Graveyard(ALICE),
@@ -71491,6 +71498,13 @@ fn wave_b35_hollow_warrior_combat_tap_extra_cost_live_gameplay() {
             defending_planeswalker: None,
         }]),
     );
+    g2 = reply(
+        &g2,
+        DecisionReply::PayAttackCost {
+            life_symbols: 0.into(),
+            mana: spellwake_engine::mana::ManaPayment::default(),
+        },
+    );
     assert_eq!(
         object(&g2, 2).tapped(),
         Some(true),
@@ -71550,6 +71564,13 @@ fn wave_b35_hollow_warrior_combat_tap_extra_cost_live_gameplay() {
             blocker: bob_hw,
             attacker: alice_hw,
         }]),
+    );
+    g2 = reply(
+        &g2,
+        DecisionReply::PayAttackCost {
+            life_symbols: 0.into(),
+            mana: spellwake_engine::mana::ManaPayment::default(),
+        },
     );
     assert_eq!(
         object(&g2, 4).tapped(),

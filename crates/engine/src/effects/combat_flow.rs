@@ -1666,6 +1666,23 @@ impl EffectWindow {
             if cost == crate::combat::AttackCost::default() {
                 continue;
             }
+            if !cost.extra_costs.is_empty() {
+                let declared_objects: BTreeSet<ObjectId> =
+                    stage.selected.iter().map(|a| a.attacker).collect();
+                let mut probe = self.clone();
+                let cause = EventCause::AttackCostPaid {
+                    position: turn.position(),
+                    player: stage.player,
+                };
+                probe.pay_combat_extra_costs(
+                    stage.player,
+                    &cost.extra_costs,
+                    &declared_objects,
+                    &cause,
+                    Some(turn),
+                    &mut RulesJournal::default(),
+                )?;
+            }
             let mut offered = self.build_attacker_decision(stage.player, &evaluated)?;
             offered.payment = Some(cost);
             let frame = CombatDecision::Attackers(offered);
@@ -1720,6 +1737,23 @@ impl EffectWindow {
             let block_cost = self.blocker_declaration_cost(&stage.selected, &evaluated)?;
             if block_cost == crate::combat::AttackCost::default() {
                 continue;
+            }
+            if !block_cost.extra_costs.is_empty() {
+                let declared_objects: BTreeSet<ObjectId> =
+                    stage.selected.iter().map(|b| b.blocker).collect();
+                let mut probe = self.clone();
+                let cause = EventCause::AttackCostPaid {
+                    position: turn.position(),
+                    player: stage.player,
+                };
+                probe.pay_combat_extra_costs(
+                    stage.player,
+                    &block_cost.extra_costs,
+                    &declared_objects,
+                    &cause,
+                    Some(turn),
+                    &mut RulesJournal::default(),
+                )?;
             }
             let mut offered =
                 self.blocking_domain_with_team_context(stage.player, &other_staged_blocks, &[])?;
