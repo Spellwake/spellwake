@@ -78,10 +78,12 @@ def gate(sha):
 def check_history(local, remote, before):
     if len(local) != len(set(local)) or local != sorted(local):
         raise ValueError("Migration timestamps must be unique and ordered")
-    if remote != local[:len(remote)] or len(remote) < len(before):
-        raise ValueError("Database history is not a prefix of the checked migrations")
     if local[:len(before)] != before:
         raise ValueError("Only appended migrations are allowed")
+    if before and not remote:
+        raise ValueError("Database history is empty for an existing migration sequence")
+    if remote != local[:len(remote)]:
+        raise ValueError("Database history is not a prefix of the checked migrations")
     return local[len(remote):]
 
 
