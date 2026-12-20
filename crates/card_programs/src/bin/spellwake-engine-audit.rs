@@ -4,7 +4,7 @@
 //! Usage:
 //! `spellwake-engine-audit --snapshot <cards.jsonl[.gz]> --vocab <creature-vocabulary.input.json> [--bucket engine|collectible|in-game-only] [--dump-failures <jsonl>] [--output <json>]`
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -12,10 +12,16 @@ use std::process::ExitCode;
 
 use serde::{Deserialize, Serialize};
 use spellwake_card_programs::catalog_support::{
-    evaluate_single_card_support, vocabulary_with_extra_subtypes,
+    compile_card_program_for_audit, evaluate_single_card_support, vocabulary_with_extra_subtypes,
 };
 use spellwake_contracts::catalogue_policy::{CardBucket, CataloguePolicy};
 use spellwake_contracts::creature_types::CreatureTypeVocabulary;
+use spellwake_engine::{
+    characteristics::StaticContinuousAbility,
+    emblem::EmblemDefinition,
+    program::{ExecutableBody, Instruction, Program, ProgramKind, TemporaryRuleKind},
+    toolbox::ContinuousPayload,
+};
 use spellwake_oracle_compiler::Vocabulary as OracleVocabulary;
 
 #[derive(Deserialize)]
@@ -290,12 +296,271 @@ fn run_audit(
     Ok(ExitCode::SUCCESS)
 }
 
+fn debug_variant_name<T: std::fmt::Debug>(val: &T) -> String {
+    let s = format!("{val:?}");
+    s.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or("Unknown")
+        .to_owned()
+}
+
+fn static_ability_tag(ability: &StaticContinuousAbility) -> String {
+    match ability {
+        StaticContinuousAbility::Modifier { rule, .. } => {
+            format!("Modifier::{}", debug_variant_name(rule))
+        }
+        StaticContinuousAbility::Restriction { rule, .. } => {
+            format!("Restriction::{}", debug_variant_name(rule))
+        }
+        StaticContinuousAbility::DamageRule { rule, .. } => {
+            format!("DamageRule::{}", debug_variant_name(rule))
+        }
+        StaticContinuousAbility::DrawRule { rule, .. } => {
+            format!("DrawRule::{}", debug_variant_name(rule))
+        }
+        StaticContinuousAbility::UntapRule { rule, .. } => {
+            format!("UntapRule::{}", debug_variant_name(rule))
+        }
+        StaticContinuousAbility::CastPermission { permission, .. } => {
+            format!("CastPermission::{}", debug_variant_name(permission))
+        }
+        StaticContinuousAbility::CostModifier { modifier, .. } => {
+            format!("CostModifier::{}", debug_variant_name(modifier))
+        }
+        StaticContinuousAbility::EventReplacement { event, .. } => {
+            format!("EventReplacement::{}", debug_variant_name(event))
+        }
+        other => debug_variant_name(other),
+    }
+}
+
+fn collect_body_primitives(body: &ExecutableBody, out: &mut BTreeSet<String>) {
+    for ins in &body.instructions {
+        match ins {
+            Instruction::ApplyContinuous(spec) => match &spec.payload {
+                ContinuousPayload::Emblem(def) => match def.as_ref() {
+                    EmblemDefinition::Authored { continuous, .. } => {
+                        for ab in continuous {
+                            out.insert(format!("Emblem::{}", static_ability_tag(ab)));
+                        }
+                    }
+                    other => {
+                        out.insert(format!("Emblem::Preset::{}", debug_variant_name(other)));
+                    }
+                },
+                ContinuousPayload::TemporaryRule(kind) => match kind.as_ref() {
+                    TemporaryRuleKind::TemporaryStatic { ability, .. } => {
+                        out.insert(format!("TempStatic::{}", static_ability_tag(ability)));
+                    }
+                    other => {
+                        out.insert(format!("TempRule::{}", debug_variant_name(other)));
+                    }
+                },
+                other => {
+                    out.insert(format!("ContinuousPayload::{}", debug_variant_name(other)));
+                }
+            },
+            Instruction::MutatePlayer(spec) => {
+                out.insert(format!("PlayerMutation::{}", debug_variant_name(&spec.op)));
+            }
+            Instruction::MutateObject(spec) => {
+                out.insert(format!("ObjectMutation::{}", debug_variant_name(&spec.op)));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_program_primitives(program: &Program, out: &mut BTreeSet<String>) {
+    for ab in program
+        .continuous
+        .iter()
+        .chain(&program.additional_battlefield_abilities)
+    {
+        out.insert(format!("Static::{}", static_ability_tag(ab)));
+    }
+    for zr in &program.zone_replacements {
+        out.insert(format!(
+            "ZoneReplacement::{}",
+            debug_variant_name(&zr.subject)
+        ));
+    }
+    for tr in &program.triggered {
+        out.insert(format!(
+            "Trigger::{}",
+            debug_variant_name(&tr.condition.event)
+        ));
+        collect_body_primitives(&tr.body, out);
+    }
+    for act in &program.activated {
+        collect_body_primitives(&act.body, out);
+    }
+    match &program.kind {
+        ProgramKind::Spell(spec) => {
+            collect_body_primitives(&spec.body, out);
+        }
+        ProgramKind::Permanent(_) => {}
+    }
+    for sub in [
+        program.nightbound_back.as_deref(),
+        program.transform_back.as_deref(),
+        program.modal_back.as_deref(),
+        program.flip_back.as_deref(),
+        program.auxiliary_back.as_deref(),
+        program.prototype.as_deref(),
+        program.adventure.as_deref(),
+        program.prepare_spell.as_deref(),
+        program.siege_back.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        collect_program_primitives(sub, out);
+    }
+    if let Some(split) = &program.split {
+        collect_program_primitives(&split.left, out);
+        collect_program_primitives(&split.right, out);
+    }
+    if let Some(disturb) = &program.disturb {
+        collect_program_primitives(&disturb.back, out);
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct PrimitiveBucket {
+    count: usize,
+    sample_cards: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct PrimitiveIndexReport {
+    total_cards: usize,
+    compiled_cards: usize,
+    failed_cards: usize,
+    primitives: BTreeMap<String, PrimitiveBucket>,
+}
+
+fn run_primitive_index(
+    snapshot: &Path,
+    vocab_path: &Path,
+    filter: AuditFilter,
+    out_path: &Path,
+    threads: usize,
+) -> Result<ExitCode, String> {
+    let vocabulary = load_creature_vocabulary(vocab_path)?;
+    let corpus = spellwake_card_programs::audit::load(snapshot)?;
+    let inventory = &corpus.inventory;
+    let selected: Vec<usize> = (0..inventory.cards.len())
+        .filter(|&idx| {
+            let Some(bucket) = inventory.bucket_at(idx) else {
+                return false;
+            };
+            !matches!(
+                (filter, bucket),
+                (AuditFilter::CollectibleOnly, CardBucket::InGameOnly)
+                    | (AuditFilter::InGameOnly, CardBucket::Collectible)
+            )
+        })
+        .collect();
+    let total_cards = selected.len();
+    let workers = threads.max(1).min(total_cards.max(1));
+    let chunk_size = total_cards.div_ceil(workers);
+    let partials: Vec<(usize, usize, BTreeMap<String, Vec<String>>)> = std::thread::scope(|s| {
+        let mut handles = Vec::new();
+        for chunk in selected.chunks(chunk_size) {
+            let vocab_ref = &vocabulary;
+            handles.push(
+                std::thread::Builder::new()
+                    .stack_size(32 * 1024 * 1024)
+                    .spawn_scoped(s, move || {
+                        let mut compiled = 0usize;
+                        let mut failed = 0usize;
+                        let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
+                        let mut tags = BTreeSet::new();
+                        let mut nonland_names = None;
+                        for &idx in chunk {
+                            let card = &inventory.cards[idx];
+                            match compile_card_program_for_audit(
+                                card,
+                                inventory,
+                                vocab_ref,
+                                &mut nonland_names,
+                            ) {
+                                Ok(program) => {
+                                    compiled += 1;
+                                    tags.clear();
+                                    collect_program_primitives(&program, &mut tags);
+                                    for tag in &tags {
+                                        map.entry(tag.clone()).or_default().push(card.name.clone());
+                                    }
+                                }
+                                Err(_) => {
+                                    failed += 1;
+                                }
+                            }
+                        }
+                        (compiled, failed, map)
+                    })
+                    .expect("spawn primitive index worker"),
+            );
+        }
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("worker panicked"))
+            .collect()
+    });
+    let mut compiled_cards = 0usize;
+    let mut failed_cards = 0usize;
+    let mut merged: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (c, f, m) in partials {
+        compiled_cards += c;
+        failed_cards += f;
+        for (k, mut v) in m {
+            merged.entry(k).or_default().append(&mut v);
+        }
+    }
+    let primitives: BTreeMap<String, PrimitiveBucket> = merged
+        .into_iter()
+        .map(|(k, mut cards)| {
+            cards.sort();
+            let count = cards.len();
+            cards.truncate(15);
+            (
+                k,
+                PrimitiveBucket {
+                    count,
+                    sample_cards: cards,
+                },
+            )
+        })
+        .collect();
+    println!(
+        "Primitive reverse index complete: {compiled_cards}/{total_cards} compiled ({failed_cards} failed), {} distinct primitives",
+        primitives.len()
+    );
+    let report = PrimitiveIndexReport {
+        total_cards,
+        compiled_cards,
+        failed_cards,
+        primitives,
+    };
+    let json = serde_json::to_string_pretty(&report)
+        .map_err(|e| format!("failed to serialize primitive index: {e}"))?;
+    std::fs::write(out_path, json)
+        .map_err(|e| format!("failed to write {}: {e}", out_path.display()))?;
+    Ok(ExitCode::SUCCESS)
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut snapshot: Option<PathBuf> = None;
     let mut vocab: Option<PathBuf> = None;
     let mut output: Option<PathBuf> = None;
     let mut dump_failures: Option<PathBuf> = None;
+    let mut primitive_index: Option<PathBuf> = None;
+    let mut threads: usize = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
     let mut filter = AuditFilter::EngineSupported;
 
     let mut i = 0;
@@ -315,6 +580,14 @@ fn main() -> ExitCode {
             }
             "--dump-failures" if i + 1 < args.len() => {
                 dump_failures = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--primitive-index" if i + 1 < args.len() => {
+                primitive_index = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--threads" if i + 1 < args.len() => {
+                threads = args[i + 1].parse().unwrap_or(threads);
                 i += 2;
             }
             "--bucket" if i + 1 < args.len() => {
@@ -338,7 +611,7 @@ fn main() -> ExitCode {
 
     let (Some(snap), Some(voc)) = (snapshot, vocab) else {
         eprintln!(
-            "Usage: spellwake-engine-audit --snapshot <cards.jsonl[.gz]> --vocab <vocab.json> [--bucket engine|collectible|in-game-only] [--output <json>] [--dump-failures <jsonl>]"
+            "Usage: spellwake-engine-audit --snapshot <cards.jsonl[.gz]> --vocab <vocab.json> [--bucket engine|collectible|in-game-only] [--output <json>] [--dump-failures <jsonl>] [--primitive-index <json>] [--threads <N>]"
         );
         return ExitCode::FAILURE;
     };
@@ -347,13 +620,18 @@ fn main() -> ExitCode {
         .name("spellwake-engine-audit".into())
         .stack_size(64 * 1024 * 1024)
         .spawn(move || {
-            match run_audit(
-                &snap,
-                &voc,
-                filter,
-                output.as_deref(),
-                dump_failures.as_deref(),
-            ) {
+            let res = if let Some(idx_path) = primitive_index.as_deref() {
+                run_primitive_index(&snap, &voc, filter, idx_path, threads)
+            } else {
+                run_audit(
+                    &snap,
+                    &voc,
+                    filter,
+                    output.as_deref(),
+                    dump_failures.as_deref(),
+                )
+            };
+            match res {
                 Ok(code) => code,
                 Err(err) => {
                     eprintln!("Error: {err}");

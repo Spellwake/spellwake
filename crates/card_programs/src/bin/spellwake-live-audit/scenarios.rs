@@ -935,6 +935,9 @@ mod tests {
                     assert_eq!(accepted, expected, "{name} paid={paid} targets={n}");
                 }
             }
+            // Also exercise the live-audit announcement path (`spell_target_domains`),
+            // which must expose the unpaid `(min, max)` bounds for non-kicked/unpromised casts.
+            cast(&vocab, &fx, program, Scene::Ordinary);
         }
     }
     #[test]
@@ -1557,5 +1560,122 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn sorceresss_schemes_targets_own_graveyard_or_owned_flashback_exile() {
+        use spellwake_engine::program::{BodyTarget, ProgramKind, TargetZone};
+        let (vocab, mut fixtures) = fixtures();
+        let spell = compile_fixture(
+            &vocab,
+            "Sorceress's Schemes",
+            "Sorcery",
+            Some("{3}{R}"),
+            None,
+            None,
+            "Return target instant or sorcery card from your graveyard or exiled card with flashback you own to your hand. Add {R}.\nFlashback {4}{R}",
+        )
+        .unwrap();
+        let target = match &spell.kind {
+            ProgramKind::Spell(sp) => &sp.body.target,
+            other => panic!("expected spell program, got {other:?}"),
+        };
+        assert!(
+            matches!(
+                target,
+                BodyTarget::Object {
+                    zone: TargetZone::OwnGraveyardOrExile {
+                        owned_flashback_only: true
+                    },
+                    ..
+                }
+            ),
+            "expected Sorceress's Schemes to lower to OwnGraveyardOrExile {{ owned_flashback_only: true }}, got {target:?}"
+        );
+
+        // Live-audit announcement must succeed targeting an instant/sorcery in own graveyard.
+        let after = cast(&vocab, &fixtures, spell.clone(), Scene::Ordinary);
+        assert!(after.pending_decision().is_none());
+
+        // Also verify targeting an owned exiled card with flashback works while a non-flashback
+        // exiled card is rejected.
+        let flashback_exile = compile_fixture(
+            &vocab,
+            "Think Twice",
+            "Instant",
+            Some("{1}{U}"),
+            None,
+            None,
+            "Draw a card.\nFlashback {2}{U}",
+        )
+        .unwrap();
+        fixtures.conjures = Arc::new(BTreeMap::from([(
+            "think twice".to_owned(),
+            flashback_exile,
+        )]));
+        let game = build_sandbox_game(
+            Arc::clone(&vocab),
+            Arc::new(NameRules::literal_names()),
+            &fixtures,
+            spell.clone(),
+            ObjectDestination::Hand,
+            StressBoardPreset::Neutral,
+            Scene::Diverse,
+        )
+        .unwrap();
+        let exiled_plain = find_card_object(&game, CardId(35)).unwrap();
+        let (flashback_obj, flashback_card_id) = game
+            .execution()
+            .window()
+            .cards()
+            .iter()
+            .find_map(|card| {
+                (card.id() != exiled_plain
+                    && card.zone() == ObjectZone::Exile
+                    && card.owner() == ALICE)
+                    .then(|| card.card_id().map(|cid| (card.id(), cid)))
+                    .flatten()
+            })
+            .expect("Scene::Diverse seeds Think Twice into Alice's exile");
+        let cost = spell.printed_mana_cost().unwrap().clone();
+        let cast_at = |target_id| {
+            let payment = CastingPayment {
+                mana: build_mana_payment_for_cost(&game, ALICE, &cost, 0),
+                ..Default::default()
+            };
+            game.advance(GameInput {
+                basis: game.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::CastWithResources {
+                    spell: find_card_object(&game, CardId(1)).unwrap(),
+                    target: Some(TargetRef::Object(target_id)),
+                    payment,
+                },
+            })
+        };
+        assert!(
+            cast_at(exiled_plain).is_err(),
+            "exiled card without flashback must not be a legal target"
+        );
+        let resolved = settle_stack_and_prompts(
+            cast_at(flashback_obj)
+                .expect("owned exiled card with flashback must be a legal target")
+                .into_state(),
+            &vocab,
+            None,
+            "Sorceress's Schemes",
+        )
+        .unwrap();
+        let moved = find_card_object(&resolved, flashback_card_id).unwrap();
+        assert_eq!(
+            resolved
+                .execution()
+                .window()
+                .cards()
+                .get(moved)
+                .unwrap()
+                .zone(),
+            ObjectZone::Hand(ALICE)
+        );
     }
 }

@@ -1,5 +1,33 @@
 import { expect, test } from "bun:test";
-import { attackCostLabel, decisionMana, manaOrder, splitManaRows } from "./decision-mana";
+import { attackCostLabel, combatPaymentLabel, decisionMana, manaOrder, splitManaRows, toggleReversal } from "./decision-mana";
+import { attackCostPayment } from "./decision-drafts";
+
+test("fixed life and automatic costs are shown independently of Phyrexian symbols", () => {
+  const domain = { kind: "attack-cost" as const, generic: "0", whitePhyrexian: "0", life: "3" };
+  expect(combatPaymentLabel(domain, 0)).toBe("Pay 3 life");
+  expect(attackCostPayment(domain, [], 0)).toEqual({
+    kind: "pay-attack-cost", lifeSymbols: "0", payment: { spend: [] },
+  });
+  expect(combatPaymentLabel({ ...domain, whitePhyrexian: "2", extraCosts: [
+    { kind: "tap", count: 1 }, { kind: "sacrifice", count: 2 },
+  ] }, 1)).toBe("Pay {W} and 5 life · Tap a permanent · Sacrifice 2 permanents");
+  expect(combatPaymentLabel({ ...domain, life: "0", extraCosts: [
+    { kind: "return-to-hand", count: 1 },
+  ] }, 0)).toBe("Return a permanent to hand");
+});
+
+test("selective mana reversal closes dependencies in both directions", () => {
+  const domain = {
+    kind: "attack-cost" as const, generic: "1", whitePhyrexian: "0",
+    activations: [[], [0], [1], [], [3]].map((dependsOn, id) => ({
+      dependsOn, id, source: null, reversible: id !== 4,
+    })),
+  };
+  expect(toggleReversal(domain, [], 0)).toEqual([0, 1, 2]);
+  expect(toggleReversal(domain, [0, 1, 2], 1)).toEqual([2]);
+  expect(toggleReversal(domain, [], 3)).toBeNull();
+  expect(toggleReversal(domain, [], 4)).toBeNull();
+});
 
 test("attack payments use printed symbols and keep life explicit", () => {
   expect(attackCostLabel(2, 2, 0)).toBe("Pay {2}{W}{W}");

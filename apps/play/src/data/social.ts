@@ -27,6 +27,8 @@ export function useSocialStatus(personId: string | null, enabled: boolean) {
       personId,
     ],
     enabled: enabled && owner !== null && services !== null,
+    placeholderData: keepPreviousData,
+    retry: 2,
     queryFn: async ({ signal }) => {
       if (!owner || !services) throw new Error("Sign in to load Messages.");
       const result = await readForOwner(
@@ -71,7 +73,8 @@ export function useSocialPeople(
       (kind === "threads" ||
         socialDirectoryQuerySchema.safeParse(query).success),
     initialPageParam: null as string | null,
-    ...(kind === "directory" ? { placeholderData: keepPreviousData } : {}),
+    placeholderData: keepPreviousData,
+    retry: 2,
     queryFn: async ({ signal, pageParam }) => {
       if (!owner || !services) throw new Error("Sign in to load Messages.");
       const result = await readForOwner(
@@ -125,6 +128,7 @@ export function useDirectMessages(
     enabled:
       enabled && owner !== null && services !== null && conversationId !== null,
     initialPageParam: null as MessageCursor | null,
+    retry: 2,
     queryFn: async ({ signal, pageParam }) => {
       if (!owner || !services || !conversationId)
         throw new Error("Choose a conversation.");

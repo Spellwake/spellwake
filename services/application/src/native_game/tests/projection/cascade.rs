@@ -75,6 +75,7 @@ fn cascade_reveals_are_public_but_only_the_controller_can_cast_during_the_trigge
         let snap = view.project(&metadata(), &Display::default()).unwrap();
         let frame = &snap.decisions[0];
         let PlayerDomain::CascadeCast {
+            target_slots: _,
             allows_x: _,
             spell,
             targets,
@@ -93,6 +94,8 @@ fn cascade_reveals_are_public_but_only_the_controller_can_cast_during_the_trigge
         PlayerAction::Choose {
             decision: frame.decision.clone(),
             response: PlayerChoice::CascadeCast {
+                slot_targets: vec![],
+                target_division: vec![],
                 face: None,
                 adventure: false,
                 chosen_x: None,

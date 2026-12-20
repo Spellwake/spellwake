@@ -362,6 +362,11 @@ impl EffectWindow {
                 )
             }
             EffectDecision::PromptChoice(bound)
+                if self.pending_mana_conversion_decision().as_ref() == Some(frame) =>
+            {
+                self.resume_mana_conversion(expected, bound, actor, reply)
+            }
+            EffectDecision::PromptChoice(bound)
                 if self.pending_life_replacement_decision().as_ref() == Some(frame) =>
             {
                 self.resume_life_replacement_order(expected, bound, actor, reply)
@@ -515,6 +520,7 @@ impl EffectWindow {
                     .resolution_cursor_mut()
                     .ok_or(EffectError::WrongResolutionFrame)?;
                 next_cursor.pending_prompt_frame = None;
+                next_cursor.results.immediate_cast_offer = None;
                 next_cursor.pending_prompt_reply = Some(prompt_reply);
                 next.progress_rules(
                     DamageJournal::default(),

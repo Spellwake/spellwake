@@ -23,6 +23,8 @@ import {
   customCardDeckUsageResponseSchema,
   customCardMutationAckSchema,
   customCardPageSchema,
+  customCardPlaytestRequestSchema,
+  customCardPlaytestResponseSchema,
   customCardRevisionViewSchema,
   saveCustomCardRequestSchema,
   savedCustomCardResponseSchema,
@@ -31,6 +33,7 @@ import {
   visionImportResultSchema,
   type CustomCardArchiveRequest,
   type CustomCardCompileInput,
+  type CustomCardPlaytestRequest,
   type SaveCustomCardRequest,
   type VisionImportRequest,
   profileConfigurationPageSchema,
@@ -102,8 +105,16 @@ import {
   socialCommandDispositionSchema,
   type SocialCommand,
   socialPeoplePageSchema,
+  socialPresenceAckSchema,
+  messageReactionEmojiSchema,
+  messageReactionScopeSchema,
+  toggleMessageReactionResultSchema,
+  type MessageReactionEmoji,
+  type MessageReactionScope,
+  socialPresenceRequestSchema,
   socialStatusSchema,
   socialDirectoryQuerySchema,
+  type PresenceStatus,
   directMessagePageSchema,
   messageCursorSchema,
   messagePositionBefore,
@@ -303,7 +314,10 @@ export class ApplicationApi {
         return { status: "fail", data: { update: "required" } };
       }
     }
-    const finishWrite = method === "GET" ? null : trackWrite();
+    // Best-effort presence heartbeats run on a background timer and must never
+    // block desktop auto-update idle checks as pending user mutations.
+    const finishWrite =
+      method === "GET" || path === "/v1/social/presence" ? null : trackWrite();
     try {
       const response = await this.transport(this.origin + path, {
         method,
@@ -1605,6 +1619,33 @@ export class ApplicationApi {
       signal,
     );
   }
+  reportPresence(
+    bearer: string,
+    expectedAccountId: string,
+    status: PresenceStatus,
+    signal?: AbortSignal,
+  ) {
+    const parsed = socialPresenceRequestSchema.safeParse({ status });
+    if (
+      !identifierSchema.safeParse(expectedAccountId).success ||
+      !parsed.success
+    )
+      return Promise.resolve({
+        status: "fail",
+        data: { presence: "invalid" },
+      } satisfies ApiResponse<never>);
+    return this.request(
+      "/v1/social/presence",
+      bearer,
+      socialPresenceAckSchema.refine(
+        (ack) =>
+          ack.accountId === expectedAccountId &&
+          ack.status === parsed.data.status,
+      ),
+      parsed.data,
+      signal,
+    );
+  }
   socialDirectory(
     bearer: string,
     expectedAccountId: string,
@@ -1697,6 +1738,36 @@ export class ApplicationApi {
             )),
       ),
       undefined,
+      signal,
+    );
+  }
+  toggleMessageReaction(
+    bearer: string,
+    scope: MessageReactionScope,
+    messageId: string,
+    emoji: MessageReactionEmoji,
+    signal?: AbortSignal,
+  ) {
+    if (
+      !messageReactionScopeSchema.safeParse(scope).success ||
+      !identifierSchema.safeParse(messageId).success ||
+      !messageReactionEmojiSchema.safeParse(emoji).success
+    )
+      return Promise.resolve({
+        status: "fail",
+        data: { reaction: "invalid" },
+      } satisfies ApiResponse<never>);
+    return this.request(
+      "/v1/chat/reactions",
+      bearer,
+      toggleMessageReactionResultSchema.refine(
+        (result) => result.scope === scope && result.messageId === messageId,
+      ),
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ scope, messageId, emoji }),
+      },
       signal,
     );
   }
@@ -2908,6 +2979,31 @@ export class ApplicationApi {
       : Promise.resolve<ApiResponse<z.infer<typeof visionImportResultSchema>>>({
           status: "fail",
           data: { image: "invalid" },
+        });
+  }
+
+  /** Launch a non-patron private mid-game playtest match against a Basic Bot with the custom card in hand. */
+  playtestCustomCard(
+    bearer: string,
+    input: CustomCardPlaytestRequest,
+    signal?: AbortSignal,
+  ) {
+    const parsed = customCardPlaytestRequestSchema.safeParse(input);
+    return parsed.success
+      ? this.request(
+          "/v1/custom-cards/playtest",
+          bearer,
+          customCardPlaytestResponseSchema,
+          parsed.data,
+          signal,
+          "POST",
+          30000,
+        )
+      : Promise.resolve<
+          ApiResponse<z.infer<typeof customCardPlaytestResponseSchema>>
+        >({
+          status: "fail",
+          data: { request: "invalid" },
         });
   }
 

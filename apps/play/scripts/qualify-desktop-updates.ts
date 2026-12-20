@@ -48,7 +48,11 @@ await withPlayE2eRuntime(
         });
       },
       answer: (method, url, _body, bearer) => {
-        if (bearer !== token || method !== "GET")
+        if (bearer !== token)
+          return apiError("Unexpected request", 403);
+        if (method === "POST" && url.pathname === "/v1/social/presence")
+          return apiSuccess({ accountId, status: "online" });
+        if (method !== "GET")
           return apiError("Unexpected request", 403);
         switch (url.pathname) {
           case "/v1/session":

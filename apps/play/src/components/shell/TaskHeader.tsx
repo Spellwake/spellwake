@@ -9,7 +9,8 @@ import {
 } from "react";
 import { ChevronLeft, Pencil } from "@spellwake/ui/icons";
 import { ActionButton, designPixels } from "@spellwake/ui";
-import { GlobalUtilities, GlobalUtilityCluster } from "./GlobalUtilityCluster";
+import { GlobalUtilities } from "./global-utilities";
+import { GlobalUtilityCluster } from "./GlobalUtilityCluster";
 import * as s from "./frames.css";
 
 /**
@@ -34,7 +35,8 @@ export function TaskHeader({
   /** The task's actions, most important last. */
   children?: ReactNode;
 }): ReactElement {
-  const hasUtilities = showUtilities && useContext(GlobalUtilities) !== null;
+  const utilities = useContext(GlobalUtilities);
+  const hasUtilities = showUtilities && utilities !== null;
   const hasActions = Children.toArray(children).some(Boolean);
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);

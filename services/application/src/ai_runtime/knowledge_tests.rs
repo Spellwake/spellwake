@@ -647,6 +647,7 @@ fn compact_prompt_with_knowledge_emits_structured_fields_and_deduplicates_cards(
                 invalidated_revision: Some(11),
             },
         ],
+        own_library_remaining: std::collections::BTreeMap::new(),
     };
 
     let (prompt, _) = compact_prompt_with_knowledge(
@@ -2215,6 +2216,8 @@ fn cascade_bottomed_cards_stay_bottom_unordered_and_clear_on_shuffle() {
             action: PlayerAction::Choose {
                 decision: frame.decision.clone(),
                 response: PlayerChoice::CascadeCast {
+                    slot_targets: vec![],
+                    target_division: vec![],
                     face: None,
                     adventure: false,
                     chosen_x: None,

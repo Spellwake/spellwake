@@ -4,10 +4,31 @@ use super::*;
 use crate::source_protocol::parse_utc_microsecond;
 #[cfg(test)]
 mod trigger_modes_tests;
+#[cfg(test)]
+mod turn_cost_tests;
+/// Equivalence classes computed only for the searching player's eligible cards.
+/// Opaque numbers are local to this prompt. A split card may have multiple names.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum PlayerSearchGroups {
+    DifferentNames { groups: Vec<Vec<u32>> },
+    DifferentPowers { groups: Vec<Vec<u32>> },
+}
+/// Retain and change are distinct even if the original target is still legal.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum PlayerCopyChoice {
+    Retain,
+    Change { target: PlayerTarget },
+}
 /// One issued option, with display text kept separate from its opaque meaning.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerOption {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub option_object: Option<PlayerHandle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_choice: Option<PlayerCopyChoice>,
     pub handle: PlayerHandle,
     pub label: String,
 }
@@ -54,9 +75,10 @@ pub struct PlayerAttackMana {
     pub depends_on: Vec<u64>,
 }
 /// Printed classes of creatures that can participate in qualified bands.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PlayerBandQuality {
+    CreatureSubtype(String),
     LegendaryCreatures,
     CreaturesNamedWolvesOfTheHunt,
 }
@@ -75,10 +97,35 @@ pub struct AttackerDomain {
     #[serde(deserialize_with = "crate::provider_json::objects")]
     pub defenders: Vec<PlayerTarget>,
 }
+/// Non-mana costs applied by the combat declaration when payment is confirmed.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum PlayerCombatExtraCost {
+    Sacrifice { count: u8 },
+    ReturnToHand { count: u8 },
+    Tap { count: u8 },
+}
+impl PlayerCombatExtraCost {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Sacrifice { count } | Self::ReturnToHand { count } | Self::Tap { count } => {
+                *count > 0
+            }
+        }
+    }
+}
 /// The price of declaring one attacker against this defender.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerAttackPrice {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub life: Option<RulesCount>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::provider_json::objects"
+    )]
+    pub extra_costs: Vec<PlayerCombatExtraCost>,
     pub defender: PlayerTarget,
     pub generic: RulesCount,
     pub white_phyrexian: RulesCount,
@@ -428,6 +475,8 @@ pub enum PlayerDomain {
         modes: Vec<PlayerImpulseMode>,
     },
     MadnessCast {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_slots: Option<Vec<PlayerTargetSlotDomain>>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         allows_x: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -474,6 +523,8 @@ pub enum PlayerDomain {
         targets: Vec<PlayerTarget>,
     },
     CascadeCast {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_slots: Option<Vec<PlayerTargetSlotDomain>>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         allows_x: bool,
         spell: PlayerHandle,
@@ -482,6 +533,8 @@ pub enum PlayerDomain {
         targets: Vec<PlayerTarget>,
     },
     ReboundCast {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_slots: Option<Vec<PlayerTargetSlotDomain>>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         allows_x: bool,
         spell: PlayerHandle,
@@ -490,6 +543,8 @@ pub enum PlayerDomain {
         targets: Vec<PlayerTarget>,
     },
     SuspendedCast {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_slots: Option<Vec<PlayerTargetSlotDomain>>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         allows_x: bool,
         spell: PlayerHandle,
@@ -499,6 +554,8 @@ pub enum PlayerDomain {
     },
     /// All inspected names and opaque eligible choices, private to the searching seat.
     LibrarySearch {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restriction: Option<PlayerSearchGroups>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         shared_land_type: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -559,6 +616,9 @@ pub enum PlayerDomain {
         /// The number allocates this much mana to the first color. The rest goes to the second.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mana_split: Option<[ManaColor; 2]>,
+        /// Revealed cards indexed by the legal one-based pile reply. Either pile may be empty.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        piles: Option<[Vec<PlayerHandle>; 2]>,
     },
     TargetList {
         #[serde(deserialize_with = "crate::provider_json::objects")]
@@ -597,6 +657,14 @@ pub enum PlayerDomain {
     AttackCost {
         generic: RulesCount,
         white_phyrexian: RulesCount,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        life: Option<RulesCount>,
+        #[serde(
+            default,
+            skip_serializing_if = "Vec::is_empty",
+            deserialize_with = "crate::provider_json::objects"
+        )]
+        extra_costs: Vec<PlayerCombatExtraCost>,
         #[serde(default, deserialize_with = "crate::provider_json::objects")]
         activations: Vec<PlayerAttackMana>,
     },
@@ -667,6 +735,53 @@ pub(super) fn display_text(s: &str, max: usize) -> bool {
 fn handles(xs: &[PlayerHandle]) -> bool {
     list(xs) && unique(xs.iter())
 }
+fn valid_cast_targets(
+    xs: &[PlayerTarget],
+    required: bool,
+    slots: Option<&[PlayerTargetSlotDomain]>,
+) -> bool {
+    targets(xs)
+        && (required != xs.is_empty())
+        && slots.is_none_or(|slots| {
+            !required
+                && !slots.is_empty()
+                && list(slots)
+                && slots
+                    .iter()
+                    .all(|slot| slot.minimum <= slot.maximum && targets(&slot.targets))
+        })
+}
+
+fn matches_target_slots(
+    slots: &[PlayerTargetSlotDomain],
+    selected: &[Vec<PlayerTarget>],
+    division: &[u16],
+) -> bool {
+    if selected.len() != slots.len() {
+        return false;
+    }
+    let mut total = None;
+    let mut divided = 0;
+    for (slot, chosen) in slots.iter().zip(selected) {
+        if chosen.len() < usize::from(slot.minimum)
+            || chosen.len() > usize::from(slot.maximum)
+            || !unique(chosen.iter())
+            || !chosen.iter().all(|t| slot.targets.contains(t))
+        {
+            return false;
+        }
+        if let Some(amount) = slot.division_total {
+            total = Some(amount);
+            divided += chosen.len();
+        }
+    }
+    division.len() == divided
+        && !division.contains(&0)
+        && (divided == 0
+            || division.iter().map(|&share| u64::from(share)).sum::<u64>()
+                == u64::from(total.unwrap_or_default()))
+}
+
 fn targets(xs: &[PlayerTarget]) -> bool {
     list(xs) && unique(xs.iter()) && xs.iter().all(PlayerTarget::valid)
 }
@@ -749,11 +864,14 @@ impl PlayerDomain {
                     })
             }
             Self::MadnessCast {
+                target_slots,
                 targets: xs,
                 target_required,
                 required,
                 ..
-            } => targets(xs) && (*target_required != xs.is_empty()) && mana(required),
+            } => {
+                valid_cast_targets(xs, *target_required, target_slots.as_deref()) && mana(required)
+            }
             Self::ImpulseCast {
                 hybrid_symbols,
                 targets: xs,
@@ -827,28 +945,37 @@ impl PlayerDomain {
                     })
             }
             Self::CascadeCast {
+                target_slots,
                 targets: xs,
                 target_required,
                 ..
             }
             | Self::ReboundCast {
+                target_slots,
                 targets: xs,
                 target_required,
                 ..
             }
             | Self::SuspendedCast {
+                target_slots,
                 targets: xs,
                 target_required,
                 ..
-            } => targets(xs) && (*target_required != xs.is_empty()),
+            } => valid_cast_targets(xs, *target_required, target_slots.as_deref()),
             Self::LibrarySearch {
+                restriction,
                 inspected,
                 eligible,
                 entry_color_offers,
                 entry_reveal_offers,
                 ..
             } => {
-                list(entry_color_offers)
+                restriction.as_ref().is_none_or(|rule| {
+                    let (PlayerSearchGroups::DifferentNames { groups }
+                    | PlayerSearchGroups::DifferentPowers { groups }) = rule;
+                    groups.len() == eligible.len()
+                        && groups.iter().all(|row| list(row) && unique(row.iter()))
+                }) && list(entry_color_offers)
                     && unique(entry_color_offers.iter().map(|offer| &offer.object))
                     && list(entry_reveal_offers)
                     && unique(entry_reveal_offers.iter().map(|offer| &offer.object))
@@ -939,8 +1066,16 @@ impl PlayerDomain {
                 minimum,
                 maximum,
                 mana_split,
+                piles,
             } => {
                 minimum <= maximum
+                    && piles.as_ref().is_none_or(|[first, second]| {
+                        *minimum == 1.into()
+                            && *maximum == 2.into()
+                            && list(first)
+                            && list(second)
+                            && unique(first.iter().chain(second))
+                    })
                     && mana_split.is_none_or(|[first, second]| {
                         first != second && *minimum == 0.into() && maximum.is_positive()
                     })
@@ -1012,9 +1147,16 @@ impl PlayerDomain {
             Self::AttackCost {
                 generic,
                 white_phyrexian,
+                life,
+                extra_costs,
                 activations,
             } => {
-                (positive(generic) || positive(white_phyrexian))
+                (positive(generic)
+                    || positive(white_phyrexian)
+                    || life.as_ref().is_some_and(positive)
+                    || !extra_costs.is_empty())
+                    && list(extra_costs)
+                    && extra_costs.iter().all(PlayerCombatExtraCost::valid)
                     && list(activations)
                     && activations.iter().enumerate().all(|(i, a)| {
                         usize::try_from(a.id) == Ok(i)
@@ -1034,7 +1176,12 @@ impl PlayerDomain {
                     && list(prices)
                     && unique(prices.iter().map(|price| &price.defender))
                     && prices.iter().all(|price| {
-                        (positive(&price.generic) || positive(&price.white_phyrexian))
+                        (positive(&price.generic)
+                            || positive(&price.white_phyrexian)
+                            || price.life.as_ref().is_some_and(positive)
+                            || !price.extra_costs.is_empty())
+                            && list(&price.extra_costs)
+                            && price.extra_costs.iter().all(PlayerCombatExtraCost::valid)
                             && choices
                                 .iter()
                                 .any(|option| option.defenders.contains(&price.defender))
@@ -1151,7 +1298,6 @@ impl PlayerDomain {
                         && maximum.as_rules_integer() == &count(objects.len())
                     || kind == K::Discard
                     || kind == K::EntryReveal
-                        && !positive(minimum)
                         && maximum.as_rules_integer() == &count(objects.len().min(1))
                     || kind == K::Bottom && minimum == maximum
                     || kind == K::SelectResolution && positive(maximum)
@@ -1180,7 +1326,8 @@ impl PlayerDomain {
             Self::Legend { .. } => kind == K::KeepLegend,
             Self::Payment { .. } => matches!(kind, K::ResolutionPayment | K::CastRecovery),
             Self::Distribution { .. } => kind == K::Distribution,
-            Self::AttackCost { .. } | Self::Attackers { .. } => kind == K::DeclareAttackers,
+            Self::AttackCost { .. } => matches!(kind, K::DeclareAttackers | K::DeclareBlockers),
+            Self::Attackers { .. } => kind == K::DeclareAttackers,
             Self::Blockers { .. } => kind == K::DeclareBlockers,
             Self::CombatDamage { .. } => kind == K::AssignCombatDamage,
             Self::Prevention { .. } => kind == K::AllocatePrevention,
@@ -1284,33 +1431,10 @@ impl PlayerDomain {
                     ..
                 },
             ) => {
-                let slot_div_len_and_total = slot_domains.as_ref().and_then(|slots| {
-                    slots
-                        .iter()
-                        .zip(slot_targets.iter())
-                        .find_map(|(slot, chosen)| {
-                            slot.division_total.map(|total| (chosen.len(), total))
-                        })
-                });
                 let division_total = permanent_domain
                     .as_ref()
                     .and_then(|domain| domain.division_total);
-                if let Some((div_len, total)) = slot_div_len_and_total {
-                    if div_len == 0 {
-                        if !target_division.is_empty() {
-                            return false;
-                        }
-                    } else if target_division.len() != div_len
-                        || target_division.contains(&0)
-                        || target_division
-                            .iter()
-                            .map(|share| u64::from(*share))
-                            .sum::<u64>()
-                            != u64::from(total)
-                    {
-                        return false;
-                    }
-                } else if let Some(total) = division_total {
+                if let Some(total) = division_total {
                     if target_division.len() != permanent_targets.len()
                         || target_division.contains(&0)
                         || target_division
@@ -1321,7 +1445,7 @@ impl PlayerDomain {
                     {
                         return false;
                     }
-                } else if !target_division.is_empty() {
+                } else if slot_domains.is_none() && !target_division.is_empty() {
                     return false;
                 }
                 if !hybrid_choices.is_empty()
@@ -1344,20 +1468,15 @@ impl PlayerDomain {
                         && modes.is_empty()
                         && permanent_targets.is_empty()
                         && fixed_targets.is_empty()
-                        && slot_targets.is_empty();
+                        && slot_targets.is_empty()
+                        && target_division.is_empty();
                 }
                 if let Some(slots) = slot_domains {
                     return target.is_none()
                         && modes.is_empty()
                         && permanent_targets.is_empty()
                         && fixed_targets.is_empty()
-                        && slot_targets.len() == slots.len()
-                        && slot_targets.iter().zip(slots).all(|(chosen, domain)| {
-                            chosen.len() >= usize::from(domain.minimum)
-                                && chosen.len() <= usize::from(domain.maximum)
-                                && unique(chosen.iter())
-                                && chosen.iter().all(|t| domain.targets.contains(t))
-                        });
+                        && matches_target_slots(slots, slot_targets, target_division);
                 }
                 if !slot_targets.is_empty() {
                     return false;
@@ -1440,49 +1559,74 @@ impl PlayerDomain {
             }
             (
                 Self::SuspendedCast {
+                    target_slots,
                     target_required,
                     allows_x,
                     targets,
                     ..
                 },
                 PlayerChoice::SuspendCast {
-                    target, chosen_x, ..
+                    target,
+                    chosen_x,
+                    slot_targets,
+                    target_division,
+                    ..
                 },
             )
             | (
                 Self::CascadeCast {
+                    target_slots,
                     target_required,
                     targets,
                     allows_x,
                     ..
                 },
                 PlayerChoice::CascadeCast {
-                    target, chosen_x, ..
+                    target,
+                    chosen_x,
+                    slot_targets,
+                    target_division,
+                    ..
                 },
             )
             | (
                 Self::MadnessCast {
+                    target_slots,
                     target_required,
                     targets,
                     allows_x,
                     ..
                 },
                 PlayerChoice::MadnessCast {
-                    target, chosen_x, ..
+                    target,
+                    chosen_x,
+                    slot_targets,
+                    target_division,
+                    ..
                 },
             )
             | (
                 Self::ReboundCast {
+                    target_slots,
                     target_required,
                     allows_x,
                     targets,
                     ..
                 },
                 PlayerChoice::ReboundCast {
-                    target, chosen_x, ..
+                    target,
+                    chosen_x,
+                    slot_targets,
+                    target_division,
+                    ..
                 },
             ) => {
                 (chosen_x.is_none() || *allows_x)
+                    && matches_target_slots(
+                        target_slots.as_deref().unwrap_or_default(),
+                        slot_targets,
+                        target_division,
+                    )
                     && match target {
                         Some(t) => *target_required && targets.contains(t),
                         None => !*target_required,
@@ -1663,19 +1807,13 @@ impl PlayerDomain {
                 PlayerChoice::TargetList {
                     targets: selected,
                     slot_targets,
-                    ..
+                    target_division,
                 },
             ) => {
                 if let Some(slots) = target_slots {
                     selected.is_empty()
-                        && slot_targets.len() == slots.len()
-                        && slot_targets.iter().zip(slots).all(|(chosen, domain)| {
-                            chosen.len() >= usize::from(domain.minimum)
-                                && chosen.len() <= usize::from(domain.maximum)
-                                && unique(chosen.iter())
-                                && chosen.iter().all(|t| domain.targets.contains(t))
-                        })
-                } else if !slot_targets.is_empty() {
+                        && matches_target_slots(slots, slot_targets, target_division)
+                } else if !slot_targets.is_empty() || !target_division.is_empty() {
                     false
                 } else {
                     within(selected.len(), minimum, maximum)
@@ -1817,22 +1955,18 @@ impl PlayerDomain {
                                 })
                             })
                             .count();
-                        let matching = [
-                            PlayerBandQuality::LegendaryCreatures,
-                            PlayerBandQuality::CreaturesNamedWolvesOfTheHunt,
-                        ]
-                        .iter()
-                        .any(|quality| {
-                            members.iter().all(|m| {
-                                choices.iter().any(|c| {
-                                    c.attacker == m.attacker && c.band_qualities.contains(quality)
+                        let matching = choices
+                            .iter()
+                            .filter(|leader| members.iter().any(|m| m.attacker == leader.attacker))
+                            .flat_map(|leader| &leader.bands_with_other)
+                            .any(|quality| {
+                                members.iter().all(|m| {
+                                    choices.iter().any(|c| {
+                                        c.attacker == m.attacker
+                                            && c.band_qualities.contains(quality)
+                                    })
                                 })
-                            }) && members.iter().any(|m| {
-                                choices.iter().any(|c| {
-                                    c.attacker == m.attacker && c.bands_with_other.contains(quality)
-                                })
-                            })
-                        });
+                            });
                         ((banders > 0 && members.len() - banders <= 1) || matching)
                             && members
                                 .iter()
@@ -1925,6 +2059,9 @@ pub struct PlayerDecision {
     /// Safe description of the specific object for an entry decision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject_label: Option<String>,
+    /// Viewer-visible spell being offered or configured by a resolution prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub casting_source: Option<PlayerHandle>,
     #[serde(deserialize_with = "crate::provider_json::object")]
     pub basis: PlayerBasis,
     #[serde(deserialize_with = "crate::identifiers::uuid_list")]
@@ -1952,6 +2089,7 @@ impl PlayerDecision {
             .subject_label
             .as_ref()
             .is_none_or(|label| !label.is_empty() && display_text(label, 1024))
+            && (self.casting_source.is_none() || self.kind == DecisionKind::PromptChoice)
             && (1..=6).contains(&roster.len())
             && unique(roster.iter())
             && roster.iter().all(|x| !x.is_nil())
@@ -1995,7 +2133,10 @@ impl PlayerDecision {
         stack: &std::collections::BTreeSet<PlayerHandle>,
         roster: &[Uuid],
     ) -> bool {
-        self.domain_references_in(&self.domain, objects, stack, roster)
+        self.casting_source
+            .as_ref()
+            .is_none_or(|source| objects.contains(source))
+            && self.domain_references_in(&self.domain, objects, stack, roster)
     }
     fn domain_references_in(
         &self,
@@ -2006,6 +2147,17 @@ impl PlayerDecision {
     ) -> bool {
         let check = |t: &PlayerTarget| target_in(t, objects, stack, roster);
         match domain {
+            PlayerDomain::Options { options, .. } => options.iter().all(|option| {
+                option.option_object.as_ref().is_none_or(|handle| {
+                    self.kind == DecisionKind::Modes && objects.contains(handle)
+                }) && option.copy_choice.as_ref().is_none_or(|choice| {
+                    self.kind == DecisionKind::CopyTargets
+                        && match choice {
+                            PlayerCopyChoice::Change { target } => check(target),
+                            PlayerCopyChoice::Retain => true,
+                        }
+                })
+            }),
             PlayerDomain::SplitCast {
                 left: normal,
                 right: adventure,
@@ -2017,6 +2169,12 @@ impl PlayerDecision {
                     && self.domain_references_in(adventure, objects, stack, roster)
             }
             PlayerDomain::CounterRemoval { permanent, .. } => objects.contains(permanent),
+            PlayerDomain::Number {
+                piles: Some(piles), ..
+            } => piles
+                .iter()
+                .flatten()
+                .all(|handle| objects.contains(handle)),
             PlayerDomain::TriggerModes { source, modes, .. } => {
                 source
                     .as_ref()
@@ -2047,11 +2205,39 @@ impl PlayerDecision {
                         .as_ref()
                         .is_none_or(|slots| slots.iter().all(|slot| slot.targets.iter().all(check)))
             }
-            PlayerDomain::SuspendedCast { spell, targets, .. }
-            | PlayerDomain::MadnessCast { spell, targets, .. }
-            | PlayerDomain::CascadeCast { spell, targets, .. }
-            | PlayerDomain::ReboundCast { spell, targets, .. } => {
-                objects.contains(spell) && targets.iter().all(check)
+            PlayerDomain::SuspendedCast {
+                spell,
+                targets,
+                target_slots,
+                ..
+            }
+            | PlayerDomain::MadnessCast {
+                spell,
+                targets,
+                target_slots,
+                ..
+            }
+            | PlayerDomain::CascadeCast {
+                spell,
+                targets,
+                target_slots,
+                ..
+            }
+            | PlayerDomain::ReboundCast {
+                spell,
+                targets,
+                target_slots,
+                ..
+            } => {
+                objects.contains(spell)
+                    && targets.iter().all(check)
+                    && target_slots.as_ref().is_none_or(|slots| {
+                        slots.iter().all(|slot| {
+                            slot.per_player_seat_id
+                                .is_none_or(|seat| roster.contains(&seat))
+                                && slot.targets.iter().all(check)
+                        })
+                    })
             }
             PlayerDomain::Targets { targets } | PlayerDomain::Distribution { targets, .. } => {
                 targets.iter().all(check)
@@ -2280,6 +2466,9 @@ impl PlayerChoicePage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PlayerPromptCategory {
+    SourceChosenPermanent,
+    LifeRedistribution,
+    Guess,
     Generic,
     Modal,
     VillainousChoice,
@@ -2294,6 +2483,31 @@ pub enum PlayerPromptCategory {
     PhysicalFlip,
     Custom,
 }
+/// Selection limits on a chooser's object prompt. Mana values follow candidate order.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum PlayerSelectionRule {
+    DistinctNames,
+    DistinctManaValues {
+        values: Vec<RulesInteger>,
+    },
+    DistinctPowers,
+    SharedCardType,
+    DistinctCardTypes,
+    MinDistinctCardTypes {
+        minimum: u8,
+    },
+    MaxTotalManaValue {
+        maximum: u16,
+        values: Vec<RulesInteger>,
+    },
+    MinTotalPower {
+        minimum: RulesInteger,
+    },
+    MaxTotalPower {
+        maximum: RulesInteger,
+    },
+}
 /// Single generic domain payload for universal toolbox `PromptChoice`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
@@ -2303,6 +2517,12 @@ pub enum PlayerPromptDomain {
         minimum: RulesCount,
         maximum: RulesCount,
         hidden: bool,
+        #[serde(
+            default,
+            skip_serializing_if = "Vec::is_empty",
+            deserialize_with = "crate::provider_json::objects"
+        )]
+        rules: Vec<PlayerSelectionRule>,
     },
     Players {
         #[serde(deserialize_with = "crate::identifiers::uuid_list")]
@@ -2357,11 +2577,20 @@ impl PlayerPromptDomain {
                 candidates,
                 minimum,
                 maximum,
-                ..
+                rules,
+                hidden,
             } => {
                 list(candidates)
                     && unique(candidates.iter())
                     && minimum.as_rules_integer() <= maximum.as_rules_integer()
+                    && rules.len() <= 3
+                    && rules.iter().all(|rule| match rule {
+                        PlayerSelectionRule::DistinctManaValues { values }
+                        | PlayerSelectionRule::MaxTotalManaValue { values, .. } => {
+                            values.is_empty() || (!*hidden && values.len() == candidates.len())
+                        }
+                        _ => true,
+                    })
             }
             Self::Players {
                 seats,

@@ -138,6 +138,74 @@ pub(crate) fn open_qualified_game_with_runtime(
     Ok(OpenGameOutcome::Opened { context_id })
 }
 
+/// Open an already admitted Custom Card Playtest reservation directly into a mid-game
+/// Turn 5 Precombat Main Phase state with the custom card in the human player's hand.
+pub(crate) fn open_custom_playtest_game_with_runtime(
+    backend: BackendClient,
+    runtime: &NativeGameRuntime,
+    manifest: &AdmissionManifest,
+    owner: &NativeHostOwner,
+    game: Uuid,
+    set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
+) -> Result<OpenGameOutcome, Box<dyn Error>> {
+    let preparation = NativePreparationRepository::new(backend.clone());
+    let repository = NativeSourceRepository::new(backend);
+    let material: OpeningMaterial = repository.native_record(
+        "read_native_opening_material",
+        &json!({"p_game": game}),
+        None,
+    )?;
+    if !material.ready {
+        if let Ok(Some(active)) = repository.read(game) {
+            return Ok(OpenGameOutcome::AlreadyActive {
+                context_id: active.context_ids().0,
+            });
+        }
+        return Ok(OpenGameOutcome::PendingStarter);
+    }
+    let Some(reservation) = preparation.reserved_game(game)? else {
+        if let Ok(Some(active)) = repository.read(game) {
+            return Ok(OpenGameOutcome::AlreadyActive {
+                context_id: active.context_ids().0,
+            });
+        }
+        return Ok(OpenGameOutcome::PendingStarter);
+    };
+    let meta = reservation.metadata();
+    let Some(_format) = manifest.reserved_format(&preparation, meta)? else {
+        return Ok(OpenGameOutcome::PendingStarter);
+    };
+    let context = material
+        .context_id
+        .filter(|id| !id.is_nil())
+        .ok_or_else(invalid)?;
+    let first = material.first_seat_id.ok_or_else(invalid)?;
+    let seeds = [
+        material.seed_a.ok_or_else(invalid)?,
+        material.seed_b.ok_or_else(invalid)?,
+    ];
+    let entropy = opening_entropy(game, context, seeds, 1024, 60)?;
+    let root = crate::native_game::initial_source::prepare_custom_playtest_opening(
+        context,
+        &runtime.programs,
+        &reservation,
+        first,
+        entropy,
+        set_plugin,
+    )?;
+    runtime.accept_prepared_opening(
+        &repository,
+        &reservation,
+        owner,
+        context,
+        root,
+        "native-custom-playtest-opening-v1",
+    )?;
+    Ok(OpenGameOutcome::Opened {
+        context_id: context,
+    })
+}
+
 /// Open an exact previously admitted Constructed or Limited game.
 ///
 /// # Errors
@@ -203,6 +271,26 @@ fn open_qualified_with_material(
     let mut largest = 0u64;
     let allow_custom =
         meta.allow_custom_cards && meta.mode == crate::decks::PlayMode::Open && !meta.competitive;
+    if meta.is_custom_playtest {
+        let entropy = opening_entropy(game, context, seeds, 1024, 60)?;
+        let root = crate::native_game::initial_source::prepare_custom_playtest_opening(
+            context,
+            &runtime.programs,
+            reservation,
+            first,
+            entropy,
+            None,
+        )?;
+        runtime.accept_prepared_opening(
+            repository,
+            reservation,
+            owner,
+            context,
+            root,
+            "native-custom-playtest-opening-v1",
+        )?;
+        return Ok(Some(context));
+    }
     for seat in &meta.seats {
         let (deck_size, _) = runtime.programs.inspect_selected_match_deck_with_custom(
             format,

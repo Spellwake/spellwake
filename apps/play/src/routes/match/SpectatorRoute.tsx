@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useRef, type ReactElement } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ActionButton, EmptyState } from "@spellwake/ui";
@@ -134,21 +134,46 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
       ? { ...state.session, accountId: state.session.accountId }
       : null;
 
+  // Preserve the last verified policy across transient network/503 poll errors
+  // so a brief transport hiccup never tears down the 3D spectator tabletop.
+  const verifiedRef = useRef<{ key: string; policy: SpectatorWindowPolicy } | null>(null);
+  const policyScopeKey = `${owner?.accountId ?? ""}:${matchId}`;
+  if (verifiedRef.current && verifiedRef.current.key !== policyScopeKey) {
+    verifiedRef.current = null;
+  }
+
   const streamWindow = useQuery({
     refetchInterval: 15_000,
     queryKey: ["spectator-window", owner?.accountId, matchId],
     enabled: !!owner && !!services,
     staleTime: 15_000,
-    retry: 0,
+    retry: 3,
     queryFn: async ({ signal }) => {
       if (!owner || !services) return null;
-      return services.api.spectatorStreamWindow(
+      const res = await services.api.spectatorStreamWindow(
         await ownerBearer(services, owner),
         matchId,
         signal,
       );
+      if (res.status === "error") {
+        throw new Error(res.message || "Spectator window temporarily unavailable.");
+      }
+      return res;
     },
   });
+
+  if (streamWindow.data?.status === "success") {
+    const win = streamWindow.data.data;
+    verifiedRef.current = {
+      key: policyScopeKey,
+      policy: {
+        allowSpectators: true,
+        delaySeconds: win.delaySeconds,
+        revealHandsAfterDelay: win.revealHandsAfterDelay,
+        broadcastOverlayEnabled: win.broadcastOverlayEnabled,
+      },
+    };
+  }
 
   if (state.status === "loading") {
     return <SpectatorConnectingScreen label="Checking spectator access…" />;
@@ -160,13 +185,15 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
       </section>
     );
   }
-  if (streamWindow.isLoading) {
+  if (streamWindow.isLoading && !verifiedRef.current) {
     return (
       <SpectatorConnectingScreen label="Verifying anti-snipe spectator delay…" />
     );
   }
-  // Fail closed whenever the server policy cannot be verified or explicitly refuses spectating.
-  if (streamWindow.isError || streamWindow.data?.status !== "success") {
+  // Fail closed on explicit server refusal or when initial verification fails.
+  const explicitRefusal = streamWindow.data?.status === "fail";
+  const serverPolicy = explicitRefusal ? null : verifiedRef.current?.policy ?? null;
+  if (!serverPolicy) {
     return (
       <section className={s.empty} aria-label="Spectator unavailable">
         <EmptyState
@@ -180,14 +207,6 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
       </section>
     );
   }
-
-  const win = streamWindow.data.data;
-  const serverPolicy: SpectatorWindowPolicy = {
-    allowSpectators: true,
-    delaySeconds: win.delaySeconds,
-    revealHandsAfterDelay: win.revealHandsAfterDelay,
-    broadcastOverlayEnabled: win.broadcastOverlayEnabled,
-  };
 
   return (
     <AuthorizedConnectedSpectator

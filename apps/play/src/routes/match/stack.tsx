@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactElement,
   type RefObject,
 } from "react";
@@ -20,14 +21,22 @@ import {
 } from "@spellwake/card-renderer";
 import {
   CompactSpellStack,
+  OriginalCardFace,
   type StackEntry,
 } from "@spellwake/ui";
 import {
-  PENDING_STACK_HANDLE,
+  publicStackEffect,
+  stackFaceHandle,
+  stackIdentity,
+  stackTag,
+  stackColumn,
+  STACK_CARD as CARD,
+  STACK_PEEK as PEEK,
   stackLink,
   type CastOrigin,
   type PendingSpell,
 } from "../../match/stack-layout";
+import { dockedHandHeight, handShownHeight } from "../../match/table-model";
 import { useAnchors } from "./anchors";
 import { currentObject } from "../../match/automatic-payment";
 import { buildCurvedArrow, resolveAnchorTargetPoint } from "./arrows";
@@ -42,16 +51,8 @@ import * as hud from "./match-hud.css";
 import * as s from "./match-table.css";
 
 type WireEntry = PlayerSnapshot["stack"][number];
-const PENDING = PENDING_STACK_HANDLE;
+const STACK_VALUE_SPACE = 122;
 
-/** The pile's own card size at true 63:88 MTG aspect ratio. */
-const CARD = { width: 178, height: 249 };
-/** Outer dimensions of the right-edge Stack frame (padding + watermark header + card). */
-const SIDE_STACK_FRAME = { width: CARD.width + 34, height: CARD.height + 64 };
-/** Keep up to five title bars visible above the current spell. */
-const PEEK = { y: 34, most: 5 };
-
-/** Map a known object's printed characteristics to a stack trigger frame accent. */
 function stackFrameAccent(
   characteristics:
     | {
@@ -127,35 +128,14 @@ export function useStackReading(snapshot: PlayerSnapshot): {
   );
 }
 
-interface Place {
-  x: number;
-  y: number;
-  scale: number;
-  /** Placed at the left edge, away from the turn panel and the pile. */
-  apart?: boolean;
-  compactStack?: { x: number; y: number };
-}
-
-/**
- * Where the pile sits: under the turn panel on a wide screen, and under the
- * players along the right edge when the panel is docked below. It keeps clear
- * of the hand and shrinks before it would leave the table.
- */
-export function usePilePlace(
+/** Both the draft and the committed pile read the same turn dock and card geometry. */
+export function useStackColumn(
   host: RefObject<HTMLDivElement | null>,
   count: number,
   clearBottom: number,
-  /** What is being placed, in the pile's design pixels. */
-  card: { width: number; height: number },
-  /**
-   * Where it goes with no room under the turn panel, as on a phone held
-   * sideways: beside the panel, or at the table's left edge, clear of the
-   * cards. Two things share that edge as its upper and lower parts.
-   */
-  crowded: "beside" | "left" | "left-upper" | "left-lower",
-): Place | null {
-  const [place, setPlace] = useState<Place | null>(null);
-  const stackFrame = card === SIDE_STACK_FRAME;
+  casting: boolean,
+) {
+  const [layout, setLayout] = useState<ReturnType<typeof stackColumn> | null>(null);
   useLayoutEffect(() => {
     const measure = () => {
       const stage = host.current?.parentElement?.getBoundingClientRect();
@@ -166,115 +146,35 @@ export function usePilePlace(
           ?.getBoundingClientRect();
       const side = rect("hud-side");
       const players = rect("hud-players");
-      const density =
-        parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
-      const peeks = Math.min(Math.max(count - 1, 0), PEEK.most);
-      const frameW = card.width;
-      const under = (players?.bottom ?? stage.top) - stage.top;
-      const floor = stage.height - clearBottom - 10;
-      const fit = (top: number, right: number, most: number): Place => {
-        // The oldest card peeks above the front one, so the room is shared.
-        const room = Math.max(floor - top, 60);
-        // On a short screen the pile never takes more than half the height.
-        const tall = card.height + peeks * PEEK.y;
-        const scale = Math.max(
-          0.42,
-          Math.min(most, room / tall, (stage.height * 0.5) / tall),
-        );
-        return {
-          scale,
-          x: right - frameW * scale,
-          y: top,
-        };
-      };
-      const aside = (top: number): Place => {
-        const column = Math.max(floor - top, 60);
-        const tall = card.height + peeks * PEEK.y;
-        if (crowded === "left-upper") {
-          const scale = Math.min(density, (column * 0.56) / tall);
-          return { scale, x: 12, y: top, apart: true };
-        }
-        if (crowded === "left-lower") {
-          const scale = Math.min(density, (column * 0.4) / tall);
-          return {
-            scale,
-            x: 12,
-            y: floor - tall * scale,
-            apart: true,
-          };
-        }
-        return { ...fit(top, 0, density), x: 12, apart: true };
-      };
-      const bottomDockedDesktop =
-        Boolean(side) &&
-        side!.width < stage.width * 0.5 &&
-        side!.top - stage.top > stage.height * 0.45;
-      const phoneDocked =
-        !side ||
-        (side.width >= stage.width * 0.5 &&
-          side.top - stage.top > stage.height * 0.45);
-      let next: Place;
-      if (bottomDockedDesktop && side) {
-        // Anchor the stack under the seats so adding a card doesn't move its header.
-        const ceiling = under + (stackFrame ? 24 : 18);
-        const dockTop = Math.max(ceiling + 90, side.top - stage.top - 18);
-        const availH = Math.max(80, dockTop - ceiling);
-        const tall = card.height + peeks * PEEK.y;
-        const scale = Math.max(
-          0.3,
-          Math.min(
-            stackFrame ? Math.min(1.15, density * 1.6) : density * 1.25,
-            availH / tall,
-            (stage.height * (stackFrame ? 0.58 : 0.5)) / tall,
-            (stage.width * 0.37) / frameW,
-          ),
-        );
-        const rightEdge = stackFrame ? stage.width - 14 : side.right - stage.left - 12;
-        next = {
-          scale,
-          x: rightEdge - frameW * scale,
-          y: stackFrame ? ceiling : Math.max(
-            ceiling,
-            Math.min(dockTop - tall * scale, (stage.height - tall * scale) / 2),
-          ),
-        };
-      } else if (phoneDocked) {
-        // A phone: small, along the right edge under the players.
-        const most = Math.min(density, (stage.width * 0.34) / frameW);
-        next = fit(under + 14, stage.width - 14, most);
-        if (stackFrame && stage.width <= 660) {
-          next.compactStack = {
-            x: stage.width - 8 - Math.min(112, stage.width * 0.31),
-            y: (players?.top ?? stage.top) - stage.top + 4,
-          };
-        }
-      } else if (side) {
-        const below = fit(
-          side.bottom - stage.top + 28 * density,
-          side.right - stage.left - 46 * density,
-          density,
-        );
-        // With no room under the panel, the pile stands beside it instead.
-        next =
-          below.scale >= density * 0.8
-            ? below
-            : crowded === "beside"
-              ? fit(under + 16, side.left - stage.left - 20, density)
-              : aside(under + 12);
-      } else {
-        next = fit(under + 14, stage.width - 14, density);
-      }
-      setPlace((current) =>
-        current &&
-        Math.abs(current.x - next.x) < 0.5 &&
-        Math.abs(current.y - next.y) < 0.5 &&
-        Math.abs(current.scale - next.scale) < 0.005 &&
-        current.compactStack?.x === next.compactStack?.x &&
-        current.compactStack?.y === next.compactStack?.y &&
-        current.apart === next.apart
-          ? current
-          : next,
-      );
+      const portrait = !!side && side.width > stage.width * 0.6;
+      const upperDock = !!side && side.top - stage.top < stage.height * 0.45;
+      const lowerEdge = side && !upperDock
+        ? side.top - stage.top - 14
+        : stage.height - clearBottom - 12;
+      // A short landscape viewport docks the turn controls at the upper right.
+      // Place the column against their inner edge, clear of both player portraits.
+      const adjacent = side && upperDock && lowerEdge - (side.bottom - stage.top) < 260;
+      const floor = lowerEdge - (portrait ? dockedHandHeight(stage) : adjacent ? handShownHeight(stage) : 0);
+      const top = upperDock && !adjacent
+        ? side.bottom - stage.top
+        : portrait || adjacent ? (players?.bottom ?? stage.top) - stage.top
+        : Math.min(68, stage.height * 0.1);
+      const compact = portrait && stage.width <= 660;
+      const availableWidth = portrait || !side ? stage.width * 0.29 : side.width * 0.92;
+      const anchor = !side || portrait
+        ? { right: stage.width - 12 }
+        : adjacent
+          ? { right: side.left - stage.left - 10 }
+          : { center: side.left - stage.left + side.width / 2 };
+      const next = stackColumn({
+        width: stage.width, height: stage.height, anchor, availableWidth,
+        ceiling: top + (compact && !casting ? 46 : stage.height < 540 ? 22 : 34),
+        floor, count, casting, compact,
+      });
+      setLayout(current => current &&
+        current.stack.x === next.stack.x && current.stack.y === next.stack.y &&
+        current.cast.y === next.cast.y && current.stack.scale === next.stack.scale &&
+        current.stack.compactStack?.x === next.stack.compactStack?.x ? current : next);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -290,24 +190,8 @@ export function usePilePlace(
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [host, count, clearBottom, card.width, card.height, crowded, stackFrame]);
-  return place;
-}
-
-/** Share the exact same frame bounds with the face waiting for targets. */
-export function useStackPlace(
-  host: RefObject<HTMLDivElement | null>,
-  count: number,
-  clearBottom: number,
-  aside: boolean,
-): Place | null {
-  return usePilePlace(
-    host,
-    count,
-    clearBottom,
-    SIDE_STACK_FRAME,
-    aside ? "left-lower" : "beside",
-  );
+  }, [host, count, clearBottom, casting]);
+  return layout;
 }
 
 /** Show the next response over what it answers, in resolution order on either turn. */
@@ -315,16 +199,18 @@ export function MatchStack({
   snapshot,
   seatNames,
   faceOf,
+  isMultiFace,
   selectedId,
   onSelect,
-  onInspectStack,
+  onInspect,
   pending = null,
   targets = null,
   locked = false,
   suspended = false,
-  aside = false,
+  casting = false,
   castOrigin = null,
   activationPayment,
+  copyTarget,
   fastMode = false,
   follow,
   clearBottom = 0,
@@ -332,10 +218,10 @@ export function MatchStack({
   snapshot: PlayerSnapshot;
   seatNames: ReadonlyMap<string, string>;
   faceOf: (object: PlayerObject) => string | undefined;
+  isMultiFace?: (object: PlayerObject) => boolean;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  /** Optional handler to open the shared stack browser when clicking the Stack watermark. */
-  onInspectStack?: (() => void) | undefined;
+  onInspect: (handle: string, rect: DOMRect) => void;
   /**
    * A spell being cast: shown in front of the pile until the game accepts
    * it, with a line to its target once one is chosen. It is not on the stack.
@@ -353,12 +239,10 @@ export function MatchStack({
   locked?: boolean;
   /** A held card or source picker owns the pointer over this pile. */
   suspended?: boolean;
-  /**
-   * The spell being cast stands on its own face: where there is no room
-   * beside the turn panel, the pile shares the left edge with it.
-   */
-  aside?: boolean;
+  /** Reserve the lower part of the column for a local draft. */
+  casting?: boolean;
   castOrigin?: CastOrigin | null;
+  copyTarget?: WireEntry["targets"][number] | undefined;
   activationPayment?: { source: string; paySources: readonly string[] } | null;
   fastMode?: boolean;
   /** Changes whenever the cards may have moved. */
@@ -379,27 +263,23 @@ export function MatchStack({
   const arrowLayer = useRef<HTMLDivElement>(null);
   const prefersReduced = useReducedMotion();
   const reduced = fastMode || prefersReduced;
-  const entries = useMemo(
-    () => (pending ? [...snapshot.stack, pending.entry] : snapshot.stack),
-    [pending, snapshot.stack],
-  );
+  const entries = snapshot.stack;
   const peeks = Math.min(Math.max(entries.length - 1, 0), PEEK.most);
-  const place = useStackPlace(arrowLayer, entries.length, clearBottom, aside);
+  const place = useStackColumn(arrowLayer, entries.length, clearBottom, casting)?.stack;
   // Keep the opponent's cards reachable in portrait. Casts and explicit
   // stack targeting need their faces and selectable anchors immediately.
   const [expanded, setExpanded] = useState(false);
-  const compact = place?.compactStack && !pending && !targets;
+  const compact = place?.compactStack && !pending && !targets && !locked;
   const folded = compact && !expanded;
   useLayoutEffect(() => {
     if (!entries.length || !compact) setExpanded(false);
   }, [entries.length, compact]);
-  // The listbox uses selection for wheel, arrow and pointer navigation.
-  // Browsing cannot commit a target. Only a click, Enter or Space can do so.
-  const [browsing, setBrowsing] = useState<string | null>(null);
-  useLayoutEffect(() => setBrowsing(null), [targets?.ids]);
-  const reading = targets ? browsing : locked || pending || folded ? null : selectedId;
-  const active =
-    entries.find((entry) => entry.handle === reading) ?? entries.at(-1);
+  // Navigation never commits a target. Only a click, Enter or Space can do so.
+  const reading = pending || folded ? null : selectedId;
+  const committed = entries.find((entry) => entry.handle === reading) ?? entries.at(-1);
+  const active = useMemo(() => copyTarget && committed
+    ? { ...committed, targets: [copyTarget] }
+    : committed, [committed, copyTarget]);
   const targetAnchors = useMemo(() => {
     const names = new Set<string>();
     if (active?.targets.length) {
@@ -455,20 +335,22 @@ export function MatchStack({
   };
   const abilitySpecs = new Map<string, CompositedTriggerCardSpec>();
   const items = entries.map((entry: WireEntry): StackEntry => {
-    const source = entry.sourceObject
-      ? objects.get(entry.sourceObject)
-      : undefined;
+    const faceHandle = stackFaceHandle(entries, entry);
+    const source = faceHandle ? objects.get(faceHandle) : undefined;
     const face = source ? faceOf(source) : undefined;
     const name = nameOf(source);
     const controllerName = seatNames.get(entry.controllerSeatId) ?? "";
+    const spellFace = source && name && spells.has(source.handle) &&
+      !entry.oracleText && isMultiFace?.(source) && !name.includes("//") ? name : undefined;
     const base = {
       id: entry.handle,
       controller: controllerName,
       portrait: null,
+      tag: stackTag(entry, source) ?? spellFace,
+      ...(entry.chosenX !== undefined ? { chosenX: entry.chosenX } : {}),
     };
     const isSpell =
-      entry.handle === PENDING ||
-      (!entry.oracleText && entry.sourceObject !== null && spells.has(entry.sourceObject));
+      (!entry.oracleText && faceHandle !== null && spells.has(faceHandle));
     if (isSpell && face && name) {
       return {
         ...base,
@@ -502,11 +384,12 @@ export function MatchStack({
       };
     }
     const typeLabel = entry.label;
+    const effect = publicStackEffect(entry, source);
     const resolvedTypeLine = !name && controllerName ? controllerName : typeLabel;
     abilitySpecs.set(entry.handle, {
       name: name ?? entry.label,
       typeLine: resolvedTypeLine,
-      oracleText: entry.oracleText ?? "",
+      oracleText: effect,
       artUrl: artCropUrl,
       frameAccent,
       ...(wubrg.length ? { colorIndicator: wubrg } : {}),
@@ -520,7 +403,7 @@ export function MatchStack({
       ...(face ? { artUrl: face, artSourceKind: "full_card" as const } : {}),
       frameAccent,
       typeLabel: resolvedTypeLine,
-      effect: entry.oracleText ?? "",
+      effect,
     };
   });
   const renderStackAbility = (
@@ -546,18 +429,23 @@ export function MatchStack({
   // Preview separately so moving across exposed title bars never reorders
   // the hit targets, changes a pinned read or chooses a spell to counter.
   const [hover, setHover] = useState<{ id: string; top: string } | null>(null);
+  const previewId = hover?.top === topItem?.id ? hover?.id : reading;
+  const valueSpace = items.some(item => item.tag !== undefined)
+    ? STACK_VALUE_SPACE * (place?.scale ?? 1)
+    : 0;
+  const previewRight = (place?.x ?? 0) - valueSpace - 14;
   const preview = !folded && !suspended && !locked && !targets && !pending &&
-    hover && hover.top === topItem?.id && place && place.x > CARD.width
-    ? items.find((item) => item.id === hover.id)
+    previewId && previewRight > CARD.width
+    ? items.find((item) => item.id === previewId)
     : undefined;
-  const topName = topItem?.kind === "spell" ? topItem.image.name : topItem?.name;
+  const name = topItem?.kind === "spell" ? topItem.image.name : topItem?.name;
+  const topName = topItem?.tag === undefined ? name : `${topItem.tag} · ${name}`;
   const activeTargets =
     active?.targets.flatMap((target) => {
       if (target.kind === "seat") return seatNames.get(target.seatId) ?? [];
       if (target.kind === "object")
         return nameOf(objects.get(target.handle)) ?? [];
-      const item = items.find((entry) => entry.id === target.handle);
-      return item ? (item.kind === "spell" ? item.image.name : item.name) : [];
+      return stackIdentity(entries, target.handle, objects) ?? [];
     }) ?? [];
 
   // Only the submitted face travels from the hand. Moving the frame would
@@ -566,6 +454,7 @@ export function MatchStack({
     pending: PendingSpell | null;
     snapshot: PlayerSnapshot;
   }>({ pending: null, snapshot });
+  const submittingRect = useRef<DOMRect | null>(null);
   const paymentStart = useRef<PlayerSnapshot | null>(null);
   const [payment, setPayment] = useState<{
     handle: string;
@@ -577,6 +466,10 @@ export function MatchStack({
     const before = paymentStart.current ?? prior.snapshot;
     if (!pending && !activationPayment) paymentStart.current = null;
     previous.current = { pending, snapshot };
+    const draft = submittingRect.current;
+    submittingRect.current = pending
+      ? arrowLayer.current?.parentElement?.querySelector("[data-cast-handle]")?.getBoundingClientRect() ?? draft
+      : null;
     const front = host.current?.querySelector<HTMLElement>("[data-front]");
     const stage = arrowLayer.current?.getBoundingClientRect();
     if (!front || !stage || !place) return;
@@ -587,22 +480,12 @@ export function MatchStack({
       top.controllerSeatId === snapshot.viewerSeatId &&
       top.sourceObject &&
       snapshot.stack.length > prior.snapshot.stack.length;
-    if (!pending && !accepted) return;
-    const x = place.x + (SIDE_STACK_FRAME.width / 2) * place.scale;
-    const y = place.y + (47 + peeks * PEEK.y + CARD.height / 2) * place.scale;
+    if (!accepted) return;
+    const x = place.x + (CARD.width / 2) * place.scale;
+    const y = place.y + (peeks * PEEK.y + CARD.height / 2) * place.scale;
     // Replace the shared stack's generic entrance for a local cast. The new
     // authoritative handle must not replay the entrance from zero opacity.
-    if ((pending && !prior.pending) || accepted) {
-      // A targeted spell has already travelled from hand. Continue from its
-      // exiting draft face instead of replaying that part of the movement.
-      const draft =
-        pending && !pending.direct && pending.entry.sourceObject
-          ? arrowLayer.current?.parentElement
-              ?.querySelector(
-                `[data-cast-handle="${CSS.escape(pending.entry.sourceObject)}"]`,
-              )
-              ?.getBoundingClientRect()
-          : null;
+    {
       const abilitySource = accepted && top.sourceObject && !spells.has(top.sourceObject)
         ? document.querySelector(`[data-anchor="card:${CSS.escape(top.sourceObject)}"]`)?.getBoundingClientRect()
         : null;
@@ -613,7 +496,7 @@ export function MatchStack({
             y: start.top - stage.top + start.height / 2,
             width: start.width,
           }
-        : pending?.direct
+        : prior.pending?.direct
           ? castOrigin
           : null;
       const dx = release ? (release.x - x) / place.scale : 0;
@@ -639,7 +522,7 @@ export function MatchStack({
       const releaseOpacity = () => { delete front.dataset.travelling; };
       flight.onfinish = flight.oncancel = releaseOpacity;
     }
-    if (!accepted || reduced) return;
+    if (reduced) return;
     const seat = snapshot.viewerSeatId;
     const pool = (view: PlayerSnapshot) =>
       view.players.find((player) => player.seatId === seat)?.manaPool ?? [];
@@ -670,8 +553,13 @@ export function MatchStack({
 
   return (
     <>
-      <div ref={arrowLayer} className={s.sourceLayer} aria-hidden="true">
-        {arrows.length > 0 && <TargetArrows links={arrows} stack />}
+      <div
+        ref={arrowLayer}
+        className={s.sourceLayer}
+        aria-hidden="true"
+        style={active?.targets.some(target => target.kind === "stack") ? { zIndex: 5 } : undefined}
+      >
+        {arrows.length > 0 && active && <TargetArrows links={arrows} stack source={rects.get(`stack:${active.handle}`)} />}
         {payment && !reduced && payment.handle === active?.handle && (
           <svg width="100%" height="100%">
             {payment.paths.map((path, i) => <motion.path
@@ -702,12 +590,12 @@ export function MatchStack({
           inert
           aria-hidden="true"
           style={{
-            left: place.x - 14,
+            left: previewRight,
             top: place.y,
-            transform: `translateX(-100%) scale(${Math.min(1.8, place.scale * 1.75, (place.x - 24) / CARD.width)})`,
+            transform: `translateX(-100%) scale(${Math.min(1.8, place.scale * 1.75, (previewRight - 10) / CARD.width)})`,
           }}
         >
-          <CompactSpellStack items={[preview]} selectedId={null} onSelect={() => {}} titleStep={PEEK.y} renderAbility={renderStackAbility} />
+          {preview.kind === "spell" ? <OriginalCardFace image={preview.image} /> : renderStackAbility(preview)}
         </div>
       )}
       <AnimatePresence>
@@ -734,12 +622,12 @@ export function MatchStack({
             exit={{ opacity: 0 }}
             transition={{ duration: reduced ? 0 : controlMotion.feedback }}
           >
-            <div className={hud.stackFrame} data-folded={folded || undefined}>
+            <div className={hud.stackPile} data-folded={folded || undefined}
+              style={{ "--stack-value-space": `${STACK_VALUE_SPACE}px` } as CSSProperties}>
               {compact ? (
                 <div className={hud.stackHeading} style={{ zoom: folded ? 1 : 1 / place.scale }}>
                   {!folded && (
-                    <button type="button" className={hud.stackInspect} onClick={onInspectStack}
-                      aria-label={`Inspect stack (${entries.length})`}>Stack {entries.length}</button>
+                    <span className={hud.stackCount}>Stack</span>
                   )}
                   <button
                     key="fold"
@@ -750,28 +638,15 @@ export function MatchStack({
                     aria-expanded={!folded}
                     onClick={() => setExpanded(!expanded)}
                   >
-                    {folded ? <><span>Stack {entries.length}</span><ChevronDown size={15} /><small>{topName}</small></> : <ChevronUp size={17} />}
+                    {folded ? <><span>Stack</span><ChevronDown size={15} /><small>{topName}</small></> : <ChevronUp size={17} />}
                   </button>
                 </div>
               ) : (
-              <button
-                type="button"
-                className={hud.stackWatermarkBtn}
-                aria-label={
-                  snapshot.stack.length
-                    ? `Inspect stack (${snapshot.stack.length})`
-                    : "Casting"
-                }
-                disabled={!snapshot.stack.length || !onInspectStack}
-                onClick={onInspectStack}
-              >
-                Stack{entries.length > PEEK.most + 1 ? ` ${entries.length}` : ""}
-              </button>
+              <div className={hud.cardCaption} style={{ transform: `translateX(-50%) scale(${1 / place.scale})` }}>
+                Stack
+              </div>
               )}
               {!folded && <div
-                style={{
-                  paddingTop: peeks * PEEK.y,
-                }}
                 onPointerMove={(event) => {
                   if (event.pointerType !== "mouse" || !topItem || event.buttons || locked || targets || pending) return;
                   const id = event.target instanceof Element
@@ -784,37 +659,20 @@ export function MatchStack({
                 onPointerDownCapture={() => setHover(null)}
                 onWheelCapture={() => setHover(null)}
                 onKeyDown={() => setHover(null)}
-                onClickCapture={(event) => {
-                  if (!targets || !(event.target instanceof Element)) return;
-                  const item = event.target.closest<HTMLElement>("[data-item]");
-                  const handle = item?.dataset.item;
-                  if (!item || !handle || !targets.ids.has(handle)) return;
-                  event.stopPropagation();
-                  item
-                    .closest<HTMLElement>('[role="listbox"]')
-                    ?.focus({ preventScroll: true });
-                  targets.choose(handle);
-                }}
-                onKeyDownCapture={(event) => {
-                  if (!targets || (event.key !== "Enter" && event.key !== " "))
-                    return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  if (!event.repeat && active && targets.ids.has(active.handle))
-                    targets.choose(active.handle);
-                }}
               >
                 <CompactSpellStack
                   items={items}
                   titleStep={PEEK.y}
+                  visibleTitles={PEEK.most}
                   selectedId={reading}
                   offeredIds={targets ? [...targets.ids] : []}
                   renderAbility={renderStackAbility}
-                  onSelect={(id) => {
-                    if (targets) setBrowsing(id);
-                    else if (!pending && !locked && id !== PENDING)
-                      onSelect(id);
+                  onSelect={onSelect}
+                  onActivate={(id, rect) => {
+                    if (targets?.ids.has(id)) targets.choose(id);
+                    else onInspect(id, rect);
                   }}
+                  onInspect={onInspect}
                 />
               </div>}
             </div>

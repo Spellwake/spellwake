@@ -57,6 +57,7 @@ impl EffectWindow {
                 self.regeneration_shields.remove(&object);
             }
             let removed = self.damage.remove(&object).unwrap_or_else(|| 0.into());
+            self.damage_by_source.remove(&object);
             self.deathtouch_damage.remove(&object);
             let in_combat = self.combat.as_ref().is_some_and(|combat| {
                 combat.attacker(object).is_some() || combat.blocker(object).is_some()

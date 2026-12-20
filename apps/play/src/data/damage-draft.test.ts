@@ -191,6 +191,16 @@ describe("trample (DA-07)", () => {
   });
 });
 
+test("a trampler may repair multiple points below lethal one at a time", () => {
+  const short = press(trample, [["dreadmaw", 0, -1], ["dreadmaw", 0, -1]]);
+  expect(canPlus(short, trample.sources[0]!, 1)).toBe(false);
+  const first = press(trample, [["dreadmaw", 0, 1]], short);
+  expect(amounts(trample, first)).toEqual([3, 2]);
+  expect(canConfirmDamage(first, trample)).toBe(false);
+  const repaired = press(trample, [["dreadmaw", 0, 1]], first);
+  expect(canConfirmDamage(repaired, trample)).toBe(true);
+});
+
 describe("what Confirm sends", () => {
   /** Whether the player-view contract accepts a scene's split as its answer. */
   const accepted = (

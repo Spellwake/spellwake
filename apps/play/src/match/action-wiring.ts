@@ -18,7 +18,8 @@ export function priorityWaitLabel(
     : snapshot.turn.prioritySeatIds;
   if (seats.includes(snapshot.viewerSeatId)) return null;
   const name = seats.length === 1 && seats[0] && seatNames.get(seats[0])?.trim();
-  if (name) return `Waiting for ${name}…`;
+  if (name) return `${name} is thinking…`;
+  if (seats.length === 1) return "Opponent is thinking…";
   return seats.length > 1 ? "Waiting for players…" : "Waiting for play…";
 }
 
@@ -97,11 +98,12 @@ const GRAVEYARD_CAST_KEYWORDS = new Set(["retrace", "jump-start"]);
 const GRAVEYARD_CAST_TEXT_RE =
   /\b(flashback|escape|disturb|retrace|jump-start|aftermath|harmonize|mayhem)\b|cast\b[^.\n]*\bfrom your graveyard/i;
 
-const MORPH_TEXT_RE = /\b(morph|megamorph)\b/i;
-const DISGUISE_TEXT_RE = /\bdisguise\b/i;
-const FORETELL_TEXT_RE = /\bforetell\b/i;
-const PLOT_TEXT_RE = /\bplot\b/i;
-const SUSPEND_TEXT_RE = /\bsuspend\s+\d+/i;
+// Legacy snapshots without an offer list only identify printed keywords.
+const MORPH_TEXT_RE = /(?:^|,\s*)(?:morph|megamorph)(?=\s*[{\u2014])/im;
+const DISGUISE_TEXT_RE = /(?:^|,\s*)disguise(?=\s*[{\u2014])/im;
+const FORETELL_TEXT_RE = /(?:^|,\s*)foretell(?=\s*[{\u2014])/im;
+const PLOT_TEXT_RE = /(?:^|,\s*)plot(?=\s*[{\u2014])/im;
+const SUSPEND_TEXT_RE = /(?:^|,\s*)suspend\s+(?:\d+|X)\b/im;
 const DISCARD_SPECIAL_RE =
   /\byou may discard [^.\n]+ any time you could cast an instant\b/i;
 const LAND_ENTRY_COLOR_RE =
@@ -251,7 +253,15 @@ export function canPlayNow(
 export function castPlayLabel(
   object: PlayerObject,
   zoneType: PlayerZone["zoneType"] | null,
+  options?: NonNullable<PlayerSnapshot["castOffers"]>[number]["costOptions"],
 ): string {
+  if (zoneType === "hand" && object.identity.kind === "known" && options?.length === 1) {
+    const route = options[0]!;
+    const face = route.adventure ? object.adventureFace :
+      route.face === "split-left" ? object.splitFaces?.[0] :
+      route.face === "split-right" ? object.splitFaces?.[1] : undefined;
+    if (face && !route.useAlternative && !route.resources?.length) return "Cast " + face.name;
+  }
   const land = isLandObject(object);
   switch (zoneType) {
     case "command":
@@ -271,13 +281,35 @@ export function castPlayLabel(
   }
 }
 
-/** Detect special actions available on a card in its current zone. */
+export function offeredSpecialActionLabel(
+  action: Extract<NonNullable<PlayerSnapshot["actionOffers"]>[number]["action"], {
+    kind: "cast-face-down" | "turn-face-up" | "foretell" | "plot" | "suspend" | "discard-special-action";
+  }>,
+  source?: PlayerObject,
+): string {
+  switch (action.kind) {
+    case "cast-face-down":
+      return action.appearance === "morph" ? "Morph {3}" : "Disguise {3}";
+    case "turn-face-up": {
+      const cost = source?.faceUpOptions?.find(option => option.ability === action.ability);
+      return cost ? "Turn face up " + formatFaceUpCost(cost) : "Turn face up";
+    }
+    case "foretell": return "Foretell {2}";
+    case "plot": return "Plot";
+    case "suspend": return "Suspend";
+    case "discard-special-action": return "Discard";
+  }
+}
+
+/** Preserve land entry choices and compatibility with snapshots predating action offers. */
 export function detectSpecialActions(
   object: PlayerObject,
   zoneType: PlayerZone["zoneType"] | null,
   viewerSeatId: string,
+  snapshot?: Pick<PlayerSnapshot, "actionOffers">,
 ): SpecialActionItem[] {
   const items: SpecialActionItem[] = [];
+  const legacy = snapshot?.actionOffers === undefined;
   const rulesText =
     object.identity.kind === "known"
       ? object.identity.characteristics.rulesText
@@ -287,6 +319,7 @@ export function detectSpecialActions(
     (object.controllerSeatId ?? object.ownerSeatId) === viewerSeatId;
 
   if (
+    legacy &&
     zoneType === "battlefield" &&
     isController &&
     object.faceUpOptions &&
@@ -302,23 +335,27 @@ export function detectSpecialActions(
     }
   }
 
-  if (zoneType === "hand" && isOwner) {
-    if (isLandObject(object)) {
-      if (LAND_ENTRY_COLOR_RE.test(rulesText)) {
-        items.push({
-          id: "play-land-with-entry-color",
-          kind: "play-land-with-entry-color",
-          label: "Play land (choose color)",
-        });
-      }
-      if (LAND_ENTRY_REVEAL_RE.test(rulesText)) {
-        items.push({
-          id: "play-land-with-entry-reveal",
-          kind: "play-land-with-entry-reveal",
-          label: "Play land (reveal choice)",
-        });
-      }
-    } else {
+  // A land played from another zone has the same entry choices. The caller
+  // separately checks landPlayOffers before starting any of these actions.
+  if (isLandObject(object) && ((zoneType === "hand" && isOwner) ||
+      zoneType === "graveyard" || zoneType === "library" || zoneType === "exile" ||
+      zoneType === "command")) {
+    if (LAND_ENTRY_COLOR_RE.test(rulesText)) {
+      items.push({
+        id: "play-land-with-entry-color",
+        kind: "play-land-with-entry-color",
+        label: "Play land (choose color)",
+      });
+    }
+    if (LAND_ENTRY_REVEAL_RE.test(rulesText)) {
+      items.push({
+        id: "play-land-with-entry-reveal",
+        kind: "play-land-with-entry-reveal",
+        label: "Play land (reveal choice)",
+      });
+    }
+  } else if (zoneType === "hand" && isOwner) {
+    if (legacy) {
       if (DISGUISE_TEXT_RE.test(rulesText)) {
         items.push({
           id: "cast-face-down:disguise",
@@ -373,6 +410,15 @@ export function classifyAbility(
   object: PlayerObject,
   ability: PlayerObject["abilities"][number],
 ): AbilityActivationMode {
+  if (ability.canActivate === false || ability.exhausted) return { kind: "non-activatable" };
+  const choices = ability.activation?.xChoices;
+  if (choices?.length) {
+    if (ability.kind === "cycling") return { kind: "cycle-x" };
+    if (ability.kind === "activated" || ability.kind === "activated-untargeted") {
+      return choices.some(choice => choice.targets?.length)
+        ? { kind: "loyalty-x" } : { kind: "untargeted-x" };
+    }
+  }
   switch (ability.kind) {
     case "triggered":
     case "continuous":
@@ -438,11 +484,22 @@ export function inspectionAbilities(
   zone: PlayerZone["zoneType"] | null,
   viewerSeatId: string,
 ): PlayerObject["abilities"] {
-  if (!zone || (object.controllerSeatId ?? object.ownerSeatId) !== viewerSeatId)
-    return [];
+  if (!zone) return [];
+  const controlled = (object.controllerSeatId ?? object.ownerSeatId) === viewerSeatId;
+  // A legacy priority probe supplied payment offers for ordinary activations
+  // but omitted the explicit availability flag. A printed sibling without
+  // an offer is not a second action. Bounded combination searches stay manual.
+  const priced = object.abilities.some(ability => ability.activation);
   return object.abilities.filter((ability) => {
     const { kind, exhausted, input } = ability;
-    if (exhausted || kind === "triggered" || kind === "continuous") return false;
+    if (ability.canActivate === false || exhausted || kind === "triggered" || kind === "continuous") return false;
+    // Some permanents explicitly allow any player or only opponents to act.
+    // The viewer-specific positive probe is required for those exceptions.
+    if (!controlled && (zone !== "battlefield" || ability.canActivate !== true ||
+        (kind !== "activated" && kind !== "activated-untargeted"))) return false;
+    if (priced && input && !input.multipleTargets && !input.selectedCost &&
+        (kind === "activated" || kind === "activated-untargeted") &&
+        !isOfferedAbility(ability)) return false;
     if (zone === "battlefield" && object.tapped && requiresSourceTap(ability)) return false;
     if (input) return !input.zones.length || input.zones.includes(zone);
     // Archived snapshots predate the native input description.
@@ -453,23 +510,13 @@ export function inspectionAbilities(
 
 type Ability = PlayerObject["abilities"][number];
 
-export function requiresSourceTap(ability: Ability): boolean {
-  return ability.input?.tapsSource ?? false;
+/** Older snapshots can only certify actions with a payment offer or fixed production. */
+export function isOfferedAbility(ability: Ability): boolean {
+  return ability.canActivate ?? Boolean(ability.activation || ability.manaColor);
 }
 
-/** Route only a single battlefield choice. Combat and spell targeting own
- * the pointer first. A subsequent color, target or cost remains a choice. */
-export function singleBattlefieldAbility(
-  object: PlayerObject,
-  snapshot: PlayerSnapshot,
-): Ability | null {
-  if (
-    resolveObjectZoneType(snapshot, object) !== "battlefield" ||
-    object.faceUpOptions?.length ||
-    object.identity.kind !== "known"
-  ) return null;
-  const options = inspectionAbilities(object, "battlefield", snapshot.viewerSeatId);
-  return options.length === 1 ? options[0]! : null;
+export function requiresSourceTap(ability: Ability): boolean {
+  return ability.input?.tapsSource ?? false;
 }
 
 const MANA_DURING_DECISION_KINDS = new Set<PlayerDecision["domain"]["kind"]>([
@@ -665,6 +712,50 @@ export function buildTransmuteAction(
   ability: string,
 ): MatchActionCommand {
   return { kind: "transmute", source, ability, payment: null };
+}
+
+/** A ninjutsu return is an unblocked attacker, including a tapped one. */
+export function activationCreatures(snapshot: PlayerSnapshot, source: string, ninjutsu: boolean, ability?: Ability) {
+  const field = snapshot.zones.find(zone => zone.zoneType === "battlefield");
+  if (!ninjutsu && ability?.powerCost) {
+    const eligible = new Set(ability.powerCost.contributors.map(row => row.source));
+    return snapshot.visibleObjects.filter(card => field && card.zone === field.handle && eligible.has(card.handle));
+  }
+  const combat = snapshot.combat;
+  const attacking = new Set(combat?.attackers?.map(entry => entry.attacker));
+  const blocked = new Set(combat?.blockers?.flatMap(entry => entry.attackers));
+  return snapshot.visibleObjects.filter(card =>
+    field && card.zone === field.handle && card.handle !== source &&
+    (card.controllerSeatId ?? card.ownerSeatId) === snapshot.viewerSeatId &&
+    card.publicProperties?.cardTypes.includes("creature") &&
+    (ninjutsu ? attacking.has(card.handle) && !blocked.has(card.handle) : !card.tapped));
+}
+
+/** A counter payment is a single permanent, used only if normal tapping fails. */
+export function powerPayment(ability: Ability, picks: readonly string[]) {
+  const cost = ability.powerCost;
+  if (!cost) return null;
+  const sources = new Map(cost.contributors.map(row => [row.source, row]));
+  const selected = picks.map(handle => sources.get(handle));
+  const total = selected.reduce((n, row) => n + BigInt(row?.power ?? 0), 0n);
+  const normal = selected.every(row => row?.power != null) &&
+    (ability.kind === "station" ? picks.length === 1 : total >= BigInt(cost.minimum));
+  const alternative = !normal && picks.length === 1 ? selected[0]?.alternative : null;
+  return {
+    total: total.toString(),
+    minimum: cost.minimum,
+    alternative,
+    ready: ability.canActivate === true && new Set(picks).size === picks.length &&
+      (normal || !!alternative),
+  };
+}
+
+export function toggleContributor(ability: Ability, picks: readonly string[], handle: string) {
+  if (picks.includes(handle)) return picks.filter(h => h !== handle);
+  const solo = (source: string) => ability.powerCost?.contributors.some(row =>
+    row.source === source && row.power === null);
+  return ability.kind === "station" || ability.kind === "ninjutsu" || solo(handle) || picks.some(solo)
+    ? [handle] : [...picks, handle];
 }
 
 export function buildNinjutsuAction(

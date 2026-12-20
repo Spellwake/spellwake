@@ -159,11 +159,11 @@ export function OnboardingRoute(): ReactElement | null {
           try {
             await onboarding.claimStarterDeck(pair);
           } catch (error: unknown) {
-            setStep("starter");
+            setLogoFlipOffset(0);
             toast.error(
               error instanceof Error
                 ? error.message
-                : "Couldn't claim your starter decks.",
+                : "Couldn't claim your starter decks. Please try again.",
             );
             return;
           }

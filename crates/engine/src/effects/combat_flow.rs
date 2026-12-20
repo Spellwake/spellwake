@@ -1643,7 +1643,7 @@ impl EffectWindow {
         mut self,
         staged_attacks: Vec<crate::combat::StagedTeamAttack>,
         start_index: usize,
-        mut staged_payments: Vec<crate::combat::StagedCombatTaxPayment>,
+        staged_payments: Vec<crate::combat::StagedCombatTaxPayment>,
         before_all: Arc<EffectWindow>,
         tap_triggers: BTreeSet<crate::occurrence::TriggerInstanceId>,
         turn: &TurnScheduler,
@@ -1666,20 +1666,22 @@ impl EffectWindow {
             if cost == crate::combat::AttackCost::default() {
                 continue;
             }
-            let only_extra_costs = !cost.generic.is_positive()
-                && !cost.white_phyrexian.is_positive()
-                && !cost.life.is_positive()
-                && !cost.extra_costs.is_empty();
-            if only_extra_costs {
-                staged_payments.push(crate::combat::StagedCombatTaxPayment {
+            if !cost.extra_costs.is_empty() {
+                let declared_objects: BTreeSet<ObjectId> =
+                    stage.selected.iter().map(|a| a.attacker).collect();
+                let mut probe = self.clone();
+                let cause = EventCause::AttackCostPaid {
+                    position: turn.position(),
                     player: stage.player,
-                    cost,
-                    life_symbols: 0.into(),
-                    mana: crate::mana::ManaPayment::default(),
-                    spend: Vec::new(),
-                    declared_objects: stage.selected.iter().map(|a| a.attacker).collect(),
-                });
-                continue;
+                };
+                probe.pay_combat_extra_costs(
+                    stage.player,
+                    &cost.extra_costs,
+                    &declared_objects,
+                    &cause,
+                    Some(turn),
+                    &mut RulesJournal::default(),
+                )?;
             }
             let mut offered = self.build_attacker_decision(stage.player, &evaluated)?;
             offered.payment = Some(cost);
@@ -1718,7 +1720,7 @@ impl EffectWindow {
         mut self,
         team_blocks: Vec<crate::combat::StagedTeamBlock>,
         start_index: usize,
-        mut staged_payments: Vec<crate::combat::StagedCombatTaxPayment>,
+        staged_payments: Vec<crate::combat::StagedCombatTaxPayment>,
         remaining_actors: Vec<SeatId>,
         other_staged_blocks: Vec<crate::combat::StagedTeamBlock>,
         mut records: Vec<CombatDeclarationRecord>,
@@ -1736,20 +1738,22 @@ impl EffectWindow {
             if block_cost == crate::combat::AttackCost::default() {
                 continue;
             }
-            let only_extra_costs = !block_cost.generic.is_positive()
-                && !block_cost.white_phyrexian.is_positive()
-                && !block_cost.life.is_positive()
-                && !block_cost.extra_costs.is_empty();
-            if only_extra_costs {
-                staged_payments.push(crate::combat::StagedCombatTaxPayment {
+            if !block_cost.extra_costs.is_empty() {
+                let declared_objects: BTreeSet<ObjectId> =
+                    stage.selected.iter().map(|b| b.blocker).collect();
+                let mut probe = self.clone();
+                let cause = EventCause::AttackCostPaid {
+                    position: turn.position(),
                     player: stage.player,
-                    cost: block_cost,
-                    life_symbols: 0.into(),
-                    mana: crate::mana::ManaPayment::default(),
-                    spend: Vec::new(),
-                    declared_objects: stage.selected.iter().map(|b| b.blocker).collect(),
-                });
-                continue;
+                };
+                probe.pay_combat_extra_costs(
+                    stage.player,
+                    &block_cost.extra_costs,
+                    &declared_objects,
+                    &cause,
+                    Some(turn),
+                    &mut RulesJournal::default(),
+                )?;
             }
             let mut offered =
                 self.blocking_domain_with_team_context(stage.player, &other_staged_blocks, &[])?;

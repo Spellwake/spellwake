@@ -1340,11 +1340,12 @@ impl EffectWindow {
                             if self.try_replace_destroy_permanent(id)? {
                                 continue;
                             }
-                            let cant_regenerate = evaluated.get(id).is_some_and(|c| {
-                                c.blocking_restrictions.contains(
-                                    &crate::characteristics::BlockingRestriction::CannotBeRegenerated,
-                                )
-                            });
+                            let cant_regenerate = self.damaged_cant_regenerate_this_turn.contains(&id)
+                                || evaluated.get(id).is_some_and(|c| {
+                                    c.blocking_restrictions.contains(
+                                        &crate::characteristics::BlockingRestriction::CannotBeRegenerated,
+                                    )
+                                });
                             if *allow_regenerate
                                 && !cant_regenerate
                                 && let Some(shields) = self.regeneration_shields.get_mut(&id)
@@ -1356,6 +1357,7 @@ impl EffectWindow {
                                 }
                                 let removed_damage =
                                     self.damage.remove(&id).unwrap_or_else(|| 0.into());
+                                self.damage_by_source.remove(&id);
                                 self.deathtouch_damage.remove(&id);
                                 let in_combat = self.combat.as_ref().is_some_and(|combat| {
                                     combat.attacker(id).is_some() || combat.blocker(id).is_some()

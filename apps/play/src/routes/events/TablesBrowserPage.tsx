@@ -1,4 +1,5 @@
 import { formatOption } from "../../data/formats";
+import { useNavigate } from "react-router-dom";
 import {
   memo,
   useCallback,
@@ -224,7 +225,7 @@ function InspectorCountdown({
       }
     >
       {diffSec === 0 ? (
-        <span>Closing</span>
+        <span>Expired</span>
       ) : (
         <NumberFlowGroup>
           <span className={s.inspectorCountdownNums}>
@@ -277,6 +278,7 @@ function TableInspectorContent({
   onReturn: (table: TableSummary) => void;
   onLeave: (table: TableSummary) => void;
 }): ReactElement {
+  const navigate = useNavigate();
   const expiresMs = lobbyExpiryMs(table);
   const entryCoins = totalEntryCoins(table);
   const prizePoolCoins = totalPrizePoolCoins(table);
@@ -490,25 +492,43 @@ function TableInspectorContent({
             </ActionButton>
           </>
         ) : (
-          <ActionButton
-            emphasis="primary"
-            treatment="form"
-            className={`${stageStyles.primaryPillAction} ${s.ctaButton}`}
-            pending={isJoining}
-            disabled={!canJoin}
-            onClick={() => onJoin(table)}
-          >
-            <span>
-              {blockedByOtherLobby
-                ? "Already in a lobby"
-                : isFull
-                  ? "Table full"
-                  : table.visibility === "friends_only" || table.visibility === "invite_only"
-                    ? "Join invited table"
-                    : "Join table"}
-            </span>
-            {canJoin && <ArrowRight className={s.ctaArrow} aria-hidden="true" />}
-          </ActionButton>
+          <>
+            {(table.activeMatchId || table.state === "running") && (
+              <ActionButton
+                emphasis="neutral"
+                treatment="form"
+                className={s.fullWidthAction}
+                onClick={() =>
+                  void navigate(
+                    table.activeMatchId
+                      ? `/spectate/${encodeURIComponent(table.activeMatchId)}`
+                      : `/events/${encodeURIComponent(table.id)}`,
+                  )
+                }
+              >
+                Spectate match
+              </ActionButton>
+            )}
+            <ActionButton
+              emphasis="primary"
+              treatment="form"
+              className={`${stageStyles.primaryPillAction} ${s.ctaButton}`}
+              pending={isJoining}
+              disabled={!canJoin}
+              onClick={() => onJoin(table)}
+            >
+              <span>
+                {blockedByOtherLobby
+                  ? "Already in a lobby"
+                  : isFull
+                    ? "Table full"
+                    : table.visibility === "friends_only" || table.visibility === "invite_only"
+                      ? "Join invited table"
+                      : "Join table"}
+              </span>
+              {canJoin && <ArrowRight className={s.ctaArrow} aria-hidden="true" />}
+            </ActionButton>
+          </>
         )}
       </div>
     </div>

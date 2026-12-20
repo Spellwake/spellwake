@@ -4,16 +4,19 @@ import { tableInk, usesFlame } from "@spellwake/game-scene";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import { matchPreferences, readPreferences } from "../../match/table-panels";
 import type { CurvedArrowGeom } from "./arrows";
+import type { AnchorRect } from "./anchors";
 import * as s from "./match-table.css";
 
 export function TargetArrows({
   links,
   cursor,
   stack,
+  source,
 }: {
   links: readonly { id: string; geom: CurvedArrowGeom }[];
   cursor?: CurvedArrowGeom | null;
   stack?: boolean;
+  source?: AnchorRect | undefined;
 }) {
   const quality = readPreferences(
     useAtomValue(matchPreferences),
@@ -28,6 +31,7 @@ export function TargetArrows({
           geom={geom}
           index={index}
           stack={!!stack}
+          source={source}
           animated={animated}
         />
       ))}
@@ -49,12 +53,14 @@ function TargetArrow({
   id,
   stack,
   animated,
+  source,
 }: {
   geom: CurvedArrowGeom;
   index: number;
   id?: string;
   stack: boolean;
   animated: boolean;
+  source?: AnchorRect | undefined;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   // Bound the drawn pixels to the curve and its longest wisp, even on a 4K stage.
@@ -69,7 +75,17 @@ function TargetArrow({
     const canvas = ref.current;
     const g = canvas?.getContext("2d");
     if (!g || !canvas) return;
+    g.save();
     g.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
+    g.clearRect(left, top, width, height);
+    // Stack entries overlap in one layer. Cut out only the source so the
+    // aimed effect still lands on top of any other card it points to.
+    if (source) {
+      const mask = new Path2D();
+      mask.rect(left, top, width, height);
+      mask.rect(source.left, source.top, source.width, source.height);
+      g.clip(mask, "evenodd");
+    }
     g.lineJoin = g.lineCap = "round";
     g.globalCompositeOperation = "lighter";
     g.globalAlpha = stack ? 0.68 : 1;
@@ -85,8 +101,11 @@ function TargetArrow({
       if (animated) frame = requestAnimationFrame(tick);
     };
     tick(performance.now());
-    return () => cancelAnimationFrame(frame);
-  }, [animated, geom, index, stack, scale, left, top, width, height]);
+    return () => {
+      cancelAnimationFrame(frame);
+      g.restore();
+    };
+  }, [animated, geom, index, stack, scale, left, top, width, height, source]);
   return (
     <canvas
       ref={ref}

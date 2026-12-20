@@ -278,6 +278,12 @@ fn actual_guarded_opening_matches_direct_native_setup_and_private_store_reconstr
                             NativeInitialZone::Library => ObjectDestination::LibraryBottom,
                             NativeInitialZone::Command => ObjectDestination::Command,
                             NativeInitialZone::OutsideTheGame => ObjectDestination::OutsideTheGame,
+                            NativeInitialZone::Hand => ObjectDestination::Hand,
+                            NativeInitialZone::Battlefield => {
+                                ObjectDestination::Battlefield { controller: owner }
+                            }
+                            NativeInitialZone::Graveyard => ObjectDestination::Graveyard,
+                            NativeInitialZone::Exile => ObjectDestination::Exile,
                         },
                     )
                     .unwrap(),

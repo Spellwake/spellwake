@@ -19,7 +19,7 @@ import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { usePageTitle } from "../../atoms/page-title";
 import { browsePile } from "../../match/browsed-pile";
 import { useTableCameraHotkeys } from "../../match/camera-hotkeys";
-import { viewingSnapshot, type ReplaySource } from "../../match/replay-sources";
+import { viewingPriority, viewingSnapshot, type ReplaySource } from "../../match/replay-sources";
 import {
   resolveEffectiveSpectatorDelaySeconds,
   type SpectatorWindowPolicy,
@@ -183,7 +183,7 @@ export function WatchGame({
   });
   useEffect(() => {
     if (viewingCards) setPlaying(false);
-    if (inspection && !inspected) setInspection(null);
+    if (inspection && !inspection.stack && !inspected) setInspection(null);
   }, [viewingCards, inspection, inspected, setInspection]);
   useLayoutEffect(() => {
     setInspection(null);
@@ -260,7 +260,7 @@ export function WatchGame({
           aria-label={replay ? "Replay" : "Spectator"}
           data-idle={idle && playing}
         >
-          <TurnSummary turn={snapshot.turn} />
+          <TurnSummary turn={snapshot.turn} priority={viewingPriority(frame, source.seatNames)} />
           {replay && (
             <ReplayTransport
               source={source}

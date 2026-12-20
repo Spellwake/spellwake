@@ -575,4 +575,23 @@ impl AiLifecycleClient {
             }),
         )
     }
+
+    /// Persist an outgoing AI seat chat reply into the match's live game conversation
+    /// via `app.send_native_ai_game_message` so human players receive it directly in chat.
+    pub(crate) fn send_ai_game_message(
+        &self,
+        match_id: Uuid,
+        seat_id: Uuid,
+        body: &str,
+    ) -> Result<Value, BackendError> {
+        self.backend.rpc(
+            "send_native_ai_game_message",
+            &json!({
+                "p_match": match_id,
+                "p_seat": seat_id,
+                "p_request": Uuid::new_v4(),
+                "p_body": body,
+            }),
+        )
+    }
 }

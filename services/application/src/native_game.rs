@@ -27,6 +27,7 @@ pub use clocks::NativeClockIntent;
 pub use events::PreparedNativeEvent;
 mod handles;
 mod initial_source;
+pub(crate) use initial_source::{build_playtest_deck_plan, is_playtestable_custom_layout};
 mod input_codec;
 pub mod legal_surface;
 pub mod preparation_source;
@@ -37,7 +38,8 @@ mod source_reader;
 pub(crate) use source_reader::{
     ControllerStepPreview, NativeHistoryRead, NativeReadOutcome, NativeReadRefusal,
     NativeReplayRead, OpenGameOutcome, open_commander_game_with_runtime,
-    open_qualified_game_with_runtime,
+    open_custom_playtest_game_with_runtime, open_qualified_game_with_runtime,
+    sweep_due_response_clocks_with_runtime,
 };
 mod translate;
 

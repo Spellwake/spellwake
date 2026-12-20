@@ -1,12 +1,27 @@
 import { expect, test } from "bun:test";
 import type { PlayerObject } from "@spellwake/application-contracts";
-import { battlefieldCounters, battlefieldStats } from "./battlefield-stats";
+import { playerSnapshotSchema } from "@spellwake/application-contracts";
+import { battlefieldCounters, battlefieldStats, inspectionFacts } from "./battlefield-stats";
 import { previewSnapshot } from "./preview-table";
 import { seatBoard } from "./table-model";
 
 const snapshot = previewSnapshot();
 const board = seatBoard(snapshot, snapshot.viewerSeatId);
 const source = board.front[0]!;
+
+test("Ring, goad and sector use only public designations on the current battlefield", () => {
+  const card = { ...source, ringBearer: true, goaded: true, spaceSector: 0 };
+  const frame = (spaceSector: number) => ({
+    ...snapshot, visibleObjects: snapshot.visibleObjects.map(o => o === source ? { ...card, spaceSector } : o),
+  });
+  expect(playerSnapshotSchema.safeParse(frame(0)).success).toBe(true);
+  expect(playerSnapshotSchema.safeParse(frame(3)).success).toBe(false);
+  expect(inspectionFacts(card, true)).toEqual(["Ring-bearer", "Goaded", "Sector Alpha"]);
+  expect(inspectionFacts(card, false)).toEqual([]);
+  expect(inspectionFacts({ ...card, identity: { kind: "concealed" }, spaceSector: 2 }, true))
+    .toEqual(["Ring-bearer", "Goaded", "Sector Gamma"]);
+});
+
 function creature(power = "3", toughness = "4", damageMarked = "0"): PlayerObject {
   if (source.identity.kind !== "known") throw Error("Expected a visible creature");
   return {
@@ -24,6 +39,42 @@ test("unchanged creatures and noncreatures have no second P/T", () => {
   expect(battlefieldStats({ ...creature(), publicProperties: null })).toBeNull();
 });
 
+test("the inspector names the protector, current type choice and live permanent states", () => {
+  const card = creature();
+  const names = new Map([["guard", "River"]]);
+  expect(inspectionFacts(card, true, names)).toEqual([]);
+  const battle = { ...card, protectorSeatId: "guard" };
+  expect(inspectionFacts(battle, true, names)).toEqual(["Protected by River"]);
+  expect(inspectionFacts(battle, true, new Map())).toEqual([]);
+  const mount = {
+    ...card, timesMutated: "2", saddled: true,
+    publicProperties: { ...card.publicProperties!, chosenCreatureType: "Elf", renowned: true },
+  };
+  expect(inspectionFacts(mount, true)).toEqual(["Chosen type · Elf", "Renowned", "Saddled", "Mutated ×2"]);
+  expect(inspectionFacts(mount, false)).toEqual([]);
+  expect(inspectionFacts({ ...card, bestowed: true }, true)).toEqual(["Bestowed"]);
+});
+
+test("exile permissions only describe the visible card for this player", () => {
+  const card: PlayerObject = { ...creature(), freeExileTypes: ["artifact", "creature"], exileMana: "any-type" };
+  expect(inspectionFacts(card, false)).toEqual([
+    "Unused types for a free cast: artifact, creature", "Spend mana as though it were any type",
+  ]);
+  expect(inspectionFacts({ ...card, identity: { kind: "concealed" } }, false)).toEqual([]);
+  expect(inspectionFacts({ ...creature(), exileMana: "any-color" }, false))
+    .toEqual(["Spend mana as though it were any color"]);
+});
+
+test("a concealed object only adds the public order, without reusing a private face", () => {
+  const card = creature();
+  const hidden = {
+    ...card, faceDownOrder: "3", identity: { kind: "concealed" as const },
+    publicProperties: { ...card.publicProperties!, chosenCreatureType: "Dragon" },
+  };
+  expect(inspectionFacts({ ...hidden, faceDown: "manifest" }, true)).toEqual(["Face down #3"]);
+  expect(inspectionFacts({ ...hidden, exiledFaceDown: true }, false)).toEqual(["Face down #3"]);
+});
+
 test("face-down creatures omit corner P/T when unmodified 2/2 and show live P/T when adjusted or damaged", () => {
   const manifest = {
     ...creature("2", "2"),
@@ -31,6 +82,9 @@ test("face-down creatures omit corner P/T when unmodified 2/2 and show live P/T 
     identity: { kind: "concealed" as const },
   };
   expect(battlefieldStats(manifest)).toBeNull();
+  expect(battlefieldStats({ ...manifest, faceDown: "cloak" })).toMatchObject({
+    power: "2", toughness: "2", description: "2/2",
+  });
   const buffedMorph = { ...creature("5", "4", "1"), faceDown: "morph" as const };
   expect(battlefieldStats(buffedMorph)).toEqual({
     power: "5",

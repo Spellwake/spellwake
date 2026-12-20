@@ -312,9 +312,8 @@ export function TwoModesStepScreen({
           <div className={s.modeBottomBody}>
             <h2 className={s.modeBottomTitle}>Support on Patreon</h2>
             <p className={s.modeBottomCopy}>
-              Keep Spellwake running 100% completely free forever by supporting
-              us on Patreon. Unlocking tiered cosmetics and additional advanced
-              bot games.
+              Keep Spellwake free forever by supporting us on Patreon, unlocking
+              tiered cosmetics and extra Advanced Bot matches.
             </p>
           </div>
           <span className={s.patreonExternal} aria-hidden="true">

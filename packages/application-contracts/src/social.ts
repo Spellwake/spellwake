@@ -1,4 +1,4 @@
-/** Viewer-scoped social data. No Auth/provider identity or invented presence. */
+/** Viewer-scoped social data. Friend presence is included only for unblocked mutual friends. */
 import { z } from "zod";
 import {
   amountSchema,
@@ -10,6 +10,20 @@ import {
 } from "./primitives.ts";
 
 export const DIRECT_MESSAGE_PAGE_LIMIT = 16;
+
+export const presenceStatusSchema = z.enum(["online", "away", "offline"]);
+export type PresenceStatus = z.infer<typeof presenceStatusSchema>;
+
+export const socialPresenceRequestSchema = z.strictObject({
+  status: presenceStatusSchema,
+});
+export type SocialPresenceRequest = z.infer<typeof socialPresenceRequestSchema>;
+
+export const socialPresenceAckSchema = z.strictObject({
+  accountId: identifierSchema,
+  status: presenceStatusSchema,
+});
+export type SocialPresenceAck = z.infer<typeof socialPresenceAckSchema>;
 
 export const socialMessageBodySchema = z
   .string()
@@ -45,12 +59,17 @@ export const socialPersonSchema = publicAccountIdentitySchema
     conversationId: identifierSchema.nullable(),
     unreadMessages: amountSchema,
     supporter: z.boolean(),
+    presence: presenceStatusSchema.nullable().optional(),
   })
   .refine(
     (person) =>
       (person.relationship === "none") === (person.friendshipId === null) &&
       !(person.isBlocked && person.canContact) &&
       (person.conversationId !== null || person.unreadMessages === "0") &&
+      (person.presence == null ||
+        (person.relationship === "friend" &&
+          !person.isBlocked &&
+          !person.isDeleted)) &&
       (person.isDeleted
         ? person.relationship === "none" &&
           !person.canContact &&
@@ -112,12 +131,62 @@ export function messagePositionBefore(
   return a !== null && b !== null && (a < b || (a === b && left.id < right.id));
 }
 
+export const MESSAGE_REACTION_EMOJIS = [
+  "👍",
+  "❤️",
+  "😂",
+  "😮",
+  "🔥",
+  "💀",
+] as const;
+export const messageReactionEmojiSchema = z.enum(MESSAGE_REACTION_EMOJIS);
+export type MessageReactionEmoji = z.infer<typeof messageReactionEmojiSchema>;
+
+export const messageReactionScopeSchema = z.enum(["conversation", "event"]);
+export type MessageReactionScope = z.infer<typeof messageReactionScopeSchema>;
+
+const reactionRank = (emoji: MessageReactionEmoji): number =>
+  MESSAGE_REACTION_EMOJIS.indexOf(emoji);
+
+export const messageReactionSummarySchema = z
+  .strictObject({
+    emoji: messageReactionEmojiSchema,
+    count: z.number().int().min(1),
+    reactedByMe: z.boolean(),
+    reactors: z.array(z.string().min(1).max(64)).max(20).default([]),
+  })
+  .refine((entry) => entry.count >= entry.reactors.length);
+export type MessageReactionSummary = z.infer<
+  typeof messageReactionSummarySchema
+>;
+
+export const messageReactionListSchema = z
+  .array(messageReactionSummarySchema)
+  .max(MESSAGE_REACTION_EMOJIS.length)
+  .refine((items) =>
+    items.every(
+      (item, index) =>
+        index === 0 ||
+        reactionRank(items[index - 1]!.emoji) < reactionRank(item.emoji),
+    ),
+  );
+
+export const toggleMessageReactionResultSchema = z.strictObject({
+  scope: messageReactionScopeSchema,
+  messageId: identifierSchema,
+  reactions: messageReactionListSchema,
+});
+export type ToggleMessageReactionResult = z.infer<
+  typeof toggleMessageReactionResultSchema
+>;
+
 export const directMessageSchema = z.strictObject({
   id: identifierSchema,
   senderId: identifierSchema,
   author: z.union([usernameSchema, z.literal("Deleted player")]),
   body: socialMessageBodySchema,
   sentAt: messageInstantSchema,
+  reactions: messageReactionListSchema.optional(),
 });
 export const directMessagePageSchema = z
   .strictObject({

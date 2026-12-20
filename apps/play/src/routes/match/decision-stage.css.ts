@@ -52,7 +52,7 @@ export const content = style({
   "@media": {
     [narrow]: {
       padding:
-        "calc(232px + env(safe-area-inset-top)) 3vw max(2dvh,env(safe-area-inset-bottom))",
+        "calc(68PX + env(safe-area-inset-top)) 3vw max(12PX,env(safe-area-inset-bottom))",
       gap: "1.25dvh",
       gridTemplateRows: "auto minmax(0,1fr) max(44PX, 6dvh)",
     },
@@ -88,7 +88,7 @@ export const comparison = style({
   display: "grid",
   alignItems: "center",
   justifyContent: "center",
-  gridTemplateColumns: "32.5% minmax(0,1fr)",
+  gridTemplateColumns: "32.5% minmax(0, min(62.5%, 520PX))",
   gap: "5%",
   selectors: {
     "&[data-has-card=false]": {
@@ -161,6 +161,23 @@ export const mana = style({
   width: "1.14em",
   height: "1.14em",
   verticalAlign: "-0.15em",
+});
+export const numericMana = style({
+  display: "inline-grid",
+  placeItems: "center",
+  minWidth: "1.55em",
+  height: "1.55em",
+  paddingInline: "0.2em",
+  boxSizing: "border-box",
+  borderRadius: t.radius.pill,
+  color: t.ink.inverse,
+  background: t.ink.ivory,
+  fontSize: "0.8em",
+  fontWeight: 700,
+  lineHeight: 1,
+  verticalAlign: "middle",
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
 });
 export const sourceName = style({
   margin: 0,
@@ -278,31 +295,23 @@ globalStyle(
 );
 globalStyle(`${stepper} svg`, { width: "0.9em", height: "0.9em" });
 
-export const order = style({
-  listStyle: "none",
-  minHeight: "2.2em",
-  alignItems: "start",
-  display: "flex",
-  flexWrap: "wrap",
-  gap: t.space.xs,
-  margin: 0,
-  padding: 0,
-  fontSize: t.type.lg,
-  color: t.ink.goldBright,
-});
-globalStyle(`${order} li`, {
-  background: t.glass.control,
-  border: `1PX solid ${t.glass.border}`,
-  borderRadius: t.radius.lg,
-  padding: `${t.space.xs} ${t.space.md}`,
-});
-globalStyle(`${order} span`, { marginRight: t.space.sm });
 export const actions = style({
   display: "flex",
   justifyContent: "center",
   height: "100%",
   alignItems: "stretch",
   gap: "3dvh",
+  selectors: {
+    "&[data-reversible]": {
+      height: "min(100%,54PX)",
+      gap: "8PX",
+    },
+  },
+});
+globalStyle(`${actions}[data-reversible] > button:last-child:not(:first-child)`, {
+  width: "auto",
+  aspectRatio: "1",
+  padding: 0,
 });
 globalStyle(`${actions} > button`, {
   height: "100%",
@@ -353,12 +362,17 @@ export const peek = style({
   },
   "@media": {
     [narrow]: {
-      selectors: { "&&": { top: "calc(174px + env(safe-area-inset-top))" } },
+      selectors: { "&&": {
+        top: "calc(12PX + env(safe-area-inset-top))",
+        right: "max(12PX,env(safe-area-inset-right))",
+        height: "44PX",
+      } },
     },
     [short]: {
       selectors: {
         "&&": {
           top: t.space.sm,
+          right: "max(12PX,env(safe-area-inset-right))",
           fontSize: t.type.md,
           paddingInline: t.space.md,
         },

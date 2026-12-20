@@ -3557,9 +3557,17 @@ fn phase14_zone_op_selection_constraint_distinct_names_rejects_duplicates() {
     let decision = paused
         .pending_decision()
         .expect("ZoneOp with DistinctNames prompt must pause for selection");
-    assert!(
-        matches!(decision.frame(), RuleFrame::PromptChoice(_)),
-        "expected PromptChoice frame"
+    let RuleFrame::PromptChoice(frame) = decision.frame() else {
+        panic!("expected PromptChoice frame");
+    };
+    assert_eq!(
+        paused
+            .execution()
+            .prompt_object_limits(frame)
+            .unwrap()
+            .unwrap()
+            .constraint,
+        Some(SelectionConstraint::DistinctNames)
     );
 
     // Selecting both Alpha Bears violates DistinctNames and must be rejected atomically.
@@ -4410,6 +4418,13 @@ fn prompt_choice_choose_objects_enforces_max_total_power_and_binds_unchosen() {
                 assert_eq!(*min, 0);
                 assert_eq!(*max, 3);
                 assert!(!hidden);
+                let limits = paused
+                    .state()
+                    .execution()
+                    .prompt_object_limits(frame)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(limits.maximum_power, Some(4.into()));
             }
             other => panic!("expected Objects prompt domain, got {other:?}"),
         },

@@ -124,11 +124,14 @@ mod tests {
             decision: "pick-name".to_owned().try_into().unwrap(),
             kind: DecisionKind::CardName,
             subject_label: None,
+            casting_source: None,
             responding_seat_ids: vec![viewer],
             visibility: DecisionVisibility::RespondingSeat,
             domain: PlayerDomain::Options {
                 options: (0..110)
                     .map(|i| PlayerOption {
+                        option_object: None,
+                        copy_choice: None,
                         handle: format!("handle-{i}").try_into().unwrap(),
                         label: format!("Card {i}"),
                     })

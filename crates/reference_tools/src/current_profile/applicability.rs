@@ -321,6 +321,7 @@ native!(ExecutableBody, self, {
                 } => !*owned_flashback_only || *filter != ObjectFilter::any(),
                 TargetZone::RecentlyDiscardedOrFromLibrary => false,
                 TargetZone::BattlefieldOrAnyGraveyard
+                | TargetZone::OwnGraveyardOrExile { .. }
                 | TargetZone::Ante
                 | TargetZone::Stack
                 | TargetZone::Hand { .. } => true,

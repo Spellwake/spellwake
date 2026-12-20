@@ -194,6 +194,8 @@ export function StageZoomOverlay({
   portalTarget,
   belowCard,
   initialRotateOffset = 0,
+  centerOffset = 0,
+  centerOffsetY = 0,
   sideways = false,
   children,
 }: {
@@ -212,6 +214,8 @@ export function StageZoomOverlay({
   belowCard?: ReactNode;
   /** Starting/ending rotation delta (deg) so FLIP smoothly turns sideways cards on zoom. */
   initialRotateOffset?: number;
+  centerOffset?: number;
+  centerOffsetY?: number;
   /** Account for the visual height of a rotated face in the scrollable stage. */
   sideways?: boolean;
   children: ReactNode;
@@ -331,7 +335,7 @@ export function StageZoomOverlay({
                     rotate: initialRotateOffset,
                   }
             }
-            animate={{ x: 0, y: 0, scale: 1, rotate: 0 }}
+            animate={{ x: centerOffset, y: centerOffsetY, scale: 1, rotate: 0 }}
             exit={
               reduce
                 ? { opacity: 0, transition: { duration: 0 } }
@@ -562,17 +566,19 @@ export function CardZoomOverlay({
   }, [open]);
   const stacked = (hasDetails || bottom) && (viewport.width <= 699 ||
     (viewport.width <= 960 && viewport.height <= 520));
-  const below = useRef<HTMLDivElement>(null);
+  const dockActions = stacked && hasActions;
+  // The panel can mount after the overlay opens. Measure the mounted node
+  // so the first inspection has the same bounds as later inspections.
+  const [below, setBelow] = useState<HTMLDivElement | null>(null);
   const [panelHeight, setPanelHeight] = useState(0);
   useLayoutEffect(() => {
-    const node = below.current;
-    if (!open || !stacked || !node) return;
-    const measure = () => setPanelHeight(node.offsetHeight);
+    if (!open || !stacked || !below) return;
+    const measure = () => setPanelHeight(below.offsetHeight);
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(node);
+    observer.observe(below);
     return () => observer.disconnect();
-  }, [open, stacked, cardIdentity]);
+  }, [open, stacked, cardIdentity, below]);
   const clearance = bottom ? Math.min(184, 124 + viewport.height * 0.085) : 100;
   const options = {
     maxWidth: hasDetails && !stacked
@@ -580,9 +586,11 @@ export function CardZoomOverlay({
         ? Math.min(480, Math.round((viewport.width - 478) * 0.717))
         : Math.min(440, viewport.width - 478)
       : isSideways ? 480 : 440,
-    verticalClearance: stacked && panelHeight > 0
-      ? Math.min(panelHeight * 2 + 36, viewport.height * 0.6)
-      : clearance,
+    verticalClearance: dockActions
+      ? panelHeight + 48
+      : stacked && panelHeight > 0
+        ? Math.min(panelHeight * 2 + 36, viewport.height * 0.6)
+        : clearance,
     rotated: isSideways,
     sourceRotated: sourceRotation % 180 !== 0,
   };
@@ -637,9 +645,11 @@ export function CardZoomOverlay({
     : tools && <div className={s.controlsBar}>{tools}</div>;
   const belowCard = (hasDetails || bottom) && (
     <div
-      ref={below}
+      ref={setBelow}
       className={contextualPanel && !stacked ? s.sidePanel : s.panel}
-      style={{ top: contextualPanel && !stacked ? undefined : `calc(50% + ${top}px)` }}
+      style={dockActions ? { bottom: 0 } : {
+        top: contextualPanel && !stacked ? undefined : `calc(50% + ${top}px)`,
+      }}
       onClick={event => event.stopPropagation()}
     >
       {panelContent}
@@ -652,6 +662,8 @@ export function CardZoomOverlay({
       {...(onArrive ? {onArrive} : {})}
       ariaLabel={card?.name ?? ""}
       origin={effectiveOrigin}
+      centerOffset={hasActions && hasDetails && !stacked ? -Math.min(200, viewport.width * 0.18) : 0}
+      centerOffsetY={dockActions ? -panelHeight / 2 : 0}
       initialRotateOffset={initialRotateOffset}
       sideways={isSideways}
       onClose={onClose}

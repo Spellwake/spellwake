@@ -13,7 +13,7 @@ use crate::{
     native_game::{
         AdmissionManifest, CommanderRelease, NativeGameRuntime, NativeHostOwner,
         open_commander_game_with_runtime, open_qualified_game_with_runtime,
-        preparation_source::NativePreparationRepository,
+        preparation_source::NativePreparationRepository, sweep_due_response_clocks_with_runtime,
     },
     rooms::configuration::MatchStructure,
 };
@@ -99,6 +99,8 @@ struct PendingEventPairingItem {
     is_ranked: bool,
     #[serde(default)]
     has_ai: bool,
+    #[serde(default)]
+    profile_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -134,6 +136,7 @@ struct TournamentReservation {
 pub struct NativeLifecycleTickSummary {
     pub countdowns_started: usize,
     pub games_opened: usize,
+    pub response_clocks_expired: usize,
     pub handoffs_delivered: usize,
     pub tournament_matches_launched: usize,
     pub scheduled_swept: bool,
@@ -170,6 +173,7 @@ impl NativeLifecycleSupervisor {
 
         summary.countdowns_started = self.sweep_due_countdowns(&backend);
         summary.games_opened = self.sweep_pending_openings(&backend);
+        summary.response_clocks_expired = self.sweep_due_response_clocks(&backend);
         summary.handoffs_delivered = self.sweep_pending_handoffs(&backend);
         if run_scheduled_sweep {
             summary.scheduled_swept = self.sweep_scheduled_events(&backend);
@@ -233,6 +237,33 @@ impl NativeLifecycleSupervisor {
             }
         }
         started
+    }
+
+    fn sweep_due_response_clocks(&self, backend: &BackendClient) -> usize {
+        let (Some(runtime), Some(owner)) = (&self.config.native_views, &self.config.host_owner)
+        else {
+            return 0;
+        };
+        let mut expired = 0usize;
+        if let Some(commander) = &self.config.commander_admission {
+            expired += sweep_due_response_clocks_with_runtime(
+                backend.clone(),
+                runtime,
+                commander.release_id,
+                "read_commander_clock_page",
+                owner,
+            );
+        }
+        if let Some(admission) = &self.config.admission {
+            expired += sweep_due_response_clocks_with_runtime(
+                backend.clone(),
+                runtime,
+                admission.release_id(),
+                "read_private_pilot_clock_page",
+                owner,
+            );
+        }
+        expired
     }
 
     fn sweep_pending_openings(&self, backend: &BackendClient) -> usize {
@@ -412,7 +443,7 @@ impl NativeLifecycleSupervisor {
             let profile_arg: Option<Uuid> = if is_ranked_scheduled {
                 None
             } else {
-                Some(manifest.profile_id)
+                manifest.event_profile(item.profile_key.as_deref(), None)
             };
             let provision: ApiResponse<TournamentPairingRoom> = match backend.rpc(
                 "provision_event_pairing_room",
@@ -532,11 +563,12 @@ impl NativeLifecycleSupervisor {
             && play_mode == PlayMode::Collection
             && item.is_ranked
             && !item.has_ai;
-        let Some((profile_id, structure)) = manifest.select_profile_for_event(
+        let Some((profile_id, structure)) = manifest.select_profile_for_event_with_variant(
             &item.format_key,
             play_mode,
             competitive,
             item.has_ai,
+            item.profile_key.as_deref(),
         ) else {
             tracing::debug!(
                 event_id = %item.event_id,

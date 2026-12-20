@@ -1,4 +1,5 @@
 import {
+  Component,
   lazy,
   Suspense,
   useEffect,
@@ -9,6 +10,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactElement,
+  type ReactNode,
 } from "react";
 import { ImageOff } from "@spellwake/ui/icons";
 import { CardsIcon } from "@spellwake/ui";
@@ -24,11 +26,28 @@ import {
   isImageUrlDecoded,
   rememberImageUrlDecoded,
 } from "../../components/stage";
+import { loadWithRetry } from "../route-preload";
 import * as s from "./cards.css";
 
-const FoilCardCanvas = lazy(() =>
-  import("./FoilCardCanvas").then((mod) => ({ default: mod.FoilCardCanvas })),
+const FoilCardCanvas = lazy(
+  loadWithRetry(() =>
+    import("./FoilCardCanvas").then((mod) => ({ default: mod.FoilCardCanvas })),
+  ),
 );
+
+/** Isolates WebGL foil chunk/render failures so cards cleanly fall back to 2D art. */
+class FoilCanvasErrorBoundary extends Component<
+  { children: ReactNode },
+  { failed: boolean }
+> {
+  override state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+  override render(): ReactNode {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
 /** Cards flagged with `content_warning: true` by Scryfall, blurred until the viewer explicitly clicks Show. */
 const CONTENT_WARNING_CARDS = new Set<string>([
@@ -469,21 +488,23 @@ export function CardFace({
         />
       )}
       {source && state === "loaded" && mountLiveStage && (
-        <Suspense fallback={null}>
-          <FoilCardCanvas
-            url={source}
-            finish={foilId}
-            originalFrame={originalFrame}
-            {...(resolvedNeon ? { neonColor: resolvedNeon } : {})}
-            {...(resolvedPattern ? { patternKind: resolvedPattern } : {})}
-            {...(resolvedSerial ? { serialNumber: resolvedSerial } : {})}
-            {...(borderColor ? { borderColor } : {})}
-            {...(squareCorners ? { squareCorners } : {})}
-            {...(foilIdleMotion ? { idleMotion: foilIdleMotion } : {})}
-            {...(wantsHoverFoilStage ? { pointerTarget: hoverContainer } : {})}
-            onReady={() => setStageReady(true)}
-          />
-        </Suspense>
+        <FoilCanvasErrorBoundary>
+          <Suspense fallback={null}>
+            <FoilCardCanvas
+              url={source}
+              finish={foilId}
+              originalFrame={originalFrame}
+              {...(resolvedNeon ? { neonColor: resolvedNeon } : {})}
+              {...(resolvedPattern ? { patternKind: resolvedPattern } : {})}
+              {...(resolvedSerial ? { serialNumber: resolvedSerial } : {})}
+              {...(borderColor ? { borderColor } : {})}
+              {...(squareCorners ? { squareCorners } : {})}
+              {...(foilIdleMotion ? { idleMotion: foilIdleMotion } : {})}
+              {...(wantsHoverFoilStage ? { pointerTarget: hoverContainer } : {})}
+              onReady={() => setStageReady(true)}
+            />
+          </Suspense>
+        </FoilCanvasErrorBoundary>
       )}
       {source &&
         resolvedSerial &&

@@ -30,6 +30,18 @@ impl EffectWindow {
         &self.object_tags
     }
 
+    /// Public Space Sculptor sector, independent of unrelated private partition tags.
+    #[must_use]
+    pub fn space_sector(&self, object: ObjectId) -> Option<u8> {
+        let key = crate::toolbox::TagKey::Partition(
+            crate::characteristics::CharacteristicState::SPACE_SECTOR_PARTITION_ID,
+        );
+        let crate::toolbox::TagValue::Int(value) = self.object_tags.get(object, &key)? else {
+            return None;
+        };
+        u8::try_from(value.to_usize()?).ok().filter(|n| *n < 3)
+    }
+
     pub(crate) fn alloc_inline_tag_instance_id(&mut self) -> u64 {
         let id = self.next_inline_tag_instance_id;
         self.next_inline_tag_instance_id = self.next_inline_tag_instance_id.wrapping_add(1);

@@ -3,6 +3,28 @@ use super::*;
 use crate::player_actor::PlayerActor as Actor;
 use crate::{actor::RequestActor, source_protocol::valid_digest};
 
+/// Immutable cache key covering every source/viewer/disclosure invariant checked by
+/// `NativeHumanAccess::matches_source`, plus the active runtime program identity.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(super) struct VerifiedHistoryCacheKey {
+    game_id: Uuid,
+    context_id: Uuid,
+    match_id: Uuid,
+    native_epoch: u64,
+    native_revision: u64,
+    runtime_id: String,
+    program_source_id: String,
+    initial_ref: String,
+    state_ref: String,
+    checkpoint_id: Uuid,
+    last_event_sequence: String,
+    game_state: String,
+    match_state: String,
+    availability: String,
+    viewer_seat_id: Uuid,
+    programs_hex: String,
+}
+
 #[derive(Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Source {
@@ -305,6 +327,12 @@ impl NativeHumanAccess {
         self.record.source.game_state == GamePhase::Active
             && self.record.source.match_state == MatchPhase::Active
     }
+    pub(crate) fn match_id(&self) -> Uuid {
+        self.record.source.match_id
+    }
+    pub(crate) fn seat_id(&self) -> Uuid {
+        self.record.actor.seat_id
+    }
 
     #[cfg(test)]
     pub(super) fn fixture_for_outcome_test(revision: u64) -> Self {
@@ -381,6 +409,27 @@ impl NativeHumanAccess {
     }
     pub(super) fn matches_source(&self, recovered: &RecoveredNativeGame) -> bool {
         self.record.matches_source(recovered)
+    }
+    pub(super) fn history_cache_key(&self, programs_hex: &str) -> VerifiedHistoryCacheKey {
+        let s = &self.record.source;
+        VerifiedHistoryCacheKey {
+            game_id: s.game_id,
+            context_id: s.context_id,
+            match_id: s.match_id,
+            native_epoch: s.native_epoch.get(),
+            native_revision: s.native_revision.get(),
+            runtime_id: s.runtime_id.clone(),
+            program_source_id: s.program_source_id.clone(),
+            initial_ref: s.initial_ref.as_str().to_owned(),
+            state_ref: s.state_ref.as_str().to_owned(),
+            checkpoint_id: s.checkpoint_id,
+            last_event_sequence: s.last_event_sequence.to_string(),
+            game_state: format!("{:?}", s.game_state),
+            match_state: format!("{:?}", s.match_state),
+            availability: format!("{:?}", s.availability),
+            viewer_seat_id: self.viewer_seat_id(),
+            programs_hex: programs_hex.to_owned(),
+        }
     }
     /// Bind this viewer to an independently reconstructed exact accepted cut.
     /// # Errors

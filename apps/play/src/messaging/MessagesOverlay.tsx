@@ -33,10 +33,15 @@ import { useConnectedUpdates } from "./connected-updates";
 import type { UpdatesSource } from "./updates-source";
 import { tradePath } from "../trade/trade-sources";
 
-const LazyMessagesPanel = lazy(() =>
-  import("../routes/messages/MessagesPanel").then((m) => ({
-    default: m.MessagesPanel,
-  })),
+import { OverlayErrorBoundary } from "../components/OverlayErrorBoundary";
+import { loadWithRetry } from "../routes/route-preload";
+
+const LazyMessagesPanel = lazy(
+  loadWithRetry(() =>
+    import("../routes/messages/MessagesPanel").then((m) => ({
+      default: m.MessagesPanel,
+    })),
+  ),
 );
 
 const OVERLAY_QUERY_PARSERS = {
@@ -293,9 +298,17 @@ export function MessagesOverlay({
   trigger: RefObject<HTMLElement | null>;
   updates: UpdatesSource;
 }): ReactElement | null {
-  const [value] = useMessagesParam();
+  const [value, setValue] = useMessagesParam();
   if (!value) return null;
-  return <AccountHost value={value} updates={updates} trigger={trigger} />;
+  return (
+    <OverlayErrorBoundary
+      key={value}
+      label="messages"
+      onClose={() => void setValue(null)}
+    >
+      <AccountHost value={value} updates={updates} trigger={trigger} />
+    </OverlayErrorBoundary>
+  );
 }
 
 /** The account's updates for the header and Messages, read once for both. */

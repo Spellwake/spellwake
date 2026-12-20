@@ -55,7 +55,7 @@ impl Table<'_> {
     fn reference(&self, key: &str, seats: Vec<Seat<'_>>) -> Result<String, NativeInitialError> {
         let p = self.profile;
         let r = self.release;
-        if !super::admission_manifest::is_1v1_constructed_format(key)
+        if !super::admission_manifest::is_constructed_manifest_format(key)
             && !super::admission_manifest::is_limited_manifest_format(key)
         {
             return Err(NativeInitialError::ForeignSource);
@@ -90,10 +90,27 @@ impl NativeProgramSource {
         room: &NativeRoomSource,
         key: &str,
     ) -> Result<String, NativeInitialError> {
+        self.constructed_room_reference_with_custom_plugin(room, key, None)
+    }
+
+    pub(super) fn constructed_room_reference_with_custom_plugin(
+        &self,
+        room: &NativeRoomSource,
+        key: &str,
+        set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
+    ) -> Result<String, NativeInitialError> {
         let t = room.terms();
         let count =
             Amount::from(u64::try_from(t.slots.len()).map_err(|_| NativeInitialError::Invalid)?);
-        if count < t.profile.minimum_seats {
+        if count < t.profile.minimum_seats || count > t.profile.seat_capacity {
+            return Err(NativeInitialError::ForeignSource);
+        }
+        if !super::commander_admission::valid_event_lineup(
+            &t.profile.key,
+            t.slots
+                .iter()
+                .map(|slot| slot.team_ref.as_ref().map(|r| r.as_str())),
+        ) {
             return Err(NativeInitialError::ForeignSource);
         }
         let team_based = spellwake_engine::variants::TableVariant::from_profile_key(&t.profile.key)
@@ -119,11 +136,12 @@ impl NativeProgramSource {
             let allow_custom =
                 t.room.allow_custom_cards && t.room.mode == PlayMode::Open && !t.room.competitive;
             self.verify_constructed_release_content(&t.release, entries)?;
-            self.inspect_selected_match_deck_with_custom(
+            self.inspect_selected_match_deck_with_custom_plugin(
                 key,
                 entries,
                 custom_entries,
                 allow_custom,
+                set_plugin,
             )?;
             seats.push(Seat {
                 index: &slot.seat_index,

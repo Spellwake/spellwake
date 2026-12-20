@@ -3451,6 +3451,39 @@ impl EffectWindow {
     }
 }
 
+fn static_ability_needs_cast_history(ab: &crate::characteristics::StaticContinuousAbility) -> bool {
+    matches!(
+        ab,
+        crate::characteristics::StaticContinuousAbility::CastPermission {
+            permission:
+                crate::characteristics::CastPermissionRule::GrantSpellAbility { grant, .. },
+            ..
+        } if matches!(
+            grant.as_ref(),
+            crate::characteristics::GrantedSpellKeyword::Mayhem(_)
+                | crate::characteristics::GrantedSpellKeyword::Storm
+                | crate::characteristics::GrantedSpellKeyword::Prowl(_)
+                | crate::characteristics::GrantedSpellKeyword::Freerunning(_)
+        )
+    )
+}
+
+fn static_ability_needs_discard_history(
+    ab: &crate::characteristics::StaticContinuousAbility,
+) -> bool {
+    matches!(
+        ab,
+        crate::characteristics::StaticContinuousAbility::CastPermission {
+            permission:
+                crate::characteristics::CastPermissionRule::GrantSpellAbility { grant, .. },
+            ..
+        } if matches!(
+            grant.as_ref(),
+            crate::characteristics::GrantedSpellKeyword::Mayhem(_)
+        )
+    )
+}
+
 fn body_grants_next_spell_storm(body: &crate::program::ExecutableBody) -> bool {
     if let Some(modes) = body.triggered_modes()
         && modes.options.iter().any(body_grants_next_spell_storm)
@@ -3458,17 +3491,36 @@ fn body_grants_next_spell_storm(body: &crate::program::ExecutableBody) -> bool {
         return true;
     }
     body.instructions.iter().any(|op| match op {
-        Instruction::ApplyContinuous(spec) => matches!(
-            &spec.payload,
-            crate::toolbox::ContinuousPayload::TemporaryRule(rule)
-                if matches!(
-                    rule.as_ref(),
-                    crate::program::TemporaryRuleKind::NextSpellModifier {
-                        cast_keyword: Some(crate::program::NextSpellCastKeyword::Storm),
-                        ..
-                    }
-                )
-        ),
+        Instruction::ApplyContinuous(spec) => match &spec.payload {
+            crate::toolbox::ContinuousPayload::TemporaryRule(rule) => match rule.as_ref() {
+                crate::program::TemporaryRuleKind::NextSpellModifier {
+                    cast_keyword: Some(crate::program::NextSpellCastKeyword::Storm),
+                    ..
+                } => true,
+                crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. } => {
+                    static_ability_needs_cast_history(ability)
+                }
+                _ => false,
+            },
+            crate::toolbox::ContinuousPayload::Emblem(emblem) => match emblem.as_ref() {
+                crate::emblem::EmblemDefinition::Authored {
+                    continuous,
+                    triggered,
+                    activated,
+                    ..
+                } => {
+                    continuous.iter().any(static_ability_needs_cast_history)
+                        || triggered.iter().any(|t| {
+                            t.cast_copy_keyword().is_some() || body_grants_next_spell_storm(&t.body)
+                        })
+                        || activated
+                            .iter()
+                            .any(|a| body_grants_next_spell_storm(&a.ability.body))
+                }
+                _ => false,
+            },
+            _ => false,
+        },
         Instruction::ScheduleDelayedStepTrigger { body, .. }
         | Instruction::ScheduleDelayedEventTrigger { body, .. }
         | Instruction::EmitReflexiveTrigger { body, .. }
@@ -3548,25 +3600,7 @@ pub(super) fn needs_cast_history(program: &Program) -> bool {
             || p.continuous
                 .iter()
                 .chain(p.additional_battlefield_abilities.iter())
-                .any(|ab| {
-                    matches!(
-                        ab,
-                        crate::characteristics::StaticContinuousAbility::CastPermission {
-                            permission:
-                                crate::characteristics::CastPermissionRule::GrantSpellAbility {
-                                    grant,
-                                    ..
-                                },
-                            ..
-                        } if matches!(
-                            grant.as_ref(),
-                            crate::characteristics::GrantedSpellKeyword::Mayhem(_)
-                                | crate::characteristics::GrantedSpellKeyword::Storm
-                                | crate::characteristics::GrantedSpellKeyword::Prowl(_)
-                                | crate::characteristics::GrantedSpellKeyword::Freerunning(_)
-                        )
-                    )
-                })
+                .any(static_ability_needs_cast_history)
     });
     if direct {
         return true;
@@ -3579,6 +3613,7 @@ pub(super) fn needs_cast_history(program: &Program) -> bool {
         program.prototype.as_deref(),
         program.adventure.as_deref(),
         program.prepare_spell.as_deref(),
+        program.split.as_ref().map(|s| &s.left),
         program.split.as_ref().map(|s| &s.right),
         program.siege_back.as_deref(),
         program.disturb.as_ref().map(|d| &d.back),
@@ -3600,22 +3635,7 @@ pub(crate) fn needs_discard_history(program: &Program) -> bool {
             .continuous
             .iter()
             .chain(p.additional_battlefield_abilities.iter())
-            .any(|ab| {
-                matches!(
-                    ab,
-                    crate::characteristics::StaticContinuousAbility::CastPermission {
-                        permission:
-                            crate::characteristics::CastPermissionRule::GrantSpellAbility {
-                                grant,
-                                ..
-                            },
-                        ..
-                    } if matches!(
-                        grant.as_ref(),
-                        crate::characteristics::GrantedSpellKeyword::Mayhem(_)
-                    )
-                )
-            })
+            .any(static_ability_needs_discard_history)
     });
     if direct {
         return true;

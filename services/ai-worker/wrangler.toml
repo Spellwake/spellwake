@@ -21,7 +21,7 @@ binding = "LOADER"
 CHATGPT_CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex"
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 AI_MODEL_NORMAL = "gpt-6.1-terra"
-AI_MODEL_ADVANCED = "gpt-6.2-astra"
+AI_MODEL_ADVANCED = "gpt-6.3-astra"
 # SPELLWAKE_API_URL = "https://api.spellwake.example"
 
 # Secrets (configure via `wrangler secret put <NAME>`, never commit values):

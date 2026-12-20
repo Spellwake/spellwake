@@ -393,7 +393,15 @@ export function useConnectedFindMatch(
   const refetchQueue = queue.refetch;
   const find = useCallback(
     (length: MatchLength, ranked: boolean) => {
-      if (!owner || !services || !saved || !choices) return;
+      if (!owner || !services || !saved) {
+        setFailure("Save your deck and sign in before finding a match.");
+        return;
+      }
+      if (!choices) {
+        setFailure("Matchmaking options are still loading — try again in a moment.");
+        void refetchProfiles();
+        return;
+      }
       if (saved.hasCustomCards) {
         setFailure(
           "Decks with custom cards are only playable in Open Play Friend Games or Quick Test vs. Bot.",
