@@ -20,11 +20,21 @@ function withConnections(csp: string, origins: string[]): string {
   )
     throw new Error("Native CSP requires one explicit connect-src directive.");
   return directives
-    .map((value) =>
-      value.split(/\s+/)[0] === "connect-src"
-        ? `connect-src 'self' blob: ipc: http://ipc.localhost${origins.length ? " " + [...new Set(origins)].join(" ") : ""}`
-        : value,
-    )
+    .map((value) => {
+      const [name, ...sources] = value.split(/\s+/);
+      if (name !== "connect-src") return value;
+      const merged = [
+        ...new Set([
+          "'self'",
+          "blob:",
+          "ipc:",
+          "http://ipc.localhost",
+          ...sources,
+          ...origins,
+        ]),
+      ];
+      return `connect-src ${merged.join(" ")}`;
+    })
     .join("; ");
 }
 /** Only selected public origins enter native security configuration; the key stays out. */

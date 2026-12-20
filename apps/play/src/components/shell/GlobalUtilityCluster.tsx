@@ -22,6 +22,7 @@ import {
   type MenuCommand,
 } from "@spellwake/ui";
 import { GlobalUtilities } from "./global-utilities";
+import { openExternalUrl } from "../../lib/external-url";
 import { Portrait } from "../../account/Portrait";
 import { useMobileInstall } from "../../pwa/useMobileInstall";
 import * as s from "./shell.css";
@@ -38,15 +39,6 @@ const LEAVE_TABLE = "leave-table";
 
 export const DISCORD_INVITE_URL = "https://discord.gg/KBquKDGFuA";
 export const PATREON_MEMBERSHIP_URL = "https://patreon.spellwake.com/join";
-
-async function openExternalUrl(url: string): Promise<void> {
-  try {
-    const { openUrl } = await import("@tauri-apps/plugin-opener");
-    await openUrl(url);
-  } catch {
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
-}
 
 /**
  * Canonical account menu commands shared by the application header and the

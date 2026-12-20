@@ -21,7 +21,7 @@ async function macPackage() {
     if (hints?.architecture === "arm") return "macArm64";
     if (hints?.architecture === "x86") return "macX64";
   } catch {
-    // Browsers can withhold hints. Keep the chip guide and both download links.
+    // Browsers can withhold hints. Keep both download links.
   }
 }
 
@@ -33,14 +33,14 @@ async function recommendInstaller(installers: HTMLElement, device: "mac" | "linu
   if (match) {
     installers.prepend(match);
     match.classList.add("recommended");
+    return;
   }
-  const help = installers.querySelector<HTMLElement>(".chip-help");
-  if (!help) return;
-  if (match) help.hidden = true;
-  else {
+  if (device === "mac") {
+    const notice = document.createElement("p");
+    notice.className = "chip-help";
     const chip = key === "macArm64" ? "Apple silicon" : "Intel";
-    help.textContent = `The ${chip} build for this Mac isn’t available yet.`;
-    installers.prepend(help);
+    notice.textContent = `The ${chip} build for this Mac isn’t available yet.`;
+    installers.prepend(notice);
   }
 }
 

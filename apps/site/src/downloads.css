@@ -226,19 +226,12 @@
   font-size: 15px;
 }
 .package-info span,
-.install-tip,
 .chip-help {
   font-size: 13px;
 }
-.install-tip {
-  margin-top: 14px;
-  text-wrap: pretty;
-}
-.chip-help:not([hidden]) {
-  display: block;
-}
 .installers > .chip-help {
   margin-bottom: 12px;
+  text-wrap: pretty;
 }
 .installer a {
   flex: none;

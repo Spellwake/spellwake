@@ -1,4 +1,5 @@
 import { logoAssetSource } from "./release-asset-source";
+import { writeNsisHeaderBmp, writeNsisSidebarBmp } from "./nsis-header";
 import { existsSync } from "node:fs";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -31,6 +32,17 @@ try {
     { cwd: root, stdout: "inherit", stderr: "inherit" },
   );
   if (result.exitCode !== 0) process.exit(result.exitCode);
+
+  await Promise.all([
+    writeNsisHeaderBmp(
+      join(root, "src-tauri/icons/128x128.png"),
+      join(root, "src-tauri/icons/nsis-header.bmp"),
+    ),
+    writeNsisSidebarBmp(
+      join(root, "src-tauri/icons/128x128@2x.png"),
+      join(root, "src-tauri/icons/nsis-sidebar.bmp"),
+    ),
+  ]);
 
   // Mobile launchers supply their own shape; use an opaque full-bleed background.
   const tile =

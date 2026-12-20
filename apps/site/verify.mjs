@@ -190,7 +190,7 @@ async function checkEarlyDownloads(browser) {
     if (installers[expected]) {
       assert.equal(await first.getAttribute("href"), installers[expected]);
       assert.equal(await panel.locator(".recommended").count(), device === "mac" && !architecture ? 0 : 1);
-      assert.equal(await panel.locator(".chip-help").isVisible(), device === "mac" && !architecture);
+      assert.equal(await panel.locator(".install-tip, .chip-help").count(), 0);
       if (device === "mac") {
         for (const colorScheme of ["dark", "light"]) {
           await page.emulateMedia({ colorScheme });

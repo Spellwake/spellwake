@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { basename, join } from "node:path";
 import { z } from "zod";
 import { verifiedSignature } from "./desktop-signature";
+import { installerNames } from "./installer-links";
 
 // The keys match the website. Keep the two Mac builds distinct even though
 // both installers have the same extension.
@@ -91,11 +92,28 @@ export async function desktopRelease(
   publicKey: string,
 ) {
   const version = releaseVersion(tag);
-  const files = await desktopInstallers(root);
+  const canonical = installerNames(version);
+  const rawFiles = await desktopInstallers(root);
+  const originalPaths = new Map(rawFiles.map((file) => [file.key, file.path]));
+  const files: { key: string; path: string; name: string; size: number; digest: string }[] = [];
+  for (const file of rawFiles) {
+    const normalized =
+      Object.hasOwn(canonical, file.key)
+        ? canonical[file.key as keyof typeof canonical]
+        : file.name;
+    if (file.name !== normalized) {
+      // Stage under the canonical cross-platform filename without altering bytes.
+      const output = join(root, normalized);
+      await Bun.write(output, Bun.file(file.path));
+      files.push({ ...file, path: output, name: normalized });
+    } else {
+      files.push(file);
+    }
+  }
   const platforms: Record<string, { signature: string; url: string }> = {};
   for (const [key, target] of Object.entries(updateTargets)) {
     const file = files.find((f) => f.key === key)!;
-    let path = file.path;
+    let signaturePath = originalPaths.get(key)!;
     let name = file.name;
     if (key === "macArm64" || key === "macX64") {
       const cwd = join(root, "spellwake-" + targets[key][0]);
@@ -104,17 +122,18 @@ export async function desktopRelease(
       ];
       if (matches.length !== 1)
         throw new Error("Expected one update archive for " + key);
-      path = join(cwd, matches[0]!);
+      signaturePath = join(cwd, matches[0]!);
       // Both Mac outputs have the same basename. Keep their original bytes intact.
-      name = `Spellwake_${version}_${target}.app.tar.gz`;
+      const arch = key === "macArm64" ? "arm64" : "x64";
+      name = `Spellwake-${version}-macos-${arch}.app.tar.gz`;
       const output = join(root, name);
-      await Bun.write(output, Bun.file(path));
+      await Bun.write(output, Bun.file(signaturePath));
       const hash = await fingerprint(Bun.file(output).stream());
       if (!hash.size) throw new Error("Empty Mac update archive.");
       files.push({ key: target, path: output, name, ...hash });
     }
     platforms[target] = {
-      signature: await verifiedSignature(path, publicKey, version),
+      signature: await verifiedSignature(signaturePath, publicKey, version),
       url: `https://github.com/Spellwake/spellwake/releases/download/${tag}/${name}`,
     };
   }

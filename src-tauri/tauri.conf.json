@@ -21,8 +21,8 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cards.scryfall.io https://backs.scryfall.io https://svgs.scryfall.io; media-src 'self' blob:; font-src 'self'; connect-src 'self' blob: ipc: http://ipc.localhost",
-      "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cards.scryfall.io https://backs.scryfall.io https://svgs.scryfall.io; media-src 'self' blob:; font-src 'self'; connect-src 'self' blob: ipc: http://ipc.localhost http://127.0.0.1:6204 ws://127.0.0.1:6204"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.scryfall.com https://cards.scryfall.io https://backs.scryfall.io https://svgs.scryfall.io; media-src 'self' blob:; font-src 'self'; connect-src 'self' blob: ipc: http://ipc.localhost https://api.scryfall.com https://cards.scryfall.io https://backs.scryfall.io https://svgs.scryfall.io",
+      "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.scryfall.com https://cards.scryfall.io https://backs.scryfall.io https://svgs.scryfall.io; media-src 'self' blob:; font-src 'self'; connect-src 'self' blob: ipc: http://ipc.localhost https://api.scryfall.com https://cards.scryfall.io https://backs.scryfall.io https://svgs.scryfall.io http://127.0.0.1:6204 ws://127.0.0.1:6204"
     }
   },
   "plugins": {
@@ -34,11 +34,28 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Spellwake",
+    "homepage": "https://spellwake.com",
+    "copyright": "Spellwake",
+    "category": "CardGame",
+    "shortDescription": "An unofficial open-source digital tabletop for MTG.",
     "linux": { "appimage": { "bundleMediaFramework": true } },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "icons/nsis-header.bmp",
+        "sidebarImage": "icons/nsis-sidebar.bmp",
+        "template": "nsis/installer.nsi"
+      }
+    },
     "icon": [
       "icons/32x32.png",
+      "icons/64x64.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
+      "icons/icon.png",
       "icons/icon.icns",
       "icons/icon.ico"
     ]
