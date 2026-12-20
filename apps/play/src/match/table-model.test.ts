@@ -58,6 +58,35 @@ describe("canonical match seats", () => {
     expect(before * after).toBeGreaterThan(0);
   });
 
+  test("a block and its damage stay on the same copy across combat revisions", () => {
+    const creature = viewer.front[0]!;
+    const pair = (first: string, second: string, damaged: boolean) => {
+      const blocked = { ...creature, handle: first, tapped: true, damageMarked: damaged ? "1" : "0" };
+      const free = { ...creature, handle: second, tapped: true };
+      const blocker = { ...creature, ownerSeatId: far, controllerSeatId: far, handle: "blocker" };
+      const state = battlefield(damaged ? [blocked, free] : [free, blocker, blocked]);
+      state.combat = {
+        attackers: [first, second].map(attacker => ({
+          attacker, defender: { kind: "seat" as const, seatId: far },
+        })),
+        blockers: damaged ? [] : [{ blocker: blocker.handle, attackers: [first] }],
+      };
+      const { placements } = layoutTable(state, view, stage);
+      return placements.find(p => p.key === first)!.x - placements.find(p => p.key === second)!.x;
+    };
+    expect(pair("b", "a", false) * pair("c", "d", true)).toBeGreaterThan(0);
+  });
+
+  test("identical blockers keep their declared order when handles change", () => {
+    const creature = viewer.front[0]!;
+    const state = battlefield(["a", "b", "c"].map(handle => ({ ...creature, handle })));
+    state.combat = { blockers: ["c", "a"].map(blocker => ({ blocker, attackers: ["other"] })) };
+    const { placements } = layoutTable(state, view, stage);
+    const x = (key: string) => placements.find(p => p.key === key)!.x;
+    expect(x("c")).toBeLessThan(x("a"));
+    expect(x("a")).toBeLessThan(x("b"));
+  });
+
   test("every seat keeps its neighbours and views the same table from its side", () => {
     for (let count = 2; count <= 6; count++) {
       const seats = Array.from({ length: count }, (_, i) => String(i));
@@ -469,6 +498,22 @@ describe("fixed mat geometry", () => {
       expect(p.x + half).toBeLessThan(mat.x + mat.width / 2);
     }
     expect(lands.every(p => p.x < mat.x + mat.width * 0.1)).toBeTrue();
+  });
+
+  test("committed targets stay distinct until the stack clears", () => {
+    const cards = Array.from({ length: 5 }, (_, i) => ({
+      ...viewer.lands[0]!, handle: "copy-" + i,
+    }));
+    const board = battlefield(cards);
+    const pending = layoutTable({ ...board, stack: [{
+      handle: "pending", controllerSeatId: seat, sourceObject: null, label: "Ability",
+      targets: cards.slice(0, 2).map(card => ({ kind: "object" as const, handle: card.handle })),
+      unavailableTargets: "0",
+    }] }, view, stage);
+    for (const card of cards.slice(0, 2))
+      expect(pending.placements.find(p => p.key === card.handle)?.group).toBeUndefined();
+    expect(pending.placements.find(p => p.landStack)?.landStack?.count).toBe(3);
+    expect(layoutTable(board, view, stage).placements.find(p => p.landStack)?.landStack?.count).toBe(5);
   });
 
   test("land stacks separate differing abilities, counters, attachments and selected copies", () => {

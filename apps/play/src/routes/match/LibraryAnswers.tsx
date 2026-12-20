@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { decisionManaCost } from "../../match/decision-mana";
+import { CastPrice } from "./CastSteps";
+import { orderedSearchChoices } from "../../match/decision-display";
 import { ActionButton, OriginalCardFace, TextField } from "@spellwake/ui";
 import { DecisionStage, DecisionWorkspace } from "./DecisionStage";
 import { useDecisionHistory } from "./use-decision-history";
@@ -216,14 +219,17 @@ function searchTitle(domain: Search, max: number) {
   }
 }
 
+export type SearchCast = NonNullable<Search["castOffers"]>[number];
+
 export function LibrarySearch({
+  onCast,
   domain,
   nameOf,
   cardFace,
   pending,
   onChoose,
-}: { domain: Search } & Names & Shared) {
-  const [draft, setDraft] = useState<LibrarySearchDraft>(() =>
+}: { domain: Search; onCast?: ((offer: SearchCast) => void) | undefined } & Names & Shared) {
+  const [draft, setDraft, undo] = useDecisionHistory<LibrarySearchDraft>(() =>
     initialLibrarySearchDraft(domain),
   );
   const [filter, setFilter] = useState("");
@@ -241,15 +247,46 @@ export function LibrarySearch({
     (selected.has(handle) ||
       (selected.size < max && searchGroupAllowed(domain, [...draft.selected, handle])) ||
       (max === 1 && domain.mode !== "divide-pile"));
+  // Each choice is a separate command. A cast neither selects a search result
+  // nor consumes the pending search decision.
+  const [casting, setCasting] = useState(false);
+  const [chosen, setChosen, undoCast, resetCast] = useDecisionHistory<string | null>(() => null);
+  const castOffers = domain.castOffers ?? [];
+  const selectedCast = castOffers.find(offer => offer.source === chosen);
+  const casts = onCast && castOffers.length > 0 && (
+    <ActionButton disabled={pending} onClick={() => setCasting(true)}>Cast from library</ActionButton>
+  );
+  if (casting && onCast && castOffers.length) {
+    const price = selectedCast?.payment.spend.map(({ color, amount }) =>
+      decisionManaCost(color, Number(amount))).join("");
+    return (
+      <DecisionWorkspace wide title="Cast from library" pending={pending}
+        enabled={!!selectedCast} confirmLabel="Cast"
+        onUndo={undoCast} onBack={() => { resetCast(null); setCasting(false); }}
+        onConfirm={() => { if (selectedCast && !pending) onCast(selectedCast); }}>
+        <CardZone title={selectedCast ? <CastPrice cost={price || "{0}"} /> : null}>
+          {castOffers.map(offer => (
+            <DecisionCardChoice key={offer.source}
+              face={cardFace?.(offer.source, offer.label) ?? { name: offer.label }}
+              selected={chosen === offer.source} disabled={pending}
+              onClick={() => setChosen(current => current === offer.source ? null : offer.source)}
+            />
+          ))}
+        </CardZone>
+      </DecisionWorkspace>
+    );
+  }
   const entry = domain.eligible[0];
   if (!entry)
     return (
       <DecisionWorkspace
-        title="Search complete"
+        title={casts ? "Search library" : "Search complete"}
         pending={pending}
         enabled={ready}
+        onUndo={undo}
         onConfirm={confirm}
       >
+        {casts}
         <div className={l.empty} role="status">
           <strong>No eligible cards</strong>
           {domain.inspected.length > 0 && (
@@ -337,8 +374,10 @@ export function LibrarySearch({
         wide
         pending={pending}
         enabled={ready}
+        onUndo={undo}
         onConfirm={confirm}
       >
+        {casts}
         {(["hand", "graveyard"] as const).slice(0, both ? 2 : 1).map((slot) => (
           <CardZone key={slot} title={slot === "hand" ? "Hand" : "Graveyard"}>
             {domain.eligible.map((opt) => (
@@ -373,8 +412,8 @@ export function LibrarySearch({
   const reveals = (domain.entryRevealOffers ?? []).filter((o) =>
     entering.includes(o.object),
   );
-  const available = domain.eligible.filter((o) =>
-    o.label.toLowerCase().includes(filter.trim().toLowerCase()),
+  const available = orderedSearchChoices(
+    domain.eligible, split || timestamp ? draft.selected : [], filter,
   );
   const name = (handle: string) =>
     domain.eligible.find((o) => o.handle === handle)?.label ?? nameOf(handle);
@@ -427,11 +466,12 @@ export function LibrarySearch({
       title={title}
       pending={pending}
       enabled={ready}
+      onUndo={undo}
       confirmLabel={max > 1 && selected.size ? `Confirm (${selected.size})` : "Confirm"}
       onConfirm={confirm}
     >
       <CardZone
-        title={heading}
+        title={casts ? <div className={ui.controls}>{heading}{casts}</div> : heading}
         controls={
           <>
             {domain.eligible.length > 5 && instructions && (
@@ -442,7 +482,7 @@ export function LibrarySearch({
                 Ineligible · {others.join(", ")}
               </span>
             )}
-            {(filter || domain.restriction) && draft.selected.length > 0 && (
+            {!(split || timestamp) && (filter || domain.restriction) && draft.selected.length > 0 && (
               <span>Selected · {draft.selected.map(name).join(", ")}</span>
             )}
             {domain.mode === "battlefield-or-hand" &&

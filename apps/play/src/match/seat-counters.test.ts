@@ -26,7 +26,7 @@ test("team seats and revealed roles never use the private Kingdoms face as a pub
 
 test("damage from commanders outside the visible zones survives with no private handle or face", () => {
   const recipient = snapshot.players[1]!;
-  const hit = { seatId: recipient.seatId, amount: "15" };
+  const hit = { seatId: recipient.seatId, amount: "15", lossThreshold: "21" };
   const owner = { ...seat, otherCommanderDamage: [hit, hit] };
   const players = [owner, recipient];
   expect(playerSnapshotSchema.safeParse({ ...snapshot, players }).success).toBe(true);
@@ -38,16 +38,35 @@ test("damage from commanders outside the visible zones survives with no private 
   expect(collectSeatResources(recipient, [], owner.seatId, names, snapshot.players).commanderDamage).toEqual([]);
 });
 
+test("commander damage uses the projected loss rule, including formats without a limit", () => {
+  const recipient = snapshot.players[1]!;
+  const hit = { seatId: recipient.seatId, amount: "12" };
+  for (const [lossThreshold, count, tone] of [
+    ["16", "12/16", "commander-danger"], [undefined, "12", "commander"],
+  ] as const) {
+    const damage = { ...hit, lossThreshold };
+    const owner = { ...seat, otherCommanderDamage: [damage] };
+    const players = [owner, recipient];
+    expect(playerSnapshotSchema.safeParse({ ...snapshot, players }).success).toBe(true);
+    const visible = { ...snapshot.visibleObjects[0]!, ownerSeatId: seat.seatId,
+      commander: { commandZoneCasts: "1", combatDamage: [damage] } };
+    expect(collectSeatResources(recipient, [visible], seat.seatId, names).commanderDamage[0])
+      .toMatchObject({ count, tone });
+    expect(collectSeatResources(recipient, [], seat.seatId, names, players).commanderDamage[0])
+      .toMatchObject({ count, tone });
+  }
+});
+
 test("a commander can hurt its owner and partner damage stays separate", () => {
   const other = snapshot.players[1]!;
   const card = snapshot.visibleObjects.find(o => o.identity.kind === "known")!;
   const stolen = {
     ...card, ownerSeatId: seat.seatId, controllerSeatId: other.seatId,
-    commander: { commandZoneCasts: "1", combatDamage: [{ seatId: seat.seatId, amount: "16" }] },
+    commander: { commandZoneCasts: "1", combatDamage: [{ lossThreshold: "21", seatId: seat.seatId, amount: "16" }] },
   };
   const partner = {
     ...stolen, handle: "partner",
-    commander: { commandZoneCasts: "0", combatDamage: [{ seatId: seat.seatId, amount: "6" }] },
+    commander: { commandZoneCasts: "0", combatDamage: [{ lossThreshold: "21", seatId: seat.seatId, amount: "6" }] },
   };
   const { commanderDamage } = collectSeatResources(seat, [partner, stolen], seat.seatId, names);
   expect(commanderDamage).toHaveLength(1);

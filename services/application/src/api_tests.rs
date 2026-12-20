@@ -1418,6 +1418,27 @@ async fn cors_is_exact_and_never_permits_credentials() {
         );
     }
 }
+
+#[test]
+fn env_origins_include_native_tauri_hosts_without_duplicates() {
+    assert_eq!(
+        crate::api::api_origins_from_raw("https://app.spellwake.com"),
+        vec![
+            "https://app.spellwake.com".to_owned(),
+            "http://tauri.localhost".to_owned(),
+            "tauri://localhost".to_owned(),
+        ]
+    );
+    assert_eq!(
+        crate::api::api_origins_from_raw("https://app.spellwake.com, http://tauri.localhost"),
+        vec![
+            "https://app.spellwake.com".to_owned(),
+            "http://tauri.localhost".to_owned(),
+            "tauri://localhost".to_owned(),
+        ]
+    );
+    assert!(crate::api::api_origins_from_raw("").is_empty());
+}
 #[tokio::test]
 async fn registration_derives_actor_and_uses_only_configured_grants() {
     let (token, session) = identity();

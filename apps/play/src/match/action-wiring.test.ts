@@ -10,7 +10,8 @@ import {
 } from "@spellwake/application-contracts";
 import {
   availableBattlefieldManaSources,
-  buildActivateEmblemAction,
+  emblemActions,
+  faceUpSteps,
   buildActivateLoyaltyXAction,
   buildActivateManaAction,
   buildActivatePermanentTargetsAction,
@@ -170,6 +171,11 @@ test("alternative Crew payments use exactly one counter source and prefer ordina
   expect(powerPayment(ability, picks)).toMatchObject({ ready: true, alternative });
   expect(powerPayment(ability, ["pilot"])).toMatchObject({ ready: true, alternative });
   expect(powerPayment(ability, ["large"])).toMatchObject({ ready: true, alternative: null });
+  expect(powerPayment(ability, ["large"], true)).toMatchObject({ ready: true, choice: alternative, alternative });
+  expect(powerPayment(ability, ["pilot", "large"], true)?.ready).toBe(false);
+  const cmd = buildActivateWithCreaturesAction("vehicle", "ability", ["large"], true);
+  expect(playerActionSchema.parse(cmd)).toMatchObject({ useCounter: true });
+  expect(playerActionSchema.safeParse({ ...cmd, creatures: ["pilot", "large"] }).success).toBe(false);
   expect(powerPayment(ability, ["walker", "large"])?.ready).toBe(false);
   expect(toggleContributor(ability, picks, "large")).toEqual(["large"]);
   for (const row of [
@@ -287,6 +293,30 @@ describe("authoritative mana steps", () => {
     expect(paymentOffer(paid, next!)?.payment).toEqual(payment);
     expect(currentObject(start, paid, tap!.source)?.handle).toBe("signet3");
   });
+  test("a color choice rebinds a grouped ability only if the same target plan remains legal", () => {
+    const view = (suffix: string) => {
+      const target = makeObject({ handle: "target" + suffix, zone: "z:bf", controllerSeatId: OPPONENT_SEAT });
+      const source = makeObject({ handle: "source" + suffix, zone: "z:bf", abilities: [{
+        kind: "activated", handle: "tap" + suffix, label: "Tap creatures",
+        activation: { source: "source" + suffix, cost: "{U}", useSlotTargets: true,
+          targetPlans: [[[], [{ kind: "object", handle: target.handle }]]] },
+      }] });
+      return makeSnapshot([source, target]);
+    };
+    const before = view("1"), after = view("2");
+    after.basis.revision = "2";
+    const action = { kind: "activate-permanent-targets" as const, source: "source1", ability: "tap1",
+      targets: [], slotTargets: [[], [{kind: "object" as const, handle: "target1"}]], payment: null };
+    expect(canFollowPayment(before, action)).toBe(true);
+    expect(continuePayment(before, after, action)).toMatchObject({
+      source: "source2", ability: "tap2", slotTargets: [[], [{kind: "object", handle: "target2"}]],
+    });
+    after.visibleObjects[0]!.abilities[0]!.activation!.targetPlans = [[[], []]];
+    expect(continuePayment(before, after, action)).toBeNull();
+    before.visibleObjects.push({...before.visibleObjects[1]!, handle: "duplicate"});
+    expect(canFollowPayment(before, action)).toBe(false);
+  });
+
   test("answers exactly the approved color, never an unrelated decision", () => {
     const decision: PlayerSnapshot["decisions"][number] = {
       decision: "color", visibility: "responding-seat", deadlineAt: null, kind: "mana-color",
@@ -930,6 +960,11 @@ describe("special actions & land entry choices validate against playerActionSche
         .toEqual(["play-land-with-entry-reveal"]);
     }
     expect(detectSpecialActions(revealLand, "battlefield", VIEWER_SEAT)).toEqual([]);
+    for (const land of [colorLand, revealLand]) {
+      expect(detectSpecialActions(land, "hand", VIEWER_SEAT, {
+        actionOffers: [], landPlayOffers: [land.handle],
+      })).toEqual([]);
+    }
 
     for (const action of [
       buildPlayLandAction("obj:land1"),
@@ -1234,7 +1269,7 @@ describe("activated ability classification & command construction", () => {
 
   });
 
-  test("all constructed ability and emblem actions pass playerActionSchema", () => {
+  test("all constructed ability actions pass playerActionSchema", () => {
     const seatTarget: PlayerTarget = { kind: "seat", seatId: OPPONENT_SEAT };
     const objTarget: PlayerTarget = { kind: "object", handle: "obj:target1" };
 
@@ -1272,7 +1307,7 @@ describe("activated ability classification & command construction", () => {
         ["obj:sac1", "obj:sac1"],
         objTarget,
       ),
-      buildActivateEmblemAction(0, "obj:c1"),
+
     ];
 
     for (const action of actions) {
@@ -1438,4 +1473,28 @@ describe("activated ability classification & command construction", () => {
     expect(paymentOffer(snap, sacAction)?.taps).toEqual([{ source: "swamp", ability: "tap-b" }]);
     expect(paymentOffer(snap, payAction)?.payment).toEqual(manaPayment);
   });
+});
+
+test("emblem activation preserves the exact eligible creature and server payment", () => {
+  const row = {kind: "activate-emblem" as const, emblemIndex: 1, creature: "body",
+    payment: {spend: [{color: "black" as const, amount: "2"}]}};
+  const action = offeredActionSchema.parse(row);
+  if (action.kind !== "activate-emblem") throw Error("wrong action");
+  const snapshot = {actionOffers: [{action}]};
+  expect(emblemActions(snapshot, 0)).toEqual([]);
+  expect(emblemActions(snapshot, 1)[0]).toBe(action);
+});
+
+test("a variable face-up price keeps its multiplier, legal steps and exact offers", () => {
+  const card = { handle: "body", faceUpOptions: [{ability: 3, generic: "0", xCount: 2,
+    required: [{color: "red", amount: "1"}]}] } as unknown as PlayerObject;
+  const actionOffers = ["5", "1", "2"].map(amount => ({
+    action: {kind: "turn-face-up" as const, source: "body", ability: 3,
+      payment: {spend: [{color: "red" as const, amount}]}}
+  }));
+  const steps = faceUpSteps({actionOffers}, card, 3);
+  expect(steps.map(({x, cost}) => [x, cost])).toEqual([[0, "{R}"], [2, "{4}{R}"]]);
+  expect(steps[1]?.action).toBe(actionOffers[0]!.action);
+  expect(faceUpSteps({actionOffers}, card, 2)).toEqual([]);
+  expect(faceUpSteps({actionOffers}, {...card, handle: "other"}, 3)).toEqual([]);
 });

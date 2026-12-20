@@ -1,3 +1,4 @@
+import { DECK_BOX_MODEL_URL } from "../../lib/deck-box-model";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useAtomValue } from "jotai";
 import { preloadCubeBoxAssets, preloadDeckBoxAssets } from "@spellwake/deck-box";
@@ -123,7 +124,7 @@ export function AppShell(): ReactElement {
       if (cancelled) return;
       const base = import.meta.env.BASE_URL;
       void preloadDeckBoxAssets(
-        `${base}models/deck-box-leather.glb?v=9c6e2b10`,
+        DECK_BOX_MODEL_URL,
         base,
       ).catch(() => undefined);
       void preloadCubeBoxAssets(base).catch(

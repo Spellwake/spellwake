@@ -11,7 +11,9 @@ impl EffectWindow {
         self.require_check_boundary(process.boundary, turn)?;
         Ok(match (&process.phase, issued) {
             (
-                CheckPhase::Discard { .. } | CheckPhase::DiscardSelection { .. },
+                CheckPhase::Discard { .. }
+                | CheckPhase::DiscardSelection { .. }
+                | CheckPhase::Sector { .. },
                 Some(EffectDecision::Checks(frame)),
             ) => self.current_check_decision()? == *frame,
             (CheckPhase::Actions(actions), Some(EffectDecision::Checks(frame)))
@@ -62,6 +64,10 @@ impl EffectWindow {
                         .ok_or(CheckError::IterationExhausted)?;
                     process.phase = CheckPhase::Observe;
                 }
+                Ok(())
+            }
+            CheckPhase::Sector { .. } => {
+                self.check_process_mut()?.phase = CheckPhase::Observe;
                 Ok(())
             }
             CheckPhase::Actions(actions) if actions.movements.is_none() => {

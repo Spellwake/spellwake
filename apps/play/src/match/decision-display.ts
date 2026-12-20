@@ -52,6 +52,37 @@ export function decisionOrder(kind: Kind, handles: readonly string[]): string[] 
   return kind === "order-triggers" ? [...handles].reverse() : [...handles];
 }
 
+/** Names belong to the offered objects, positions belong to the current draft. */
+export function timestampNames(
+  handles: readonly string[],
+  nameOf: (handle: string) => string,
+) {
+  const counts = new Map<string, number>();
+  const names = handles.map(nameOf);
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return new Map(handles.map((handle, i) => {
+    const name = names[i]!;
+    const number = (seen.get(name) ?? 0) + 1;
+    seen.set(name, number);
+    return [handle, counts.get(name)! > 1 ? `${name} #${number}` : name];
+  }));
+}
+
+/** Keep selected slots visible and in reply order, even during a library search. */
+export function orderedSearchChoices<T extends { handle: string; label: string }>(
+  choices: readonly T[],
+  selected: readonly string[],
+  filter: string,
+) {
+  const byHandle = new Map(choices.map(o => [o.handle, o]));
+  const query = filter.trim().toLowerCase();
+  return [
+    ...selected.flatMap(handle => byHandle.get(handle) ?? []),
+    ...choices.filter(o => !selected.includes(o.handle) && o.label.toLowerCase().includes(query)),
+  ];
+}
+
 export function orderTitle(kind: Kind, instruction?: string): string {
   if (instruction) return instruction;
   switch (kind) {

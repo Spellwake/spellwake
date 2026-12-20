@@ -14,7 +14,7 @@ import {
   manaOrder,
   splitManaRows,
 } from "../../match/decision-mana";
-import { RulesText, type ChoiceFace } from "./DecisionStage";
+import { DecisionWorkspace, RulesText, type ChoiceFace } from "./DecisionStage";
 import { useCardMove, type CardMove } from "./use-card-move";
 import { handPosition } from "./hand-position";
 import * as opening from "./opening.css";
@@ -117,6 +117,37 @@ export function DecisionCardChoice({
       )}
       {index != null && <span className={ui.badge} data-position={index + 1} aria-hidden="true" />}
     </button>
+  );
+}
+
+/** Visible cards selected as part of an uncommitted spell or activation. */
+export function DraftCards({
+  title, cards, selected, enabled, pending, onPick, onConfirm, onBack, onCancel, onUndo,
+  confirmLabel = "Confirm",
+}: {
+  title: string;
+  cards: readonly { id: string; face: ChoiceFace; disabled?: boolean }[];
+  selected: readonly string[];
+  enabled: boolean;
+  pending: boolean;
+  onPick: (id: string) => void;
+  onConfirm: () => void;
+  onBack?: (() => void) | undefined;
+  onCancel: () => void;
+  onUndo?: () => void;
+  confirmLabel?: string;
+}) {
+  return (
+    <DecisionWorkspace wide title={title} enabled={enabled} pending={pending}
+      onConfirm={onConfirm} confirmLabel={confirmLabel} onCancel={onCancel} onBack={onBack}
+      {...(onUndo && { onUndo })}>
+      <CardZone title={`${selected.length} selected`}>
+        {cards.map(({ id, face, disabled }) => (
+          <DecisionCardChoice key={id} face={face} selected={selected.includes(id)}
+            disabled={pending || !!disabled} onClick={() => onPick(id)} />
+        ))}
+      </CardZone>
+    </DecisionWorkspace>
   );
 }
 

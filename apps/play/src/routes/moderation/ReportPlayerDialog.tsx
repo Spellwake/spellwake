@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { ActionButton, Dialog, SelectMenu, toast } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
@@ -24,12 +24,6 @@ export type ReportReason =
   | "lobby_disruption"
   | "other_misconduct";
 
-export interface ReportableMessageOption {
-  id: string;
-  body: string;
-  sentAt: string;
-}
-
 const REPORT_REASONS: ReadonlyArray<{ value: ReportReason; label: string }> = [
   { value: "harassment", label: "Harassment" },
   { value: "abusive_language", label: "Abusive language" },
@@ -38,7 +32,10 @@ const REPORT_REASONS: ReadonlyArray<{ value: ReportReason; label: string }> = [
   { value: "spam", label: "Spam" },
   { value: "inappropriate_messages", label: "Inappropriate messages" },
   { value: "preventing_game_start", label: "Preventing game start" },
-  { value: "repeated_countdown_stop", label: "Repeated countdown interruption" },
+  {
+    value: "repeated_countdown_stop",
+    label: "Repeated countdown interruption",
+  },
   { value: "lobby_disruption", label: "Intentional lobby disruption" },
   { value: "other_misconduct", label: "Other misconduct" },
 ];
@@ -51,7 +48,7 @@ export function ReportPlayerDialog({
   eventId,
   matchId,
   conversationId,
-  selectableMessages = [],
+  recentMessageIds = [],
   onBlockSeparately,
   onClose,
 }: {
@@ -62,7 +59,7 @@ export function ReportPlayerDialog({
   eventId?: string | null;
   matchId?: string | null;
   conversationId?: string | null;
-  selectableMessages?: readonly ReportableMessageOption[];
+  recentMessageIds?: readonly string[];
   onBlockSeparately?: (() => void) | undefined;
   onClose: () => void;
 }): ReactElement {
@@ -73,26 +70,11 @@ export function ReportPlayerDialog({
     sourceSurface === "lobby_seat" ? "lobby_disruption" : "harassment",
   );
   const [explanation, setExplanation] = useState("");
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<{
     referenceCode: string;
     deduplicated: boolean;
   } | null>(null);
-
-  const selectedList = useMemo(
-    () => selectableMessages.filter((m) => selectedIds.has(m.id)),
-    [selectableMessages, selectedIds],
-  );
-
-  const toggleMessage = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else if (next.size < 10) next.add(id);
-      return next;
-    });
-  };
 
   async function handleSubmit() {
     if (!owner || !services || submitting) return;
@@ -107,7 +89,7 @@ export function ReportPlayerDialog({
         eventId: eventId ?? null,
         matchId: matchId ?? null,
         conversationId: conversationId ?? null,
-        messageIds: Array.from(selectedIds),
+        messageIds: recentMessageIds,
       });
       if (res.status === "success") {
         setReceipt({
@@ -132,7 +114,6 @@ export function ReportPlayerDialog({
   const handleClose = () => {
     setReceipt(null);
     setExplanation("");
-    setSelectedIds(new Set());
     onClose();
   };
 
@@ -172,7 +153,9 @@ export function ReportPlayerDialog({
             <span>Reference</span>
             <span className={s.receiptCode}>{receipt.referenceCode}</span>
             {receipt.deduplicated && (
-              <span>Matches a report you recently submitted for this table.</span>
+              <span>
+                Matches a report you recently submitted for this table.
+              </span>
             )}
           </div>
         </div>
@@ -185,7 +168,6 @@ export function ReportPlayerDialog({
       open={open}
       size="standard"
       title={`Report ${reportedUsername}`}
-      subtitle="Private moderation report"
       busy={submitting}
       onClose={handleClose}
       actions={
@@ -220,26 +202,6 @@ export function ReportPlayerDialog({
           />
         </div>
 
-        {selectableMessages.length > 0 && (
-          <div className={s.fieldGroup}>
-            <span className={s.label}>
-              Include messages ({selectedIds.size}/10)
-            </span>
-            <div className={s.messageList}>
-              {selectableMessages.map((msg) => (
-                <label key={msg.id} className={s.messageRow}>
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.has(msg.id)}
-                    onChange={() => toggleMessage(msg.id)}
-                  />
-                  <span>{msg.body}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-        )}
-
         <label className={s.fieldGroup}>
           <span className={s.label}>Details (optional)</span>
           <textarea
@@ -251,19 +213,16 @@ export function ReportPlayerDialog({
           />
         </label>
 
-        <div className={s.previewBox}>
-          <strong>What will be shared with moderators</strong>
-          <span>Player: {reportedUsername}</span>
-          <span>
-            Reason: {REPORT_REASONS.find((r) => r.value === reason)?.label}
-          </span>
-          {eventId && <span>Lobby readiness & countdown timeline for this table</span>}
-          {selectedList.length > 0 && (
+        <div className={s.disclosure}>
+          {recentMessageIds.length > 0 ? (
             <span>
-              {selectedList.length} selected message
-              {selectedList.length === 1 ? "" : "s"} (plus up to 2 surrounding messages)
+              {eventId
+                ? "Includes recent chat and lobby activity."
+                : "Includes recent messages from this chat."}
             </span>
-          )}
+          ) : eventId ? (
+            <span>Includes lobby readiness and countdown activity.</span>
+          ) : null}
           <span>Your identity is never shown to the reported player.</span>
         </div>
       </div>

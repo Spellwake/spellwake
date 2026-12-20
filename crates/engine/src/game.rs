@@ -2884,7 +2884,7 @@ impl GameState {
                 }
                 let mana_actor = match &pending.frame {
                     RuleFrame::LibraryTop(frame) => frame.searched_library_owner(),
-                    RuleFrame::CastRecovery(frame) => frame.caster(),
+                    RuleFrame::CastRecovery(frame) => frame.payer(),
                     _ => input.actor,
                 };
                 mana_progress = Some(self.execution.begin_mana_activation(
@@ -2919,7 +2919,7 @@ impl GameState {
                 }
                 let mana_actor = match &pending.frame {
                     RuleFrame::LibraryTop(frame) => frame.searched_library_owner(),
-                    RuleFrame::CastRecovery(frame) => frame.caster(),
+                    RuleFrame::CastRecovery(frame) => frame.payer(),
                     _ => input.actor,
                 };
                 mana_progress = Some(self.execution.begin_mana_activation_with_cost_objects(

@@ -3451,6 +3451,7 @@ mod tests {
         let viewer = Uuid::from_u128(601);
         let opp = Uuid::from_u128(602);
         let opt = PlayerOption {
+            take_effect: None,
             option_object: None,
             copy_choice: None,
             handle: h(610),
@@ -3565,6 +3566,7 @@ mod tests {
                     forest_and_plains: false,
                     mode: PlayerSearchMode::HandGraveyard,
                     maximum: None,
+                    cast_offers: vec![],
                     entry_color_offers: vec![],
                     entry_reveal_offers: vec![],
                     required: false,
@@ -3581,6 +3583,7 @@ mod tests {
                     forest_and_plains: false,
                     mode: PlayerSearchMode::BattlefieldOrHand,
                     maximum: None,
+                    cast_offers: vec![],
                     entry_color_offers: vec![],
                     entry_reveal_offers: vec![],
                     required: false,
@@ -3783,6 +3786,8 @@ mod tests {
         for (kind, domain, expected_token) in cases {
             let mut snap = empty_snapshot(viewer, opp);
             snap.decisions.push(PlayerDecision {
+                sector_subject: None,
+                copy_preview: None,
                 decision: h(699),
                 subject_label: None,
                 casting_source: None,
@@ -3811,6 +3816,7 @@ mod tests {
         let foretell_card = h(711);
         let aff = PriorityAffordances {
             castable_spells: vec![crate::ai_runtime::affordances::CastableSpell {
+                target_plans: Vec::new(),
                 source: gy_spell.clone(),
                 zone: PlayerZoneKind::Graveyard,
                 untargeted: true,
@@ -3823,6 +3829,7 @@ mod tests {
                 choose: None,
                 kicker_options: None,
                 x_choices: None,
+                x_resources: vec![],
                 slots: None,
                 use_slot_targets: false,
                 cost_options: None,
@@ -3839,6 +3846,7 @@ mod tests {
                     modes: vec![],
                     use_alternative: false,
                     additional: vec![],
+                    intent: None,
                     gift_recipient_seat_id: None,
                     sticker_kicker: false,
                     source: gy_spell,
@@ -4059,6 +4067,8 @@ mod tests {
                 false,
             ));
         aff.castable_spells.push(crate::ai_runtime::CastableSpell {
+            target_plans: Vec::new(),
+            x_resources: vec![],
             source: h(9303),
             zone: crate::player_wire::PlayerZoneKind::Hand,
             untargeted: false,

@@ -17,6 +17,7 @@ export interface KeyboardEventLike {
     | EventTarget
     | {
         readonly tagName?: string;
+        readonly type?: string;
         readonly isContentEditable?: boolean;
         readonly closest?: (selector: string) => unknown;
       }
@@ -68,7 +69,14 @@ export function resolveControlKey<T extends MatchControlActionId>(
   actions: readonly T[],
   event: KeyboardEventLike,
 ): T | null {
-  if (event.repeat || isEditableTarget(event.target)) return null;
+  if (event.repeat) return null;
+  // Segmented choices focus native radios. Keep their navigation keys native
+  // while allowing the same undo binding as the action rail.
+  const focused = event.target as { tagName?: string; type?: string } | null;
+  if (focused?.tagName === "INPUT" && focused.type === "radio") {
+    return actions.find(id => id === "undo_mana" && matchActionBinding(event, controls.bindings[id])) ?? null;
+  }
+  if (isEditableTarget(event.target)) return null;
   const code = inferEventCode(event);
   if (
     (code === "Space" || code === "Enter") &&

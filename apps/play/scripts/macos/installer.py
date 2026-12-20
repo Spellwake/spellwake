@@ -10,7 +10,7 @@ from ds_store import DSStore
 LAYOUT = json.loads(Path(__file__).with_name("layout.json").read_text())
 SIZE = (LAYOUT["width"], LAYOUT["height"])
 ORIGIN = (180, 140)
-ARCH = {"aarch64-apple-darwin": "aarch64", "x86_64-apple-darwin": "x64"}
+ARCH = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x64"}
 
 
 def build(target, artwork):
@@ -24,7 +24,7 @@ def build(target, artwork):
     output.mkdir(exist_ok=True)
     # Both images contain the same signed app. Only the Finder artwork differs.
     for suffix in ("", "-dark"):
-        destination = output / f"Spellwake_{version}_{ARCH[target]}{suffix}.dmg"
+        destination = output / f"Spellwake-{version}-macos-{ARCH[target]}{suffix}.dmg"
         background = artwork / f"spellwake{suffix}.png"
         retina = artwork / f"spellwake{suffix}@2x.png"
         for image in (background, retina):

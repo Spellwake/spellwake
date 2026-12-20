@@ -646,6 +646,7 @@ struct DeferredManaCast {
 /// A child cast whose life payment is temporarily impossible after mana damage.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CastRecoveryFrame {
+    assisting: bool,
     revision: u64,
     chooser: SeatId,
     caster: SeatId,
@@ -654,6 +655,17 @@ pub struct CastRecoveryFrame {
     mana_cost: ManaCost,
 }
 impl CastRecoveryFrame {
+    /// The chooser may contribute any amount up to the remaining generic cost.
+    pub fn payer(&self) -> SeatId {
+        if self.assisting {
+            self.chooser
+        } else {
+            self.caster
+        }
+    }
+    pub fn assisting(&self) -> bool {
+        self.assisting
+    }
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -20209,6 +20221,7 @@ impl EffectWindow {
                     _ => return Err(EffectError::InconsistentProgram),
                 };
                 let frame = CastRecoveryFrame {
+                    assisting: false,
                     revision: self.revision,
                     chooser: deferred.chooser_override.unwrap_or(deferred.prepared.actor),
                     caster: deferred.prepared.actor,

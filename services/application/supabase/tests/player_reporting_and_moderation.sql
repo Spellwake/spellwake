@@ -28,6 +28,7 @@ DECLARE
   v_dm_msg uuid;
   v_res jsonb;
   v_report_id uuid;
+  v_reason text;
   v_restriction_id uuid;
   v_appeal_id uuid;
   v_audit_id uuid;
@@ -70,6 +71,36 @@ BEGIN
   IF v_res->>'status' IS DISTINCT FROM 'fail' OR v_res#>>'{data,reportedAccountId}' IS DISTINCT FROM 'not_found' THEN
     RAISE EXCEPTION 'Expected AI/missing account report rejection, got %', v_res;
   END IF;
+
+  -- Exercise each player-facing reason through validation and storage. Remove
+  -- each fixture so deduplication and the hourly limit cannot mask a failure.
+  FOREACH v_reason IN ARRAY ARRAY[
+    'harassment', 'abusive_language', 'threats', 'discrimination', 'spam',
+    'inappropriate_messages', 'preventing_game_start', 'repeated_countdown_stop',
+    'lobby_disruption', 'other_misconduct'
+  ] LOOP
+    SET LOCAL ROLE service_role;
+    v_res := app.submit_player_report(v_reporter, v_target, 'profile', v_reason);
+    RESET ROLE;
+    IF v_res->>'status' IS DISTINCT FROM 'success'
+       OR v_res#>>'{data,deduplicated}' IS DISTINCT FROM 'false' THEN
+      RAISE EXCEPTION 'Report reason % failed: %', v_reason, v_res;
+    END IF;
+    DELETE FROM app.player_report
+    WHERE id = (v_res#>>'{data,reportId}')::uuid
+      AND reporter_account_id = v_reporter AND reported_account_id = v_target
+      AND reason = v_reason;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Report did not store reason %', v_reason;
+    END IF;
+  END LOOP;
+
+  FOREACH v_reason IN ARRAY ARRAY['hate_speech', 'spam_or_scam', 'unknown', '', NULL] LOOP
+    v_res := app.submit_player_report(v_reporter, v_target, 'profile', v_reason);
+    IF v_res->>'status' IS DISTINCT FROM 'fail' OR v_res#>>'{data,reason}' IS DISTINCT FROM 'invalid' THEN
+      RAISE EXCEPTION 'Expected invalid reason for %, got %', v_reason, v_res;
+    END IF;
+  END LOOP;
 
   -- 4. Create a lobby with reporter, target, and 1 AI bot; record real chat + behavioral disruption events.
   SELECT id INTO v_fmt FROM app.format WHERE key = 'commander' LIMIT 1;

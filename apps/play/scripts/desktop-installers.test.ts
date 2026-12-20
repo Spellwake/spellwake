@@ -35,8 +35,20 @@ test("build numbers alone cannot upgrade or roll back a desktop release", () => 
   expect(new Set(Object.values(links)).size).toBe(7);
   expect(links.macArm64Dark).toBe(links.macArm64.replace(".dmg", "-dark.dmg"));
   expect(links.macX64Dark).toBe(links.macX64.replace(".dmg", "-dark.dmg"));
+  expect(installerLinks("1.9.5").windowsX64).toEndWith(
+    "/app-v1.9.5/Spellwake-1.9.5-windows-x64.exe",
+  );
+  expect(installerLinks("1.9.5").macArm64).toEndWith(
+    "/app-v1.9.5/Spellwake-1.9.5-macos-arm64.dmg",
+  );
   expect(installerLinks("1.9.5").macX64).toEndWith(
-    "/app-v1.9.5/Spellwake_1.9.5_x64.dmg",
+    "/app-v1.9.5/Spellwake-1.9.5-macos-x64.dmg",
+  );
+  expect(installerLinks("1.9.5").appImage).toEndWith(
+    "/app-v1.9.5/Spellwake-1.9.5-linux-x64.AppImage",
+  );
+  expect(installerLinks("1.9.5").deb).toEndWith(
+    "/app-v1.9.5/Spellwake-1.9.5-linux-x64.deb",
   );
   expect(() => installerLinks("1.9.5/other")).toThrow();
   expect(releaseVersion("app-v1.10.0-build-3-1", old)).toBe("1.10.0");
@@ -138,8 +150,16 @@ test("Tauri-signed packages produce a verified per-platform feed and reject tamp
         true,
       );
       expect(entry.signature.length).toBeGreaterThan(0);
-      if (platform.startsWith("darwin"))
-        expect(entry.url).toContain(platform + ".app.tar.gz");
+      if (platform === "darwin-aarch64")
+        expect(entry.url).toEndWith("/Spellwake-1.2.3-macos-arm64.app.tar.gz");
+      if (platform === "darwin-x86_64")
+        expect(entry.url).toEndWith("/Spellwake-1.2.3-macos-x64.app.tar.gz");
+      if (platform === "windows-x86_64")
+        expect(entry.url).toEndWith("/Spellwake-1.2.3-windows-x64.exe");
+      if (platform === "linux-x86_64-appimage")
+        expect(entry.url).toEndWith("/Spellwake-1.2.3-linux-x64.AppImage");
+      if (platform === "linux-x86_64-deb")
+        expect(entry.url).toEndWith("/Spellwake-1.2.3-linux-x64.deb");
     }
     await expect(desktopRelease(root, tag, "wrong")).rejects.toThrow(
       "identity",

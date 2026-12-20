@@ -35,22 +35,14 @@ import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardFace } from "../cards/CardFace";
 import { useSetShowcaseArt } from "../packs/pack-assets";
 import { SealedProductStill } from "../packs/SealedProductStill";
+import { formatDisplayTreatment } from "./order-draft";
 import * as s from "./market.css";
 
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 
 export const COIN = COIN_ICON_SRC;
 
-export const formatDisplayTreatment = (finish: string): string | null => {
-  const parts = finish
-    .split("·")
-    .map((part) => part.trim())
-    .filter((part) => {
-      const lower = part.toLowerCase();
-      return lower.length > 0 && lower !== "nonfoil" && lower !== "non-foil";
-    });
-  return parts.length > 0 ? parts.join(" · ") : null;
-};
+export { formatDisplayTreatment };
 
 export const isSpecialFinish = (finish: string): boolean =>
   formatDisplayTreatment(finish) !== null;

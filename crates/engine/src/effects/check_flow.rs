@@ -59,6 +59,10 @@ enum CheckPhase {
         moves: CheckMoves,
     },
     Observe,
+    Sector {
+        player: SeatId,
+        creature: ObjectId,
+    },
     Actions(Box<StateActions>),
     Placement(PlacementCursor),
 }
@@ -628,6 +632,15 @@ impl EffectWindow {
                     domain: group.entrants.clone(),
                 }))
             }
+            CheckPhase::Sector { player, creature } => Ok(CheckDecision::AssignSector(
+                crate::checks::CheckObjectDomain {
+                    player: *player,
+                    revision: self.revision,
+                    boundary: process.boundary,
+                    event: process.event,
+                    domain: vec![*creature],
+                },
+            )),
             CheckPhase::Observe | CheckPhase::Placement(_) => Err(EffectError::WrongPhase),
         }
     }
@@ -648,6 +661,15 @@ impl EffectWindow {
             return Err(EffectError::WrongChooser);
         }
         let choice = match (frame, reply) {
+            (CheckDecision::AssignSector(f), DecisionReply::OptionIndex(sector @ 0..=2)) => {
+                let [creature] = f.domain() else {
+                    return Err(CheckError::WrongFrame.into());
+                };
+                CheckChoice::AssignSector {
+                    creature: *creature,
+                    sector,
+                }
+            }
             (CheckDecision::CleanupSelect(f), DecisionReply::Discard(rows)) => {
                 if rows.len() != f.required() || !valid_subset(&rows, f.domain()) {
                     return Err(CheckError::InvalidDiscard.into());
@@ -709,6 +731,18 @@ impl EffectWindow {
             choice: choice.clone(),
         });
         match choice {
+            CheckChoice::AssignSector { creature, sector } => {
+                next.object_tags.set(
+                    creature,
+                    crate::toolbox::TagKey::Partition(
+                        crate::characteristics::CharacteristicState::SPACE_SECTOR_PARTITION_ID,
+                    ),
+                    crate::toolbox::TagValue::Int(i64::from(sector).into()),
+                );
+                let process = next.check_process_mut()?;
+                process.phase = CheckPhase::Observe;
+                process.performed = true;
+            }
             CheckChoice::CleanupSelected { selected } => {
                 let CheckPhase::DiscardSelection {
                     player,
@@ -3393,7 +3427,52 @@ impl EffectWindow {
     }
 
     fn collect_state_actions(&self, event: CheckEventId) -> Result<StateActions, EffectError> {
-        let current = self.evaluated_characteristics()?;
+        self.collect_evaluated_actions(event, self.evaluated_characteristics()?)
+    }
+
+    fn next_sector_assignment(
+        &mut self,
+        current: &EvaluatedCharacteristics,
+    ) -> Result<Option<CheckPhase>, EffectError> {
+        let sculptors: BTreeSet<_> = current
+            .objects
+            .values()
+            .filter(|card| {
+                card.zone == ObjectZone::Battlefield
+                    && card.has_keyword(KeywordAbility::SpaceSculptor)
+            })
+            .filter_map(|card| card.controller)
+            .collect();
+        if sculptors.is_empty() {
+            let key = crate::toolbox::TagKey::Partition(
+                crate::characteristics::CharacteristicState::SPACE_SECTOR_PARTITION_ID,
+            );
+            for id in self.object_tags.objects_with_tag(&key, None) {
+                self.object_tags.remove(id, &key);
+            }
+            return Ok(None);
+        }
+        // Opponents assign first. Preserve APNAP order inside each group.
+        let mut order: Vec<_> = self.window.apnap_players()?.collect();
+        order.sort_by_key(|seat| sculptors.contains(seat));
+        for player in order {
+            if let Some((&creature, _)) = current.objects.iter().find(|(id, card)| {
+                card.zone == ObjectZone::Battlefield
+                    && card.controller == Some(player)
+                    && card.is_creature()
+                    && self.space_sector(**id).is_none()
+            }) {
+                return Ok(Some(CheckPhase::Sector { player, creature }));
+            }
+        }
+        Ok(None)
+    }
+
+    fn collect_evaluated_actions(
+        &self,
+        event: CheckEventId,
+        current: EvaluatedCharacteristics,
+    ) -> Result<StateActions, EffectError> {
         let mut dead: BTreeMap<_, _> = current
             .objects
             .iter()
@@ -3884,12 +3963,18 @@ impl EffectWindow {
                     }
                     self.commit_cleanup_moves(&mut journal, &mut append, turn)?;
                 }
+                CheckPhase::Sector { .. } => return self.pending_checks(journal, append),
                 CheckPhase::Observe => {
                     if self.window.participants().len() != self.window.original_participants().len()
                     {
                         self.triggers.retain_waiting_for(self.window.participants());
                     }
-                    let actions = self.collect_state_actions(process.event)?;
+                    let current = self.evaluated_characteristics()?;
+                    if let Some(phase) = self.next_sector_assignment(&current)? {
+                        self.check_process_mut()?.phase = phase;
+                        return self.pending_checks(journal, append);
+                    }
+                    let actions = self.collect_evaluated_actions(process.event, current)?;
                     #[cfg(test)]
                     super::characteristic_observations::checks_observed(
                         &self,

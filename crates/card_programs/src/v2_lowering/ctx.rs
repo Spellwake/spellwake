@@ -2394,7 +2394,11 @@ fn rewrite_damage_target_legacy_object_target(
     bind_to: BindingId,
 ) -> bool {
     match recipients {
-        DamageTargetQuery::Targets | DamageTargetQuery::AnnouncedTargets { .. } => {
+        // An unfiltered "each of them" can lower to an object query before
+        // promotion. The slot owns the target kind and may also hold players.
+        DamageTargetQuery::Targets
+        | DamageTargetQuery::AnnouncedTargets { .. }
+        | DamageTargetQuery::Objects(ObjectQuery::Targets) => {
             *recipients = DamageTargetQuery::BoundTargets(bind_to);
             true
         }

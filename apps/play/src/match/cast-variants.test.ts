@@ -6,7 +6,7 @@ import { manaLotChoices, paymentOffer } from "./automatic-payment";
 import {
   backCast, chooseCastMode, confirmCastModes, adjustShare, confirmShares, toggleShare, beginCast, chooseCastCostOption, chooseCastResource, chooseCastTarget,
   chooseCastKicker, chooseCastX, confirmCastResources, effectiveCastVariant, kickerChoices, mapCastOffers, payCast,
-  reconcileCast, paymentSegments, type CastStep,
+  reconcileCast, paymentSegments, quotedModeLabel, type CastStep,
 } from "./cast-draft";
 
 function draft(step: CastStep) {
@@ -360,4 +360,34 @@ test("slot targets keep X and additional costs on the final command", () => {
   expect(submit(chooseCastTarget(kicker, kicked, one))).toMatchObject({
     additional: [{ index: 0, times: "1" }], slotTargets: [[one]],
   });
+});
+
+test("different mode prices keep the complete announcement and legal recipients", () => {
+  const both = { id: "both", label: "Both", cost: "{4}", modeSlots: [[0, false], [1, true]],
+    slots: [{ ask: "Recipient", targets: [two] }] };
+  const offer = playerCastOfferSchema.parse({ source, costOptions: [
+    { id: "first", label: "First", cost: "{2}", modeSlots: [[0, false]] }, both,
+  ] });
+  const view = { castOffers: [offer] } as PlayerSnapshot;
+  const offers = mapCastOffers([offer], true);
+  const start = draft(beginCast(offers, source));
+  const first = submit(chooseCastCostOption(offers, start, "first"));
+  expect(paymentOffer(view, first)?.cost).toBe("{2}");
+  const targeted = draft(chooseCastCostOption(offers, start, "both"));
+  const action = submit(chooseCastTarget(offers, targeted, two));
+  expect(action).toMatchObject({ modes: [{ mode: 0, target: null }, { mode: 1, target: two }] });
+  expect(paymentOffer(view, action)?.cost).toBe("{4}");
+  if (action.kind !== "cast-with-resources") throw new Error("missing payment");
+  expect(paymentOffer(view, { ...action, modes: [{ mode: 0, target: null }, { mode: 1, target: one }] })).toBeUndefined();
+  expect(playerCastOfferSchema.safeParse({ source, costOptions: [{ ...both, slots: undefined }] }).success).toBe(false);
+});
+
+test("combined mode labels refer only to choices present in the picker", () => {
+  const options = mapCastOffers([playerCastOfferSchema.parse({ source, costOptions: [
+    { id: "first", label: "Search", modeSlots: [[0, false]] },
+    { id: "second", label: "Return", modeSlots: [[1, false]] },
+    { id: "both", label: "Search + Return", modeSlots: [[0, false], [1, false]] },
+  ] })], true)[0]!.costOptions!;
+  expect(quotedModeLabel(options, options[2]!)).toBe("Both modes");
+  expect(quotedModeLabel(options.slice(1), options[2]!)).toBe("Search + Return");
 });

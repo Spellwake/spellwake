@@ -24,6 +24,14 @@ const key = (code: string) => ({
 });
 
 describe("shared input routing", () => {
+  it("allows undo after a segmented choice without stealing typing or radio navigation", () => {
+    const undo = { ...key("KeyZ"), ctrlKey: true };
+    const radio = { tagName: "INPUT", type: "radio" };
+    expect(resolveControlKey(defaults, MATCH_ACTIONS, { ...undo, target: radio })).toBe("undo_mana");
+    expect(resolveControlKey(defaults, MATCH_ACTIONS, { ...key("Space"), target: radio })).toBeNull();
+    expect(resolveControlKey(defaults, MATCH_ACTIONS, { ...undo, target: { ...radio, type: "text" } })).toBeNull();
+  });
+
   it("round trips every action on both devices without affecting the other scope", () => {
     for (const { id } of MATCH_CONTROL_DEFINITIONS) {
       const actions =

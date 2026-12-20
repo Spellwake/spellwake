@@ -499,8 +499,10 @@ test("library search permits one offered card or a failed find, privately", () =
     deadlineAt: null,
     domain: {
       kind: "library-search",
-      inspected: ["Island", "Swamp"],
+      inspected: ["Island", "Swamp", "Library creature"],
       eligible: [{ handle: "island", label: "Island" }],
+      castOffers: [{ source: "creature", label: "Library creature",
+        payment: { spend: [{ color: "green", amount: "7" }] } }],
     },
   });
   expect(validPlayerDecision(offer, basis, viewer!, roster)).toBe(true);
@@ -517,6 +519,7 @@ test("library search permits one offered card or a failed find, privately", () =
     [[], true],
     [["island"], true],
     [["swamp"], false],
+    [["creature"], false],
   ] as const) {
     const command = playerCommandSchema.parse({
       requestId: viewer,
@@ -1204,4 +1207,29 @@ test("staged shared-team attackers and blockers admit decline only when allowRes
   expect(validPlayerChoice(attackersWithRestart, declineCommand("dec-atk-1"), viewer, roster)).toBe(true);
   expect(validPlayerChoice(blockersNoRestart, declineCommand("dec-blk-0"), viewer, roster)).toBe(false);
   expect(validPlayerChoice(blockersWithRestart, declineCommand("dec-blk-1"), viewer, roster)).toBe(true);
+});
+
+test("the copy preview references only the affected stack entry and public targets", () => {
+  const roster = [
+    "00000000-0000-4000-8000-000000000001",
+    "00000000-0000-4000-8000-000000000002",
+  ] as const;
+  const [viewer, opponent] = roster;
+  const preview = { source: "spell", index: 1, targets: [
+    { kind: "object", handle: "creature" }, { kind: "seat", seatId: viewer },
+  ] };
+  const decision = playerDecisionSchema.parse({
+    basis: { gameId: viewer, contextId: opponent, epoch: "0", revision: "4" },
+    decision: "copy", respondingSeatIds: [viewer], visibility: "responding-seat",
+    kind: "copy-targets", copyPreview: preview, deadlineAt: null,
+    domain: { kind: "options", query: null, options: [
+      { handle: "keep", label: "Keep", copyChoice: { kind: "retain" } },
+    ] },
+  });
+  const objects = new Set(["creature"]);
+  const stack = new Set(["spell"]);
+  expect(playerDecisionReferences(decision, objects, stack, roster)).toBe(true);
+  expect(playerDecisionReferences(decision, objects, new Set(), roster)).toBe(false);
+  expect(playerDecisionReferences(decision, new Set(), stack, roster)).toBe(false);
+  expect(playerDecisionSchema.safeParse({ ...decision, copyPreview: { ...preview, index: 2 } }).success).toBe(false);
 });

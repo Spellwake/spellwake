@@ -49,11 +49,11 @@ export const optionRow = style({
       borderColor: "rgba(255, 255, 255, 0.18)",
       backgroundColor: "rgba(255, 255, 255, 0.055)",
     },
-    '&[aria-selected="true"]': {
+    '&[aria-pressed="true"]': {
       backgroundColor: t.chrome.selected,
       borderColor: t.chrome.selectedBorder,
     },
-    '&[aria-selected="true"]:hover:not(:disabled)': {
+    '&[aria-pressed="true"]:hover:not(:disabled)': {
       borderColor: t.ink.gold,
     },
     "&:disabled": {
@@ -84,14 +84,6 @@ export const optionText = style({
 export const optionTitle = style({
   font: `500 ${t.type.lg}/1.25 ${shellTokens.serif}`,
   color: t.ink.ivory,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-});
-
-export const optionSubtitle = style({
-  font: `400 ${t.type.xs}/1.2 ${t.font.face}`,
-  color: t.ink.muted,
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
