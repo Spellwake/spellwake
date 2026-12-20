@@ -26,6 +26,8 @@ pub enum PlayerCopyChoice {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerOption {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub take_effect: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub option_object: Option<PlayerHandle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_choice: Option<PlayerCopyChoice>,
@@ -37,6 +39,8 @@ pub struct PlayerOption {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerOrderLabel {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_object: Option<PlayerHandle>,
     pub handle: PlayerHandle,
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -45,6 +49,7 @@ pub struct PlayerOrderLabel {
 impl From<PlayerOption> for PlayerOrderLabel {
     fn from(option: PlayerOption) -> Self {
         Self {
+            source_object: None,
             handle: option.handle,
             label: option.label,
             oracle_text: None,
@@ -161,6 +166,11 @@ pub struct CombatDamageDomain {
     #[serde(deserialize_with = "crate::provider_json::objects")]
     pub targets: Vec<PlayerTarget>,
     pub total: RulesCount,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub single_recipient_only: bool,
+    /// The attacked battle or planeswalker, distinct from creature recipients.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defending_object: Option<PlayerHandle>,
     #[serde(
         default,
         skip_serializing_if = "Vec::is_empty",
@@ -170,16 +180,25 @@ pub struct CombatDamageDomain {
 }
 impl CombatDamageDomain {
     fn valid_trample(&self) -> bool {
+        if let Some(handle) = &self.defending_object
+            && (!self.targets.contains(&PlayerTarget::Object {
+                handle: handle.clone(),
+            }) || self.trample_lethal.iter().any(|row| &row.blocker == handle))
+        {
+            return false;
+        }
         self.trample_lethal.is_empty()
             || (list(&self.trample_lethal)
                 && unique(self.trample_lethal.iter().map(|minimum| &minimum.blocker))
                 && self
                     .targets
                     .iter()
-                    .filter(|target| matches!(target, PlayerTarget::Seat { .. }))
-                    .count()
-                    == 1
-                && self.targets.len() == self.trample_lethal.len() + 1
+                    .all(|target| !matches!(target, PlayerTarget::Stack { .. }))
+                && (self.defending_object.is_some()
+                    || self
+                        .targets
+                        .iter()
+                        .any(|target| matches!(target, PlayerTarget::Seat { .. })))
                 && self.trample_lethal.iter().all(|minimum| {
                     self.targets.contains(&PlayerTarget::Object {
                         handle: minimum.blocker.clone(),
@@ -188,8 +207,19 @@ impl CombatDamageDomain {
     }
 
     fn permits_trample(&self, assignments: &[CombatAllocation]) -> bool {
+        if self.single_recipient_only
+            && assignments
+                .iter()
+                .filter(|row| row.source == self.source)
+                .count()
+                > 1
+        {
+            return false;
+        }
         self.trample_lethal.is_empty() || !assignments.iter().any(|row|
-            row.source == self.source && matches!(row.target, PlayerTarget::Seat { .. }) && positive(&row.amount)
+            row.source == self.source && (matches!(row.target, PlayerTarget::Seat { .. })
+                || matches!(&row.target, PlayerTarget::Object { handle } if Some(handle) == self.defending_object.as_ref()))
+                && positive(&row.amount)
         ) || self.trample_lethal.iter().all(|minimum| {
             !positive(&minimum.amount) || assignments.iter().any(|row| {
                 row.source == self.source && matches!(&row.target, PlayerTarget::Object { handle } if handle == &minimum.blocker)
@@ -212,6 +242,14 @@ pub struct PreventionDomain {
 pub struct PreventionAllocation {
     pub attempt: PlayerHandle,
     pub amount: RulesCount,
+}
+/// A separate cast during this search. The object need not match the search filter.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerSearchCastOffer {
+    pub source: PlayerHandle,
+    pub label: String,
+    pub payment: super::PlayerPayment,
 }
 /// Available pre-entry colors for an eligible private library card.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -554,6 +592,12 @@ pub enum PlayerDomain {
     },
     /// All inspected names and opaque eligible choices, private to the searching seat.
     LibrarySearch {
+        #[serde(
+            default,
+            skip_serializing_if = "Vec::is_empty",
+            deserialize_with = "crate::provider_json::objects"
+        )]
+        cast_offers: Vec<PlayerSearchCastOffer>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         restriction: Option<PlayerSearchGroups>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -963,6 +1007,7 @@ impl PlayerDomain {
                 ..
             } => valid_cast_targets(xs, *target_required, target_slots.as_deref()),
             Self::LibrarySearch {
+                cast_offers,
                 restriction,
                 inspected,
                 eligible,
@@ -975,7 +1020,12 @@ impl PlayerDomain {
                     | PlayerSearchGroups::DifferentPowers { groups }) = rule;
                     groups.len() == eligible.len()
                         && groups.iter().all(|row| list(row) && unique(row.iter()))
-                }) && list(entry_color_offers)
+                }) && list(cast_offers)
+                    && unique(cast_offers.iter().map(|offer| &offer.source))
+                    && cast_offers
+                        .iter()
+                        .all(|offer| inspected.contains(&offer.label) && offer.payment.valid())
+                    && list(entry_color_offers)
                     && unique(entry_color_offers.iter().map(|offer| &offer.object))
                     && list(entry_reveal_offers)
                     && unique(entry_reveal_offers.iter().map(|offer| &offer.object))
@@ -2051,10 +2101,24 @@ impl PlayerDomain {
         }
     }
 }
+/// In-progress choices belonging to a specific public stack entry.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerCopyPreview {
+    pub source: PlayerHandle,
+    pub index: usize,
+    #[serde(deserialize_with = "crate::provider_json::objects")]
+    pub targets: Vec<PlayerTarget>,
+}
 /// Viewer-facing decision; visibility and frozen basis are checked contextually.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerDecision {
+    /// Public battlefield subject for the current sector assignment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sector_subject: Option<PlayerHandle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_preview: Option<PlayerCopyPreview>,
     pub decision: PlayerHandle,
     /// Safe description of the specific object for an entry decision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2089,6 +2153,13 @@ impl PlayerDecision {
             .subject_label
             .as_ref()
             .is_none_or(|label| !label.is_empty() && display_text(label, 1024))
+            && (self.sector_subject.is_none() || self.kind == DecisionKind::Modes)
+            && self.copy_preview.as_ref().is_none_or(|preview| {
+                self.kind == DecisionKind::CopyTargets
+                    && list(&preview.targets)
+                    && preview.index < preview.targets.len()
+                    && preview.targets.iter().all(PlayerTarget::valid)
+            })
             && (self.casting_source.is_none() || self.kind == DecisionKind::PromptChoice)
             && (1..=6).contains(&roster.len())
             && unique(roster.iter())
@@ -2145,7 +2216,21 @@ impl PlayerDecision {
         stack: &std::collections::BTreeSet<PlayerHandle>,
         roster: &[Uuid],
     ) -> bool {
+        if self
+            .sector_subject
+            .as_ref()
+            .is_some_and(|subject| !objects.contains(subject))
+        {
+            return false;
+        }
         let check = |t: &PlayerTarget| target_in(t, objects, stack, roster);
+        if self
+            .copy_preview
+            .as_ref()
+            .is_some_and(|p| !stack.contains(&p.source) || !p.targets.iter().all(check))
+        {
+            return false;
+        }
         match domain {
             PlayerDomain::Options { options, .. } => options.iter().all(|option| {
                 option.option_object.as_ref().is_none_or(|handle| {
@@ -2270,13 +2355,18 @@ impl PlayerDecision {
                         .iter()
                         .all(|vote| roster.contains(&vote.seat_id))
             }
-            PlayerDomain::Ordering { objects: xs, .. }
-                if matches!(
+            PlayerDomain::Ordering {
+                objects: xs,
+                labels,
+            } => {
+                labels.iter().all(|row| {
+                    row.source_object.as_ref().is_none_or(|h| {
+                        self.kind == DecisionKind::OrderTriggers && objects.contains(h)
+                    })
+                }) && (!matches!(
                     self.kind,
                     DecisionKind::OrderGraveyard | DecisionKind::OrderResolutionGraveyard
-                ) =>
-            {
-                xs.iter().all(|x| objects.contains(x))
+                ) || xs.iter().all(|x| objects.contains(x)))
             }
             PlayerDomain::Legend { conflicts } => conflicts
                 .iter()

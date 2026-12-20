@@ -27,7 +27,7 @@ Open http://127.0.0.1:6236/ for the local preview. Run the build again after edi
 
 The Download dialog puts the detected platform first and expands it each time the dialog opens. Opening another platform collapses the previous one. Use the up and down arrow keys to move between platforms and Enter or Space to toggle details. The first phone step opens the lightweight `/install/` guide in a new tab on the playable app’s origin. Its Home Screen icon launches the app at `/`.
 
-Each desktop build has its own download row. On Macs, the browser’s architecture hint highlights the matching installer. Without a hint, both chips get equal emphasis and the chooser explains where to check the chip. On Linux the chooser highlights AppImage unless the browser identifies Debian or Ubuntu.
+Each desktop build has its own download row. On Macs, the browser’s architecture hint highlights the matching installer. Without a hint, both chips get equal emphasis. On Linux the chooser highlights AppImage unless the browser identifies Debian or Ubuntu.
 
 Build the playable client with `bun run web:build` and run `bun run web:qualify` to check both mobile install flows, offline recovery and the generated search and sharing tags. Set `SITE_PREVIEW_PLAY_PORT` to the local web preview port when running `site:dev` to try the install handoff locally. The published links stay unchanged.
 

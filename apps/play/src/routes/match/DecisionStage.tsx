@@ -61,6 +61,7 @@ type WorkspaceProps = Pick<
   label?: string;
   onUndo?: (() => void) | null;
   onSkip?: (() => void) | undefined;
+  cancelCast?: boolean;
 };
 
 /** Preserve input focus, draft and scroll while the live table is read-only. */
@@ -80,6 +81,7 @@ export function DecisionWorkspace({
   label,
   onUndo,
   onSkip,
+  cancelCast = false,
 }: WorkspaceProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const connection = useContext(DecisionConnection);
@@ -231,7 +233,7 @@ export function DecisionWorkspace({
               {connection === "reconnecting" ? "Reconnecting…" : confirmLabel}
             </ActionButton>
           )}
-          {onUndo !== undefined && connection !== "ended" && (
+          {onUndo !== undefined && (!onSkip || onUndo) && connection !== "ended" && (
             <button
               type="button"
               className={hud.skipBtn}
@@ -244,16 +246,16 @@ export function DecisionWorkspace({
               <Undo2 size={20} aria-hidden="true" />
             </button>
           )}
-          {onSkip && connection !== "ended" && (
+          {onSkip && !onUndo && connection !== "ended" && (
             <button
               type="button"
               className={hud.skipBtn}
-              aria-label="Skip payment"
-              title="Skip payment"
+              aria-label={cancelCast ? "Cancel cast" : "Skip payment"}
+              title={cancelCast ? "Cancel cast" : "Skip payment"}
               disabled={pending || connection !== "live"}
               onClick={onSkip}
             >
-              <SkipForward size={20} aria-hidden="true" />
+              {cancelCast ? <Undo2 size={20} aria-hidden="true" /> : <SkipForward size={20} aria-hidden="true" />}
             </button>
           )}
         </div>

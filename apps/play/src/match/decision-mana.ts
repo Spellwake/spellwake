@@ -97,3 +97,8 @@ export function splitManaRows(
     })
     .sort((a, b) => manaOrder(a.color, b.color));
 }
+
+export function decisionManaCost(color: string, amount = 1) {
+  const symbol = "{" + decisionMana(color)?.symbol + "}";
+  return amount > 10 ? amount + " × " + symbol : symbol.repeat(amount);
+}

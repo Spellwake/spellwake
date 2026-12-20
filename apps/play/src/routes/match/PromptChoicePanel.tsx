@@ -1,3 +1,4 @@
+import { DecisionAllocation } from "./DecisionAllocation";
 import { useState, type ReactElement } from "react";
 import {
   DecisionStage,
@@ -7,9 +8,7 @@ import {
 import { useDecisionHistory } from "./use-decision-history";
 import { CardNamePrompt } from "./DecisionOptions";
 import {
-  AllocationTotal,
   NumberChoice,
-  Stepper,
   DecisionCardChoice,
   CardZone,
 } from "./DecisionCard";
@@ -49,7 +48,6 @@ import {
   promptTargetsToggle,
   promptTextReady,
   promptTextReply,
-  type PromptDistributeDraft,
   type PromptPartitionDraft,
 } from "../../match/decision-drafts";
 
@@ -96,10 +94,10 @@ export function PromptChoicePanel({
   const prompt = domain.prompt;
   const badge = promptCategoryLabel(domain.category);
 
-  const [selectedHandles, setSelectedHandles] = useState<string[]>([]);
-  const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
-  const [selectedTargets, setSelectedTargets] = useState<PlayerTarget[]>([]);
-  const [selectedOptions, setSelectedOptions] = useState<string[]>([]);
+  const [selectedHandles, setSelectedHandles, undoHandles] = useDecisionHistory<string[]>(() => []);
+  const [selectedSeats, setSelectedSeats, undoSeats] = useDecisionHistory<string[]>(() => []);
+  const [selectedTargets, setSelectedTargets, undoTargets] = useDecisionHistory<PlayerTarget[]>(() => []);
+  const [selectedOptions, setSelectedOptions, undoOptions] = useDecisionHistory<string[]>(() => []);
   const [numberDraft, setNumberDraft] = useState<string>(() =>
     prompt.kind === "number" ? prompt.minimum : "0",
   );
@@ -107,9 +105,6 @@ export function PromptChoicePanel({
   const [partitionDraft, setPartitionDraft, undoPartition] = useDecisionHistory<PromptPartitionDraft>(
     () =>
       prompt.kind === "partition" ? initialPromptPartitionDraft(prompt) : {},
-  );
-  const [distributeDraft, setDistributeDraft] = useState<PromptDistributeDraft>(
-    {},
   );
 
   const title = (() => {
@@ -164,6 +159,7 @@ export function PromptChoicePanel({
         title={title}
         wide
         pending={pending}
+        onUndo={undoHandles}
         enabled={promptObjectsReady(prompt, selectedHandles) && rules.valid}
         confirmLabel={max > 1 && selectedHandles.length
           ? `Confirm (${selectedHandles.length})` : "Confirm"}
@@ -209,6 +205,7 @@ export function PromptChoicePanel({
             prompt.maximum > 1 &&
             selectedSeats.length >= prompt.maximum,
         }))}
+        onUndo={undoSeats}
         selected={selectedSeats}
         onChoose={(id) =>
           setSelectedSeats((curr) => promptPlayersToggle(prompt, curr, id))
@@ -238,6 +235,7 @@ export function PromptChoicePanel({
             (prompt.allowRepeat ||
               (prompt.maximum > 1 && !selectedOptions.includes(o.handle))),
         }))}
+        onUndo={undoOptions}
         selected={selectedOptions}
         onChoose={(id) =>
           prompt.allowRepeat
@@ -381,6 +379,7 @@ export function PromptChoicePanel({
             max > 1 &&
             ids.length >= max,
         }))}
+        onUndo={undoTargets}
         selected={ids}
         onChoose={(id) => {
           const target = prompt.candidates.find(
@@ -398,33 +397,21 @@ export function PromptChoicePanel({
       />
     );
   }
-  const left = promptDistributeLeft(prompt, distributeDraft);
   return (
-    <DecisionWorkspace
+    <DecisionAllocation
       {...props}
-      enabled={promptDistributeReady(prompt, distributeDraft)}
-      onConfirm={() => onChoose(promptDistributeReply(prompt, distributeDraft))}
+      total={prompt.total}
+      remaining={draft => promptDistributeLeft(prompt, draft)}
+      ready={draft => promptDistributeReady(prompt, draft)}
+      confirm={draft => onChoose(promptDistributeReply(prompt, draft))}
+      rows={prompt.candidates.map(handle => ({
+        id: handle,
+        label: nameOf(handle),
+        maximum: prompt.total,
+        step: (draft, delta) => promptDistributeStep(prompt, draft, handle, delta),
+      }))}
     >
       {context}
-      {prompt.candidates.map((handle) => (
-        <Stepper
-          key={handle}
-          label={nameOf(handle)}
-          value={distributeDraft[handle] ?? 0}
-          most={Number(prompt.total)}
-          canAdd={left > 0}
-          disabled={pending}
-          onStep={(delta) =>
-            setDistributeDraft((curr) =>
-              promptDistributeStep(prompt, curr, handle, delta),
-            )
-          }
-        />
-      ))}
-      <AllocationTotal
-        assigned={Number(prompt.total) - left}
-        total={Number(prompt.total)}
-      />
-    </DecisionWorkspace>
+    </DecisionAllocation>
   );
 }

@@ -111,6 +111,28 @@ pub struct ApiConfig {
     ai_wake: Option<Arc<tokio::sync::Notify>>,
     ai_runtime: Option<Arc<crate::ai_runtime::AiRuntimeService>>,
 }
+/// Bundled Tauri desktop/mobile hosts always use these fixed localhost origins.
+const NATIVE_TAURI_ORIGINS: [&str; 2] = ["http://tauri.localhost", "tauri://localhost"];
+
+/// Parse `SPELLWAKE_API_ORIGINS` and always include the bundled native host origins
+/// when at least one web origin is configured.
+pub(crate) fn api_origins_from_raw(raw: &str) -> Vec<String> {
+    let mut origins: Vec<String> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if !origins.is_empty() {
+        for native in NATIVE_TAURI_ORIGINS {
+            if !origins.iter().any(|existing| existing == native) {
+                origins.push(native.to_owned());
+            }
+        }
+    }
+    origins
+}
+
 impl ApiConfig {
     pub fn new(
         base: String,
@@ -187,6 +209,8 @@ impl ApiConfig {
                 .parse()
                 .map_err(|_| ActorError::Configuration)
         };
+        let origins =
+            api_origins_from_raw(&std::env::var("SPELLWAKE_API_ORIGINS").unwrap_or_default());
         let mut config = Self::new(
             required("SPELLWAKE_SUPABASE_URL")?,
             required("SPELLWAKE_SUPABASE_PUBLISHABLE_KEY")?,
@@ -197,12 +221,7 @@ impl ApiConfig {
                 id("SPELLWAKE_FREE_SLEEVE_ID")?,
                 id("SPELLWAKE_FREE_DICE_ID")?,
             ],
-            std::env::var("SPELLWAKE_API_ORIGINS")
-                .unwrap_or_default()
-                .split(',')
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .collect(),
+            origins,
         )?;
         config.min_play_version = Some(client_version::Version::from_env()?);
         if std::env::var_os("SPELLWAKE_STRIPE_SECRET_KEY").is_some() {

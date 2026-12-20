@@ -426,7 +426,9 @@ fn indivisible_reserved_event_refuses_without_invalid_partial_frame_and_serializ
         .unwrap();
     let bytes = serde_json::to_vec(&event).unwrap().len();
     assert!(bytes + PAGE_ENVELOPE_BYTES < MAX_PLAYER_WIRE_BYTES);
-    assert!(bytes + reserved > MAX_PLAYER_WIRE_BYTES);
+    let envelope = bytes + reserved + PAGE_ENVELOPE_BYTES;
+    assert!(envelope > page_limit(NativeDisclosure::LiveParticipant));
+    assert!(envelope <= page_limit(NativeDisclosure::CompletedParticipant));
     let steps = vec![
         scan(&cuts, 0, None, 1),
         scan(&cuts, 0, None, 1),

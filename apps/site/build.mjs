@@ -311,7 +311,7 @@ function renderRanks() {
 // Only link published installers explicitly selected for this build. No release API at page load.
 const packages = {
   windows: {
-    windowsX64: ["Windows 64-bit", ".exe", "Run the .exe to install Spellwake."],
+    windowsX64: ["Windows 64-bit", ".exe", "Run the .exe to install"],
   },
   mac: {
     macArm64: ["Apple silicon", ".dmg", "M-series chips · ARM64"],
@@ -375,20 +375,7 @@ function renderInstallers(platform) {
     );
   if (!links.length)
     return renderToStaticMarkup(createElement("p", { className: "unavailable" }, unavailable[platform]));
-  return renderToStaticMarkup(
-    createElement(
-      "div",
-      { className: "installers" },
-      ...links,
-      platform === "mac" &&
-        createElement(
-          "p",
-          { className: "install-tip" },
-          createElement("span", { className: "chip-help" }, "Check your chip in Apple menu → About This Mac."),
-          "Open the .dmg and drag Spellwake to Applications.",
-        ),
-    ),
-  );
+  return renderToStaticMarkup(createElement("div", { className: "installers" }, ...links));
 }
 // Keep the font notices with both distributions, including the single-file copy.
 const notices = [

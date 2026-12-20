@@ -115,6 +115,8 @@ mod tests {
     fn choice_pages_keep_original_handles_and_reject_unrelated_reads() {
         let viewer = Uuid::from_u128(3);
         let mut d = PlayerDecision {
+            sector_subject: None,
+            copy_preview: None,
             basis: PlayerBasis {
                 game_id: Uuid::from_u128(1),
                 context_id: Uuid::from_u128(2),
@@ -130,6 +132,7 @@ mod tests {
             domain: PlayerDomain::Options {
                 options: (0..110)
                     .map(|i| PlayerOption {
+                        take_effect: None,
                         option_object: None,
                         copy_choice: None,
                         handle: format!("handle-{i}").try_into().unwrap(),

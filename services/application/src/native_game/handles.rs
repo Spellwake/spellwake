@@ -328,6 +328,7 @@ impl NativeScope<'_> {
             }
             NativeReference::OptionIndex(index) => {
                 matches!(self.frame()?, RuleFrame::OptionIndex(frame) if index < frame.count())
+                    || matches!(self.frame()?, RuleFrame::Checks(CheckDecision::AssignSector(_)) if index < 3)
                     || matches!(self.frame()?, RuleFrame::PromptChoice(frame) if match &frame.domain {
                         spellwake_engine::toolbox::ResolvedPromptDomain::Options { labels, .. } => usize::from(index) < labels.len(),
                         spellwake_engine::toolbox::ResolvedPromptDomain::CardType { allowed } => usize::from(index) < allowed.len(),

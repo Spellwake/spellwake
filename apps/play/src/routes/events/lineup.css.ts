@@ -1075,7 +1075,3 @@ globalStyle(balance + " " + membership, {
 globalStyle(dock + " > div:first-child", {
   "@media": { [small]: { flex: "1 0 100%", justifyContent: "center" } },
 });
-export const lendBody = style({
-  ...column,
-  gap: "14px",
-});

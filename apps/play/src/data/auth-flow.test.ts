@@ -131,14 +131,14 @@ test("one public config supplies exact CSP origins without keys or wildcard deve
   expect(selected.status).toBe("ready");
   if (selected.status !== "ready") return;
   const overlay = nativeSecurityOverlay(
-    "default-src 'self'; connect-src 'self' blob: ipc: http://ipc.localhost",
+    "default-src 'self'; connect-src 'self' blob: ipc: http://ipc.localhost https://api.scryfall.com",
     selected.config,
     nativeDevOrigin("192.168.1.4"),
   );
   const text = JSON.stringify(overlay);
   expect(text).not.toContain(publicValues.VITE_SUPABASE_PUBLISHABLE_KEY);
   expect(overlay.app.security.csp).toContain(
-    "https://auth.example https://api.example",
+    "https://api.scryfall.com https://auth.example https://api.example",
   );
   expect(overlay.app.security.devCsp).toContain(
     "http://192.168.1.4:6204 ws://192.168.1.4:6204",

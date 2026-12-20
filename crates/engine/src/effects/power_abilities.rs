@@ -235,7 +235,7 @@ impl EffectWindow {
         {
             return Ok(());
         }
-        if matches!(kind, PowerAbility::Saddle) {
+        if matches!(kind, PowerAbility::Saddle | PowerAbility::Station) {
             validate_main_phase(&self.window, turn, actor)?;
         }
         if self

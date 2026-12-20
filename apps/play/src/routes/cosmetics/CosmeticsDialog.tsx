@@ -23,6 +23,7 @@ import { resolvePlaymat } from "spellwake-renderer-benchmark/playmats";
 import { tiltHoverHandlers } from "../../components/stage";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
+import { openExternalUrl } from "../../lib/external-url";
 import { resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
 import {
   KIND_LABEL,
@@ -485,7 +486,7 @@ export function CosmeticsDialog({
           className={s.stageBuyButton}
           emphasis="primary"
           onClick={() => {
-            window.open(patreonUrl, "_blank", "noopener,noreferrer");
+            void openExternalUrl(patreonUrl);
           }}
         >
           {tierSuffix ? `Patreon Exclusive · ${tierSuffix}` : "Patreon Exclusive"}

@@ -1,3 +1,4 @@
+import { usesResolutionCasting } from "./decision-routing";
 import type {
   PlayerDomain,
   PlayerDecision,
@@ -119,6 +120,7 @@ export function resolutionRoutes(
   domain: PlayerDomain,
   faceOf: (id: string) => { name: string } | null,
 ): Route[] {
+  if (!usesResolutionCasting(domain)) return [];
   if (domain.kind === "split-cast") {
     const names = faceOf(domain.right.spell)?.name.split(" // ");
     const result: Route[] = [];
@@ -167,8 +169,6 @@ export function resolutionRoutes(
           label: "Cast " + (faceOf(domain.spell)?.name ?? "spell"),
         },
       ];
-    default:
-      return [];
   }
 }
 

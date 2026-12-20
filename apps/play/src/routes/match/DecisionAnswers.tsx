@@ -1,7 +1,9 @@
+import { DecisionAllocation } from "./DecisionAllocation";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { combatPaymentLabel, manaOrder, toggleReversal } from "../../match/decision-mana";
 import type { DecisionManaSource } from "../../match/action-wiring";
-import { decisionOrder, orderTitle, type ViewerFace } from "../../match/decision-display";
+import { decisionOrder, orderTitle, timestampNames, type ViewerFace } from "../../match/decision-display";
+import type { WorkspaceDomain } from "../../match/decision-routing";
 import { useDecisionPrints } from "../../match/use-decision-prints";
 import { immediateSpell } from "../../match/resolution-cast";
 import type { MatchPrints } from "../../match/match-prints";
@@ -33,10 +35,7 @@ import {
   preventionLeft,
   preventionReply,
   preventionStep,
-  type CounterDraft,
-  type DistributionDraft,
   type PaymentDraft,
-  type PreventionDraft,
 } from "../../match/decision-drafts";
 import { DecisionWorkspace, DecisionStage, RulesText } from "./DecisionStage";
 import { useDecisionHistory } from "./use-decision-history";
@@ -53,7 +52,7 @@ import {
 } from "./DecisionCard";
 import { TargetList } from "./TargetList";
 import { TriggerModes } from "./TriggerModes";
-import { LibrarySearch, LibraryTop } from "./LibraryAnswers";
+import { LibrarySearch, LibraryTop, type SearchCast } from "./LibraryAnswers";
 import { PromptChoicePanel } from "./PromptChoicePanel";
 import * as s from "./match.css";
 import * as p from "./prompt-choice.css";
@@ -99,6 +98,9 @@ function Ordering({
     domain.labels.map((entry) => [entry.handle, entry]),
   );
   const title = orderTitle(kind, subject);
+  const timestamps = isTriggers || kind === "timestamp-order"
+    ? timestampNames(domain.objects, h => labels.get(h)?.label ?? nameOf(h) ?? "Object")
+    : undefined;
   function relocate(index: number, to: number) {
     if (index !== to && to >= 0 && to < order.length)
       setOrder((curr) => moved(curr, index, to));
@@ -130,26 +132,30 @@ function Ordering({
               <span>last</span>
             </>
           ) : (
-            kind === "order-graveyard" || kind === "order-resolution-graveyard" ? "Top to bottom" : "First to last"
+            kind === "order-graveyard" || kind === "order-resolution-graveyard" ? "Top to bottom" : timestamps ? "Earliest to latest" : "First to last"
           )
         }
       >
         {order.map((handle, index) => {
           const entry = labels.get(handle);
           const triggerName = entry?.label ?? nameOf(handle) ?? "Triggered Ability";
-          const label = entry?.oracleText ?? triggerName;
+          const displayName = timestamps?.get(handle) ?? triggerName;
+          const label = isTriggers && entry?.oracleText
+            ? [displayName, entry.oracleText].join(" · ")
+            : timestamps?.get(handle) ?? entry?.oracleText ?? triggerName;
+          const face = cardFace?.(handle, triggerName);
           const trigger = isTriggers
-            ? triggerFace?.(triggerName, entry?.oracleText, handle)
+            ? triggerFace?.(triggerName, entry?.oracleText, entry?.sourceObject ?? handle)
             : undefined;
           return (
             <DecisionCardChoice
               key={handle}
               face={
                 trigger
-                  ? { name: triggerName, trigger }
+                  ? { name: displayName, trigger: { ...trigger, name: displayName } }
                   : entry?.oracleText
                     ? { name: label }
-                    : cardFace?.(handle, label) ?? { name: label }
+                    : face?.src ? face : { name: label }
               }
               oracleText={trigger ? undefined : entry?.oracleText}
               label={`${index + 1} of ${order.length} · ${label}`}
@@ -179,127 +185,79 @@ function Ordering({
 }
 
 function CounterRemoval({
-  domain,
-  nameOf,
-  face,
-  pending,
-  onChoose,
-}: { domain: Domain<"counter-removal"> } & Names & Shared): ReactElement {
-  const [draft, setDraft] = useState<CounterDraft>({});
-  const left = counterLeft(domain, draft);
-  const removing = domain.maximum - left;
+  domain, nameOf, face, pending, onChoose,
+}: { domain: Domain<"counter-removal"> } & Names & Shared) {
   return (
-    <DecisionWorkspace
+    <DecisionAllocation
       label="Remove counters"
       title={`Remove up to ${plural(domain.maximum, "counter")} from ${nameOf(domain.permanent)}`}
       face={face}
       pending={pending}
-      enabled={true}
-      onConfirm={() => onChoose(counterReply(draft))}
-    >
-      {domain.available.map((entry) => (
-        <Stepper
-          key={entry.kind}
-          label={`${counterName(entry.kind)} counters`}
-          value={draft[entry.kind] ?? 0}
-          most={entry.count}
-          canAdd={left > 0}
-          disabled={pending}
-          onStep={(delta) =>
-            setDraft(counterStep(domain, draft, entry.kind, delta))
-          }
-        />
-      ))}
-      <AllocationTotal
-        assigned={removing}
-        total={domain.maximum}
-        unit="selected"
-      />
-    </DecisionWorkspace>
+      total={domain.maximum}
+      remaining={draft => counterLeft(domain, draft)}
+      ready={() => true}
+      confirm={draft => onChoose(counterReply(draft))}
+      rows={domain.available.map(entry => ({
+        id: entry.kind,
+        label: `${counterName(entry.kind)} counters`,
+        maximum: entry.count,
+        step: (draft, delta) => counterStep(domain, draft, entry.kind, delta),
+      }))}
+    />
   );
 }
+
 function Prevention({
-  domain,
-  face,
-  pending,
-  onChoose,
-}: { domain: Domain<"prevention"> } & Shared): ReactElement {
-  const [draft, setDraft] = useState<PreventionDraft>({});
-  const left = preventionLeft(domain, draft);
+  domain, face, pending, onChoose,
+}: { domain: Domain<"prevention"> } & Shared) {
   return (
-    <DecisionWorkspace
+    <DecisionAllocation
       label="Prevent damage"
       title={`Prevent ${domain.required} damage`}
       face={face}
       pending={pending}
-      enabled={left === 0}
-      onConfirm={() => onChoose(preventionReply(draft))}
-    >
-      {domain.attempts.map((attempt) => (
-        <Stepper
-          key={attempt.attempt}
-          label={attempt.label}
-          value={draft[attempt.attempt] ?? 0}
-          most={Number(attempt.maximum)}
-          canAdd={left > 0}
-          disabled={pending}
-          onStep={(delta) =>
-            setDraft(preventionStep(domain, draft, attempt.attempt, delta))
-          }
-        />
-      ))}
-      <AllocationTotal
-        assigned={Number(domain.required) - left}
-        total={Number(domain.required)}
-      />
-    </DecisionWorkspace>
+      total={Number(domain.required)}
+      remaining={draft => preventionLeft(domain, draft)}
+      ready={draft => preventionLeft(domain, draft) === 0}
+      confirm={draft => onChoose(preventionReply(draft))}
+      rows={domain.attempts.map(attempt => ({
+        id: attempt.attempt,
+        label: attempt.label,
+        maximum: Number(attempt.maximum),
+        step: (draft, delta) => preventionStep(domain, draft, attempt.attempt, delta),
+      }))}
+    />
   );
 }
+
 function Distribution({
-  domain,
-  labelOf,
-  face,
-  pending,
-  onChoose,
-}: { domain: Domain<"distribution"> } & Names & Shared): ReactElement {
-  const [draft, setDraft] = useState<DistributionDraft>({});
-  const left = distributionLeft(domain, draft);
-  const ready = distributionReady(domain, draft);
+  domain, labelOf, face, pending, onChoose,
+}: { domain: Domain<"distribution"> } & Names & Shared) {
   const total = Number(domain.required);
   const minPer = Number(domain.minimumPerTarget);
   return (
-    <DecisionWorkspace
+    <DecisionAllocation
       label="Distribute"
       title={`Distribute ${domain.required}${minPer > 1 ? ` (min ${minPer} per target)` : ""}`}
       face={face}
       pending={pending}
-      enabled={ready}
-      onConfirm={() => onChoose(distributionReply(domain, draft))}
-    >
-      {domain.targets.map((target) => {
-        const key = playerTargetKey(target);
-        const value = draft[key] ?? 0;
-        const stepNeeded = value === 0 ? Math.max(1, minPer) : 1;
-        return (
-          <Stepper
-            key={key}
-            label={labelOf(target)}
-            value={value}
-            most={total}
-            canAdd={left >= stepNeeded}
-            disabled={pending}
-            onStep={(delta) =>
-              setDraft((curr) => distributionStep(domain, curr, target, delta))
-            }
-          />
-        );
-      })}
-      <AllocationTotal assigned={total - left} total={total} />
-    </DecisionWorkspace>
+      total={total}
+      remaining={draft => distributionLeft(domain, draft)}
+      ready={draft => distributionReady(domain, draft)}
+      confirm={draft => onChoose(distributionReply(domain, draft))}
+      rows={domain.targets.map(target => ({
+        id: playerTargetKey(target),
+        label: labelOf(target),
+        maximum: total,
+        step: (draft, delta) => distributionStep(domain, draft, target, delta),
+      }))}
+    />
   );
 }
+
 function Payment({
   domain,
+  castRecovery,
   pool,
   manaSources,
   onActivateMana,
@@ -308,6 +266,7 @@ function Payment({
   onChoose,
 }: {
   domain: Domain<"payment">;
+  castRecovery: boolean;
   pool: readonly { color: string; amount: number }[];
   manaSources?: readonly DecisionManaSource[] | undefined;
   onActivateMana?: ((source: string, ability: string) => void) | undefined;
@@ -326,12 +285,12 @@ function Payment({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [domain, poolKey]);
 
-  const [draft, setDraft] = useState<PaymentDraft>(() =>
+  const [draft, setDraft, undo, reset] = useDecisionHistory<PaymentDraft>(() =>
     initialPaymentDraft(effectiveDomain),
   );
   useEffect(() => {
-    setDraft(initialPaymentDraft(effectiveDomain));
-  }, [effectiveDomain]);
+    reset(initialPaymentDraft(effectiveDomain));
+  }, [effectiveDomain, reset]);
 
   const sum = paymentTotal(draft);
   const required = Number(effectiveDomain.total);
@@ -345,7 +304,8 @@ function Payment({
     Number(min.amount) > Number(effectiveDomain.maximumSpend.find((max) => max.color === min.color)?.amount ?? 0),
   );
   const visibleEntries = [...effectiveDomain.maximumSpend]
-    .filter((entry) => Number(entry.amount) > 0 || minOf(entry.color) > 0)
+    .filter((entry) => minOf(entry.color) > 0 || (Number(entry.amount) > 0 &&
+      required > effectiveDomain.minimumSpend.reduce((total, item) => total + Number(item.amount), 0)))
     .sort((a, b) => manaOrder(a.color, b.color));
   const title = effectiveDomain.upTo
     ? `Pay up to ${effectiveDomain.total} mana`
@@ -354,11 +314,13 @@ function Payment({
   return (
     <DecisionWorkspace
       label="Payment"
+      onUndo={undo}
       title={title}
       face={face}
       pending={pending}
-      enabled={ready}
-      confirmLabel="Pay"
+      enabled={ready && !(domain.upTo && domain.allowDecline && sum === 0)}
+      confirmLabel={castRecovery && domain.upTo ? "Contribute" : "Pay"}
+      cancelCast={castRecovery && !domain.upTo}
       onSkip={
         effectiveDomain.allowDecline
           ? () => onChoose({ kind: "decline" })
@@ -366,7 +328,7 @@ function Payment({
       }
       onConfirm={() => onChoose(paymentReply(draft))}
     >
-      {visibleEntries.length === 0 ? (
+      {visibleEntries.length === 0 && required > 0 ? (
         <p className={p.promptHint}>
           No mana available in your pool.
         </p>
@@ -426,7 +388,7 @@ function KeepTapped({
 }: { domain: Domain<"objects"> } & Shared) {
   const constraints = domain.untapConstraints!;
   const initial = constraints.defaultKeepTapped ?? [];
-  const [kept, setKept] = useState(initial);
+  const [kept, setKept, undo] = useDecisionHistory(() => initial);
   const issue = untapSelectionIssue(constraints, kept);
   const ready = !issue && BigInt(kept.length) >= BigInt(domain.minimum) &&
     BigInt(kept.length) <= BigInt(domain.maximum);
@@ -435,15 +397,15 @@ function KeepTapped({
       : issue === "required" ? "Some selected permanents must untap"
         : `${kept.length} staying tapped · ${domain.objects.length - kept.length} untapping`;
   return (
-    <DecisionWorkspace title="Choose what stays tapped" wide pending={pending} enabled={ready}
+    <DecisionWorkspace title="Choose what stays tapped" onUndo={undo} wide pending={pending} enabled={ready}
       onConfirm={() => { if (ready) onChoose({ kind: "objects", objects: kept }); }}>
       <CardZone title={<span aria-live="polite">{instruction}</span>} ariaLabel="Permanents to keep tapped"
         controls={<ActionButton treatment="compact-form" disabled={pending}
-          onClick={() => setKept(initial)}>Reset</ActionButton>}>
+          onClick={() => setKept(() => initial)}>Reset</ActionButton>}>
         {domain.objects.map((id) => {
           const selected = kept.includes(id);
           return <DecisionCardChoice key={id} face={cardFace!(id)} disabled={pending}
-            selected={selected} onClick={() => setKept(selected ? kept.filter((h) => h !== id) : [...kept, id])} />;
+            selected={selected} onClick={() => setKept(curr => selected ? curr.filter((h) => h !== id) : [...curr, id])} />;
         })}
       </CardZone>
     </DecisionWorkspace>
@@ -543,28 +505,10 @@ function AttackCost({
     />
   );
 }
-/** The kinds of question this file answers. */
-export const BUILT_ANSWERS: ReadonlySet<PlayerDecision["domain"]["kind"]> =
-  new Set([
-    "ordering",
-    "target-list",
-    "counter-removal",
-    "prevention",
-    "trigger-modes",
-    "attack-cost",
-    "prompt-choice",
-    "distribution",
-    "payment",
-    "library-search",
-    "library-top",
-  ]);
-
-/**
- * The questions answered by building something up before sending it.
- * Null for any other question handled directly in DecisionPanel.
- */
+/** Build a complete reply for the offered workspace domain. */
 export function DecisionAnswer({
   decision,
+  domain,
   objects,
   subjectFace,
   faceByName,
@@ -573,6 +517,7 @@ export function DecisionAnswer({
   triggerFace,
   pool,
   manaSources,
+  onCastDuringSearch,
   onActivateMana,
   nameOf,
   labelOf,
@@ -581,6 +526,7 @@ export function DecisionAnswer({
   onChoose,
 }: {
   decision: PlayerDecision;
+  domain: WorkspaceDomain;
   objects: ReadonlyMap<string, PlayerObject>;
   subjectFace?: string | undefined;
   faceByName?: ReadonlyMap<string, string> | undefined;
@@ -592,6 +538,7 @@ export function DecisionAnswer({
     handle?: string,
     preferTriggerForPermanent?: boolean,
   ) => CompositedTriggerCardSpec | undefined;
+  onCastDuringSearch?: ((offer: SearchCast) => void) | undefined;
   /** The answering player's unspent mana. */
   pool: readonly { color: string; amount: number }[];
   /** Usable battlefield mana abilities when paying a decision cost. */
@@ -599,8 +546,7 @@ export function DecisionAnswer({
   onActivateMana?: ((source: string, ability: string) => void) | undefined;
   pending: boolean;
   onChoose: (response: PlayerChoice) => void;
-} & Names): ReactElement | null {
-  const domain = decision.domain;
+} & Names): ReactElement {
   const inspected = useDecisionPrints(domain, prints, faceByName);
   const cardFace = (handle: string, label?: string) => {
     const known = faceOf(handle);
@@ -634,7 +580,7 @@ export function DecisionAnswer({
   const names = { nameOf, labelOf, seatNameOf };
   switch (domain.kind) {
     case "objects":
-      return domain.untapConstraints ? <KeepTapped domain={domain} {...shared} /> : null;
+      return <KeepTapped domain={domain} {...shared} />;
     case "ordering":
       return (
         <Ordering
@@ -663,6 +609,7 @@ export function DecisionAnswer({
     case "payment":
       return (
         <Payment
+          castRecovery={decision.kind === "cast-recovery"}
           domain={domain}
           pool={pool}
           manaSources={manaSources}
@@ -671,7 +618,7 @@ export function DecisionAnswer({
         />
       );
     case "library-search":
-      return <LibrarySearch domain={domain} {...names} {...shared} />;
+      return <LibrarySearch domain={domain} onCast={onCastDuringSearch} {...names} {...shared} />;
     case "library-top":
       return <LibraryTop domain={domain} kind={decision.kind} {...shared} />;
     case "trigger-modes":
@@ -701,7 +648,5 @@ export function DecisionAnswer({
           onChoose={onChoose}
         />
       );
-    default:
-      return null;
   }
 }

@@ -1539,12 +1539,14 @@ mod tests {
             revision: NativeRevision::from(1_u64),
         };
         let opt1 = PlayerOption {
+            take_effect: None,
             option_object: None,
             copy_choice: None,
             handle: h(1101),
             label: "Card A".into(),
         };
         let opt2 = PlayerOption {
+            take_effect: None,
             option_object: None,
             copy_choice: None,
             handle: h(1102),
@@ -1699,6 +1701,7 @@ mod tests {
                     forest_and_plains: false,
                     mode: PlayerSearchMode::Single,
                     maximum: None,
+                    cast_offers: vec![],
                     entry_color_offers: vec![],
                     entry_reveal_offers: vec![],
                     required: true,
@@ -1715,6 +1718,7 @@ mod tests {
                     forest_and_plains: false,
                     mode: PlayerSearchMode::HandGraveyard,
                     maximum: None,
+                    cast_offers: vec![],
                     entry_color_offers: vec![],
                     entry_reveal_offers: vec![],
                     required: true,
@@ -1731,6 +1735,7 @@ mod tests {
                     forest_and_plains: false,
                     mode: PlayerSearchMode::BattlefieldOrHand,
                     maximum: None,
+                    cast_offers: vec![],
                     entry_color_offers: vec![],
                     entry_reveal_offers: vec![],
                     required: true,
@@ -1947,6 +1952,8 @@ mod tests {
                         source: h(1103),
                         targets: vec![t_obj2.clone(), t_opp.clone()],
                         total: rc("5"),
+                        single_recipient_only: false,
+                        defending_object: None,
                         trample_lethal: vec![TrampleMinimum {
                             blocker: h(1104),
                             amount: rc("2"),
@@ -2198,6 +2205,8 @@ mod tests {
 
         for (label, kind, domain) in cases {
             let decision = PlayerDecision {
+                sector_subject: None,
+                copy_preview: None,
                 decision: h(1199),
                 subject_label: None,
                 casting_source: None,

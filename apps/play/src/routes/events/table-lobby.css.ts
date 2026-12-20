@@ -537,36 +537,6 @@ export const rulesVal = style({
   gap: "6px",
 });
 
-/* Lend Deck & Invite Dialog Lists */
-export const checklist = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-  maxHeight: "320px",
-  overflowY: "auto",
-});
-
-export const checkRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  padding: "10px 12px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.divider}`,
-  backgroundColor: t.glass.recessed,
-});
-
-export const checkRowTitle = style({
-  font: `500 ${t.type.sm}/1.25 ${t.font.face}`,
-  color: t.ink.primary,
-});
-
-export const checkRowSub = style({
-  font: `400 ${t.type.xs}/1.25 ${t.font.face}`,
-  color: t.ink.muted,
-});
-
 export const hostModalDialog = style({
   selectors: {
     "&&": {

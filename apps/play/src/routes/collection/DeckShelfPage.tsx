@@ -26,7 +26,7 @@ import {
 } from "../../decks/deck-sources";
 import { ImportDeckDialog } from "../import/ImportDeckDialog";
 import type { QuestsSource } from "../../play/quest-sources";
-import { DECK_BOX_MODEL_URL } from "./SearchFrame";
+import { DECK_BOX_MODEL_URL } from "../../lib/deck-box-model";
 import { QuestStrip } from "./QuestStrip";
 
 const ALL_FORMATS = ALL_FORMATS_LABEL;

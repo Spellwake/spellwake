@@ -1492,6 +1492,9 @@ fn candidate_replies(
             CheckDecision::ReturnCommanders(rc) => {
                 out.push(DecisionReply::ReturnCommanders(rc.domain().to_vec()));
             }
+            CheckDecision::AssignSector(_) => {
+                out.extend((0..3).map(DecisionReply::OptionIndex));
+            }
             CheckDecision::BattleProtector(bp) => {
                 if let Some(&opp) = bp.domain().first() {
                     out.push(DecisionReply::OpponentChoice(opp));

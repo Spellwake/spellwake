@@ -35,8 +35,6 @@ import {
 } from "@spellwake/ui/icons";
 import {
   CubeBoxStill,
-  DeckBoxStill,
-  DEFAULT_APPEARANCE,
   type BoxAppearance,
 } from "@spellwake/deck-box";
 import type {
@@ -54,13 +52,13 @@ import {
   ActionMenu,
   CoinAmount,
   ConfirmationDialog,
-  Dialog,
   EmptyState,
   PacksIcon,
   NotificationDot,
   type MenuCommand,
 } from "@spellwake/ui";
-import { DeckMultiSelector } from "../../components/box-multi-selector/BoxMultiSelector";
+import { DeckThumbnail } from "../../components/DeckThumbnail";
+import { LendDeckDialog } from "./LendDeckDialog";
 import { Portrait } from "../../account/Portrait";
 import { usePublicPlayerIdentity } from "../../account/player-portrait";
 import { CountdownPill } from "../../components/CountdownPill";
@@ -85,6 +83,7 @@ import {
   type ConversationMessage,
 } from "../messages/MessageThread";
 import { useMessageReactions } from "../messages/use-message-reactions";
+import { recentReportMessageIds } from "../../messaging/report-messages";
 import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import { CoinPayoutRowsView, medalForRank } from "./PrizeBreakdown";
@@ -156,9 +155,6 @@ function LobbyStartCountdownBar({
     </div>
   );
 }
-
-const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?v=9c6e2b10`;
-const DECK_BOX_ARTWORK_URL = import.meta.env.BASE_URL;
 
 export interface LobbyDeckOption {
   id: string;
@@ -387,7 +383,6 @@ export function TableLobbyView({
   const [lendTarget, setLendTarget] = useState<TableParticipantPreview | null>(
     null,
   );
-  const [lendSelection, setLendSelection] = useState<Set<string>>(new Set());
   const openSealedZoom = (
     el: HTMLElement,
     pack: {
@@ -662,25 +657,21 @@ export function TableLobbyView({
     }
   }, [initialDeck, isConstructed, locked, onSelectDeck, selfParticipant]);
 
-  const lentCountByParticipant = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const ld of lentDecks) {
-      const list = map.get(ld.participantId) ?? [];
-      list.push(ld.deckId);
-      map.set(ld.participantId, list);
+  const { lentIdsByParticipant, loanNames } = useMemo(() => {
+    const ids = new Map<string, string[]>();
+    const names = new Map<string, string[]>();
+    for (const loan of lentDecks) {
+      const { participantId, deckId, deckName } = loan;
+      const deckIds = ids.get(participantId) ?? [];
+      const deckNames = names.get(participantId) ?? [];
+      deckIds.push(deckId);
+      deckNames.push(deckName);
+      ids.set(participantId, deckIds);
+      names.set(participantId, deckNames);
     }
-    return map;
+    return { lentIdsByParticipant: ids, loanNames: names };
   }, [lentDecks]);
 
-  const loanNames = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const loan of lentDecks)
-      map.set(loan.participantId, [
-        ...(map.get(loan.participantId) ?? []),
-        loan.deckName,
-      ]);
-    return map;
-  }, [lentDecks]);
   const filledCount = blind
     ? Math.max(
         table.occupiedSeats?.length ?? 0,
@@ -731,11 +722,6 @@ export function TableLobbyView({
     return new Map(cache);
   }, [participants, table.id, table.hostAccountId, table.hostUsername]);
 
-  function openLendDialog(participant: TableParticipantPreview) {
-    setLendTarget(participant);
-    setLendSelection(new Set(lentCountByParticipant.get(participant.id) ?? []));
-  }
-
   async function handleSendChat() {
     const trimmed = chatDraft.trim();
     if (!trimmed || sendingMessage) return;
@@ -748,7 +734,7 @@ export function TableLobbyView({
     isSelf: boolean,
   ): MenuCommand[] {
     const cmds: MenuCommand[] = [];
-    const lentCount = lentCountByParticipant.get(p.id)?.length ?? 0;
+    const lentCount = lentIdsByParticipant.get(p.id)?.length ?? 0;
     if (
       canLend &&
       !isSelf &&
@@ -1231,7 +1217,7 @@ export function TableLobbyView({
         loans={loanNames}
         onCommand={(p, id) => {
           if (id === "emperor") onDesignateEmperor(p.id);
-          else if (id === "lend") openLendDialog(p);
+          else if (id === "lend") setLendTarget(p);
           else if (id === "toggle-bot-tier")
             onSetBotTier(p, p.aiTier === "advanced" ? "normal" : "advanced");
           else if (id === "kick") onKickParticipant(p.id);
@@ -1269,17 +1255,7 @@ export function TableLobbyView({
               data-empty={!selectedDeck ? "true" : undefined}
             >
               {selectedDeck && (
-                <DeckBoxStill
-                  className={c.deckStill}
-                  appearance={
-                    selectedDeck.appearance ?? {
-                      ...DEFAULT_APPEARANCE,
-                      faceArt: selectedDeck.showcaseArtUrl ?? null,
-                    }
-                  }
-                  modelUrl={DECK_BOX_MODEL_URL}
-                  artworkUrl={DECK_BOX_ARTWORK_URL}
-                />
+                <DeckThumbnail deck={selectedDeck} className={c.deckStill} />
               )}
               <div className={c.deckChoice} title={selectedDeck?.name}>
                 <TableDeckPicker
@@ -2169,52 +2145,18 @@ export function TableLobbyView({
         />
       )}
 
-      {/* Open Play Per-Seat Deck Lending Dialog */}
-      <Dialog
-        open={lendTarget !== null}
-        onClose={() => {
-          if (busyAction !== "lend") setLendTarget(null);
-        }}
-        title={lendTarget ? `Lend decks to ${lendTarget.username}` : "Lend decks"}
-        actions={
-          <>
-            <ActionButton
-              treatment="form"
-              disabled={busyAction === "lend"}
-              onClick={() => setLendTarget(null)}
-            >
-              Cancel
-            </ActionButton>
-            <ActionButton
-              emphasis="primary"
-              treatment="form"
-              pending={busyAction === "lend"}
-              disabled={Boolean(busyAction) || (locked && !(launching && lendTarget?.controllerKind === "ai"))}
-              onClick={async () => {
-                if (lendTarget && await onSetLentDecks(lendTarget.id, Array.from(lendSelection))) {
-                  setLendTarget(null);
-                }
-              }}
-            >
-              Save
-            </ActionButton>
-          </>
-        }
-      >
-        <div className={c.lendBody} inert={busyAction === "lend"}>
-          <DeckMultiSelector
-            label={
-              lendTarget
-                ? `Select decks to lend to ${lendTarget.username}`
-                : "Select decks to lend"
-            }
-            decks={lendable}
-            selectedIds={lendSelection}
-            onChange={(nextIds) => setLendSelection(new Set(nextIds))}
-            emptyMessage="No eligible Open Play decks to lend"
-          />
-        </div>
-      </Dialog>
+      {lendTarget && (
+        <LendDeckDialog
+          key={lendTarget.id}
+          username={lendTarget.username}
+          decks={lendable}
+          lentIds={lentIdsByParticipant.get(lendTarget.id) ?? []}
+          pending={busyAction === "lend"}
+          disabled={Boolean(busyAction) || (locked && !(launching && lendTarget.controllerKind === "ai"))}
+          onSave={(ids) => onSetLentDecks(lendTarget.id, ids)}
+          onClose={() => setLendTarget(null)}
+        />
+      )}
 
       {/* Leave / Cancel Confirmation Dialog */}
       <ConfirmationDialog
@@ -2243,18 +2185,10 @@ export function TableLobbyView({
           reportedUsername={reportTarget.username}
           sourceSurface={reportTarget.surface}
           eventId={table.id}
-          selectableMessages={messages
-            .filter(
-              (m) =>
-                m.kind === "message" &&
-                m.senderAccountId === reportTarget.accountId,
-            )
-            .slice(-15)
-            .map((m) => ({
-              id: m.id,
-              body: m.body,
-              sentAt: m.createdAt,
-            }))}
+          recentMessageIds={recentReportMessageIds(
+            messages,
+            (ev) => ev.kind === "message" && ev.senderAccountId === reportTarget.accountId,
+          )}
           onClose={() => setReportTarget(null)}
         />
       )}

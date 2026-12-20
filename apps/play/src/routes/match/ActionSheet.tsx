@@ -9,7 +9,6 @@ import { abilityRulesText } from "../../match/ability-rules";
 import { ColorChoices } from "./DecisionCard";
 import { DecisionWorkspace, RulesText } from "./DecisionStage";
 import {
-  buildActivateEmblemAction,
   buildActivatePermanentTargetsAction,
   buildActivateTargetedAbilityAction,
   buildActivateWithCostObjectsAction,
@@ -34,11 +33,6 @@ export type ActionSheetRequest =
       object: PlayerObject;
       ability: PlayerObject["abilities"][number];
       needsTarget: boolean;
-    }
-  | {
-      kind: "emblem";
-      emblemIndex: number;
-      label: string;
     }
   | {
       kind: "land-entry-color";
@@ -86,7 +80,7 @@ function describeTarget(
 
 /**
  * Quiet, restrained Obsidian Glass parameter sheet for activated abilities,
- * emblems, and land entry choices that require targets, cost objects,
+ * and land entry choices that require targets, cost objects,
  * or entry selections.
  */
 export function ActionSheet({
@@ -267,15 +261,6 @@ export function ActionSheet({
           selectedTargets[0] ?? null,
         ),
       );
-  } else if (request.kind === "emblem") {
-    title = request.label;
-    subtitle = "Choose a creature you control to sacrifice.";
-    canConfirm = selectedHandles.length === 1;
-    onConfirm = () => {
-      const creature = selectedHandles[0];
-      if (!creature) return;
-      submitAndClose(buildActivateEmblemAction(request.emblemIndex, creature));
-    };
   } else if (request.kind === "land-entry-color") {
     title = "Choose a color";
     canConfirm = normal || !!selectedColor;
@@ -304,7 +289,6 @@ export function ActionSheet({
           );
   }
 
-  const creatureCandidates = zoneObjects.myCreatures;
 
   const costObjectCandidates = (() => {
     if (request.kind !== "cost-objects") return [];
@@ -379,33 +363,6 @@ export function ActionSheet({
             <RulesText text={subtitle} />
           </p>
         )}
-      {request.kind === "emblem" && (
-        <div className={s.sheetSection}>
-          <span className={s.sheetLabel}>Creature to sacrifice</span>
-          {creatureCandidates.length === 0 ? (
-            <p className={s.emptyNote}>No eligible creatures on battlefield.</p>
-          ) : (
-            <div className={s.optionGrid}>
-              {creatureCandidates.map((creature) => {
-                const selected = selectedHandles.includes(creature.handle);
-                return (
-                  <button
-                    key={creature.handle}
-                    type="button"
-                    className={s.chipButton}
-                    data-selected={selected ? "true" : undefined}
-                    disabled={pending}
-                    onClick={() => toggleHandle(creature.handle, false)}
-                  >
-                    {cardTitle(creature)}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
       {request.kind === "cost-objects" && (
         <div className={s.sheetSection}>
           <span className={s.sheetLabel}>Cost objects</span>

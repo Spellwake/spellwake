@@ -229,7 +229,7 @@ describe("on-board player seat counters", () => {
         },
         commander: {
           commandZoneCasts: "0",
-          combatDamage: [{ seatId: "seat-2", amount: "17" }],
+          combatDamage: [{ lossThreshold: "21", seatId: "seat-2", amount: "17" }],
         },
       },
       {
@@ -253,7 +253,7 @@ describe("on-board player seat counters", () => {
         },
         commander: {
           commandZoneCasts: "0",
-          combatDamage: [{ seatId: "seat-1", amount: "12" }],
+          combatDamage: [{ lossThreshold: "21", seatId: "seat-1", amount: "12" }],
         },
       },
     ];

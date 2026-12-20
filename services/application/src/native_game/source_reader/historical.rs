@@ -204,6 +204,25 @@ pub(super) struct ArchiveHistory {
     pub(super) perspectives: Vec<ArchivePerspective>,
 }
 
+// A completed view includes every library. It can exceed the frame budget
+// even though all participant views fit. Drop the entire optional disclosure
+// in that case. Every seat-filtered cut must still pass all checks.
+fn full_view_too_large(full: bool, error: &NativeSourceError) -> bool {
+    full && matches!(error.0, Failure::View(NativeViewError::Size))
+}
+
+#[test]
+fn only_oversized_full_disclosure_may_be_omitted() {
+    let size = NativeSourceError(Failure::View(NativeViewError::Size));
+    assert!(full_view_too_large(true, &size));
+    assert!(!full_view_too_large(false, &size));
+    assert!(!full_view_too_large(true, &invalid()));
+    assert!(!full_view_too_large(
+        true,
+        &NativeSourceError(Failure::View(NativeViewError::Invalid))
+    ));
+}
+
 impl ArchiveCompletionAuthority {
     pub(super) fn charge_recovery(
         &self,
@@ -409,6 +428,7 @@ impl NativeSourceRepository {
         }
         let physical_start = native_budget.remaining();
         let failed = AtomicBool::new(false);
+        let oversized = AtomicBool::new(false);
         let mut cut_count = 0;
         let (recovered, rendered) = thread::scope(|scope| {
             // One cut can wait in the queue. At most six extra jobs are active,
@@ -421,13 +441,17 @@ impl NativeSourceRepository {
                 let queue = Arc::clone(&queue);
                 let output = output.clone();
                 let failed = &failed;
+                let oversized = &oversized;
                 let worker = thread::Builder::new()
                     .stack_size(16 * 1024 * 1024)
                     .spawn_scoped(scope, move || {
                         loop {
                             let task = queue.lock().map_err(|_| invalid())?.recv();
                             let Ok(job) = task else { break };
-                            if failed.load(Ordering::Relaxed) {
+                            let full = job.full;
+                            if failed.load(Ordering::Relaxed)
+                                || (full && oversized.load(Ordering::Relaxed))
+                            {
                                 continue;
                             }
                             let first =
@@ -443,7 +467,11 @@ impl NativeSourceRepository {
                                 true,
                                 cache,
                             );
-                            if result.is_err() {
+                            if let Err(error) = &result {
+                                if full_view_too_large(full, error) {
+                                    oversized.store(true, Ordering::Relaxed);
+                                    continue;
+                                }
                                 failed.store(true, Ordering::Relaxed);
                             }
                             output.send((index, result)).map_err(|_| invalid())?;
@@ -514,6 +542,11 @@ impl NativeSourceRepository {
             Ok::<_, NativeSourceError>((recovered?, rendered))
         })?;
         let mut rendered = rendered;
+        if oversized.into_inner() {
+            // Human views form the contiguous prefix before full views.
+            perspectives.truncate(authority.humans.len());
+            rendered.retain(|((index, _), _)| *index < perspectives.len());
+        }
         rendered.sort_unstable_by_key(|entry| entry.0);
         for ((perspective, cut_index), observation) in rendered {
             let part = perspectives.get_mut(perspective).ok_or_else(invalid)?;
