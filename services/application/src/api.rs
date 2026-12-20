@@ -927,6 +927,10 @@ fn router_with_state(state: ApiState) -> Router {
             post(chat_notification_routes::send),
         )
         .route(
+            "/v1/chat/reactions",
+            post(chat_notification_routes::toggle_reaction),
+        )
+        .route(
             "/v1/notifications",
             get(chat_notification_routes::notifications),
         )

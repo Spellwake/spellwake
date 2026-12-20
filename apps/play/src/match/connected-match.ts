@@ -23,6 +23,7 @@ import {
 } from "@spellwake/application-contracts";
 import { seatAppearanceMap, seatPetIds, useSeatBadges } from "./use-seat-presentation";
 import { useAccount } from "../auth/AccountProvider";
+import { parseRawReactions } from "../routes/messages/use-message-reactions";
 import { ownerBearer, useAccountSummary } from "../data/account";
 import { useDeckFormats } from "../data/deck-commands";
 import { friendlyFailMessage } from "../lib/friendly-errors";
@@ -1101,6 +1102,7 @@ export function useConnectedMatch(
             body: item["body"] as string,
             sentAt: typeof item["sentAt"] === "string" ? item["sentAt"] : "",
             isMine,
+            reactions: parseRawReactions(item["reactions"]),
           };
         })
         .sort((a, b) => a.sentAt.localeCompare(b.sentAt));

@@ -7,9 +7,11 @@ import type {
   EventState,
   EventTournamentStructure,
   EventVisibility,
+  MessageReactionSummary,
 } from "@spellwake/application-contracts";
 
 import { formatBotName, isGenericBotName } from "../../lib/bot-names";
+import { parseRawReactions } from "../messages/use-message-reactions";
 
 export interface TableParticipantPreview {
   id: string;
@@ -74,6 +76,7 @@ export interface TableChatMessage {
   kind: "message" | "system";
   body: string;
   createdAt: string;
+  reactions?: readonly MessageReactionSummary[];
 }
 
 export interface TableSummary {
@@ -340,12 +343,14 @@ export function parseLentDeck(raw: Record<string, unknown>): TableLentDeck {
 }
 
 export function parseChatMessage(raw: Record<string, unknown>): TableChatMessage {
+  const reactions = parseRawReactions(raw.reactions);
   return {
     id: str(raw.id),
     senderAccountId: nullableStr(raw.sender_account_id),
     kind: raw.kind === "system" ? "system" : "message",
     body: str(raw.body),
     createdAt: str(raw.created_at),
+    ...(reactions.length > 0 ? { reactions } : {}),
   };
 }
 

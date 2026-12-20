@@ -18,6 +18,7 @@ import {
 import { useSocialDraft } from "../data/social-draft";
 import type { SocialIntent } from "../data/social-journal";
 import type { SocialJournal } from "../data/social-recovery";
+import { useMessageReactions } from "../routes/messages/use-message-reactions";
 import {
   canSend,
   type Delivery,
@@ -267,6 +268,27 @@ export function useConnectedMessaging(
     conversationId ? { kind: "read_dm", targetId: conversationId } : null,
   );
   const runSlot = useSocialSlotCommand();
+  const reactionsController = useMessageReactions("conversation", {
+    contextKey: conversationId,
+    onReconciled: () => {
+      void messages.refetch();
+    },
+  });
+
+  const serverMessageReactionsById = useMemo(() => {
+    const map = new Map<
+      string,
+      readonly import("@spellwake/application-contracts").MessageReactionSummary[]
+    >();
+    for (const page of messages.data?.pages ?? []) {
+      for (const message of page.items) {
+        if (message.reactions && message.reactions.length > 0) {
+          map.set(message.id, message.reactions);
+        }
+      }
+    }
+    return map;
+  }, [messages.data]);
 
   const events = useMemo((): ThreadEvent[] => {
     const all = (messages.data?.pages ?? []).flatMap((page) => page.items);
@@ -277,6 +299,10 @@ export function useConnectedMessaging(
       isMine: message.senderId === owner?.accountId,
       body: message.body,
       sentAt: message.sentAt,
+      reactions: reactionsController.resolveReactions(
+        message.id,
+        message.reactions,
+      ),
     }));
     const tradeEvents: ThreadEvent[] = personId
       ? (tradeSessions.data ?? [])
@@ -318,6 +344,7 @@ export function useConnectedMessaging(
     personId,
     tradeSessions.data,
     tableInvites.data,
+    reactionsController.resolveReactions,
   ]);
 
   // Seeing unread messages acknowledges exactly those, once settled.
@@ -805,5 +832,16 @@ export function useConnectedMessaging(
     checkDelivery,
     act,
     respond: null,
+    currentUsername: reactionsController.currentUsername,
+    toggleReaction:
+      reactionsController.canReact && !person?.isBlocked
+        ? (messageId, emoji) => {
+            void reactionsController.toggleReaction(
+              messageId,
+              emoji,
+              serverMessageReactionsById.get(messageId),
+            );
+          }
+        : undefined,
   };
 }

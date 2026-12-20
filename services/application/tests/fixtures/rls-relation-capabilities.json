@@ -3532,6 +3532,16 @@
     }
   },
   {
+    "relation": "message_reaction",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "milestone_definition",
     "kind": "table",
     "reads": {

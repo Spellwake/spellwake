@@ -1849,6 +1849,13 @@
     ]
   },
   {
+    "name": "read_event_chat_reactions",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_event_invitation",
     "arguments": "p_event_id uuid, p_invite_code text",
     "roles": [
@@ -3672,6 +3679,13 @@
     "arguments": "p_tier_id uuid",
     "roles": [
       "service_role"
+    ]
+  },
+  {
+    "name": "toggle_message_reaction",
+    "arguments": "p_scope text, p_message_id uuid, p_emoji text",
+    "roles": [
+      "authenticated"
     ]
   },
   {

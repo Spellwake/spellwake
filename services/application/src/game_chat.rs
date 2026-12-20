@@ -157,6 +157,7 @@ mod tests {
                     author: "AI_Advanced_3".to_owned(),
                     body: "Deal—let's handle that dragon first.".to_owned(),
                     sent_at: t2,
+                    reactions: Vec::new(),
                 },
                 DirectMessage {
                     id: Uuid::from_u128(101),
@@ -164,6 +165,7 @@ mod tests {
                     author: "HumanPlayer".to_owned(),
                     body: "Truce for a turn?".to_owned(),
                     sent_at: t1,
+                    reactions: Vec::new(),
                 },
             ],
             next_cursor: None,

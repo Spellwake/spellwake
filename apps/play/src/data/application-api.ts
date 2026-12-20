@@ -103,6 +103,11 @@ import {
   type SocialCommand,
   socialPeoplePageSchema,
   socialPresenceAckSchema,
+  messageReactionEmojiSchema,
+  messageReactionScopeSchema,
+  toggleMessageReactionResultSchema,
+  type MessageReactionEmoji,
+  type MessageReactionScope,
   socialPresenceRequestSchema,
   socialStatusSchema,
   socialDirectoryQuerySchema,
@@ -1730,6 +1735,36 @@ export class ApplicationApi {
             )),
       ),
       undefined,
+      signal,
+    );
+  }
+  toggleMessageReaction(
+    bearer: string,
+    scope: MessageReactionScope,
+    messageId: string,
+    emoji: MessageReactionEmoji,
+    signal?: AbortSignal,
+  ) {
+    if (
+      !messageReactionScopeSchema.safeParse(scope).success ||
+      !identifierSchema.safeParse(messageId).success ||
+      !messageReactionEmojiSchema.safeParse(emoji).success
+    )
+      return Promise.resolve({
+        status: "fail",
+        data: { reaction: "invalid" },
+      } satisfies ApiResponse<never>);
+    return this.request(
+      "/v1/chat/reactions",
+      bearer,
+      toggleMessageReactionResultSchema.refine(
+        (result) => result.scope === scope && result.messageId === messageId,
+      ),
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ scope, messageId, emoji }),
+      },
       signal,
     );
   }

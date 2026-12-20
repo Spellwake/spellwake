@@ -1,8 +1,11 @@
 //! Admitted human chat and recipient-owned notifications with exact receipt recovery.
+use super::command_routes::private;
 use super::*;
 use crate::{
-    commands::CommandResponse, game_chat::SendGameMessage, notifications::ReadNotifications,
-    social::MessageCursor,
+    commands::CommandResponse,
+    game_chat::SendGameMessage,
+    notifications::ReadNotifications,
+    social::{MESSAGE_REACTION_EMOJIS, MessageCursor, MessageReactionScope},
 };
 use chrono::{DateTime, Utc};
 #[derive(Deserialize)]
@@ -98,6 +101,55 @@ pub(super) async fn send(State(s): State<ApiState>, p: IdentifierPath, r: Reques
         Err(reason) => return fail(StatusCode::BAD_REQUEST, "match", reason),
     };
     write(s, Some(match_id), r).await
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ToggleReactionBody {
+    scope: MessageReactionScope,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    message_id: Uuid,
+    emoji: String,
+}
+pub(super) async fn toggle_reaction(State(state): State<ApiState>, request: Request) -> Response {
+    if request.uri().query().is_some() {
+        return private(fail(StatusCode::BAD_REQUEST, "query", "unsupported"));
+    }
+    let token = match bearer(request.headers()) {
+        Ok(token) => token,
+        Err(error) => return private(actor_error(error)),
+    };
+    if !is_json_content_type(request.headers()) {
+        return private(fail(StatusCode::BAD_REQUEST, "body", "json_required"));
+    }
+    let bytes = match to_bytes(request.into_body(), 1024).await {
+        Ok(bytes) => bytes,
+        Err(_) => return private(fail(StatusCode::BAD_REQUEST, "body", "invalid")),
+    };
+    let body: ToggleReactionBody = match parse_object(&bytes) {
+        Ok(body) => body,
+        Err(_) => return private(fail(StatusCode::BAD_REQUEST, "body", "invalid")),
+    };
+    if body.message_id.is_nil() || !MESSAGE_REACTION_EMOJIS.contains(&body.emoji.as_str()) {
+        return private(fail(StatusCode::BAD_REQUEST, "reaction", "invalid"));
+    }
+    state
+        .blocking(move |config| {
+            let result = config.actor().and_then(|client| {
+                client.toggle_message_reaction(&token, body.scope, body.message_id, &body.emoji)
+            });
+            private(match result {
+                Ok(ApiResponse::Success { data }) => success(data),
+                Ok(ApiResponse::Fail { data }) if data.contains_key("message") => {
+                    fail(StatusCode::NOT_FOUND, "message", "unavailable")
+                }
+                Ok(ApiResponse::Fail { .. }) => {
+                    fail(StatusCode::CONFLICT, "account", "unavailable")
+                }
+                Ok(ApiResponse::Error { .. }) => unavailable(),
+                Err(error) => actor_error(error),
+            })
+        })
+        .await
 }
 pub(super) async fn mark_read(State(s): State<ApiState>, r: Request) -> Response {
     write(s, None, r).await

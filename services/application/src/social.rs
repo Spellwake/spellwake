@@ -226,6 +226,102 @@ pub struct MessageCursor {
     pub id: Uuid,
 }
 
+/// Curated 6-emoji reaction allowlist shared across all chat surfaces.
+pub const MESSAGE_REACTION_EMOJIS: [&str; 6] = ["👍", "❤️", "😂", "😮", "🔥", "💀"];
+
+/// Maximum reactor usernames projected on a single reaction summary chip.
+pub const MAX_REACTION_REACTORS_SHOWN: usize = 20;
+
+/// Chat message table scope for reaction persistence and authorization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageReactionScope {
+    Conversation,
+    Event,
+}
+
+impl MessageReactionScope {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Conversation => "conversation",
+            Self::Event => "event",
+        }
+    }
+}
+
+/// Aggregated reaction chip projected on a chat message from the caller's view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MessageReactionSummary {
+    pub emoji: String,
+    pub count: u32,
+    pub reacted_by_me: bool,
+    #[serde(default)]
+    pub reactors: Vec<String>,
+}
+
+/// Authoritative post-toggle reaction state for one chat message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ToggleMessageReactionResult {
+    pub scope: MessageReactionScope,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pub message_id: Uuid,
+    #[serde(default)]
+    pub reactions: Vec<MessageReactionSummary>,
+}
+
+impl ToggleMessageReactionResult {
+    /// Validate that the echoed toggle result matches the requested message and allowlist.
+    ///
+    /// # Errors
+    /// Rejects mismatched scope/id, unknown emojis, unsorted/duplicate chips, or invalid counts.
+    pub fn validate(
+        &self,
+        scope: MessageReactionScope,
+        message_id: Uuid,
+    ) -> Result<(), &'static str> {
+        if self.scope != scope || self.message_id != message_id || message_id.is_nil() {
+            return Err("invalid message reaction toggle");
+        }
+        validate_message_reactions(&self.reactions)
+    }
+}
+
+/// Validate canonical ordering, allowlist membership, and counts on reaction chips.
+///
+/// # Errors
+/// Rejects unknown emojis, duplicate/unsorted chips, zero counts, or malformed reactor names.
+pub fn validate_message_reactions(
+    reactions: &[MessageReactionSummary],
+) -> Result<(), &'static str> {
+    if reactions.len() > MESSAGE_REACTION_EMOJIS.len() {
+        return Err("invalid message reactions");
+    }
+    let mut prev_rank: Option<usize> = None;
+    for reaction in reactions {
+        let Some(rank) = MESSAGE_REACTION_EMOJIS
+            .iter()
+            .position(|allowed| *allowed == reaction.emoji)
+        else {
+            return Err("invalid reaction emoji");
+        };
+        if prev_rank.is_some_and(|prev| rank <= prev)
+            || reaction.count == 0
+            || reaction.reactors.len() > MAX_REACTION_REACTORS_SHOWN
+            || (reaction.count as usize) < reaction.reactors.len()
+            || reaction.reactors.iter().any(|name| {
+                name.trim().is_empty() || name.contains('\0') || name.chars().count() > 64
+            })
+        {
+            return Err("invalid message reactions");
+        }
+        prev_rank = Some(rank);
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DirectMessage {
@@ -236,6 +332,8 @@ pub struct DirectMessage {
     pub author: String,
     pub body: String,
     pub sent_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<MessageReactionSummary>,
 }
 
 impl DirectMessage {
@@ -312,6 +410,7 @@ pub(crate) fn validate_message_page(
                 || message.body.trim().is_empty()
                 || message.body.contains('\0')
                 || message.body.chars().count() > 4000
+                || validate_message_reactions(&message.reactions).is_err()
                 || before
                     .is_some_and(|value| (message.sent_at, message.id) >= (value.sent_at, value.id))
         })
@@ -342,6 +441,62 @@ mod string_enum_contract_tests {
             "outgoing_request",
         ]);
         crate::test_http::string_enum_roundtrip::<PresenceStatus>(&["online", "away", "offline"]);
+        crate::test_http::string_enum_roundtrip::<MessageReactionScope>(&["conversation", "event"]);
+    }
+
+    #[test]
+    fn reaction_validation_enforces_allowlist_and_canonical_order() {
+        let valid = vec![
+            MessageReactionSummary {
+                emoji: "👍".into(),
+                count: 2,
+                reacted_by_me: true,
+                reactors: vec!["Alice".into(), "Mira".into()],
+            },
+            MessageReactionSummary {
+                emoji: "🔥".into(),
+                count: 1,
+                reacted_by_me: false,
+                reactors: vec!["Kade".into()],
+            },
+        ];
+        assert!(validate_message_reactions(&valid).is_ok());
+
+        let msg_id = Uuid::new_v4();
+        let toggle = ToggleMessageReactionResult {
+            scope: MessageReactionScope::Conversation,
+            message_id: msg_id,
+            reactions: valid.clone(),
+        };
+        assert!(
+            toggle
+                .validate(MessageReactionScope::Conversation, msg_id)
+                .is_ok()
+        );
+        assert!(
+            toggle
+                .validate(MessageReactionScope::Event, msg_id)
+                .is_err()
+        );
+
+        let unknown_emoji = vec![MessageReactionSummary {
+            emoji: "🚀".into(),
+            count: 1,
+            reacted_by_me: true,
+            reactors: vec!["Alice".into()],
+        }];
+        assert!(validate_message_reactions(&unknown_emoji).is_err());
+
+        let out_of_order = vec![valid[1].clone(), valid[0].clone()];
+        assert!(validate_message_reactions(&out_of_order).is_err());
+
+        let zero_count = vec![MessageReactionSummary {
+            emoji: "👍".into(),
+            count: 0,
+            reacted_by_me: false,
+            reactors: vec![],
+        }];
+        assert!(validate_message_reactions(&zero_count).is_err());
     }
 
     #[test]
