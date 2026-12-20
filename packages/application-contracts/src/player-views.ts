@@ -19,6 +19,8 @@ import {
 import {
   PLAYER_ITEMS,
   playerCastResourceSchema,
+  playerCastIntentSchema,
+  playerAdditionalCostsSchema,
   playerTargetKey,
   playerCastFaceSchema,
   offeredActionSchema,
@@ -131,7 +133,22 @@ export const playerCastKickerOfferSchema = z.strictObject({
   payment: playerPaymentSchema.optional(),
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
 }).refine(k => k.secondIndex === undefined || (k.times === 1 && k.index < k.secondIndex));
+const playerTargetPlansSchema = z.array(z.array(z.array(playerTargetSchema).max(PLAYER_ITEMS)
+    .refine(group => uniquePlayerValues(group, playerTargetKey))).min(1).max(8)).min(1).max(PLAYER_ITEMS).optional();
+export const playerCastSlotOfferSchema = z.strictObject({
+  group: z.number().int().min(0).max(7).optional(),
+  division: z.strictObject({
+    total: z.number().int().positive().max(65535),
+    maximum: z.number().int().positive().max(65535),
+  }).refine(({ total, maximum }) => maximum <= total).optional(),
+  tuples: z.array(z.array(playerTargetSchema).min(1).max(8)).max(PLAYER_ITEMS).optional(),
+  ask: playerDisplayTextSchema(128).refine((v) => v.length > 0),
+  targets: z.array(playerTargetSchema).min(1).max(PLAYER_ITEMS),
+});
 export const playerCastXOfferSchema = z.strictObject({
+  slots: z.array(playerCastSlotOfferSchema).min(1).max(8).optional(),
+  targetPlans: playerTargetPlansSchema,
+  useSlotTargets: z.boolean().optional(),
   hybridChoices: z.array(z.enum(["first", "second", "third"])).max(PLAYER_ITEMS).optional(),
   x: z.number().int().min(0).max(1_000_000),
   cost: playerDisplayTextSchema(256).default(""),
@@ -143,17 +160,14 @@ export const playerCastXOfferSchema = z.strictObject({
     .optional(),
   payment: playerPaymentSchema.optional(),
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
-});
-export const playerCastSlotOfferSchema = z.strictObject({
-  division: z.strictObject({
-    total: z.number().int().positive().max(65535),
-    maximum: z.number().int().positive().max(65535),
-  }).refine(({ total, maximum }) => maximum <= total).optional(),
-  tuples: z.array(z.array(playerTargetSchema).min(1).max(8)).max(PLAYER_ITEMS).optional(),
-  ask: playerDisplayTextSchema(128).refine((v) => v.length > 0),
-  targets: z.array(playerTargetSchema).min(1).max(PLAYER_ITEMS),
-});
+}).refine(x => !x.slots || (!x.targets && !x.targetPlans));
 export const playerCastCostOptionSchema = z.strictObject({
+  modeSlots: z.array(z.tuple([z.number().int().min(0).max(7), z.boolean()])).min(1).max(8).optional(),
+  targetPlans: playerTargetPlansSchema,
+  giftRecipientSeatId: identifierSchema.optional(),
+  intent: playerCastIntentSchema.optional(),
+  additional: playerAdditionalCostsSchema.optional(),
+  x: z.number().int().nonnegative().max(0xffffffff).optional(),
   face: playerCastFaceSchema.optional(),
   adventure: z.boolean().optional(),
   useAlternative: z.boolean().optional(),
@@ -174,8 +188,14 @@ export const playerCastCostOptionSchema = z.strictObject({
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
   slots: z.array(playerCastSlotOfferSchema).min(1).max(8).optional(),
   useSlotTargets: z.boolean().optional(),
-});
+}).refine(option => !option.modeSlots || (
+  !option.targets && !option.useSlotTargets &&
+  option.modeSlots.every(([mode], i, modes) => !i || modes[i - 1]![0] < mode) &&
+  option.modeSlots.filter(([, targeted]) => targeted).length === (option.slots?.length ?? 0)
+));
 export const playerCastOfferSchema = z.strictObject({
+  xResources: z.array(playerCastResourceSchema).min(1).max(PLAYER_ITEMS).optional(),
+  targetPlans: playerTargetPlansSchema,
   hybridChoices: z.array(z.enum(["first", "second", "third"])).max(PLAYER_ITEMS).optional(),
   source: playerHandleSchema,
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
@@ -437,6 +457,7 @@ export const playerVisibleSubjectSchema = z.union([
   playerSeatTargetSchema,
 ]);
 const commanderDamageSchema = z.strictObject({
+  lossThreshold: rulesCountSchema.refine(v => BigInt(v) > 0n).optional(),
   seatId: identifierSchema,
   amount: rulesCountSchema.refine((v) => BigInt(v) > 0n),
 });
@@ -482,6 +503,7 @@ export const playerObjectSchema = z.strictObject({
   faceDownOrder: rulesCountSchema.refine((n) => BigInt(n) > 0n).optional(),
   faceUpOptions: z.array(z.strictObject({
     ability:z.number().int().min(0).max(65535), generic:rulesCountSchema,
+    xCount: z.number().int().min(1).max(255).optional(),
     required:z.array(playerManaSpendSchema).max(6).refine((cost) => uniquePlayerValues(cost, (item) => item.color) && cost.every((item) => BigInt(item.amount) > 0n)),
   })).max(PLAYER_ITEMS).refine((offers) => uniquePlayerValues(offers, (item) => String(item.ability))).optional(),
   foretoldOnTurn: rulesCountSchema.optional(),
@@ -581,6 +603,7 @@ export const playerTurnSchema = z.strictObject({
   step: playerStepSchema,
 });
 export const playerStackEntrySchema = z.strictObject({
+  awaitingPayment: z.boolean().optional(),
   oracleText: abilityOracleText,
   handle: playerHandleSchema,
   controllerSeatId: identifierSchema,
@@ -976,15 +999,26 @@ export function validPlayerSnapshot(
         ability.powerCost.contributors.some(row => !objects.has(row.source)))) return false;
       const offer = ability.activation;
       if (offer && (offer.source !== obj.handle || offer.cost !== "" ||
+        offer.xResources || offer.xChoices?.some(x => x.slots) || offer.targetPlans?.some(plan => plan.length !== offer.targetPlans?.[0]?.length ||
+          (!offer.useSlotTargets && plan.length !== 1) ||
+          plan.some(group => group.some(t => !playerTargetIn(t, objects, stack, f.roster)))) ||
         (offer.taps?.length ?? 0) !== (offer.paySources?.length ?? 0) || !validTaps(offer) ||
         offer.targets?.length === 0 || offer.targets?.some((t) => !playerTargetIn(t, objects, stack, f.roster))))
         return false;
     }
   }
   for (const { action, taps } of v.actionOffers ?? []) {
-    const source = "card" in action ? action.card : action.source;
+    if (action.kind === "activate-emblem" && (!action.payment ||
+      v.players.find(p => p.seatId === v.viewerSeatId)?.emblems?.[action.emblemIndex]?.kind !== "sacrifice-creature-gain-life-draw")) return false;
+    const source = "card" in action ? action.card : "creature" in action ? action.creature : action.source;
     if (!objects.has(source) || !validTaps({ source, cost: "", taps, paySources: taps?.map(t => t.source) }) ||
         !uniquePlayerValues(taps ?? [], t => t.source)) return false;
+    if ("ability" in action && action.kind !== "turn-face-up" && action.kind !== "activate-modal-ability") {
+      if (taps?.length || !v.visibleObjects.some(o => o.handle === source &&
+        o.abilities.some(a => a.kind === "mana" && a.handle === action.ability))) return false;
+      if (action.kind === "activate-mana-for-player" && !f.roster.includes(action.recipientSeatId)) return false;
+      if (action.kind === "activate-mana-with-cost-objects" && action.objects.some(h => !objects.has(h))) return false;
+    }
     if (action.kind === "turn-face-up" && action.selectedObjects?.some(handle => !objects.has(handle))) return false;
     if (action.kind === "augment" && !objects.has(action.host)) return false;
     if (action.kind === "activate-modal-ability" &&
@@ -1006,16 +1040,34 @@ export function validPlayerSnapshot(
       );
     for (const offer of v.castOffers) {
       if (
+        [offer, ...offer.xChoices ?? [], ...offer.costOptions ?? []].some(row =>
+          row.targetPlans?.some(plan => plan.length !== row.targetPlans?.[0]?.length ||
+            (!row.useSlotTargets && plan.length !== 1) ||
+            plan.some(group => group.some(t => !playerTargetIn(t, objects, stack, f.roster))))) ||
         !objects.has(offer.source) ||
+        (offer.xResources && (offer.resources?.length || offer.costOptions || !offer.xChoices?.length ||
+          offer.xChoices.some(choice => choice.x > offer.xResources!.length) ||
+          !uniquePlayerValues(offer.xResources, r => r.source) ||
+          offer.xResources.some(r => r.kind !== "exile-graveyard-card-for-spell" || !objects.has(r.source)))) ||
         !validTaps(offer) ||
         !(offer.paySources ?? []).every((handle) => objects.has(handle)) ||
         !(offer.targets ?? []).every((t) =>
           playerTargetIn(t, objects, stack, f.roster),
         ) ||
         !validSlots(offer.slots) ||
+        offer.xChoices?.some(x => !validSlots(x.slots) ||
+          x.targets?.some(t => !playerTargetIn(t, objects, stack, f.roster)) ||
+          !validTaps({ ...x, source: offer.source })) ||
         !(offer.resources ?? []).every((r) => objects.has(r.source)) ||
         !(offer.costOptions ?? []).every(
           (opt) =>
+            (opt.x === undefined || offer.xChoices?.some(row => row.x === opt.x)) &&
+            (!opt.intent?.lifeSource || objects.has(opt.intent.lifeSource)) &&
+            !opt.intent?.extraLifeSources?.some(h => !objects.has(h)) &&
+            !opt.intent?.extraCounterPayments?.some(([h]) => !objects.has(h)) &&
+            (!opt.intent?.counterSource || objects.has(opt.intent.counterSource)) &&
+            (!opt.intent?.assistantSeatId || (opt.intent.assistantSeatId !== v.viewerSeatId && f.roster.includes(opt.intent.assistantSeatId))) &&
+            (!opt.giftRecipientSeatId || (opt.giftRecipientSeatId !== v.viewerSeatId && f.roster.includes(opt.giftRecipientSeatId))) &&
             (opt.paySources ?? []).every((handle) => objects.has(handle)) &&
             (opt.resources ?? []).every((r) => objects.has(r.source)) &&
             (opt.candidates ?? []).every(h => objects.has(h)) &&

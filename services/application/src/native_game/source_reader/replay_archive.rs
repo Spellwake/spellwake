@@ -17,7 +17,9 @@
 //!
 //! Completed native games are archived under the same completion authority as
 //! full reveal: seat-filtered pages for every human seat and full pages for
-//! every seat. An accepted operational no-contest archives only seat-filtered
+//! every seat if the complete disclosure fits the wire limit. An oversized
+//! full view leaves only the complete human histories. An accepted
+//! operational no-contest archives only seat-filtered
 //! prefix pages for human seats. Games in progress are never archived.
 use super::cuts::{CutLineage, CutSource, HistoryCut, projection_error};
 use super::historical::ArchivePerspective;
@@ -512,12 +514,12 @@ impl NativeSourceRepository {
         #[cfg(test)]
         let observed_shared_views_remaining = budget.remaining();
         let projections_elapsed = started.elapsed().saturating_sub(proof_elapsed);
+        let retained = history.perspectives.len();
         let first = history
             .perspectives
             .iter()
             .find(|part| {
-                part.seat == viewer
-                    && (part.disclosure == NativeDisclosure::CompletedParticipant) == completed
+                part.seat == viewer && part.disclosure == NativeDisclosure::LiveParticipant
             })
             .ok_or_else(invalid)?;
         let tip = first.observations.last().ok_or_else(invalid)?;
@@ -677,7 +679,7 @@ impl NativeSourceRepository {
             );
         }
         eprintln!(
-            "replay_archive outcome=published native_walks=2 perspectives={planned} cuts={cuts} proof_ms={} projection_ms={} total_ms={}",
+            "replay_archive outcome=published native_walks=2 perspectives={retained} planned={planned} cuts={cuts} proof_ms={} projection_ms={} total_ms={}",
             proof_elapsed.as_millis(),
             projections_elapsed.as_millis(),
             started.elapsed().as_millis(),

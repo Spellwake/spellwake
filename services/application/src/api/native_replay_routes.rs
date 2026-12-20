@@ -64,7 +64,10 @@ pub(super) async fn read(
                     fail(StatusCode::CONFLICT, "cursor", "unavailable")
                 }
                 Ok(NativeReadOutcome::Refused(reason)) => delivery::refusal(reason),
-                Err(_) => unavailable(),
+                Err(error) => {
+                    tracing::warn!(?error, "participant replay frame unavailable");
+                    unavailable()
+                }
             };
             // Renew the bearer even for native refusals/errors: a live SQL
             // session cannot extend this original JWT's verified deadline.

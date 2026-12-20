@@ -36,6 +36,7 @@ import { MAGIC_CARD_BACK_URL } from "../../cosmetics/card-backs";
 import { faceDownScryfallUrl } from "../../match/face-down-art";
 import { MatchSeatBar, type MatchSeatBarProps } from "./MatchSeatBar";
 import { MatchStack, useStackReading } from "./stack";
+import { confirmedLines } from "../../match/combat-lines";
 import { CombatLines } from "./combat";
 import { MatchTable } from "./MatchTable";
 import type { TableRoom } from "./RequiredRoom";
@@ -150,7 +151,7 @@ type PlayBindings = {
     | "targets"
     | "castOrigin"
     | "activationPayment"
-    | "copyTarget"
+    | "previewTargets"
     | "locked"
     | "suspended"
     | "casting"
@@ -308,6 +309,9 @@ export function GameExperience({
     };
   }, [snapshot, stackEntry, stackFace, seatNames]);
   const tableSnapshot = play?.tableSnapshot ?? snapshot;
+  const combatLines = useMemo(() => play?.combat.lines ??
+    (snapshot.combat ? confirmedLines(snapshot.combat) : []),
+    [play?.combat.lines, snapshot.combat]);
   const battlefieldObjects = useMemo(
     () =>
       providedReconstructed
@@ -414,7 +418,7 @@ export function GameExperience({
           })}
           marks={play?.table.marks ?? reading.marks}
         />
-        {play && <CombatLines {...play.combat} follow={follow} />}
+        <CombatLines lines={combatLines} follow={follow} />
         <MatchStack
           snapshot={snapshot}
           seatNames={seatNames}

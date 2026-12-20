@@ -848,6 +848,9 @@ fn build_decision_replies(
             CheckDecision::ReturnCommanders(rc) => {
                 replies.push(DecisionReply::ReturnCommanders(rc.domain().to_vec()));
             }
+            CheckDecision::AssignSector(_) => {
+                replies.extend((0..3).map(DecisionReply::OptionIndex));
+            }
             CheckDecision::BattleProtector(bp) => {
                 if let Some(&opp) = bp.domain().first() {
                     replies.push(DecisionReply::OpponentChoice(opp));

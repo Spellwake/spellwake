@@ -54,6 +54,29 @@ const trample: DamageDomain = {
     },
   ],
 };
+test("trample clears blockers before damage reaches a battle or planeswalker", () => {
+  const domain: DamageDomain = {
+    ...trample,
+    sources: [{ ...trample.sources[0]!, targets: [object("permanent"), object("a")], defendingObject: "permanent" }],
+  };
+  const source = domain.sources[0]!;
+  const draft = startDamage(domain);
+  expect(amountsOf(draft, source)).toEqual([2, 4]);
+  expect(canPlus(draft, source, 0)).toBe(false);
+  expect(canConfirmDamage({ ...draft, amounts: new Map([["dreadmaw", [3, 3]]]) }, domain)).toBe(false);
+});
+
+test("a single-recipient source moves all points together and rejects split replies", () => {
+  const source = { ...split.sources[0]!, singleRecipientOnly: true };
+  const domain = { ...split, sources: [source] };
+  const draft = startDamage(domain);
+  expect(canMinus(draft, source, 0)).toBe(false);
+  const moved = adjustDamage(draft, domain, "angel", 1, 1);
+  expect(amountsOf(moved, source)).toEqual([0, 4]);
+  expect(canConfirmDamage(moved, domain)).toBe(true);
+  expect(canConfirmDamage({ ...draft, amounts: new Map([["angel", [2, 2]]]) }, domain)).toBe(false);
+});
+
 const press = (
   domain: DamageDomain,
   presses: readonly (readonly [
@@ -233,6 +256,36 @@ describe("what Confirm sends", () => {
       table.players.map((player) => player.seatId),
     );
   };
+
+  test("the wire admits an object defender but rejects damage past an underassigned blocker", () => {
+    const table = previewScene("trample");
+    const decision = table.decisions[0]!;
+    if (decision.domain.kind !== "combat-damage") throw Error("Expected combat damage");
+    const source = decision.domain.sources[0]!;
+    const blocker = source.trampleLethal![0]!.blocker;
+    const defender = table.visibleObjects.find(o => o.handle !== blocker && o.handle !== source.source)!.handle;
+    source.targets = [object(blocker), object(defender)];
+    source.defendingObject = defender;
+    const accepts = (points: number) => validPlayerChoice(decision, {
+      requestId: "00000000-0000-4000-8000-000000000301",
+      basis: decision.basis,
+      action: { kind: "choose", decision: decision.decision, response: {
+        kind: "combat-damage",
+        assignments: damageAssignments({
+          active: source.source,
+          amounts: new Map([[source.source, [points, Number(source.total) - points]]]),
+        }, decision.domain as DamageDomain),
+      } },
+    }, table.viewerSeatId, table.players.map(p => p.seatId));
+    expect(playerSnapshotSchema.safeParse(table).success).toBe(true);
+    expect(accepts(0)).toBe(false);
+    expect(accepts(1)).toBe(true);
+    source.singleRecipientOnly = true;
+    expect(accepts(1)).toBe(false);
+    expect(accepts(Number(source.total))).toBe(true);
+    source.defendingObject = blocker;
+    expect(playerSnapshotSchema.safeParse(table).success).toBe(false);
+  });
 
   test("every source together, with no row for a target given nothing", () => {
     const draft = press(two, [["bears", 1, 1]]);

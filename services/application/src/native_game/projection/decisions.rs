@@ -567,6 +567,7 @@ impl Projection<'_, '_> {
             _ => None,
         };
         Ok(PlayerOption {
+            take_effect: None,
             option_object: None,
             copy_choice,
             handle: self.issue(reference)?,
@@ -608,6 +609,7 @@ impl Projection<'_, '_> {
             .iter()
             .map(|handle| {
                 Ok(PlayerOrderLabel {
+                    source_object: None,
                     oracle_text: None,
                     handle: handle.clone(),
                     label: self.object_label(handle)?,
@@ -652,6 +654,44 @@ impl Projection<'_, '_> {
                 .ok_or(NativeProjectionError::MissingNativeValue),
         }
     }
+    fn damage_source_label(
+        &mut self,
+        damage_source: &spellwake_engine::damage::DamageSource,
+    ) -> Result<String, NativeProjectionError> {
+        let source = self.scope.source;
+        ensure_public_damage_source(damage_source, self.scope.binding.actor)?;
+        Ok(match damage_source {
+            spellwake_engine::damage::DamageSource::Object { object, .. }
+                if object.face_down().is_some() =>
+            {
+                "a face-down source".to_owned()
+            }
+            spellwake_engine::damage::DamageSource::Object { object, .. } => {
+                let program = source
+                    .execution()
+                    .copiable_program(object.id())
+                    .or_else(|| {
+                        object.card_id().and_then(|id| {
+                            source
+                                .execution()
+                                .programs()
+                                .find(|(key, _)| *key == id)
+                                .map(|(_, program)| program)
+                        })
+                    });
+                if let Some(program) = program {
+                    self.display.object(object, program)?.characteristics.name
+                } else {
+                    "a source".to_owned()
+                }
+            }
+            spellwake_engine::damage::DamageSource::SpellCopy { .. } => "a spell copy".to_owned(),
+            spellwake_engine::damage::DamageSource::Emblem { emblem, .. } => {
+                self.emblem_label(*emblem)?
+            }
+        })
+    }
+
     fn emblem_label(
         &mut self,
         id: spellwake_engine::emblem::EmblemId,
@@ -1132,6 +1172,7 @@ impl Projection<'_, '_> {
                             PlayerSearchMode::Single
                         },
                         required: frame.requires_search_result(),
+                        cast_offers: vec![],
                         entry_color_offers,
                         entry_reveal_offers,
                         inspected,
@@ -1325,23 +1366,23 @@ impl Projection<'_, '_> {
                 (DecisionKind::OptionalEffect, domain)
             }
             RuleFrame::OptionalEffect(frame) => {
-                let options =
-                    frame
-                        .options()
-                        .iter()
-                        .map(|choice| {
-                            if let OptionalEffectChoice::PermanentTypeOrder(order) = choice {
-                                let labels = order.map(|kind| match kind {
-                                    spellwake_engine::program::CardType::Artifact => "artifacts",
-                                    spellwake_engine::program::CardType::Creature => "creatures",
-                                    spellwake_engine::program::CardType::Land => "lands",
-                                    _ => "permanents",
-                                });
-                                return self.option(
-                                    NativeReference::OptionalEffect(*choice),
-                                    labels.join(", then "),
-                                );
-                            }
+                let options = frame
+                    .options()
+                    .iter()
+                    .map(|choice| {
+                        if let OptionalEffectChoice::PermanentTypeOrder(order) = choice {
+                            let labels = order.map(|kind| match kind {
+                                spellwake_engine::program::CardType::Artifact => "artifacts",
+                                spellwake_engine::program::CardType::Creature => "creatures",
+                                spellwake_engine::program::CardType::Land => "lands",
+                                _ => "permanents",
+                            });
+                            return self.option(
+                                NativeReference::OptionalEffect(*choice),
+                                labels.join(", then "),
+                            );
+                        }
+                        let mut option =
                             self.option(
                                 NativeReference::OptionalEffect(*choice),
                                 match choice {
@@ -1385,9 +1426,17 @@ impl Projection<'_, '_> {
                                     }
                                 }
                                 .into(),
-                            )
-                        })
-                        .collect::<Result<_, _>>()?;
+                            )?;
+                        if !frame.rebound_or_buyback() {
+                            option.take_effect = match choice {
+                                OptionalEffectChoice::Take => Some(true),
+                                OptionalEffectChoice::Decline => Some(false),
+                                _ => None,
+                            };
+                        }
+                        Ok(option)
+                    })
+                    .collect::<Result<_, _>>()?;
                 (
                     DecisionKind::OptionalEffect,
                     PlayerDomain::Options {
@@ -1463,6 +1512,7 @@ impl Projection<'_, '_> {
                     objects.push(handle.clone());
                     labels.push(
                         PlayerOption {
+                            take_effect: None,
                             handle,
                             label,
                             option_object: None,
@@ -1524,6 +1574,7 @@ impl Projection<'_, '_> {
                         let handle = self.issue(NativeReference::Trigger(*id))?;
                         objects.push(handle.clone());
                         labels.push(PlayerOrderLabel {
+                            source_object: None,
                             oracle_text: None,
                             handle,
                             label: "Delayed sacrifice".into(),
@@ -1534,6 +1585,7 @@ impl Projection<'_, '_> {
                         let handle = self.issue(NativeReference::Trigger(*id))?;
                         objects.push(handle.clone());
                         labels.push(PlayerOrderLabel {
+                            source_object: None,
                             oracle_text: None,
                             handle,
                             label: self.emblem_label(emblem)?,
@@ -1545,6 +1597,7 @@ impl Projection<'_, '_> {
                         let handle = self.issue(NativeReference::Trigger(*id))?;
                         objects.push(handle.clone());
                         labels.push(PlayerOrderLabel {
+                            source_object: None,
                             oracle_text: None,
                             handle,
                             label: if beneficiary.is_some() {
@@ -1560,6 +1613,7 @@ impl Projection<'_, '_> {
                         let handle = self.issue(NativeReference::Trigger(*id))?;
                         objects.push(handle.clone());
                         labels.push(PlayerOrderLabel {
+                            source_object: None,
                             oracle_text: None,
                             handle,
                             label: "Increase speed".into(),
@@ -1571,7 +1625,16 @@ impl Projection<'_, '_> {
                         .waiting_triggers()
                         .find(|value| value.id == *id)
                         .ok_or(NativeProjectionError::MissingNativeValue)?;
-                    let label = if instance.source.object.face_down().is_some() {
+                    let id_source = instance.source.object.id();
+                    let hidden = instance.source.object.face_down().is_some();
+                    let source_object = if !hidden && self.visible.contains(&id_source) {
+                        Some(self.visible_object(id_source)?)
+                    } else {
+                        None
+                    };
+                    let label = if let Some(ref handle) = source_object {
+                        self.object_label(handle)?
+                    } else if hidden {
                         "Triggered ability".into()
                     } else {
                         self.display.trigger(instance)?
@@ -1581,7 +1644,12 @@ impl Projection<'_, '_> {
                     labels.push(PlayerOrderLabel {
                         handle,
                         label,
-                        oracle_text: instance.oracle_text().map(ToString::to_string),
+                        source_object,
+                        oracle_text: if hidden {
+                            None
+                        } else {
+                            instance.oracle_text().map(ToString::to_string)
+                        },
                     });
                 }
                 (
@@ -1647,6 +1715,7 @@ impl Projection<'_, '_> {
                                         .map(|option| option.label.clone())
                                         .collect(),
                                     eligible: options,
+                                    cast_offers: vec![],
                                     entry_color_offers: vec![],
                                     entry_reveal_offers: vec![],
                                 },
@@ -2292,6 +2361,16 @@ impl Projection<'_, '_> {
                                 .map(|target| self.recipient(*target))
                                 .collect::<Result<_, _>>()?,
                             total: quantity(domain.power())?,
+                            single_recipient_only: domain.single_recipient_only(),
+                            defending_object: domain
+                                .recipients()
+                                .iter()
+                                .find_map(|recipient| match recipient {
+                                    DamageRecipient::Planeswalker(id)
+                                    | DamageRecipient::Battle(id) => Some(self.visible_object(*id)),
+                                    _ => None,
+                                })
+                                .transpose()?,
                             trample_lethal: domain
                                 .trample_lethal()
                                 .iter()
@@ -2378,7 +2457,7 @@ impl Projection<'_, '_> {
             ),
             RuleFrame::CopyTargets(frame) => {
                 let number = frame.target_ordinal() + 1;
-                let ordering = false;
+                let ordering = source.execution().copy_orders_creatures(frame);
                 let mut options = vec![];
                 if self.copy_probe(CopyTargetChoice::Retain)? {
                     options.push(self.option(
@@ -2451,44 +2530,7 @@ impl Projection<'_, '_> {
                                     })
                                 })
                                 .ok_or(NativeProjectionError::MissingNativeValue)?;
-                            ensure_public_damage_source(
-                                &component.attempt().source,
-                                self.scope.binding.actor,
-                            )?;
-                            let name = match &component.attempt().source {
-                                spellwake_engine::damage::DamageSource::Object {
-                                    object, ..
-                                } if object.face_down().is_some() => {
-                                    "a face-down source".to_owned()
-                                }
-                                spellwake_engine::damage::DamageSource::Object {
-                                    object, ..
-                                } => {
-                                    let program = source
-                                        .execution()
-                                        .copiable_program(object.id())
-                                        .or_else(|| {
-                                            object.card_id().and_then(|id| {
-                                                source
-                                                    .execution()
-                                                    .programs()
-                                                    .find(|(key, _)| *key == id)
-                                                    .map(|(_, program)| program)
-                                            })
-                                        });
-                                    if let Some(program) = program {
-                                        self.display.object(object, program)?.characteristics.name
-                                    } else {
-                                        "a source".to_owned()
-                                    }
-                                }
-                                spellwake_engine::damage::DamageSource::SpellCopy { .. } => {
-                                    "a spell copy".to_owned()
-                                }
-                                spellwake_engine::damage::DamageSource::Emblem {
-                                    emblem, ..
-                                } => self.emblem_label(*emblem)?,
-                            };
+                            let name = self.damage_source_label(&component.attempt().source)?;
                             format!("Prevent all but 1 damage from {name}")
                         }
                         DamageEffectId::RemovePlusOneToPreventDamage(_, _) => {
@@ -2504,19 +2546,85 @@ impl Projection<'_, '_> {
                             "Prevent the damage and exile cards from the library".into()
                         }
                         DamageEffectId::StaticPrevention(_) => "Apply damage prevention".into(),
-                        DamageEffectId::StaticDouble(_)
-                        | DamageEffectId::DoubleDamageFromEquippedCreature(_)
-                        | DamageEffectId::DoubleDamageToEquippedCreature(_) => {
-                            "Double the damage".into()
+                        DamageEffectId::StaticDouble(id)
+                        | DamageEffectId::DoubleDamageFromEquippedCreature(id)
+                        | DamageEffectId::DoubleDamageToEquippedCreature(id) => {
+                            format!(
+                                "{} · Double the damage",
+                                self.target_label(TargetRef::Object(id))?
+                            )
                         }
-                        DamageEffectId::StaticModify(_, _) => {
-                            "Apply static damage replacement".into()
+                        DamageEffectId::StaticModify(id, rule_id) => {
+                            use spellwake_engine::characteristics::{
+                                StaticContinuousAbility, StaticDamageOp, StaticDamageRule,
+                            };
+                            let name = self.target_label(TargetRef::Object(id))?;
+                            let op = self.evaluated.get(id).and_then(|object| {
+                                object
+                                        .printed_text
+                                        .continuous
+                                        .iter()
+                                        .chain(
+                                            &object.printed_text.additional_battlefield_abilities,
+                                        )
+                                        .find_map(|ability| match ability {
+                                            StaticContinuousAbility::DamageRule {
+                                                id,
+                                                rule:
+                                                    StaticDamageRule::ModifyDamage { op, .. }
+                                                    | StaticDamageRule::ConditionalModifyDamage {
+                                                        op, ..
+                                                    },
+                                            } if *id == rule_id => Some(op),
+                                            _ => None,
+                                        })
+                            });
+                            match op {
+                                Some(StaticDamageOp::Add(n)) => format!("{name} · Add {n} damage"),
+                                Some(StaticDamageOp::AddExpr(expr)) => match expr.as_ref() {
+                                    spellwake_engine::program::ValueExpr::Literal(n) => {
+                                        format!("{name} · Add {} damage", String::from(n.clone()))
+                                    }
+                                    _ => format!("{name} · Increase damage"),
+                                },
+                                Some(StaticDamageOp::Multiply(n)) => {
+                                    format!("{name} · Multiply damage by {n}")
+                                }
+                                Some(StaticDamageOp::Subtract(n)) => {
+                                    format!("{name} · Subtract {n} damage")
+                                }
+                                Some(StaticDamageOp::CapAt(n)) => {
+                                    format!("{name} · Limit damage to {n}")
+                                }
+                                Some(StaticDamageOp::SetTo(n)) => {
+                                    format!("{name} · Set damage to {n}")
+                                }
+                                Some(StaticDamageOp::PreventAll) => {
+                                    format!("{name} · Prevent all damage")
+                                }
+                                Some(StaticDamageOp::PreventUpTo(n)) => {
+                                    format!("{name} · Prevent up to {n} damage")
+                                }
+                                _ => format!("Apply {name}"),
+                            }
                         }
                         DamageEffectId::TemporaryStaticModify(_) => {
                             "Apply temporary damage replacement".into()
                         }
                         DamageEffectId::TemporaryPrevention(_) => {
-                            "Prevent damage with temporary shield".into()
+                            if let spellwake_engine::damage::DamageScope::Component(id) =
+                                application.scope
+                                && let Some(component) = source
+                                    .execution()
+                                    .pending_damage()
+                                    .and_then(|batch| batch.component(id))
+                            {
+                                let name = self.damage_source_label(&component.attempt().source)?;
+                                let amount = String::from(component.remaining().clone());
+                                format!("{name} · Prevent damage ({amount} incoming)")
+                            } else {
+                                "Prevent damage with temporary shield".into()
+                            }
                         }
                         DamageEffectId::StaticHalfPrevention { .. } => {
                             "Prevent half the damage, rounded up".into()
@@ -2553,6 +2661,19 @@ impl Projection<'_, '_> {
                     options.push(
                         self.option(NativeReference::DamageApplication(*application), label)?,
                     );
+                }
+                // Distinguish simultaneous identical events without exposing internal IDs.
+                let mut counts = std::collections::BTreeMap::new();
+                for option in &options {
+                    *counts.entry(option.label.clone()).or_insert(0usize) += 1;
+                }
+                let mut seen = std::collections::BTreeMap::new();
+                for option in &mut options {
+                    if counts[&option.label] > 1 {
+                        let position = seen.entry(option.label.clone()).or_insert(0usize);
+                        *position += 1;
+                        option.label = format!("{} #{}", option.label, position);
+                    }
                 }
                 (
                     DecisionKind::DamageOrder,
@@ -2662,7 +2783,7 @@ impl Projection<'_, '_> {
                         maximum_spend,
                         total: quantity(&cost.total())?,
                         allow_decline: true,
-                        up_to: false,
+                        up_to: frame.assisting(),
                     },
                 )
             }
@@ -2949,6 +3070,18 @@ impl Projection<'_, '_> {
                     PlayerDomain::PromptChoice { category, prompt },
                 )
             }
+            RuleFrame::Checks(CheckDecision::AssignSector(_)) => (
+                DecisionKind::Modes,
+                PlayerDomain::Options {
+                    options: [(0, "Alpha"), (1, "Beta"), (2, "Gamma")]
+                        .into_iter()
+                        .map(|(i, label)| {
+                            self.option(NativeReference::OptionIndex(i), label.into())
+                        })
+                        .collect::<Result<_, _>>()?,
+                    query: None,
+                },
+            ),
             RuleFrame::OptionIndex(frame) => {
                 let options = (0..frame.count())
                     .map(|idx| {
@@ -2998,7 +3131,14 @@ impl Projection<'_, '_> {
                 )
             }
         };
+        let mut sector_subject = None;
         let subject_label = match pending.frame() {
+            RuleFrame::Checks(CheckDecision::AssignSector(frame)) => {
+                let [id] = frame.domain() else { return Err(NativeProjectionError::MissingNativeValue) };
+                let handle = self.visible_object(*id)?;
+                sector_subject = Some(handle.clone());
+                Some(self.object_label(&handle)?)
+            }
             RuleFrame::OptionIndex(frame) if !frame.option_objects().is_empty() => {
                 Some("Choose a Ring-bearer".into())
             }
@@ -3134,7 +3274,7 @@ impl Projection<'_, '_> {
                     "Order cards moving to the command zone".into()
                 }
             }),
-            RuleFrame::CastRecovery(frame) => Some(if frame.life_cost().is_positive() {
+            RuleFrame::CastRecovery(frame) => Some(if frame.assisting() { "Contribute mana to this spell".into() } else if frame.life_cost().is_positive() {
                 format!(
                     "Pay {} life to complete the cast, or abandon it",
                     String::from(frame.life_cost().clone())
@@ -3219,7 +3359,37 @@ impl Projection<'_, '_> {
                 .transpose()?,
             _ => None,
         };
+        let copy_preview = if let RuleFrame::CopyTargets(frame) = pending.frame()
+            && let Some(targets) = source.execution().copy_target_preview(frame)
+            && targets.iter().all(|target| match target {
+                TargetRef::Object(id) => self.visible.contains(id),
+                TargetRef::Stack(id) => source
+                    .execution()
+                    .window()
+                    .entries()
+                    .iter()
+                    .any(|e| e.id() == *id),
+                TargetRef::Player(seat) => self
+                    .scope
+                    .binding
+                    .seats
+                    .iter()
+                    .any(|s| s.native_seat == *seat),
+            }) {
+            Some(PlayerCopyPreview {
+                source: self.issue(NativeReference::Stack(frame.original()))?,
+                index: frame.target_ordinal(),
+                targets: targets
+                    .into_iter()
+                    .map(|t| self.target(t))
+                    .collect::<Result<_, _>>()?,
+            })
+        } else {
+            None
+        };
         Ok(vec![PlayerDecision {
+            sector_subject,
+            copy_preview,
             decision: self.issue(NativeReference::Decision(pending.id()))?,
             subject_label,
             casting_source,

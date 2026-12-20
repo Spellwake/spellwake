@@ -2421,7 +2421,6 @@ impl EffectWindow {
             }
             ObjectMutation::Counters(CounterOp::Double { kind }) => {
                 for id in selected {
-                    let pt_c = self.characteristics.counters(id);
                     let kinds: Vec<CounterKind> = match kind {
                         Some(k) => vec![*k],
                         None => self
@@ -2431,17 +2430,7 @@ impl EffectWindow {
                             .collect(),
                     };
                     for k in kinds {
-                        let current = match k {
-                            CounterKind::PlusOne => pt_c.plus_one.clone(),
-                            CounterKind::MinusOne => pt_c.minus_one.clone(),
-                            other => self
-                                .characteristics
-                                .named_counters
-                                .get(&other)
-                                .and_then(|m| m.get(&id))
-                                .cloned()
-                                .unwrap_or_else(|| 0.into()),
-                        };
+                        let current = self.counters_of_kind(id, k);
                         if current.is_positive() {
                             self.place_divided_counters(
                                 k,

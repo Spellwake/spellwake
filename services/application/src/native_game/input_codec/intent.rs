@@ -273,6 +273,7 @@ pub(in crate::native_game) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerH
             out.extend(selected_objects.iter());
         }
         PlayerAction::CastWithResources {
+            intent,
             fixed_targets,
             permanent_targets,
             slot_targets,
@@ -283,6 +284,9 @@ pub(in crate::native_game) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerH
             payment,
             ..
         } => {
+            if let Some(intent) = intent {
+                out.extend(intent.sources());
+            }
             payment_handle(payment.as_ref(), &mut out);
             for selected in permanent_targets {
                 target(selected, &mut out);
@@ -429,6 +433,7 @@ pub(in crate::native_game) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerH
             source,
             ability,
             creatures,
+            ..
         } => {
             out.insert(source);
             out.insert(ability);

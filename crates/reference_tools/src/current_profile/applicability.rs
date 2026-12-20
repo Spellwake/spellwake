@@ -1242,6 +1242,7 @@ native!(RuleFrame, self, {
         | RuleFrame::LinkedAuraChoice(_) => Err(ApplicabilityError),
         RuleFrame::Checks(
             spellwake_engine::checks::CheckDecision::CleanupSelect(_)
+            | spellwake_engine::checks::CheckDecision::AssignSector(_)
             | spellwake_engine::checks::CheckDecision::BattleProtector(_)
             | spellwake_engine::checks::CheckDecision::ReturnCommanders(_),
         ) => Err(ApplicabilityError),
@@ -1301,6 +1302,7 @@ native!(EffectDecision, self, {
         | EffectDecision::LinkedAuraChoice(_) => Err(ApplicabilityError),
         EffectDecision::Checks(
             spellwake_engine::checks::CheckDecision::CleanupSelect(_)
+            | spellwake_engine::checks::CheckDecision::AssignSector(_)
             | spellwake_engine::checks::CheckDecision::BattleProtector(_)
             | spellwake_engine::checks::CheckDecision::ReturnCommanders(_),
         ) => Err(ApplicabilityError),
@@ -2038,6 +2040,7 @@ native!(spellwake_engine::checks::CheckJournal, self, {
         matches!(
             record.choice,
             spellwake_engine::checks::CheckChoice::CleanupSelected { .. }
+                | spellwake_engine::checks::CheckChoice::AssignSector { .. }
                 | spellwake_engine::checks::CheckChoice::BattleProtector { .. }
                 | spellwake_engine::checks::CheckChoice::ReturnCommanders { .. }
         )

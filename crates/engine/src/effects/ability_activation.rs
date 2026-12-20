@@ -295,6 +295,22 @@ impl EffectWindow {
                         }
                     })
             };
+        let pay_with_counter = matches!(origin, ActivationOrigin::PowerCounter(_));
+        let origin = if let ActivationOrigin::PowerCounter(member) = origin {
+            let (kind, _) = selected
+                .source_cost
+                .power_cost()
+                .ok_or(EffectError::InvalidPowerContributors)?;
+            if self
+                .matching_alternative_power_cost(kind, source, actor, &[member], &evaluated)
+                .is_none()
+            {
+                return Err(EffectError::InvalidPowerContributors);
+            }
+            ActivationOrigin::Contributors(vec![member])
+        } else {
+            origin
+        };
         let matches_tap_filter =
             |id: ObjectId, filter: TapCostFilter, exclude_source: bool| -> bool {
                 if exclude_source && id == source {
@@ -647,6 +663,7 @@ impl EffectWindow {
                 | ActivationOrigin::SlotTargets { .. }
                 | ActivationOrigin::SelectedCost { .. }
                 | ActivationOrigin::Contributors(_)
+                | ActivationOrigin::PowerCounter(_)
                 | ActivationOrigin::Ninjutsu(_)
                 | ActivationOrigin::Cycling
                 | ActivationOrigin::Transmute
@@ -5155,20 +5172,27 @@ impl EffectWindow {
             ) {
                 objects.push(source);
             }
-            if let Some((kind, _)) = selected.source_cost.power_cost()
-                && self
-                    .validate_normal_power_contributors(
-                        selected.source_cost,
-                        source,
-                        actor,
-                        &objects,
-                        &evaluated,
-                        turn,
-                    )
-                    .is_err()
-                && let Some((counter_kind, amount)) =
-                    next.matching_alternative_power_cost(kind, source, actor, &objects, &evaluated)
+            let counter_cost = if let Some((kind, _)) = selected.source_cost.power_cost()
+                && (pay_with_counter
+                    || self
+                        .validate_normal_power_contributors(
+                            selected.source_cost,
+                            source,
+                            actor,
+                            &objects,
+                            &evaluated,
+                            turn,
+                        )
+                        .is_err())
             {
+                Some(
+                    next.matching_alternative_power_cost(kind, source, actor, &objects, &evaluated)
+                        .ok_or(EffectError::InvalidPowerContributors)?,
+                )
+            } else {
+                None
+            };
+            if let Some((counter_kind, amount)) = counter_cost {
                 let target = objects[0];
                 let remove_amt = RulesInteger::from(i64::from(amount));
                 if matches!(

@@ -873,18 +873,16 @@ fn emperor_deployment_offer_uses_one_of_two_friendly_player_targets() {
     assert!(ability.label.contains("Deploy"));
     let input = ability.input.as_ref().unwrap();
     assert!(input.taps_source && input.needs_target && !input.multiple_targets);
-    let targets = ability
-        .activation
-        .as_ref()
-        .unwrap()
-        .targets
-        .as_ref()
-        .unwrap();
-    assert_eq!(targets.len(), 2);
+    let offer = ability.activation.as_ref().unwrap();
+    // Deployment is a filtered player slot. Each plan must select exactly
+    // one teammate, never both, and must use the engine's slot encoding.
+    assert!(offer.use_slot_targets);
+    assert_eq!(offer.target_plans.len(), 2);
     for i in [0, 2] {
-        assert!(targets.iter().any(|t| matches!(
-            t, PlayerTarget::Seat { seat_id: id } if *id == seat_id(i)
-        )));
+        let recipient = PlayerTarget::Seat {
+            seat_id: seat_id(i),
+        };
+        assert!(offer.target_plans.contains(&vec![vec![recipient]]));
     }
 }
 
@@ -1141,6 +1139,76 @@ fn fixed_division_quotes_only_legal_recipients_and_the_total() {
 fn fixed_two_mode_spell_is_quoted_with_complete_legal_choices() {
     for allow_repeat in [false, true] {
         check_mode_quote(allow_repeat);
+    }
+}
+
+#[test]
+fn mode_prices_bind_only_affordable_sets_in_printed_order() {
+    use spellwake_engine::program::{ModalUniqueness, ProgramKind, SpellModes};
+
+    let mut spell = named(
+        Program::instant(ManaCost::free(), gain_life_body()),
+        "Two choices",
+    );
+    let ProgramKind::Spell(definition) = &mut spell.kind else {
+        panic!("expected a spell")
+    };
+    definition.modes = Some(SpellModes {
+        minimum: 1,
+        maximum: 2,
+        additional: vec![gain_life_body()],
+        allow_repeat: false,
+        distinct_targets: false,
+        uniqueness: ModalUniqueness::None,
+        mode_costs: vec![ManaCost::generic(1.into()), ManaCost::generic(2.into())],
+        escalate_mana: None,
+        up_to_x: false,
+        random: false,
+        kicked_count: None,
+        dynamic_count: None,
+        prefix: None,
+        suffix: None,
+        conditional_maximum: None,
+        escalate_extra_costs: Vec::new(),
+        pawprint_budget: None,
+        mode_pawprint_costs: Vec::new(),
+    });
+
+    for available in 1u64..=3 {
+        let mut cards = vec![seed_card(1, SEAT_A, ObjectDestination::Hand, spell.clone())];
+        for id in 2..=available + 1 {
+            cards.push(seed_card(
+                id,
+                SEAT_A,
+                ObjectDestination::Battlefield { controller: SEAT_A },
+                named(
+                    Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+                    "Forest",
+                ),
+            ));
+        }
+        let state = main_phase_state(cards);
+        let display = TestDisplay::new(&state)
+            .with_card("Forest", "", "")
+            .with_card("Two choices", "{0}", "Spree\n+ {1} — First\n+ {2} — Second");
+        let mut scope = scope_for(&state, viewer_a());
+        let projected = scope
+            .project_with_facts(&live_metadata(&state), &display)
+            .expect("project");
+        let offer = &projected.snapshot().cast_offers.as_ref().expect("offers")[0];
+        let prices = offer.cost_options.as_ref().expect("mode prices");
+        assert_eq!(prices.len(), available as usize);
+        for (i, price) in prices.iter().enumerate() {
+            assert_eq!(price.taps.len(), i + 1);
+            assert_eq!(
+                price.mode_slots,
+                [
+                    vec![(0, false)],
+                    vec![(1, false)],
+                    vec![(0, false), (1, false)]
+                ][i]
+            );
+        }
     }
 }
 
@@ -1908,4 +1976,490 @@ fn delve_pays_seven_generic_and_batches_the_remaining_blue_with_or_without_a_tar
             0.into()
         );
     }
+}
+
+#[test]
+fn variable_spell_keeps_zero_one_and_two_distinct_creatures() {
+    use spellwake_engine::toolbox::{MutateObjectSpec, ObjectMutation, ObjectQuery, TapStateOp};
+    let body = ExecutableBody::new(
+        BodyTarget::SINGLE_CREATURE,
+        vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+            ObjectQuery::Targets,
+            ObjectMutation::TapState(TapStateOp::Set(true)),
+        )))],
+    )
+    .with_permanent_target_bounds(0, 2);
+    let spell = named(Program::instant(ManaCost::free(), body), "Variable picks");
+    let unit = |name: &str| {
+        named(
+            Program::creature(Some(ManaCost::free()), 2.into(), 2.into(), BTreeSet::new()),
+            name,
+        )
+    };
+    let state = main_phase_state(vec![
+        seed_card(1, SEAT_A, ObjectDestination::Hand, spell),
+        seed_card(
+            2,
+            SEAT_A,
+            ObjectDestination::Battlefield { controller: SEAT_A },
+            unit("First"),
+        ),
+        seed_card(
+            3,
+            SEAT_B,
+            ObjectDestination::Battlefield { controller: SEAT_B },
+            unit("Second"),
+        ),
+    ]);
+    let display = TestDisplay::new(&state)
+        .with_card("Variable picks", "{0}", "Tap up to two target creatures.")
+        .with_card("First", "{0}", "")
+        .with_card("Second", "{0}", "");
+    let mut scope = scope_for(&state, viewer_a());
+    let projected = scope
+        .project_with_facts(&live_metadata(&state), &display)
+        .expect("live match");
+    let offer = &projected.snapshot().cast_offers.as_ref().unwrap()[0];
+    assert!(offer.target_plans.iter().any(|p| p[0].is_empty()));
+    assert_eq!(
+        offer
+            .target_plans
+            .iter()
+            .filter(|p| p[0].len() == 1)
+            .count(),
+        2
+    );
+    let pairs = offer
+        .target_plans
+        .iter()
+        .filter(|p| p[0].len() == 2)
+        .collect::<Vec<_>>();
+    assert_eq!(pairs.len(), 2);
+    assert!(pairs[0][0][0] != pairs[0][0][1]);
+    assert!(pairs[0][0].iter().eq(pairs[1][0].iter().rev()));
+    assert_eq!(offer.target_plans.len(), 5);
+}
+
+#[test]
+fn same_color_lots_keep_separate_payment_witnesses_including_unrestricted_fallback() {
+    use crate::player_wire::{PlayerManaRestriction, PlayerRestrictedManaSpend};
+    let mut view = empty_snapshot_with_pool([(ManaColor::Red, 3)].into());
+    for restriction in [
+        PlayerManaRestriction::ArtifactSpell,
+        PlayerManaRestriction::CreatureSpell,
+    ] {
+        view.players[0]
+            .restricted_mana
+            .push(PlayerRestrictedManaSpend {
+                color: ManaColor::Red,
+                restriction,
+                creature_type: None,
+                min_mana_value: None,
+                predicate: None,
+                amount: RulesCount::try_from("1".to_owned()).unwrap(),
+            });
+    }
+    let one = mana_plans(&ParsedManaCost::parse("{R}"), &view, &[]);
+    for rule in [
+        PlayerManaRestriction::ArtifactSpell,
+        PlayerManaRestriction::CreatureSpell,
+    ] {
+        assert!(one.iter().any(|p| {
+            p.payment
+                .restricted_mana
+                .first()
+                .is_some_and(|m| m.restriction == rule)
+        }));
+    }
+    assert!(one.iter().any(|p| p.payment.restricted_mana.is_empty()));
+    let all = mana_plans(&ParsedManaCost::parse("{2}{R}"), &view, &[]);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].payment.restricted_mana.len(), 2);
+}
+
+#[test]
+fn dynamic_bound_only_publishes_counts_the_engine_accepts() {
+    use spellwake_engine::program::{
+        MultiTargetSpec, SingleTargetKind, TargetBound, TargetSlotSpec, ValueExpr,
+    };
+    use spellwake_engine::toolbox::{
+        BindingId, MutateObjectSpec, ObjectMutation, ObjectQuery, TapStateOp,
+    };
+    let bound = TargetBound::Dynamic(Box::new(ValueExpr::literal(2)));
+    let slot = TargetSlotSpec::new(
+        SingleTargetKind::SINGLE_CREATURE,
+        bound.clone(),
+        bound,
+        BindingId(1),
+    );
+    let body = ExecutableBody::new(
+        BodyTarget::MultiTarget(Box::new(MultiTargetSpec::new(vec![slot]))),
+        vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+            ObjectQuery::Bound(BindingId(1)),
+            ObjectMutation::TapState(TapStateOp::Set(true)),
+        )))],
+    );
+    let spell = named(Program::instant(ManaCost::free(), body), "Dynamic picks");
+    let unit = named(
+        Program::creature(Some(ManaCost::free()), 2.into(), 2.into(), BTreeSet::new()),
+        "Unit",
+    );
+    let state = main_phase_state(vec![
+        seed_card(1, SEAT_A, ObjectDestination::Hand, spell),
+        seed_card(
+            2,
+            SEAT_A,
+            ObjectDestination::Battlefield { controller: SEAT_A },
+            unit.clone(),
+        ),
+        seed_card(
+            3,
+            SEAT_B,
+            ObjectDestination::Battlefield { controller: SEAT_B },
+            unit,
+        ),
+    ]);
+    let display = TestDisplay::new(&state)
+        .with_card("Dynamic picks", "{0}", "Tap target creatures.")
+        .with_card("Unit", "{0}", "");
+    let mut scope = scope_for(&state, viewer_a());
+    let projected = scope
+        .project_with_facts(&live_metadata(&state), &display)
+        .expect("live match");
+    let offer = &projected.snapshot().cast_offers.as_ref().unwrap()[0];
+    assert!(offer.use_slot_targets);
+    assert_eq!(offer.target_plans.len(), 2);
+    for plan in &offer.target_plans {
+        assert_eq!(plan[0].len(), 2);
+        assert!(plan[0][0] != plan[0][1]);
+    }
+}
+
+#[test]
+fn compound_plans_preserve_optional_and_long_groups() {
+    let targets: Vec<_> = (0..10)
+        .map(|i| PlayerTarget::Object {
+            handle: handle(&format!("object-{i}")),
+        })
+        .collect();
+    let plans = activation_plans(vec![(0, 10, targets.clone()), (1, 1, targets.clone())]);
+    assert!(plans.len() <= 256);
+    for n in 0..=10 {
+        assert!(plans.iter().any(|p| p[0].len() == n && p[1].len() == 1));
+    }
+    for t in &targets {
+        assert!(plans.iter().any(|p| p[1].contains(t)));
+    }
+    let exact = spell_plans(vec![(6, 6, targets)]);
+    assert_eq!(exact.len(), 210); // All six-element subsets of ten.
+    for row in exact {
+        assert_eq!(row[0].len(), 6);
+        assert!(
+            row[0]
+                .iter()
+                .enumerate()
+                .all(|(i, t)| !row[0][..i].contains(t))
+        );
+    }
+}
+
+#[test]
+fn restricted_mana_uses_the_concrete_hybrid_pip() {
+    use crate::player_wire::{
+        PlayerManaPredicate, PlayerManaRestriction, PlayerRestrictedManaSpend,
+    };
+    let mut view = empty_snapshot_with_pool([(ManaColor::Blue, 1)].into());
+    view.players[0]
+        .restricted_mana
+        .push(PlayerRestrictedManaSpend {
+            color: ManaColor::Blue,
+            restriction: PlayerManaRestriction::Predicate,
+            creature_type: None,
+            min_mana_value: None,
+            predicate: Some(PlayerManaPredicate {
+                allow_any_spell: true,
+                disallow_generic: true,
+                ..Default::default()
+            }),
+            amount: RulesCount::try_from("1".to_owned()).unwrap(),
+        });
+    let plans = mana_plans(&ParsedManaCost::parse("{W/U}"), &view, &[]);
+    assert_eq!(plans.len(), 1);
+    assert!(matches!(
+        plans[0].hybrid_choices.as_slice(),
+        [PlayerHybridSide::Second]
+    ));
+    assert_eq!(plans[0].payment.restricted_mana.len(), 1);
+    assert!(mana_plans(&ParsedManaCost::parse("{1}"), &view, &[]).is_empty());
+}
+
+/// One immutable six-seat cut. Compare the complete answer space with
+/// native advance, independently of the service's search for a witness.
+#[test]
+fn six_seat_independent_target_coverage() {
+    use spellwake_content::{CatalogFace, InventoryCard};
+    use spellwake_engine::mana::FloatingMana;
+    let vocab = test_vocab();
+    let actor = SeatId(0);
+    let text = "Destroy six target creatures.";
+    let name = "Hex";
+    let cost = "{4}{B}{B}";
+    let program = spellwake_card_programs::v2_lowering::compile_v2_with_reason(
+        &InventoryCard {
+            scryfall_id: Uuid::from_u128(1).to_string(),
+            oracle_id: Some(Uuid::from_u128(2).to_string()),
+            name: name.into(),
+            layout: "normal".into(),
+            faces: vec![CatalogFace {
+                name: name.into(),
+                type_line: Some("Sorcery".into()),
+                oracle_text: Some(text.into()),
+                mana_cost: Some(cost.into()),
+                power: None,
+                toughness: None,
+                color_indicator: None,
+            }],
+            legalities: BTreeMap::new(),
+            eligible_formats: vec![],
+            required_by_base_formats: false,
+            program_evidence: "target coverage fixture",
+        },
+        &vocab,
+    )
+    .expect("compile independent target clause");
+    let mut cards = vec![seed_card(
+        1,
+        actor,
+        ObjectDestination::Hand,
+        named(program, name),
+    )];
+    let unit = named(
+        Program::creature(None, 1.into(), 1.into(), BTreeSet::new()),
+        "Unit",
+    );
+    for i in 0..6 {
+        let owner = SeatId(i);
+        cards.push(seed_card(
+            20 + u64::from(i),
+            owner,
+            ObjectDestination::Command,
+            named(unit.clone(), "Leader"),
+        ));
+        for j in 0..2 {
+            cards.push(seed_card(
+                2 + u64::from(i) * 2 + j,
+                owner,
+                ObjectDestination::Battlefield { controller: owner },
+                unit.clone(),
+            ));
+        }
+    }
+    let seed = GameSeed::with_uniform_life(
+        (0..6).map(SeatId).collect(),
+        actor,
+        cards,
+        (2..14).map(CardId).collect(),
+        vec![FloatingMana {
+            player: actor,
+            mana_type: ManaType::Black,
+            amount: 6.into(),
+        }],
+        40.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        Arc::new(NameRules::literal_names()),
+    );
+    let mut state = GameState::initialize_scheduled(
+        GameId(68),
+        test_context(&vocab),
+        seed,
+        spellwake_engine::turn::TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .unwrap()
+    .into_state();
+    state.designate_commanders((20..26).map(CardId).collect());
+    let seat = |i: u32| Uuid::from_u128(500 + u128::from(i));
+    let binding = NativeBinding::new(
+        ctx_id(),
+        state.basis().clone(),
+        (0..6)
+            .map(|i| NativeSeatBinding {
+                seat_id: seat(i),
+                native_seat: SeatId(i),
+            })
+            .collect(),
+        seat(0),
+    )
+    .unwrap();
+    let mut scope = NativeScope::new(&state, binding).unwrap();
+    let display = TestDisplay::new(&state)
+        .with_card(name, cost, text)
+        .with_card("Unit", "", "")
+        .with_card("Leader", "", "");
+    let view = scope
+        .project_with_facts(&live_metadata(&state), &display)
+        .unwrap();
+    let snapshot = view.snapshot();
+    assert_eq!(snapshot.players.len(), 6);
+    let battlefield = snapshot
+        .zones
+        .iter()
+        .find(|z| z.zone_type() == PlayerZoneKind::Battlefield)
+        .unwrap();
+    let mut targets = snapshot
+        .visible_objects
+        .iter()
+        .filter(|o| o.zone == *battlefield.handle())
+        .map(|o| PlayerTarget::Object {
+            handle: o.handle.clone(),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(targets.len(), 12);
+    let offer = &snapshot.cast_offers.as_ref().expect("cast offered")[0];
+    let sample = view.legal_surface().unwrap().castable_spells[0]
+        .sample_action
+        .as_ref()
+        .unwrap();
+    let attempt = |picks: Vec<PlayerTarget>| {
+        let mut command = sample.clone();
+        let PlayerAction::CastWithResources {
+            permanent_targets, ..
+        } = &mut command
+        else {
+            panic!("expected resource cast")
+        };
+        *permanent_targets = picks;
+        propose_single(&scope, &command)
+    };
+    let slots = offer.slots.as_ref().expect("independent domain");
+    assert_eq!(slots.len(), 6);
+    assert!(slots.iter().all(|s| s.group == Some(0)
+        && s.tuples.is_empty()
+        && s.targets.len() == 12
+        && targets.iter().all(|t| s.targets.contains(t))));
+    targets.clone_from(&slots[0].targets);
+    let mut accepted = Vec::new();
+    for mask in (0u16..4096).filter(|m| m.count_ones() == 6) {
+        let picks = targets
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| mask & (1 << i) != 0)
+            .map(|(_, target)| target.clone())
+            .collect::<Vec<_>>();
+        let prepared = attempt(picks)
+            .unwrap_or_else(|err| panic!("native advance rejected {mask:012b}: {err:?}"));
+        assert_eq!(
+            prepared
+                .candidate()
+                .state()
+                .execution()
+                .mana(actor, ManaType::Black),
+            0.into()
+        );
+        if mask == 0xaaa {
+            use spellwake_engine::game::{GameCommand, GameInput};
+            let mut resolved = prepared.candidate().state().clone();
+            for _ in 0..6 {
+                let holder = resolved.execution().window().unpassed_priority_holders()[0];
+                resolved = resolved
+                    .advance(GameInput {
+                        basis: resolved.basis().clone(),
+                        actor: holder,
+                        command: GameCommand::Pass,
+                    })
+                    .unwrap()
+                    .into_state();
+            }
+            let window = resolved.execution().window();
+            assert!(window.entries().is_empty());
+            for (i, t) in targets.iter().enumerate() {
+                let PlayerTarget::Object { handle } = t else {
+                    unreachable!()
+                };
+                let id = scope.object(handle).unwrap();
+                assert_eq!(
+                    window.cards().get(id).is_some_and(|card| card.zone()
+                        == spellwake_engine::object_identity::ObjectZone::Battlefield),
+                    mask & (1 << i) == 0,
+                    "wrong survivor at index {i}"
+                );
+            }
+        }
+        accepted.push(mask);
+    }
+    assert_eq!(accepted.len(), 924);
+    assert!(accepted.contains(&0xaaa));
+    assert!(attempt(targets[..5].to_vec()).is_err());
+    let mut duplicate = targets[..6].to_vec();
+    duplicate[5] = duplicate[0].clone();
+    assert!(attempt(duplicate).is_err());
+    assert_eq!(state.execution().mana(actor, ManaType::Black), 6.into());
+    if let Some(path) = std::env::var_os("SPELLWAKE_TARGET_COVERAGE_OUTPUT") {
+        std::fs::write(
+            path,
+            serde_json::to_vec(&serde_json::json!({"offer":offer,"accepted":accepted})).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn fixed_count_with_target_dependent_timing_keeps_only_complete_legal_groups() {
+    use spellwake_engine::program::{ObjectFilter, SelfFlashPermission};
+    use spellwake_engine::toolbox::{MutateObjectSpec, ObjectMutation, ObjectQuery, TapStateOp};
+    let body = ExecutableBody::new(
+        BodyTarget::SINGLE_CREATURE,
+        vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+            ObjectQuery::Targets,
+            ObjectMutation::TapState(TapStateOp::Set(true)),
+        )))],
+    )
+    .with_permanent_target_bounds(3, 3);
+    let mut spell = named(Program::sorcery(ManaCost::free(), body), "Conditional tap");
+    spell.conditional_flash = Some(SelfFlashPermission::IfTargets(Box::new(
+        ObjectFilter::creature().controlled(),
+    )));
+    let mut cards = vec![seed_card(1, SEAT_A, ObjectDestination::Hand, spell)];
+    for i in 2..=5 {
+        let controller = if i == 2 { SEAT_A } else { SEAT_B };
+        cards.push(seed_card(
+            i,
+            controller,
+            ObjectDestination::Battlefield { controller },
+            named(
+                Program::creature(None, 1.into(), 1.into(), BTreeSet::new()),
+                if i == 2 { "Mine" } else { "Other" },
+            ),
+        ));
+    }
+    let state = scheduled_state(cards, vec![], Step::Upkeep);
+    let display = TestDisplay::new(&state)
+        .with_card("Conditional tap", "{0}", "Tap three target creatures.")
+        .with_card("Mine", "", "")
+        .with_card("Other", "", "");
+    let mut scope = scope_for(&state, viewer_a());
+    let view = scope
+        .project_with_facts(&live_metadata(&state), &display)
+        .unwrap();
+    let snapshot = view.snapshot();
+    let offer = &snapshot.cast_offers.as_ref().unwrap()[0];
+    let mine = snapshot
+        .visible_objects
+        .iter()
+        .find(|o| o.controller_seat_id == Some(viewer_a()))
+        .unwrap();
+    let required = PlayerTarget::Object {
+        handle: mine.handle.clone(),
+    };
+    assert!(offer.slots.is_none());
+    assert_eq!(offer.target_plans.len(), 3);
+    assert!(
+        offer
+            .target_plans
+            .iter()
+            .all(|plan| plan[0].len() == 3 && plan[0].contains(&required))
+    );
 }

@@ -19,6 +19,15 @@ export function basicTap(obj: PlayerObject, ability: string): PlannedMana | null
   return { kind: "activate-mana", source: obj.handle, ability, color: ab.manaColor };
 }
 
+/** A teammate may still act after passing, until the whole team passes.
+ * Pass itself always uses prioritySeatIds. */
+export function mayActWithPriority(view: PlayerSnapshot): boolean {
+  return Boolean(view.turn && (
+    view.turn.prioritySeatIds.includes(view.viewerSeatId) ||
+    (view.hasPriorityAction && view.landPlayOffers !== undefined)
+  ));
+}
+
 export function validManaPlan(view: PlayerSnapshot, plan: readonly PlannedMana[]) {
   return plan.length <= 32 && new Set(plan.map(t => t.source)).size === plan.length &&
     plan.every(t => {
@@ -56,7 +65,14 @@ export function plannedCommands(view: PlayerSnapshot, plan: readonly PlannedMana
     if (last.source === action.source && last.ability === action.ability) return prefix;
     return plan.some(t => t.source === action.source) ? null : [...prefix, command(action)];
   }
-  const offer = paymentOffer(view, action);
+  // These actions, like a spell, can finish an atomic mana batch. Retain
+  // the exact offer identity so a stale or substituted payment cannot match.
+  const extra = ["activate-emblem", "cast-face-down", "turn-face-up", "activate-modal-ability",
+    "pay-to-ignore-static", "companion-put-into-hand", "augment"].includes(action.kind)
+    ? view.actionOffers?.find(row => row.action === action) : undefined;
+  const offer = extra ? {
+    taps: extra.taps, paySources: extra.taps?.map(t => t.source), payment: undefined,
+  } : paymentOffer(view, action);
   if (!offer || !("payment" in action)) return null;
   const taps = paymentTaps(view, offer);
   if (!taps) return null;

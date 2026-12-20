@@ -168,9 +168,14 @@ export function useConnectedReplay(
         signal,
       );
       if (result.status === "success") return result.data.snapshot;
-      // A game that cannot show every hand is replayed from the player's seat.
-      if (full && result.status === "fail" && "mode" in result.data)
-        setEveryHandOffered(false);
+      // The participant view has a separate request, visibility check and cache.
+      // A transient full-view error must not strand a player before the first frame.
+      if (full && !signal.aborted) {
+        if (result.status === "fail" && "mode" in result.data)
+          setEveryHandOffered(false);
+        else if (result.status === "error")
+          setEveryHand(false);
+      }
       throw new Error("Step unavailable.");
     },
   });

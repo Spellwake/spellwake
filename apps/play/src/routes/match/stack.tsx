@@ -105,10 +105,10 @@ export function useStackReading(snapshot: PlayerSnapshot): {
   seatMarks: ReadonlyMap<string, SeatMark>;
 } {
   const [chosen, select] = useState<string | null>(null);
-  const top = snapshot.stack.at(-1)?.handle;
+  const top = snapshot.stack.findLast(entry => !entry.awaitingPayment)?.handle;
   // A new response always comes forward, even when we were reading an older spell.
   useLayoutEffect(() => select(null), [top]);
-  const selected = snapshot.stack.find((entry) => entry.handle === chosen);
+  const selected = snapshot.stack.find((entry) => !entry.awaitingPayment && entry.handle === chosen);
   return useMemo(
     () => ({
       selectedId: selected?.handle ?? null,
@@ -210,7 +210,7 @@ export function MatchStack({
   casting = false,
   castOrigin = null,
   activationPayment,
-  copyTarget,
+  previewTargets,
   fastMode = false,
   follow,
   clearBottom = 0,
@@ -242,7 +242,7 @@ export function MatchStack({
   /** Reserve the lower part of the column for a local draft. */
   casting?: boolean;
   castOrigin?: CastOrigin | null;
-  copyTarget?: WireEntry["targets"][number] | undefined;
+  previewTargets?: { source: string | undefined; targets: WireEntry["targets"] } | undefined;
   activationPayment?: { source: string; paySources: readonly string[] } | null;
   fastMode?: boolean;
   /** Changes whenever the cards may have moved. */
@@ -263,7 +263,7 @@ export function MatchStack({
   const arrowLayer = useRef<HTMLDivElement>(null);
   const prefersReduced = useReducedMotion();
   const reduced = fastMode || prefersReduced;
-  const entries = snapshot.stack;
+  const entries = useMemo(() => snapshot.stack.filter(entry => !entry.awaitingPayment), [snapshot.stack]);
   const peeks = Math.min(Math.max(entries.length - 1, 0), PEEK.most);
   const place = useStackColumn(arrowLayer, entries.length, clearBottom, casting)?.stack;
   // Keep the opponent's cards reachable in portrait. Casts and explicit
@@ -277,9 +277,10 @@ export function MatchStack({
   // Navigation never commits a target. Only a click, Enter or Space can do so.
   const reading = pending || folded ? null : selectedId;
   const committed = entries.find((entry) => entry.handle === reading) ?? entries.at(-1);
-  const active = useMemo(() => copyTarget && committed
-    ? { ...committed, targets: [copyTarget] }
-    : committed, [committed, copyTarget]);
+  const active = useMemo(() => {
+    const affected = previewTargets && entries.find(entry => entry.handle === previewTargets.source);
+    return affected && previewTargets ? { ...affected, targets: previewTargets.targets } : committed;
+  }, [committed, entries, previewTargets]);
   const targetAnchors = useMemo(() => {
     const names = new Set<string>();
     if (active?.targets.length) {
@@ -473,13 +474,13 @@ export function MatchStack({
     const front = host.current?.querySelector<HTMLElement>("[data-front]");
     const stage = arrowLayer.current?.getBoundingClientRect();
     if (!front || !stage || !place) return;
-    const top = snapshot.stack.at(-1);
+    const top = entries.at(-1);
     const accepted =
       !pending &&
       top &&
       top.controllerSeatId === snapshot.viewerSeatId &&
       top.sourceObject &&
-      snapshot.stack.length > prior.snapshot.stack.length;
+      entries.length > prior.snapshot.stack.filter(entry => !entry.awaitingPayment).length;
     if (!accepted) return;
     const x = place.x + (CARD.width / 2) * place.scale;
     const y = place.y + (peeks * PEEK.y + CARD.height / 2) * place.scale;
@@ -549,7 +550,7 @@ export function MatchStack({
       return [`M${sx} ${sy} Q${(sx + x) / 2} ${Math.min(y, sy) - 40} ${x} ${y}`];
     });
     if (paths.length) setPayment({ handle: top.handle, paths });
-  }, [snapshot, pending, castOrigin, activationPayment, place, reduced, peeks, spells]);
+  }, [snapshot, entries, pending, castOrigin, activationPayment, place, reduced, peeks, spells]);
 
   return (
     <>

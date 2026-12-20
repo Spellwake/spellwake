@@ -8,15 +8,17 @@ use spellwake_engine::{
 };
 
 fn setup_hidden() -> GameState {
+    setup_face_up(FaceUpAbility::Morph(ManaCost::generic(0.into())))
+}
+
+fn setup_face_up(ability: FaceUpAbility) -> GameState {
     let mut printed = Program::creature(
         Some(ManaCost::generic(4.into())),
         5.into(),
         4.into(),
         BTreeSet::new(),
     );
-    printed
-        .face_up_abilities
-        .push(FaceUpAbility::Morph(ManaCost::generic(0.into())));
+    printed.face_up_abilities.push(ability);
     let mut second = printed.clone();
     second.exile_action = Some(ExileAction::Foretell {
         price: ManaCost::generic(1.into()),
@@ -173,4 +175,46 @@ fn morph_and_foretell_disclose_only_authorized_faces_through_resolution_and_conc
             .len(),
         2
     );
+}
+
+#[test]
+#[ignore = "requires retained vocabulary for the two-seat native projection"]
+fn face_up_x_is_private_and_quotes_only_whole_multiples() {
+    let mut game = setup_face_up(FaceUpAbility::VariableX {
+        kind: spellwake_engine::face_down::FaceDownKind::Morph,
+        mana: ManaCost::generic(0.into()),
+        x_count: 2,
+    });
+    game = act(&game, viewer_a(), |v| PlayerAction::CastFaceDown {
+        source: v.issue(NativeReference::Object(object(&game, 1))).unwrap(),
+        appearance: PlayerFaceDownKind::Morph,
+        payment: spend(3),
+    });
+    game = act(&game, viewer_a(), |_| PlayerAction::Pass {});
+    game = act(&game, viewer_b(), |_| PlayerAction::Pass {});
+    let (other, _) = view(&game, viewer_b());
+    assert!(
+        other
+            .visible_objects
+            .iter()
+            .all(|o| o.face_up_options.is_empty())
+    );
+    let (controller, _) = view(&game, viewer_a());
+    let face = controller
+        .visible_objects
+        .iter()
+        .find(|o| o.face_down.is_some())
+        .unwrap();
+    assert_eq!(face.face_up_options[0].x_count, Some(2));
+    let payments = controller
+        .action_offers
+        .iter()
+        .filter_map(|offer| match &offer.action {
+            PlayerAction::TurnFaceUp {
+                source, payment, ..
+            } if source == &face.handle => Some(payment.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(payments == vec![None, spend(2)]);
 }

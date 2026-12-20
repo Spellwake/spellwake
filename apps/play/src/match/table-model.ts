@@ -1123,12 +1123,23 @@ export function layoutTable(
   const faceKey = ({ identity }: PlayerObject) => identity.kind === "known"
     ? identity.printingId ?? identity.customCardRevisionId ?? identity.definitionId ?? identity.characteristics.name
     : "";
+  // Combat lists follow declarations. Use that public order for matching
+  // creatures even after a blocker dies and its link disappears.
+  const combatRank = new Map<string, number>();
+  for (const { attacker } of snapshot.combat?.attackers ?? [])
+    combatRank.set(attacker, combatRank.size);
+  for (const { blocker } of snapshot.combat?.blockers ?? [])
+    if (!combatRank.has(blocker)) combatRank.set(blocker, combatRank.size);
   for (const board of boards.values()) {
     for (const row of [board.lands, board.front, board.others, board.command]) {
       row.sort((left, right) => {
         const a = faceKey(left);
         const b = faceKey(right);
         if (a !== b) return a < b ? -1 : 1;
+        if (row === board.front && combatRank.size) {
+          return (combatRank.get(left.handle) ?? combatRank.size) -
+            (combatRank.get(right.handle) ?? combatRank.size);
+        }
         // The server can rekey matching copies. Keep the available stack first.
         return row === board.lands ? Number(left.tapped) - Number(right.tapped) : 0;
       });
@@ -1136,11 +1147,17 @@ export function layoutTable(
   }
   const placements: Placement[] = [];
   const isOverview = view.kind === "overview";
+  // A committed arrow still needs a distinct endpoint after the draft
+  // selection clears, including for matching tokens and folded lands.
+  const targeted = new Set(snapshot.stack.flatMap(entry =>
+    entry.targets.flatMap(target => target.kind === "object" ? [target.handle] : [])));
+  const groupKey = targeted.size ? (card: PlayerObject) =>
+    targeted.has(card.handle) ? `target:${card.handle}` : groupState?.(card) ?? "" : groupState;
   for (const mat of playmats) {
     const { seatId } = mat;
     const top = mat.y < stage.height / 2;
     const board = boards.get(seatId)!;
-    placeBoard(board, mat, top, placements, snapshot.turn?.phase === "combat", !!seatPets?.get(seatId), groupState);
+    placeBoard(board, mat, top, placements, snapshot.turn?.phase === "combat", !!seatPets?.get(seatId), groupKey);
     if (!mat.isViewer) placeOpponentHand(board, mat, top, placements);
   }
 

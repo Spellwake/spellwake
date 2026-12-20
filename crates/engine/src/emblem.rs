@@ -69,3 +69,14 @@ pub struct Emblem {
     pub definition: EmblemDefinition,
     pub(crate) timestamp: CharacteristicTimestamp,
 }
+
+impl EmblemDefinition {
+    /// Mana owed in addition to sacrificing the selected creature.
+    #[must_use]
+    pub fn sacrifice_activation_cost(&self) -> Option<crate::mana::ManaCost> {
+        matches!(self, Self::SacrificeCreatureGainLifeDraw).then(|| crate::mana::ManaCost {
+            generic: 1.into(),
+            required: [(crate::mana::ManaType::Black, 1.into())].into(),
+        })
+    }
+}

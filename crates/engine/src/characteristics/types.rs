@@ -4020,7 +4020,42 @@ pub struct PrintedText {
 impl PrintedText {
     pub(crate) fn from_program(program: &Program) -> Self {
         Self {
-            activation_tables: program.activation_tables.clone(),
+            activation_tables: {
+                use crate::program::{GIFT_ETB_TRIGGER_ID, GiftKind};
+                let mut tables = program.activation_tables.clone();
+                // The synthetic trigger has no independent printed text span.
+                // Keep the same wording through ordering, placement and copies.
+                if let Some(gift) = program.gift
+                    && program.permanent().is_some()
+                    && !program
+                        .triggered
+                        .iter()
+                        .any(|t| t.id == GIFT_ETB_TRIGGER_ID)
+                {
+                    let text = match gift {
+                        GiftKind::Card => "The gift recipient draws a card.",
+                        GiftKind::Fish => {
+                            "The gift recipient creates a 1/1 blue Fish creature token."
+                        }
+                        GiftKind::TappedFish => {
+                            "The gift recipient creates a tapped 1/1 blue Fish creature token."
+                        }
+                        GiftKind::Treasure => "The gift recipient creates a Treasure token.",
+                        GiftKind::Food => "The gift recipient creates a Food token.",
+                        GiftKind::ExtraTurn => {
+                            "The gift recipient takes an extra turn after this one."
+                        }
+                        GiftKind::Octopus => {
+                            "The gift recipient creates an 8/8 blue Octopus creature token."
+                        }
+                        GiftKind::Monarchy => "The gift recipient becomes the monarch.",
+                    };
+                    std::sync::Arc::make_mut(&mut tables.oracle_text)
+                        .entry(PrintedAbilityKind::Triggered(GIFT_ETB_TRIGGER_ID))
+                        .or_insert_with(|| text.into());
+                }
+                tables
+            },
             zone_replacement_extras: program.zone_replacement_extras.clone(),
             extra_cast_costs: program.extra_cast_costs.clone(),
             face_up_abilities: program.face_up_abilities.clone(),
@@ -4890,9 +4925,7 @@ impl ObjectCharacteristics {
         };
     }
     /// Query a keyword in this exact evaluated world.
-    pub(crate) fn active_battlefield_rules(
-        &self,
-    ) -> impl Iterator<Item = &StaticContinuousAbility> {
+    pub fn active_battlefield_rules(&self) -> impl Iterator<Item = &StaticContinuousAbility> {
         let on_field = (self.zone == ObjectZone::Battlefield && !self.phased_out)
             || self.is_active_command_conspiracy();
         self.printed_text

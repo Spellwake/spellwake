@@ -236,6 +236,8 @@ pub enum CheckDecision {
     /// Owner may move any subset of their newly exiled or dead commanders to command.
     ReturnCommanders(CheckObjectDomain),
     BattleProtector(BattleProtectorChoice),
+    /// The controller assigns the single unassigned creature to a sector.
+    AssignSector(CheckObjectDomain),
     Legend(LegendChoice),
 }
 
@@ -243,7 +245,9 @@ impl CheckDecision {
     pub fn chooser(&self) -> SeatId {
         match self {
             Self::CleanupDiscard(frame) | Self::CleanupSelect(frame) => frame.chooser(),
-            Self::GraveyardOrder(frame) | Self::ReturnCommanders(frame) => frame.chooser(),
+            Self::GraveyardOrder(frame)
+            | Self::ReturnCommanders(frame)
+            | Self::AssignSector(frame) => frame.chooser(),
             Self::Legend(frame) => frame.chooser(),
             Self::BattleProtector(frame) => frame.player,
         }
@@ -252,7 +256,9 @@ impl CheckDecision {
     pub fn revision(&self) -> u64 {
         match self {
             Self::CleanupDiscard(frame) | Self::CleanupSelect(frame) => frame.revision(),
-            Self::GraveyardOrder(frame) | Self::ReturnCommanders(frame) => frame.revision(),
+            Self::GraveyardOrder(frame)
+            | Self::ReturnCommanders(frame)
+            | Self::AssignSector(frame) => frame.revision(),
             Self::Legend(frame) => frame.revision(),
             Self::BattleProtector(frame) => frame.revision,
         }
@@ -261,7 +267,9 @@ impl CheckDecision {
     pub fn boundary(&self) -> CheckBoundary {
         match self {
             Self::CleanupDiscard(frame) | Self::CleanupSelect(frame) => frame.boundary(),
-            Self::GraveyardOrder(frame) | Self::ReturnCommanders(frame) => frame.boundary(),
+            Self::GraveyardOrder(frame)
+            | Self::ReturnCommanders(frame)
+            | Self::AssignSector(frame) => frame.boundary(),
             Self::Legend(frame) => frame.boundary(),
             Self::BattleProtector(frame) => frame.boundary,
         }
@@ -270,7 +278,9 @@ impl CheckDecision {
     pub fn event(&self) -> CheckEventId {
         match self {
             Self::CleanupDiscard(frame) | Self::CleanupSelect(frame) => frame.event(),
-            Self::GraveyardOrder(frame) | Self::ReturnCommanders(frame) => frame.event(),
+            Self::GraveyardOrder(frame)
+            | Self::ReturnCommanders(frame)
+            | Self::AssignSector(frame) => frame.event(),
             Self::Legend(frame) => frame.event(),
             Self::BattleProtector(frame) => frame.event,
         }
@@ -310,6 +320,7 @@ pub enum CheckChoiceKind {
     GraveyardOrder,
     ReturnCommanders,
     LegendKeep,
+    AssignSector,
     BattleProtector,
 }
 
@@ -339,6 +350,10 @@ pub enum CheckChoice {
         battle: ObjectId,
         protector: SeatId,
     },
+    AssignSector {
+        creature: ObjectId,
+        sector: u8,
+    },
     LegendKeep {
         conflict: LegendConflictId,
         domain: Vec<ObjectId>,
@@ -355,6 +370,7 @@ impl CheckChoice {
             Self::ReturnCommanders { .. } => CheckChoiceKind::ReturnCommanders,
             Self::BattleProtector { .. } => CheckChoiceKind::BattleProtector,
             Self::LegendKeep { .. } => CheckChoiceKind::LegendKeep,
+            Self::AssignSector { .. } => CheckChoiceKind::AssignSector,
         }
     }
 }

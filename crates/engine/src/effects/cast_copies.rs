@@ -200,11 +200,8 @@ impl EffectWindow {
                 Some(selected)
             }
         };
-        let changes = self.record_target_choice(
-            resolving,
-            replacement,
-            source.entry.targets().targets().len(),
-        )?;
+        let changes =
+            self.record_target_choice(resolving, replacement, source.entry.targets().targets())?;
         self.validate_dependent_retarget(&source.entry, Some(&source.payload.body), changes)
     }
 
@@ -564,7 +561,7 @@ impl EffectWindow {
                 Some(TargetChoice { target, ..original })
             }
         };
-        let changes = self.record_target_choice(resolving, replacement, targets.len())?;
+        let changes = self.record_target_choice(resolving, replacement, targets)?;
         self.validate_dependent_retarget(&source.entry, source.body.as_ref(), changes)
     }
 
@@ -818,7 +815,7 @@ impl EffectWindow {
         };
         let entry = entry.clone();
         let changes =
-            self.record_target_choice(resolving, replacement, entry.targets().targets().len())?;
+            self.record_target_choice(resolving, replacement, entry.targets().targets())?;
         self.validate_dependent_retarget(&entry, self.stack_body(entry.id()), changes)
     }
 
@@ -877,13 +874,25 @@ impl EffectWindow {
         &mut self,
         resolving: StackEntryId,
         replacement: Option<TargetChoice>,
-        count: usize,
+        targets: &[crate::targets::BoundTarget],
     ) -> Result<Option<Vec<TargetChoice>>, EffectError> {
         let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&resolving) else {
             return Err(EffectError::WrongResolutionFrame);
         };
+        // Validate only the chosen prefix. A later target can still move, so
+        // swapping two targets is legal. Repetition across clauses is legal too.
+        let current = targets
+            .get(payload.pending_copy_targets.len())
+            .ok_or(EffectError::WrongResolutionFrame)?;
+        let selected = replacement.unwrap_or_else(|| current.choice());
+        for (choice, original) in payload.pending_copy_targets.iter().zip(targets) {
+            let earlier = choice.unwrap_or_else(|| original.choice());
+            if earlier.clause == selected.clause && earlier.target == selected.target {
+                return Err(EffectError::IllegalTarget);
+            }
+        }
         payload.pending_copy_targets.push(replacement);
-        if payload.pending_copy_targets.len() < count {
+        if payload.pending_copy_targets.len() < targets.len() {
             return Ok(None);
         }
         Ok(Some(
@@ -1062,6 +1071,43 @@ impl EffectWindow {
             targets,
         })
     }
+    /// A copy-ordering request chooses a creature for the next copy.
+    pub fn copy_orders_creatures(&self, frame: &CopyResolution) -> bool {
+        self.copy_creature_order_len(frame.entry).is_some()
+    }
+
+    /// Reconstruct the current copy without changing the committed spell.
+    /// Keep target occurrences distinct, including repeated targets in different clauses.
+    pub fn copy_target_preview(&self, frame: &CopyResolution) -> Option<Vec<TargetRef>> {
+        if frame.revision != self.revision || self.copy_creature_order_len(frame.entry).is_some() {
+            return None;
+        }
+        let original = self
+            .window
+            .entries()
+            .iter()
+            .find(|e| e.id() == frame.original)?;
+        let StackPayload::Instructions(body) = self.payloads.get(&frame.entry)? else {
+            return None;
+        };
+        let targets = original.targets().targets();
+        if frame.target_ordinal >= targets.len() {
+            return None;
+        }
+        Some(
+            targets
+                .iter()
+                .enumerate()
+                .map(|(index, original)| {
+                    body.pending_copy_targets
+                        .get(index)
+                        .and_then(Option::as_ref)
+                        .map_or_else(|| original.choice().target, |choice| choice.target)
+                })
+                .collect(),
+        )
+    }
+
     pub(super) fn copy_creature_order_len(&self, entry: StackEntryId) -> Option<usize> {
         let run = self.copy_run(entry)?;
         run.creature_targets.as_ref().map(|_| run.choices.len())
