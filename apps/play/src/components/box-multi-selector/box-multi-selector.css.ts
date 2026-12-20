@@ -1,6 +1,7 @@
 import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
+import { shellTokens } from "../shell/shell.css";
 
 const focus = {
   outline: `2px solid ${t.color.focus}`,
@@ -10,100 +11,17 @@ const focus = {
 export const root = style({
   display: "flex",
   flexDirection: "column",
-  borderRadius: t.radius.lg,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.recessed,
-  overflow: "hidden",
-});
-
-export const searchBar = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-  padding: "8px 12px",
-  borderBottom: `1px solid ${t.glass.divider}`,
-  backgroundColor: t.glass.control,
-});
-
-export const searchIcon = style({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  color: t.ink.muted,
-  flexShrink: 0,
-});
-
-export const searchInput = style({
-  flex: 1,
-  minWidth: 0,
-  height: "28px",
-  padding: 0,
-  border: 0,
-  backgroundColor: "transparent",
-  color: t.ink.primary,
-  font: `400 ${t.type.sm}/1.25 ${t.font.face}`,
-  selectors: {
-    "&::placeholder": {
-      color: t.ink.muted,
-    },
-    "&:focus": {
-      outline: "none",
-    },
-  },
-});
-
-export const selectionMeta = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-  flexShrink: 0,
-});
-
-export const countPill = style({
-  display: "inline-flex",
-  alignItems: "center",
-  height: "22px",
-  padding: "0 8px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${t.chrome.selectedBorder}`,
-  backgroundColor: t.chrome.selected,
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  fontVariantNumeric: "tabular-nums",
-  color: t.ink.gold,
-  whiteSpace: "nowrap",
-});
-
-export const clearBtn = style({
-  appearance: "none",
-  border: 0,
-  padding: "2px 6px",
-  borderRadius: t.radius.sm,
-  backgroundColor: "transparent",
-  color: t.ink.muted,
-  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
-  cursor: "pointer",
-  "@media": {
-    [standardMotion]: {
-      transition: "color 120ms ease, background-color 120ms ease",
-    },
-  },
-  selectors: {
-    "&:hover": {
-      color: t.ink.primary,
-      backgroundColor: t.chrome.hover,
-    },
-    "&:focus-visible": focus,
-  },
+  gap: "12px",
 });
 
 export const list = style({
   display: "flex",
   flexDirection: "column",
-  gap: "4px",
-  padding: "6px",
-  maxHeight: "320px",
+  gap: "8px",
+  maxHeight: "min(44dvh, 360px)",
   overflowY: "auto",
   overscrollBehavior: "contain",
+  paddingRight: "2px",
   scrollbarWidth: "thin",
   scrollbarColor: `${t.chrome.scrollbar} transparent`,
 });
@@ -113,26 +31,30 @@ export const optionRow = style({
   width: "100%",
   display: "flex",
   alignItems: "center",
-  gap: "12px",
-  padding: "8px 10px",
-  borderRadius: t.radius.md,
-  border: "1px solid transparent",
-  backgroundColor: "transparent",
-  color: t.ink.primary,
+  gap: "14px",
+  padding: "10px 14px",
+  borderRadius: t.radius.lg,
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  backgroundColor: "rgba(255, 255, 255, 0.035)",
+  color: t.ink.ivory,
   textAlign: "left",
   cursor: "pointer",
   "@media": {
     [standardMotion]: {
-      transition: "background-color 120ms ease, border-color 120ms ease",
+      transition: "background-color 140ms ease, border-color 140ms ease",
     },
   },
   selectors: {
     "&:hover:not(:disabled)": {
-      backgroundColor: t.chrome.hover,
+      borderColor: "rgba(255, 255, 255, 0.18)",
+      backgroundColor: "rgba(255, 255, 255, 0.055)",
     },
     '&[aria-selected="true"]': {
       backgroundColor: t.chrome.selected,
       borderColor: t.chrome.selectedBorder,
+    },
+    '&[aria-selected="true"]:hover:not(:disabled)': {
+      borderColor: t.ink.gold,
     },
     "&:disabled": {
       opacity: 0.48,
@@ -143,11 +65,12 @@ export const optionRow = style({
 });
 
 export const boxStill = style({
-  width: "38px",
-  height: "38px",
+  width: "48px",
+  height: "48px",
   objectFit: "contain",
   flexShrink: 0,
   display: "block",
+  filter: "drop-shadow(0 4px 8px rgba(0, 0, 0, 0.48))",
 });
 
 export const optionText = style({
@@ -155,12 +78,12 @@ export const optionText = style({
   minWidth: 0,
   display: "flex",
   flexDirection: "column",
-  gap: "2px",
+  gap: "3px",
 });
 
 export const optionTitle = style({
-  font: `500 ${t.type.sm}/1.25 ${t.font.face}`,
-  color: t.ink.primary,
+  font: `500 ${t.type.lg}/1.25 ${shellTokens.serif}`,
+  color: t.ink.ivory,
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -183,8 +106,8 @@ export const trailingBadge = style({
 export const issueBadge = style({
   display: "inline-flex",
   alignItems: "center",
-  padding: "2px 6px",
-  borderRadius: t.radius.sm,
+  padding: "3px 8px",
+  borderRadius: t.radius.pill,
   backgroundColor: t.status.dangerFill,
   border: `1px solid ${t.status.dangerBorder}`,
   font: `600 ${t.type.xs}/1.1 ${t.font.face}`,
@@ -192,12 +115,12 @@ export const issueBadge = style({
   whiteSpace: "nowrap",
 });
 
-export const checkBox = style({
-  width: "20px",
-  height: "20px",
-  borderRadius: t.radius.sm,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.control,
+export const checkBadge = style({
+  width: "22px",
+  height: "22px",
+  borderRadius: t.radius.pill,
+  border: "1px solid rgba(255, 255, 255, 0.16)",
+  backgroundColor: "rgba(255, 255, 255, 0.04)",
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
@@ -205,23 +128,20 @@ export const checkBox = style({
   color: t.ink.inverse,
   "@media": {
     [standardMotion]: {
-      transition: "background-color 120ms ease, border-color 120ms ease",
+      transition:
+        "background-color 140ms ease, border-color 140ms ease, color 140ms ease",
     },
   },
   selectors: {
     '&[data-selected="true"]': {
-      backgroundColor: t.ink.ivory,
-      borderColor: t.ink.ivory,
+      backgroundColor: t.ink.gold,
+      borderColor: t.ink.goldBright,
     },
   },
 });
 
 export const emptyWrap = style({
-  padding: "24px 12px",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  textAlign: "center",
-  font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
-  color: t.ink.muted,
+  display: "grid",
+  placeItems: "center",
+  padding: "8px 12px 12px",
 });
