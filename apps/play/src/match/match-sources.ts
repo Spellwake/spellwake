@@ -166,7 +166,8 @@ export type MatchSource =
       commandPending: boolean;
       commandError: string | null;
       dismissCommandError: () => void;
-      sendAction: (action: MatchActionCommand, onAccepted?: () => void) => Promise<void>;
+      sendAction: (action: MatchActionCommand, onAccepted?: () => void, mana?: readonly import("./mana-plan").PlannedMana[]) => Promise<void>;
+      canPlanMana?: boolean;
       searchChoices?: (request: PlayerChoiceQuery, text: string, signal: AbortSignal) => Promise<PlayerChoicePage | null>;
       developerCards?: (query: string, random: boolean, signal?: AbortSignal) => Promise<DeveloperCard[] | null>;
       chooseOpening: ((playFirst: boolean) => Promise<void>) | null;

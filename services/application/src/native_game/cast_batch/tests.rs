@@ -84,6 +84,18 @@ fn inputs(scope: &mut NativeScope<'_>, source: &GameState) -> Vec<PlayerCommand>
         .collect()
 }
 #[test]
+fn manual_mana_plan_can_end_before_a_cast_without_advancing_priority() {
+    let source = fixture();
+    let before = source.clone();
+    let mut scope = scope(&source, viewer_a());
+    let originals = inputs(&mut scope, &source);
+    let batch = scope.prepare_cast_batch(&originals[..2]).unwrap();
+    assert_eq!(source, before);
+    assert_eq!(batch.state().basis().revision, source.basis().revision + 2);
+    assert_eq!(batch.candidates().len(), 2);
+}
+
+#[test]
 fn accepted_batch_matches_sequential_original_codec_replay_and_preserves_source() {
     let source = fixture();
     let before = source.clone();

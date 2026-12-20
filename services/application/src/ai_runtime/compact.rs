@@ -3089,6 +3089,8 @@ mod tests {
     fn empty_snapshot(viewer: Uuid, opp: Uuid) -> PlayerSnapshot {
         use crate::player_wire::{PlayerSeatView, RulesInteger};
         let seat_view = |seat_id: Uuid| PlayerSeatView {
+            shared_team_life: false,
+            other_commander_damage: vec![],
             phased_out: vec![],
             emblems: vec![],
             monarch: false,
@@ -3449,6 +3451,8 @@ mod tests {
         let viewer = Uuid::from_u128(601);
         let opp = Uuid::from_u128(602);
         let opt = PlayerOption {
+            option_object: None,
+            copy_choice: None,
             handle: h(610),
             label: "Opt 1".into(),
         };
@@ -3460,6 +3464,7 @@ mod tests {
                 PlayerDomain::SplitCast {
                     left: None,
                     right: Box::new(PlayerDomain::CascadeCast {
+                        target_slots: None,
                         allows_x: false,
                         spell: h(611),
                         target_required: false,
@@ -3519,6 +3524,7 @@ mod tests {
             (
                 DecisionKind::OptionalEffect,
                 PlayerDomain::MadnessCast {
+                    target_slots: None,
                     allows_x: false,
                     x_mana_symbols: None,
                     spell: h(611),
@@ -3532,6 +3538,7 @@ mod tests {
             (
                 DecisionKind::OptionalEffect,
                 PlayerDomain::ReboundCast {
+                    target_slots: None,
                     allows_x: false,
                     spell: h(611),
                     target_required: false,
@@ -3542,6 +3549,7 @@ mod tests {
             (
                 DecisionKind::OptionalEffect,
                 PlayerDomain::SuspendedCast {
+                    target_slots: None,
                     allows_x: false,
                     spell: h(611),
                     target_required: false,
@@ -3553,6 +3561,7 @@ mod tests {
                 DecisionKind::LibrarySearch,
                 PlayerDomain::LibrarySearch {
                     shared_land_type: false,
+                    restriction: None,
                     forest_and_plains: false,
                     mode: PlayerSearchMode::HandGraveyard,
                     maximum: None,
@@ -3568,6 +3577,7 @@ mod tests {
                 DecisionKind::LibrarySearch,
                 PlayerDomain::LibrarySearch {
                     shared_land_type: false,
+                    restriction: None,
                     forest_and_plains: false,
                     mode: PlayerSearchMode::BattlefieldOrHand,
                     maximum: None,
@@ -3627,6 +3637,7 @@ mod tests {
                     minimum: ri("0"),
                     maximum: ri("5"),
                     mana_split: None,
+                    piles: None,
                 },
                 "number",
             ),
@@ -3683,6 +3694,8 @@ mod tests {
                 PlayerDomain::AttackCost {
                     generic: rc("2"),
                     white_phyrexian: rc("0"),
+                    life: None,
+                    extra_costs: vec![],
                     activations: vec![],
                 },
                 "pay-attack-cost",
@@ -3772,6 +3785,7 @@ mod tests {
             snap.decisions.push(PlayerDecision {
                 decision: h(699),
                 subject_label: None,
+                casting_source: None,
                 basis: sample_basis(),
                 responding_seat_ids: vec![viewer],
                 visibility: DecisionVisibility::RespondingSeat,

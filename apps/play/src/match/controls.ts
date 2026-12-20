@@ -287,9 +287,9 @@ export const MATCH_CONTROL_DEFINITIONS: readonly MatchControlDefinition[] = [
   {
     id: "undo_mana",
     group: "gameplay",
-    label: "Cancel selection",
+    label: "Undo selection",
     defaultBinding: {
-      keyboard: { code: "KeyZ" },
+      keyboard: { code: "KeyZ", ctrl: true },
       gamepad: { button: "east" },
     },
   },

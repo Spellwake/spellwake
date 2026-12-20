@@ -4,6 +4,8 @@ import {
   DecisionWorkspace,
   type ChoiceFace,
 } from "./DecisionStage";
+import { useDecisionHistory } from "./use-decision-history";
+import { CardNamePrompt } from "./DecisionOptions";
 import {
   AllocationTotal,
   NumberChoice,
@@ -16,12 +18,11 @@ import {
   playerTargetKey,
   type PlayerChoice,
   type PlayerDecision,
+  type PlayerObject,
   type PlayerTarget,
 } from "@spellwake/application-contracts";
 import {
   initialPromptPartitionDraft,
-  promptCardNameReady,
-  promptCardNameReply,
   promptCategoryLabel,
   promptDistributeLeft,
   promptDistributeReady,
@@ -53,6 +54,9 @@ import {
 } from "../../match/decision-drafts";
 
 import * as p from "./prompt-choice.css";
+import { secretCandidate, type ViewerFace } from "../../match/decision-display";
+import { canSelectObject, selectionRules } from "../../match/object-selection";
+import { printedModeLabels } from "../../match/cast-mode-labels";
 
 type PromptDomain = Extract<
   PlayerDecision["domain"],
@@ -68,8 +72,10 @@ const rangeText = (least: number, most: number): string =>
 
 export function PromptChoicePanel({
   domain,
+  objects,
   face,
   cardFace,
+  viewerFace,
   nameOf,
   labelOf,
   seatNameOf,
@@ -77,8 +83,10 @@ export function PromptChoicePanel({
   onChoose,
 }: {
   domain: PromptDomain;
+  objects: ReadonlyMap<string, PlayerObject>;
   face?: ChoiceFace | null | undefined;
   cardFace?: (handle: string) => ChoiceFace;
+  viewerFace: (handle: string) => ViewerFace | null;
   nameOf: (handle: string) => string;
   labelOf: (target: PlayerTarget) => string;
   seatNameOf: (seatId: string) => string;
@@ -96,7 +104,7 @@ export function PromptChoicePanel({
     prompt.kind === "number" ? prompt.minimum : "0",
   );
   const [textDraft, setTextDraft] = useState<string>("");
-  const [partitionDraft, setPartitionDraft] = useState<PromptPartitionDraft>(
+  const [partitionDraft, setPartitionDraft, undoPartition] = useDecisionHistory<PromptPartitionDraft>(
     () =>
       prompt.kind === "partition" ? initialPromptPartitionDraft(prompt) : {},
   );
@@ -109,6 +117,10 @@ export function PromptChoicePanel({
       case "objects": {
         const min = Number(prompt.minimum);
         const max = Number(prompt.maximum);
+        // The candidate count can overstate the possible group size when
+        // cards conflict. Only show a numerical limit if it narrows the offer.
+        const unrestrictedCount = min === 0 && max > 1 && max >= prompt.candidates.length;
+        if (unrestrictedCount && prompt.rules?.length) return "Choose any number of cards";
         return `Choose ${rangeText(min, max)} ${max === 1 ? "card" : "cards"}`;
       }
       case "players":
@@ -144,29 +156,34 @@ export function PromptChoicePanel({
   ) : null;
   if (prompt.kind === "objects") {
     const max = Number(prompt.maximum);
+    const rules = selectionRules(prompt, selectedHandles, objects);
+    const hand = prompt.candidates.length > 0 &&
+      prompt.candidates.every((handle) => viewerFace(handle)?.inHand);
     return (
       <DecisionWorkspace
-        title={prompt.hidden ? "Choose in secret" : title}
-        wide={!prompt.hidden}
+        title={title}
+        wide
         pending={pending}
-        enabled={promptObjectsReady(prompt, selectedHandles)}
+        enabled={promptObjectsReady(prompt, selectedHandles) && rules.valid}
+        confirmLabel={max > 1 && selectedHandles.length
+          ? `Confirm (${selectedHandles.length})` : "Confirm"}
         onConfirm={() => onChoose(promptObjectsReply(selectedHandles))}
       >
-        <CardZone title={prompt.hidden ? title : context}>
+        <CardZone hand={hand} title={rules.label || (prompt.hidden ? "Private choice" : context)}>
           {prompt.candidates.map((handle, index) => {
             const selected = selectedHandles.includes(handle);
             return (
               <DecisionCardChoice
                 key={handle}
+                hand={hand ? { slot: index, count: prompt.candidates.length } : undefined}
                 face={
                   prompt.hidden
-                    ? { name: "Hidden card " + (index + 1) }
+                    ? secretCandidate(viewerFace(handle), index)
                     : (cardFace?.(handle) ?? { name: nameOf(handle) })
                 }
                 selected={selected}
                 disabled={
-                  pending ||
-                  (!selected && max > 1 && selectedHandles.length >= max)
+                  pending || !canSelectObject(prompt, selectedHandles, handle, objects)
                 }
                 onClick={() =>
                   setSelectedHandles((curr) =>
@@ -204,15 +221,18 @@ export function PromptChoicePanel({
     );
   }
   if (prompt.kind === "options") {
+    const modes = domain.category === "modal" && prompt.options.every((o, i) => o.label === "Mode " + (i + 1))
+      ? printedModeLabels(face?.rulesText, prompt.options.map((_, index) => ({ index })))
+      : null;
     const step = (id: string, delta: 1 | -1) =>
       setSelectedOptions((curr) => promptOptionsStep(prompt, curr, id, delta));
     return (
       <DecisionStage
         {...props}
         title={badge ? badge + " · " + title : title}
-        choices={prompt.options.map((o) => ({
+        choices={prompt.options.map((o, i) => ({
           id: o.handle,
-          label: o.label,
+          label: modes?.get(i) ?? o.label,
           disabled:
             selectedOptions.length >= prompt.maximum &&
             (prompt.allowRepeat ||
@@ -252,33 +272,19 @@ export function PromptChoicePanel({
         />
       </DecisionWorkspace>
     );
+  if (prompt.kind === "card-name")
+    return <CardNamePrompt {...props} nonlandOnly={prompt.nonlandOnly} onChoose={onChoose} />;
   if (
-    prompt.kind === "card-name" ||
     prompt.kind === "text" ||
     prompt.kind === "artist" ||
     prompt.kind === "artist-excluding"
   ) {
-    const label =
-      prompt.kind === "card-name"
-        ? "Card name"
-        : prompt.kind === "text"
-          ? "Your answer"
-          : "Artist name";
+    const label = prompt.kind === "text" ? "Your answer" : "Artist name";
     return (
       <DecisionWorkspace
         {...props}
-        enabled={
-          prompt.kind === "card-name"
-            ? promptCardNameReady(textDraft)
-            : promptTextReady(prompt, textDraft)
-        }
-        onConfirm={() =>
-          onChoose(
-            prompt.kind === "card-name"
-              ? promptCardNameReply(textDraft)
-              : promptTextReply(textDraft),
-          )
-        }
+        enabled={promptTextReady(prompt, textDraft)}
+        onConfirm={() => onChoose(promptTextReply(textDraft))}
       >
         {context}
         {prompt.kind === "text" && (
@@ -315,6 +321,7 @@ export function PromptChoicePanel({
         wide
         pending={pending}
         enabled={promptPartitionReady(prompt, partitionDraft)}
+        onUndo={undoPartition}
         onConfirm={() => onChoose(promptPartitionReply(prompt, partitionDraft))}
       >
         {piles.map((pile, i) => (

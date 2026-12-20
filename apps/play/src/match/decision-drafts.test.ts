@@ -1,3 +1,5 @@
+import { resolutionTargets } from "./resolution-cast";
+import { targetListView, toggleTargetRow } from "./target-list";
 import { describe, expect, test } from "bun:test";
 import {
   playerChoiceSchema,
@@ -739,6 +741,29 @@ describe("cast-on-resolution domains", () => {
     expect(allowsChoice("optional-effect", face, reply)).toBe(true);
   });
 
+  test("special casts retain required divided targets and an empty optional slot", () => {
+    const a = object("first");
+    const b = object("second");
+    const slots = [
+      { slotIndex: 0, minimum: 1, maximum: 2, targets: [a, b], divisionTotal: 3 },
+      { slotIndex: 1, minimum: 0, maximum: 1, targets: [a] },
+    ];
+    for (const kind of ["suspended-cast", "rebound-cast", "cascade-cast", "madness-cast"] as const) {
+      const base = { spell: "spell", targetRequired: false, targets: [], targetSlots: slots };
+      const face: CastFaceDomain = kind === "madness-cast"
+        ? { ...base, kind, generic: "0", required: [] } : { ...base, kind };
+      const draft = initialCastDraft(face);
+      expect(draft.slotTargets).toEqual([[], []]);
+      expect(castFaceReady(face, draft)).toBeFalse();
+      const picker = resolutionTargets(face, draft)!;
+      const picked = picker.update([[a, b], []], [1, 2]);
+      expect(castFaceReady(face, picked)).toBeTrue();
+      const reply = castFaceReply(face, picked, []);
+      expect(reply).toMatchObject({ target: null, slotTargets: [[a, b], []], targetDivision: [1, 2] });
+      expect(allowsChoice("optional-effect", face, reply)).toBeTrue();
+    }
+  });
+
   test("madness-cast, suspended-cast, rebound-cast, cascade-cast pass allows()", () => {
     const madness: Domain<"madness-cast"> = {
       kind: "madness-cast",
@@ -1172,6 +1197,45 @@ describe("phase 4 wire parity: prompt-choice targets and library-top scry/survei
     ).toBe(false);
   });
 
+  test("a cast with no selectable targets still answers every optional slot", () => {
+    const face: Domain<"impulse-cast"> = {
+      kind: "impulse-cast",
+      spell: "sp:1",
+      generic: "0",
+      required: [],
+      targetRequired: false,
+      targets: [],
+      targetSlots: [{ slotIndex: 0, minimum: 0, maximum: 0, targets: [] }],
+    };
+    const draft = initialCastDraft(face);
+    expect(resolutionTargets(face, draft)).toBeNull();
+    expect(castFaceReady(face, draft)).toBeTrue();
+    const reply = castFaceReply(face, draft, []);
+    expect(reply).toMatchObject({ slotTargets: [[]] });
+    expect(allowsChoice("optional-effect", face, reply)).toBeTrue();
+  });
+
+  test("one picker preserves divided permanent targets and empty optional rows", () => {
+    const targets = [object("obj:a"), object("obj:b")];
+    const base = { kind: "impulse-cast", spell: "sp:1", generic: "0",
+      targetRequired: false, targets: [], required: [] } satisfies Domain<"impulse-cast">;
+    const permanentTargets = { minimum: 1, maximum: 2, divisionTotal: 3, targets };
+    const face = { ...base, permanentTargets };
+    const picker = resolutionTargets(face, initialCastDraft(face))!;
+    const chosen = picker.update([targets], [1, 2]);
+    expect(castFaceReady(face, { ...chosen, targetDivision: [] })).toBeFalse();
+    expect(castFaceReady(face, chosen)).toBeTrue();
+    const reply = castFaceReply(face, chosen, []);
+    expect(reply).toMatchObject({ permanentTargets: targets, targetDivision: [1, 2] });
+    expect(allowsChoice("optional-effect", face, reply)).toBeTrue();
+    const slots = { ...base, targetSlots: [
+      { slotIndex: 0, minimum: 0, maximum: 1, targets }, { slotIndex: 1, ...permanentTargets },
+    ] };
+    const picked = resolutionTargets(slots, initialCastDraft(slots))!.update([[], targets], [1, 2]);
+    expect(castFaceReady(slots, picked)).toBeTrue();
+    expect(allowsChoice("optional-effect", slots, castFaceReply(slots, picked, []))).toBeTrue();
+  });
+
   test("impulse-cast enforces targetSlots, targetDivision, and phyrexian third-side parity", () => {
     const t1: PlayerTarget = object("obj:a");
     const t2: PlayerTarget = object("obj:b");
@@ -1206,6 +1270,18 @@ describe("phase 4 wire parity: prompt-choice targets and library-top scry/survei
         targetDivision: [2, 1],
       }),
     ).toBe(true);
+    const initial = initialCastDraft(domain);
+    expect(castFaceReady(domain, initial)).toBeFalse();
+    const picker = resolutionTargets(domain, initial)!;
+    const first = toggleTargetRow(picker.domain, picker.selection, 0, t1);
+    const second = toggleTargetRow(picker.domain, first, 0, t2);
+    const view = targetListView(picker.domain, second);
+    const draft = picker.update(view.chosen, view.shares);
+    expect(castFaceReady(domain, draft)).toBeTrue();
+    expect(castFaceReady(domain, { ...draft, targetDivision: [0, 3] })).toBeFalse();
+    const generated = castFaceReply(domain, draft, []);
+    expect(generated).toMatchObject({ slotTargets: [[t1, t2]], targetDivision: [2, 1] });
+    expect(allowsChoice("optional-effect", domain, generated)).toBeTrue();
     // Non-phyrexian second symbol cannot choose "third".
     expect(
       allowsChoice("optional-effect", domain, {

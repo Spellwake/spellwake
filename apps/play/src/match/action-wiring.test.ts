@@ -1,6 +1,8 @@
 import { abilityRulesText } from "./ability-rules";
 import { describe, expect, test } from "bun:test";
 import {
+  offeredActionSchema,
+  playerAbilityViewSchema,
   playerActionSchema,
   type PlayerObject,
   type PlayerSnapshot,
@@ -23,6 +25,9 @@ import {
   buildCycleAction,
   buildDiscardSpecialAction,
   buildForetellAction,
+  activationCreatures,
+  powerPayment,
+  toggleContributor,
   buildNinjutsuAction,
   buildPlayLandAction,
   buildPlayLandWithEntryColorAction,
@@ -41,10 +46,11 @@ import {
   inspectionAbilities,
   isActivatableEmblem,
   isPlayableFromZone,
+  isOfferedAbility,
+  offeredSpecialActionLabel,
   manaAbilitiesOnPermanent,
   priorityWaitLabel,
   resolveObjectZoneType,
-  singleBattlefieldAbility,
   requiresSourceTap,
 } from "./action-wiring";
 import { combatTokenSlot, layoutTable } from "./table-model";
@@ -69,6 +75,21 @@ test("the Pass slot shows who is thinking when a single opponent holds priority"
   expect(priorityWaitLabel({ ...view, turn: null }, names)).toBeNull();
 });
 
+test("hand inspection names a single castable face and keeps the picker for multiple routes", () => {
+  const card = makeObject({ handle: "split", zone: "z:hand:v" });
+  if (card.identity.kind !== "known") throw new Error("Expected a known card");
+  const { characteristics } = card.identity;
+  const face = (name: string) => ({ ...characteristics, name });
+  const spell = { id: "spell", label: "Spell", cost: "{1}{U}" };
+  card.splitFaces = [face("Fire"), face("Ice")];
+  expect(castPlayLabel(card, "hand", [{ ...spell, face: "split-right" }])).toBe("Cast Ice");
+  expect(castPlayLabel(card, "hand", [
+    { ...spell, face: "split-left" }, { ...spell, id: "ice", face: "split-right" },
+  ])).toBe("Cast");
+  const adventure = makeObject({ handle: "adventure", zone: "z:hand:v", adventureFace: face("Petty Theft") });
+  expect(castPlayLabel(adventure, "hand", [{ ...spell, adventure: true }])).toBe("Cast Petty Theft");
+});
+
 test("a block link can keep its token slot without identifying a command target", () => {
   const view = (handles: string[]) => {
     const snapshot = makeSnapshot(handles.map((handle) => {
@@ -87,6 +108,96 @@ test("a block link can keep its token slot without identifying a command target"
   expect(combatTokenSlot(before, view(["x", "y"]), "b")).toBeUndefined();
   now.visibleObjects[0]!.tapped = false;
   expect(combatTokenSlot(before, now, "b")).toBeUndefined();
+});
+
+test("crew taps other untapped creatures and ninjutsu returns only an unblocked attacker", () => {
+  const snapshot = makeSnapshot([
+    makeObject({ handle: "source", zone: "z:bf" }),
+    makeObject({ handle: "ready", zone: "z:bf" }),
+    makeObject({ handle: "attacking", zone: "z:bf", tapped: true }),
+    makeObject({ handle: "blocked", zone: "z:bf", tapped: true }),
+    makeObject({ handle: "enemy", zone: "z:bf", controllerSeatId: OPPONENT_SEAT }),
+    makeObject({ handle: "hand", zone: "z:hand:v" }),
+  ]);
+  snapshot.combat = {
+    attackers: ["attacking", "blocked"].map(attacker => ({
+      attacker, defender: { kind: "seat", seatId: OPPONENT_SEAT },
+    })),
+    blockers: [{ blocker: "enemy", attackers: ["blocked"] }],
+  };
+  expect(activationCreatures(snapshot, "source", false).map(c => c.handle)).toEqual(["ready"]);
+  expect(activationCreatures(snapshot, "hand", true).map(c => c.handle)).toEqual(["attacking"]);
+});
+
+for (const kind of ["crew", "saddle"]) {
+  test(kind + " uses the offered contribution even when it differs from printed power", () => {
+    const ability = playerAbilityViewSchema.parse({
+      handle: "ability", kind, label: "Activate", canActivate: true,
+      powerCost: { minimum: "5", contributors: [
+        { source: "pilot", power: "4", alternative: null },
+        { source: "helper", power: "1", alternative: null },
+        { source: "weak", power: "-1", alternative: null },
+      ] },
+    });
+    const cards = ["vehicle", "pilot", "helper", "weak", "ineligible"].map(handle =>
+      makeObject({ handle, zone: "z:bf" }));
+    expect(activationCreatures(makeSnapshot(cards), "vehicle", false, ability).map(card => card.handle))
+      .toEqual(["pilot", "helper", "weak"]);
+    const picks = toggleContributor(ability, ["pilot"], "helper");
+    expect(powerPayment(ability, ["pilot"])).toMatchObject({ total: "4", ready: false });
+    expect(powerPayment(ability, picks)).toMatchObject({ total: "5", ready: true });
+    for (const invalid of [["pilot", "pilot"], [...picks, "ineligible"], [...picks, "weak"]])
+      expect(powerPayment(ability, invalid)?.ready).toBe(false);
+    expect(powerPayment({ ...ability, canActivate: false }, picks)?.ready).toBe(false);
+    expect(powerPayment(ability, toggleContributor(ability, picks, "pilot"))?.ready).toBe(false);
+    expect(playerActionSchema.parse(buildActivateWithCreaturesAction("vehicle", "ability", picks)))
+      .toMatchObject({ creatures: ["pilot", "helper"] });
+  });
+}
+
+test("alternative Crew payments use exactly one counter source and prefer ordinary tapping", () => {
+  const alternative = { count: "2", name: "loyalty" };
+  const ability = playerAbilityViewSchema.parse({
+    handle: "ability", kind: "crew", label: "Crew", canActivate: true,
+    powerCost: { minimum: "3", contributors: [
+      { source: "walker", power: null, alternative },
+      { source: "pilot", power: "1", alternative },
+      { source: "large", power: "3", alternative },
+    ] },
+  });
+  const picks = toggleContributor(ability, ["pilot"], "walker");
+  expect(picks).toEqual(["walker"]);
+  expect(powerPayment(ability, picks)).toMatchObject({ ready: true, alternative });
+  expect(powerPayment(ability, ["pilot"])).toMatchObject({ ready: true, alternative });
+  expect(powerPayment(ability, ["large"])).toMatchObject({ ready: true, alternative: null });
+  expect(powerPayment(ability, ["walker", "large"])?.ready).toBe(false);
+  expect(toggleContributor(ability, picks, "large")).toEqual(["large"]);
+  for (const row of [
+    { source: "empty", power: null, alternative: null },
+    { source: "walker", power: "1", alternative: null },
+  ]) {
+    expect(playerAbilityViewSchema.safeParse({ ...ability, powerCost: {
+      minimum: "3", contributors: [...ability.powerCost!.contributors, row],
+    } }).success).toBe(false);
+  }
+});
+
+test("Station needs exactly one contributor even at zero and Crew preserves large exact totals", () => {
+  const ability = playerAbilityViewSchema.parse({
+    handle: "ability", kind: "station", label: "Station", canActivate: true,
+    powerCost: { minimum: "0", contributors: [
+      { source: "zero", power: "0", alternative: null },
+      { source: "large", power: "9007199254740992", alternative: null },
+    ] },
+  });
+  expect(powerPayment(ability, [])?.ready).toBe(false);
+  expect(powerPayment(ability, ["zero"])?.ready).toBe(true);
+  expect(powerPayment(ability, ["zero", "large"])?.ready).toBe(false);
+  expect(toggleContributor(ability, ["zero"], "large")).toEqual(["large"]);
+  const crew = { ...ability, kind: "crew" as const };
+  expect(powerPayment(crew, [])?.ready).toBe(true);
+  expect(powerPayment({ ...crew, powerCost: { ...crew.powerCost!, minimum: "9007199254740993" } },
+    ["large"])?.ready).toBe(false);
 });
 
 describe("authoritative mana steps", () => {
@@ -706,6 +817,18 @@ describe("special actions & land entry choices validate against playerActionSche
       },
     });
 
+    // Empty is an authoritative answer. A missing list is an older server.
+    expect(detectSpecialActions(morphCard, "hand", VIEWER_SEAT, { actionOffers: [] })).toEqual([]);
+    if (multiSpecial.identity.kind !== "known") throw new Error("Expected visible identity");
+    const prose = { ...multiSpecial, identity: { ...multiSpecial.identity, characteristics: {
+      ...multiSpecial.identity.characteristics,
+      rulesText: "Whenever you foretell a card, draw a card. Morph creatures you control gain disguise.",
+    } } };
+    expect(detectSpecialActions(prose, "hand", VIEWER_SEAT)).toEqual([]);
+    expect(offeredSpecialActionLabel({ kind: "cast-face-down", source: "obj:h1", appearance: "morph", payment: null })).toBe("Morph {3}");
+    for (const kind of ["foretell", "suspend", "plot"] as const) {
+      expect(offeredActionSchema.safeParse({ kind, source: "obj:h1", payment: null }).success).toBe(true);
+    }
     const morphSpecials = detectSpecialActions(morphCard, "hand", VIEWER_SEAT);
     expect(morphSpecials.map((s) => s.kind)).toContain("cast-face-down");
 
@@ -800,6 +923,13 @@ describe("special actions & land entry choices validate against playerActionSche
     expect(
       detectSpecialActions(revealLand, "hand", VIEWER_SEAT).map((s) => s.kind),
     ).toContain("play-land-with-entry-reveal");
+    for (const zone of ["graveyard", "library", "exile", "command"] as const) {
+      expect(detectSpecialActions(colorLand, zone, VIEWER_SEAT).map(s => s.kind))
+        .toEqual(["play-land-with-entry-color"]);
+      expect(detectSpecialActions(revealLand, zone, VIEWER_SEAT).map(s => s.kind))
+        .toEqual(["play-land-with-entry-reveal"]);
+    }
+    expect(detectSpecialActions(revealLand, "battlefield", VIEWER_SEAT)).toEqual([]);
 
     for (const action of [
       buildPlayLandAction("obj:land1"),
@@ -840,33 +970,79 @@ describe("activated ability classification & command construction", () => {
     },
     abilities: [mana, { handle: "trigger", kind: "triggered", label: "Triggered ability" }],
   });
-  const click = (object: PlayerObject) => singleBattlefieldAbility(object, makeSnapshot([object]));
+  const visible = (object: PlayerObject) =>
+    inspectionAbilities(object, resolveObjectZoneType(makeSnapshot([object]), object), VIEWER_SEAT);
 
-  test("primary click taps a single basic land and never repeats it when tapped", () => {
-    expect(click(island)).toBe(mana);
-    expect(classifyAbility(island, click(island)!)).toEqual({
+  test("a legacy activation offer excludes unpriced ordinary siblings but preserves complex costs", () => {
+    const offered = { kind: "activated-untargeted", handle: "plus", label: "+1", input,
+      activation: { source: "island", cost: "" } } as const;
+    const unavailable = { kind: "activated", handle: "minus", label: "-7", input } as const;
+    const manual = { ...unavailable, handle: "sacrifice", input: { ...input, selectedCost: true } };
+    expect(visible({ ...island, abilities: [offered, unavailable, manual] })).toEqual([offered, manual]);
+  });
+
+  test("verified abilities are distinct from printed rows and fixed mana output", () => {
+    const choice = playerAbilityViewSchema.parse({ ...mana, canActivate: true });
+    const unavailable = { ...mana, handle: "other", canActivate: false };
+    expect(isOfferedAbility(choice)).toBe(true);
+    expect(isOfferedAbility(unavailable)).toBe(false);
+    expect(isOfferedAbility(mana)).toBe(false);
+    expect(isOfferedAbility({ ...mana, manaColor: "blue" })).toBe(true);
+    expect(visible({ ...island, abilities: [unavailable, choice] })).toEqual([choice]);
+    expect(visible({ ...island, abilities: [unavailable] })).toEqual([]);
+    expect(classifyAbility(island, unavailable).kind).toBe("non-activatable");
+    expect(playerAbilityViewSchema.safeParse({ ...mana, canActivate: "true" }).success).toBe(false);
+    // Payment decisions can still select a source without a priority probe.
+    expect(manaAbilitiesOnPermanent(island, makeSnapshot([island]))).toEqual([mana]);
+  });
+
+  test("offered X choices determine the activation route even without input hints", () => {
+    const x = { x: 3, cost: "{3}" };
+    const activation = { source: "island", cost: "", xChoices: [x] };
+    const ability = { handle: "x", kind: "activated", label: "Ability", activation } as const;
+    expect(classifyAbility(island, ability).kind).toBe("untargeted-x");
+    expect(classifyAbility(island, { ...ability, kind: "cycling" }).kind).toBe("cycle-x");
+    expect(classifyAbility(island, { ...ability, activation: {
+      ...activation, xChoices: [{ ...x, targets: [{ kind: "seat", seatId: VIEWER_SEAT }] }],
+    } }).kind).toBe("loyalty-x");
+  });
+
+  test("a basic land offers a single action until tapped", () => {
+    expect(visible(island)).toEqual([mana]);
+    expect(classifyAbility(island, visible(island)[0]!)).toEqual({
       kind: "direct", action: { kind: "activate-mana", source: "island", ability: "mana" },
     });
-    expect(click({ ...island, tapped: true })).toBeNull();
     expect(inspectionAbilities({ ...island, tapped: true }, "battlefield", VIEWER_SEAT)).toEqual([]);
   });
 
   test("no shortcut for the wrong zone, controller, exhausted or ambiguous abilities", () => {
-    expect(click({ ...island, zone: "z:hand:v" })).toBeNull();
-    expect(click({ ...island, controllerSeatId: OPPONENT_SEAT })).toBeNull();
-    expect(click({ ...island, abilities: [{ ...mana, exhausted: true }] })).toBeNull();
-    expect(click({ ...island, abilities: [mana, { ...mana, handle: "other" }] })).toBeNull();
-    expect(click({ ...island, abilities: [] })).toBeNull();
+    expect(visible({ ...island, zone: "z:hand:v" })).toEqual([]);
+    expect(visible({ ...island, controllerSeatId: OPPONENT_SEAT })).toEqual([]);
+    expect(visible({ ...island, abilities: [{ ...mana, exhausted: true }] })).toEqual([]);
+    expect(visible({ ...island, abilities: [mana, { ...mana, handle: "other" }] })).toHaveLength(2);
+    expect(visible({ ...island, abilities: [] })).toEqual([]);
   });
 
   test("one non-mana ability routes by native target kind even with identical labels", () => {
     const ability = { kind: "activated", handle: "aim", label: "Activated ability" } as const;
     const object = makeObject({ handle: "permanent", zone: "z:bf", abilities: [ability] });
-    expect(classifyAbility(object, click(object)!)).toEqual({ kind: "target", multi: false });
+    expect(classifyAbility(object, visible(object)[0]!)).toEqual({ kind: "target", multi: false });
     object.abilities = [{ ...ability, kind: "activated-untargeted" }];
-    expect(classifyAbility(object, click(object)!)).toMatchObject({
+    expect(classifyAbility(object, visible(object)[0]!)).toMatchObject({
       kind: "direct", action: { kind: "activate-untargeted-ability", source: "permanent" },
     });
+  });
+
+  test("only explicit viewer grants unlock an opposing permanent's activated abilities", () => {
+    const grant = { kind: "activated", handle: "opponents", label: "Any player", canActivate: true } as const;
+    const direct = { ...grant, kind: "activated-untargeted", handle: "direct" } as const;
+    const object = makeObject({ handle: "other", zone: "z:bf", controllerSeatId: OPPONENT_SEAT,
+      abilities: [grant, direct, { ...grant, canActivate: false, handle: "refused" },
+        { kind: "activated", label: "Printed only", handle: "unknown",
+          activation: { source: "other", cost: "" } },
+        { ...mana, canActivate: true }, { ...grant, handle: "used", exhausted: true }] });
+    expect(visible(object)).toEqual([grant, direct]);
+    expect(inspectionAbilities(object, "graveyard", VIEWER_SEAT)).toEqual([]);
   });
 
   test("a tapped permanent can still have a non-tap ability", () => {
@@ -875,10 +1051,10 @@ describe("activated ability classification & command construction", () => {
     if (object.identity.kind !== "known") throw new Error("Expected a visible stone");
     object.identity.characteristics.rulesText = "Sacrifice this artifact: Add {C}.";
     expect(requiresSourceTap(sacrifice)).toBe(false);
-    expect(click(object)).toBe(sacrifice);
+    expect(visible(object)).toEqual([sacrifice]);
     object.abilities = [mana];
     object.identity.characteristics.rulesText = "{T}: Add {C}.";
-    expect(click(object)).toBeNull();
+    expect(visible(object)).toEqual([]);
   });
 
   test("inspection separates hand abilities from permanent abilities and respects control", () => {
@@ -1256,6 +1432,8 @@ describe("activated ability classification & command construction", () => {
       payment: null,
       resources: [],
     };
+    expect(paymentPreviewSources(snap, snap, "eaten", [], sacAction)).toEqual(["swamp"]);
+    expect(paymentPreviewSources(snap, snap, "eaten", ["swamp"], payAction)).toEqual([]);
     expect(paymentOffer(snap, sacAction)?.payment).toEqual(sacPayment);
     expect(paymentOffer(snap, sacAction)?.taps).toEqual([{ source: "swamp", ability: "tap-b" }]);
     expect(paymentOffer(snap, payAction)?.payment).toEqual(manaPayment);

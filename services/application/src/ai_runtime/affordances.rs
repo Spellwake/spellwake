@@ -1539,10 +1539,14 @@ mod tests {
             revision: NativeRevision::from(1_u64),
         };
         let opt1 = PlayerOption {
+            option_object: None,
+            copy_choice: None,
             handle: h(1101),
             label: "Card A".into(),
         };
         let opt2 = PlayerOption {
+            option_object: None,
+            copy_choice: None,
             handle: h(1102),
             label: "Card B".into(),
         };
@@ -1557,6 +1561,7 @@ mod tests {
                 PlayerDomain::SplitCast {
                     left: None,
                     right: Box::new(PlayerDomain::CascadeCast {
+                        target_slots: None,
                         allows_x: false,
                         spell: h(1101),
                         target_required: false,
@@ -1570,6 +1575,7 @@ mod tests {
                 PlayerDomain::AdventureCast {
                     normal: None,
                     adventure: Box::new(PlayerDomain::ReboundCast {
+                        target_slots: None,
                         allows_x: false,
                         spell: h(1101),
                         target_required: false,
@@ -1620,6 +1626,7 @@ mod tests {
                 "madness-cast",
                 DecisionKind::OptionalEffect,
                 PlayerDomain::MadnessCast {
+                    target_slots: None,
                     allows_x: false,
                     x_mana_symbols: None,
                     spell: h(1101),
@@ -1654,6 +1661,7 @@ mod tests {
                 "cascade-cast",
                 DecisionKind::OptionalEffect,
                 PlayerDomain::CascadeCast {
+                    target_slots: None,
                     allows_x: false,
                     spell: h(1101),
                     target_required: false,
@@ -1664,6 +1672,7 @@ mod tests {
                 "rebound-cast",
                 DecisionKind::OptionalEffect,
                 PlayerDomain::ReboundCast {
+                    target_slots: None,
                     allows_x: false,
                     spell: h(1101),
                     target_required: false,
@@ -1674,6 +1683,7 @@ mod tests {
                 "suspended-cast",
                 DecisionKind::OptionalEffect,
                 PlayerDomain::SuspendedCast {
+                    target_slots: None,
                     allows_x: false,
                     spell: h(1101),
                     target_required: false,
@@ -1685,6 +1695,7 @@ mod tests {
                 DecisionKind::LibrarySearch,
                 PlayerDomain::LibrarySearch {
                     shared_land_type: false,
+                    restriction: None,
                     forest_and_plains: false,
                     mode: PlayerSearchMode::Single,
                     maximum: None,
@@ -1700,6 +1711,7 @@ mod tests {
                 DecisionKind::LibrarySearch,
                 PlayerDomain::LibrarySearch {
                     shared_land_type: false,
+                    restriction: None,
                     forest_and_plains: false,
                     mode: PlayerSearchMode::HandGraveyard,
                     maximum: None,
@@ -1715,6 +1727,7 @@ mod tests {
                 DecisionKind::LibrarySearch,
                 PlayerDomain::LibrarySearch {
                     shared_land_type: false,
+                    restriction: None,
                     forest_and_plains: false,
                     mode: PlayerSearchMode::BattlefieldOrHand,
                     maximum: None,
@@ -1774,6 +1787,7 @@ mod tests {
                     minimum: ri("2"),
                     maximum: ri("5"),
                     mana_split: None,
+                    piles: None,
                 },
             ),
             (
@@ -1874,6 +1888,8 @@ mod tests {
                 PlayerDomain::AttackCost {
                     generic: rc("2"),
                     white_phyrexian: rc("0"),
+                    life: None,
+                    extra_costs: vec![],
                     activations: vec![],
                 },
             ),
@@ -1965,6 +1981,7 @@ mod tests {
                     category: PlayerPromptCategory::Generic,
                     prompt: PlayerPromptDomain::Objects {
                         candidates: vec![h(1101), h(1102)],
+                        rules: Vec::new(),
                         minimum: rc("1"),
                         maximum: rc("2"),
                         hidden: false,
@@ -2151,6 +2168,8 @@ mod tests {
         ];
 
         let seat_view = |seat_id: Uuid| PlayerSeatView {
+            shared_team_life: false,
+            other_commander_damage: vec![],
             phased_out: vec![],
             emblems: vec![],
             monarch: false,
@@ -2181,6 +2200,7 @@ mod tests {
             let decision = PlayerDecision {
                 decision: h(1199),
                 subject_label: None,
+                casting_source: None,
                 basis: basis.clone(),
                 responding_seat_ids: vec![viewer],
                 visibility: DecisionVisibility::RespondingSeat,

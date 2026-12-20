@@ -6,6 +6,7 @@ import type {
 } from "@spellwake/application-contracts";
 import { previewSnapshot } from "./preview-table";
 import { CARD_RATIO, handHitSlots, layoutTable, seatBoard, tablePerspective, tableSeatOrder } from "./table-model";
+import { cardInsertion, moved } from "./card-order";
 
 const snapshot = previewSnapshot();
 const seat = snapshot.viewerSeatId;
@@ -175,6 +176,38 @@ describe("local hand continuity", () => {
     layout.placements
       .filter((p) => p.zone === "hand" && p.seatId === seat)
       .map((p) => p.object?.handle);
+
+  test("dragging across the hand shifts neighbours before a local reorder and survives a pass", () => {
+    const layout = layoutTable(snapshot, view, stage);
+    const slots = layout.placements.filter((p) => p.zone === "hand" && p.seatId === seat);
+    const first = slots[0]!;
+    const target = slots[2]!;
+    expect(cardInsertion(slots, "other", target.x)).toBeNull();
+    expect(cardInsertion(slots, first.key, first.x)).toBeNull();
+    const preview = cardInsertion(slots, first.key, target.x)!;
+    expect(preview.positions.get(first.key)).toBe(target);
+    expect(preview.positions.get(slots[1]!.key)).toBe(first);
+    expect(preview.positions.has(slots[3]!.key)).toBe(false);
+    const order = layout.handOrder!;
+    const reordered = { ...order, faces: moved(order.faces, preview.from, preview.to) };
+    const fresh = viewer.hand.map((card, i) => ({ ...card, handle: "fresh-" + i }));
+    const next = layoutTable(withHand(fresh), view, stage, 0, undefined, reordered);
+    expect(next.handOrder).toBe(reordered);
+    expect(keys(next).slice(0, 3)).toEqual(["fresh-1", "fresh-2", "fresh-0"]);
+    expect(keys(layout)[0]).toBe(first.key);
+  });
+
+  test("wrapped trigger order uses both axes and keeps the original hit slots", () => {
+    const slots = ["a", "b", "c", "d"].map((key, i) => ({
+      key, x: (i % 2) * 100, y: Math.floor(i / 2) * 150,
+    }));
+    const preview = cardInsertion(slots, "d", 10, 20)!;
+    expect(preview.to).toBe(0);
+    expect(preview.positions.get("b")).toBe(slots[2]!);
+    expect(preview.positions.get("c")).toBe(slots[3]!);
+    expect(cardInsertion(slots, "d", 0, 130)?.to).toBe(2);
+    expect(slots.map(slot => slot.key)).toEqual(["a", "b", "c", "d"]);
+  });
 
   test("passing priority keeps slots but uses the newly issued action handles", () => {
     const initial = layoutTable(snapshot, view, stage);
@@ -679,6 +712,11 @@ describe("fixed mat geometry", () => {
       cards.slice(0, 2),
     );
     expect(placements.find((p) => p.key === "token-2")?.group).toBeUndefined();
+    const choosing = layoutTable(battlefield(cards), view, stage, 0, undefined, undefined, undefined,
+      card => card.handle).placements.filter(p => p.key.startsWith("token-"));
+    expect(choosing).toHaveLength(3);
+    expect(choosing.every(p => !p.group)).toBe(true);
+    expect(Math.abs(choosing[0]!.x - choosing[1]!.x)).toBeGreaterThanOrEqual(choosing[0]!.width);
     const combat = battlefield(cards);
     combat.turn = { ...combat.turn!, phase: "combat", step: "declare-blockers" };
     const row = layoutTable(combat, view, stage).placements.filter(p => p.key.startsWith("token-"));
@@ -884,6 +922,17 @@ describe("viewer fan", () => {
         playableNow,
       ).placements,
     );
+  });
+
+  test("a known foretold card with a current offer is available only in the owner's fan", () => {
+    const offered = { ...testSnapshot, castOffers: [{ source: "foretold", cost: "{X}{W}{W}" }] };
+    for (const dimensions of [stage, { ...stage, width: 390, height: 844 }]) {
+      const { placements } = layoutTable(offered, view, dimensions, 0, playableNow);
+      const found = placements.filter(p => p.inHandFan && p.object?.handle === "foretold");
+      expect(found).toHaveLength(1);
+      expect(found[0]?.zone).toBe("exile");
+      expect(placements.some(p => p.inHandFan && p.object?.handle === "face-down")).toBe(false);
+    }
   });
 
   test("a continuing exile permission keeps its slot between priority windows", () => {

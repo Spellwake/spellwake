@@ -5,6 +5,13 @@ import {
   type PlayerObject,
   type PlayerTarget,
 } from "@spellwake/application-contracts";
+import {
+  promptObjectsReady,
+  promptObjectsReply,
+  promptPlayersReply,
+  promptTargetsReply,
+} from "../../match/decision-drafts";
+import { canSelectObject, selectionRules } from "../../match/object-selection";
 import { resolveObjectZoneType } from "../../match/action-wiring";
 import type { ReadyMatch } from "../../match/match-sources";
 import {
@@ -16,6 +23,60 @@ import type { CombatUi, CardMark, SeatMark } from "./combat";
 
 type Selection = { id: string; draft: TargetDraft };
 
+export function reachableTarget(
+  source: ReadyMatch,
+  target: PlayerTarget,
+  objects?: ReadonlyMap<string, PlayerObject>,
+) {
+  if (target.kind === "seat") return source.seatNames.has(target.seatId);
+  if (target.kind === "stack")
+    return source.snapshot.stack.some(
+      (entry) => entry.handle === target.handle,
+    );
+  const card = objects
+    ? objects.get(target.handle)
+    : source.snapshot.visibleObjects.find(
+        (obj) => obj.handle === target.handle,
+      );
+  return (
+    !!card && resolveObjectZoneType(source.snapshot, card) === "battlefield"
+  );
+}
+
+/** Bind a table click to its issued reply without relying on a card name, a
+ * seat number, or the order in which the server enumerated the choices. */
+export function tableOptions(decision: Pick<PlayerDecision, "domain" | "kind"> | null) {
+  if (!decision || (decision.kind !== "copy-targets" && decision.kind !== "modes") ||
+      decision.domain.kind !== "options" || decision.domain.query)
+    return null;
+  const targets: PlayerTarget[] = [];
+  const replies = new Map<string, string>();
+  let retain: string | undefined;
+  for (const { handle, copyChoice, optionObject } of decision.domain.options) {
+    if (decision.kind === "copy-targets" && copyChoice?.kind === "retain") {
+      if (retain) return null;
+      retain = handle;
+      continue;
+    }
+    const target = decision.kind === "modes"
+      ? optionObject && { kind: "object" as const, handle: optionObject }
+      : copyChoice?.kind === "change" && copyChoice.target;
+    if (!target) return null;
+    const key = playerTargetKey(target);
+    if (replies.has(key)) return null;
+    replies.set(key, handle);
+    targets.push(target);
+  }
+  return {
+    targets,
+    retain,
+    reply(target?: PlayerTarget) {
+      const option = target ? replies.get(playerTargetKey(target)) : retain;
+      return option ? { kind: "option" as const, option } : null;
+    },
+  };
+}
+
 /** Use the table only when every possible answer can be reached on it.
  * Ordered clauses, divisions and dependent lists keep their full workspace. */
 export function useTableChoice(
@@ -25,7 +86,35 @@ export function useTableChoice(
 ) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const { snapshot, commandPending: pending } = source;
-  const domain = decision?.domain;
+  const choice =
+    decision?.domain.kind === "prompt-choice" ? decision.domain.prompt : null;
+  // Public groups can be picked in place. Mixed zones and private prompts
+  // retain the workspace so every candidate stays reachable.
+  const group = choice?.kind === "objects" && !choice.hidden && choice.rules?.length
+    ? choice : null;
+  const options = tableOptions(decision);
+  const copy = decision?.kind === "copy-targets" ? options : null;
+  const domain: PlayerDecision["domain"] | undefined =
+    group ? {
+      kind: "target-list",
+      targets: group.candidates.map(handle => ({ kind: "object" as const, handle })),
+      minimum: group.minimum,
+      maximum: group.maximum,
+    } : options ? { kind: "targets", targets: options.targets } :
+    choice?.kind === "targets" || choice?.kind === "players"
+      ? {
+          kind: "target-list",
+          targets:
+            choice.kind === "targets"
+              ? choice.candidates
+              : choice.seats.map((seatId) => ({
+                  kind: "seat" as const,
+                  seatId,
+                })),
+          minimum: String(choice.minimum),
+          maximum: String(choice.maximum),
+        }
+      : decision?.domain;
   if (
     !decision ||
     !snapshot.turn ||
@@ -38,14 +127,8 @@ export function useTableChoice(
 
   const offered = new Map(domain.targets.map((t) => [playerTargetKey(t), t]));
   if (
-    !offered.size ||
-    domain.targets.some((t) => {
-      if (t.kind === "seat") return !source.seatNames.has(t.seatId);
-      if (t.kind === "stack")
-        return !snapshot.stack.some((entry) => entry.handle === t.handle);
-      const card = objects.get(t.handle);
-      return !card || resolveObjectZoneType(snapshot, card) !== "battlefield";
-    })
+    (!offered.size && !copy?.retain) ||
+    domain.targets.some((t) => !reachableTarget(source, t, objects))
   )
     return null;
   const id = decision.decision;
@@ -53,19 +136,34 @@ export function useTableChoice(
     selection?.id === id ? (selection.draft.chosen[0] ?? []) : []
   ).filter((t) => offered.has(playerTargetKey(t)));
   const draft = { chosen: [selected] };
-  const response =
+  const reply =
     domain.kind === "target-list"
       ? targetListView(domain, draft).reply
       : selected[0]
         ? { kind: "target" as const, target: selected[0] }
         : null;
+  const handles = selected.flatMap(t => t.kind === "object" ? [t.handle] : []);
+  const rules = group && selectionRules(group, handles, objects);
+  const response = group
+    ? promptObjectsReady(group, handles) && rules?.valid ? promptObjectsReply(handles) : null
+    : options ? options.reply(selected[0]) : !reply
+    ? null
+    : choice?.kind === "players"
+      ? promptPlayersReply(
+          selected.flatMap((t) => (t.kind === "seat" ? [t.seatId] : [])),
+        )
+      : choice?.kind === "targets"
+        ? promptTargetsReply(selected)
+        : reply;
   const active = new Set(selected.map(playerTargetKey));
   const marks = new Map<string, CardMark>();
   const seatMarks = new Map<string, SeatMark>();
   const ids = new Set<string>();
   for (const [key, target] of offered) {
-    if (target.kind === "object")
-      marks.set(target.handle, active.has(key) ? "gold" : "linked");
+    if (target.kind === "object") {
+      if (!group || canSelectObject(group, handles, target.handle, objects))
+        marks.set(target.handle, active.has(key) ? "gold" : "linked");
+    }
     else if (target.kind === "seat")
       seatMarks.set(target.seatId, active.has(key) ? "assigned" : "target");
     else ids.add(target.handle);
@@ -73,6 +171,7 @@ export function useTableChoice(
   function choose(target: PlayerTarget) {
     const key = playerTargetKey(target);
     if (pending || !offered.has(key)) return false;
+    if (group && (target.kind !== "object" || !marks.has(target.handle))) return false;
     setSelection({
       id,
       draft:
@@ -88,20 +187,36 @@ export function useTableChoice(
   const prompt =
     (
       {
-        "opponent-choice": "Choose an opponent",
+        modes: decision.subjectLabel ? "" : "Choose a permanent",
+        "copy-targets": copy?.targets.length ? "Choose a target for the copy" : "Spell copy",
+        "opponent-choice": seatMarks.has(snapshot.viewerSeatId) ? "Choose a player" : "Choose an opponent",
         "token-defender": "Choose a defender",
         "reselect-attack-defender": "Choose a defender",
         "myriad-defender": "Choose a defender",
-        "replacement-chooser": "Choose a player",
+        "replacement-chooser": domain.targets.every(t => t.kind === "seat")
+          ? "Choose a player"
+          : decision.subjectLabel ? "" : "Choose the first replacement effect",
         "damage-recipient": "Choose a damage recipient",
         proliferate: "Choose what to proliferate",
         "linked-aura-choice": "Choose what to enchant",
       } as Partial<Record<PlayerDecision["kind"], string>>
     )[decision.kind] ??
-    (min === 1 && max === 1
-      ? "Choose a target"
-      : "Choose " + count + " targets");
+    (choice?.kind === "players"
+      ? "Choose " + count + (max === 1 ? " player" : " players")
+      : min === 1 && max === 1
+        ? "Choose a target"
+        : "Choose " + count + " targets");
   const picked = max === 1 && selected.length === 1;
+  const redistribution = decision.domain.kind === "prompt-choice" &&
+    decision.domain.category === "life-redistribution" && choice?.kind === "players"
+    ? choice.seats.map((recipient, i) => {
+        const donor = selected[i];
+        const name = source.seatNames.get(recipient) ?? "Player";
+        if (!donor || donor.kind !== "seat") return i === selected.length ? "Choose life for " + name : null;
+        const life = snapshot.players.find(p => p.seatId === donor.seatId)?.life;
+        return name + " gets " + life + " from " + source.seatNames.get(donor.seatId);
+      }).filter(Boolean).join(" \u00b7 ")
+    : null;
   const ui: CombatUi = {
     marks,
     seatMarks,
@@ -110,7 +225,7 @@ export function useTableChoice(
     onCard: (card) => choose({ kind: "object", handle: card.handle }),
     onSeat: (seatId) => choose({ kind: "seat", seatId }),
     primary: {
-      label: "Confirm",
+      label: copy?.retain && !selected.length ? "Keep target" : "Confirm",
       pending,
       disabled: !response,
       onActivate: () => {
@@ -126,18 +241,31 @@ export function useTableChoice(
             setSelection({ id, draft: { chosen: [selected.slice(0, -1)] } }),
         }
       : null,
-    status: picked ? null : [
-      decision.subjectLabel,
-      prompt === "Choose a target" && domain.targets.every((target) => target.kind === "seat")
-        ? "Choose a player"
-        : prompt,
-      max > 1 ? selected.length + " selected" : null,
-    ]
-      .filter(Boolean)
-      .join(" · "),
+    status: group
+      ? [decision.subjectLabel, rules?.label,
+          min === 0 && max >= group.candidates.length
+            ? selected.length + " selected" : selected.length + " selected of " + count]
+        .filter(Boolean).join(" · ")
+      : redistribution ?? (picked || (decision.castingSource && choice?.kind === "targets" && min === 1 && max === 1)
+      ? null
+      : [
+          decision.subjectLabel,
+          prompt === "Choose a target" &&
+          domain.targets.every((target) => target.kind === "seat")
+            ? "Choose a player"
+            : prompt,
+          max > 1 ? selected.length + " selected" : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")),
   };
   return {
     ui,
+    individualCards: group ? new Set(group.candidates) : undefined,
+    copyTarget: copy ? selected[0] : undefined,
+    castingTargets: decision.castingSource && choice?.kind === "targets"
+      ? { locked: selected, cursor: selected.length < max }
+      : undefined,
     stack: ids.size
       ? { ids, choose: (handle: string) => choose({ kind: "stack", handle }) }
       : undefined,

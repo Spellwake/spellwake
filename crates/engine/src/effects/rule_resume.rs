@@ -520,6 +520,7 @@ impl EffectWindow {
                     .resolution_cursor_mut()
                     .ok_or(EffectError::WrongResolutionFrame)?;
                 next_cursor.pending_prompt_frame = None;
+                next_cursor.results.immediate_cast_offer = None;
                 next_cursor.pending_prompt_reply = Some(prompt_reply);
                 next.progress_rules(
                     DamageJournal::default(),

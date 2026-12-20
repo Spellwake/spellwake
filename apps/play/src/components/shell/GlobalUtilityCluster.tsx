@@ -1,9 +1,6 @@
 import {
-  createContext,
   useContext,
   type ReactElement,
-  type Ref,
-  type RefObject,
 } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import {
@@ -24,7 +21,7 @@ import {
   NotificationDot,
   type MenuCommand,
 } from "@spellwake/ui";
-import type { OwnIdentity } from "../../account/account-sources";
+import { GlobalUtilities } from "./global-utilities";
 import { Portrait } from "../../account/Portrait";
 import { useMobileInstall } from "../../pwa/useMobileInstall";
 import * as s from "./shell.css";
@@ -139,25 +136,6 @@ export function buildAccountCommands({
       : []),
   ];
 }
-
-interface UtilityBindings {
-  username: string | null;
-  identity: OwnIdentity;
-  hasAccountNotification?: boolean | undefined;
-  accountCommandNotifications?: Partial<Record<string, boolean>> | undefined;
-  isMessagesOpen: boolean;
-  newUpdates?: number;
-  messagesRef: RefObject<HTMLButtonElement | null>;
-  accountRef: Ref<HTMLButtonElement>;
-  onToggleMessages: () => void;
-  onViewProfile: () => void;
-  onOpenCosmetics: () => void;
-  onOpenPolicy: () => void;
-  onOpenReportBug: () => void;
-}
-
-// The shell owns the overlay anchors and unread state in every frame.
-export const GlobalUtilities = createContext<UtilityBindings | null>(null);
 
 /** Keep the controls, their spacing and both notification dots identical across frames. */
 export function GlobalUtilityCluster({

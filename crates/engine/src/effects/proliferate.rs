@@ -1021,6 +1021,30 @@ impl EffectWindow {
         }
     }
 
+    /// Positive counters on this player, including custom kinds. Dedicated
+    /// poison and experience totals precede the ordered map, without mirrors.
+    pub fn player_counters(
+        &self,
+        player: SeatId,
+    ) -> impl Iterator<Item = (CounterKind, &RulesInteger)> {
+        [
+            (CounterKind::Poison, self.poison.get(&player)),
+            (
+                CounterKind::Experience,
+                self.characteristics.experience.get(&player),
+            ),
+        ]
+        .into_iter()
+        .chain(
+            self.characteristics
+                .player_counters
+                .iter()
+                .filter(|(kind, _)| !matches!(kind, CounterKind::Poison | CounterKind::Experience))
+                .map(move |(&kind, row)| (kind, row.get(&player))),
+        )
+        .filter_map(|(kind, count)| count.filter(|n| n.is_positive()).map(|n| (kind, n)))
+    }
+
     /// Total count of all counters of any kind on a player (CR 122.1).
     pub fn player_total_counters(&self, player: SeatId) -> RulesInteger {
         let mut total = self

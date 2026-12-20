@@ -725,6 +725,7 @@ pub(crate) enum OptionOrigin {
 /// General N-way option choice issued during resolution or a special action.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OptionIndexFrame {
+    pub(crate) option_objects: Vec<ObjectId>,
     pub(crate) revision: u64,
     pub(crate) origin: OptionOrigin,
     pub(crate) chooser: SeatId,
@@ -732,6 +733,13 @@ pub struct OptionIndexFrame {
     pub(crate) labels: Vec<String>,
 }
 impl OptionIndexFrame {
+    /// Exact permanents corresponding to the option indices, when this choice
+    /// designates a battlefield object rather than an abstract option.
+    #[must_use]
+    pub fn option_objects(&self) -> &[ObjectId] {
+        &self.option_objects
+    }
+
     pub(crate) fn is_planar(&self) -> bool {
         !matches!(self.origin, OptionOrigin::Resolution { .. })
     }
@@ -2915,6 +2923,14 @@ struct DiscoverState {
     bottom_order: Option<Vec<ObjectId>>,
 }
 
+/// Additional requirements on the objects in an active resolution prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptObjectLimits {
+    pub constraint: Option<crate::toolbox::SelectionConstraint>,
+    pub minimum_power: Option<RulesInteger>,
+    pub maximum_power: Option<RulesInteger>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PendingImmediateCastState {
     pub(super) card_id: ObjectId,
@@ -3014,6 +3030,7 @@ struct ResolutionResults {
     clash_state: Option<ClashState>,
     life_bid_state: Option<LifeBidState>,
     pending_immediate_cast: Option<PendingImmediateCastState>,
+    immediate_cast_offer: Option<ObjectId>,
     pending_immediate_cast_queue: std::collections::VecDeque<ObjectId>,
     pending_immediate_cast_count: usize,
     secret_choice_state: Option<SecretChoiceState>,
@@ -3140,6 +3157,7 @@ impl Default for ResolutionResults {
             clash_state: None,
             life_bid_state: None,
             pending_immediate_cast: None,
+            immediate_cast_offer: None,
             pending_immediate_cast_queue: std::collections::VecDeque::new(),
             pending_immediate_cast_count: 0,
             secret_choice_state: None,
@@ -3477,6 +3495,87 @@ impl EffectWindow {
                 self.pending_work,
                 Some(PendingWork::ActivationCost(_) | PendingWork::SelectedActivationCost(_))
             )
+    }
+    /// The spell offered or being configured during this particular resolution prompt.
+    /// The caller must still limit disclosure to the chooser and visible objects.
+    #[must_use]
+    pub fn immediate_cast_source(
+        &self,
+        frame: &crate::toolbox::PromptChoiceFrame,
+    ) -> Option<ObjectId> {
+        let cursor = self.resolution_cursor()?;
+        if cursor.pending_prompt_frame.as_ref() != Some(frame) {
+            return None;
+        }
+        cursor
+            .results
+            .pending_immediate_cast
+            .as_ref()
+            .map(|cast| cast.card_id)
+            .or(cursor.results.immediate_cast_offer)
+    }
+    /// Resolve limits using the same source, cursor and controller as the reply validator.
+    /// # Errors
+    /// Returns the underlying expression error if a power limit cannot be evaluated.
+    pub fn prompt_object_limits(
+        &self,
+        frame: &crate::toolbox::PromptChoiceFrame,
+    ) -> Result<Option<PromptObjectLimits>, EffectError> {
+        use crate::toolbox::{PromptDomain, ResolvedPromptDomain, ZoneSelection};
+        let Some(cursor) = self.resolution_cursor() else {
+            return Ok(None);
+        };
+        if cursor.pending_prompt_frame.as_ref() != Some(frame)
+            || !matches!(&frame.domain, ResolvedPromptDomain::Objects { candidates, .. } if !candidates.is_empty())
+        {
+            return Ok(None);
+        }
+        // Entry decisions and other synthesized prompts may have no stack instruction.
+        let Ok(instruction) = self.current_instruction() else {
+            return Ok(None);
+        };
+        let limits = match instruction {
+            Instruction::PromptChoice(spec) => {
+                let PromptDomain::Objects {
+                    constraint,
+                    min_total_power,
+                    max_total_power,
+                    ..
+                } = &spec.domain
+                else {
+                    return Ok(None);
+                };
+                let entry = self
+                    .window
+                    .resolving()
+                    .ok_or(EffectError::WrongResolutionFrame)?;
+                let resolve = |expr: &crate::program::ValueExpr| {
+                    self.resolve_value_expr_with_source(
+                        entry.controller(),
+                        expr,
+                        Some(cursor),
+                        self.entry_source_object(Some(entry)),
+                    )
+                };
+                PromptObjectLimits {
+                    constraint: *constraint,
+                    minimum_power: min_total_power.as_deref().map(resolve).transpose()?,
+                    maximum_power: max_total_power.as_deref().map(resolve).transpose()?,
+                }
+            }
+            Instruction::ZoneOp(spec) => {
+                let ZoneSelection::Prompt { constraint, .. } = &spec.selection else {
+                    return Ok(None);
+                };
+                PromptObjectLimits {
+                    constraint: *constraint,
+                    minimum_power: None,
+                    maximum_power: None,
+                }
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(limits))
     }
     /// Cards selected by the searching player whose battlefield entries are
     /// waiting for replacement decisions. This privileged view is private to the

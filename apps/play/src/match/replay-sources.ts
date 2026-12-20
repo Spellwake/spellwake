@@ -41,12 +41,24 @@ export type ReplaySource =
       notice: string | null;
     });
 
+/** The authorized frame may show who owes a pass, never private choices. */
+export function viewingPriority(
+  frame: PlayerSnapshot,
+  seatNames: ReadonlyMap<string, string>,
+): string | null {
+  const seats = frame.turn?.prioritySeatIds;
+  if (!seats?.length || frame.decisions.length) return null;
+  const names = seats.map(id => seatNames.get(id)?.trim()).filter(Boolean);
+  return names.length ? `Priority · ${names.join(", ")}` : null;
+}
+
 /** The authorized projection supplies all visible data. No priority or command offers belong to viewers. */
 export function viewingSnapshot(frame: PlayerSnapshot): PlayerSnapshot {
   return {
     ...frame,
     decisions: [],
     castOffers: [],
+    actionOffers: [],
     landPlayOffers: [],
     hasPriorityAction: false,
     ...(frame.planechase && { planechase: { ...frame.planechase, canRoll: false } }),

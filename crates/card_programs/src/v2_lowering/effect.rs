@@ -3036,6 +3036,11 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        if let Some(next_i) = try_fuse_keep_by_power_and_sacrifice_rest(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 2zf. Fuse `[MutateObject(Group(creature), PutCounters), ZoneOp(EachPlayer, Sacrifice, TheRest)]` (Promise of Loyalty).
         if let Some(next_i) = try_fuse_choose_counter_and_sacrifice_rest(effects, i, acc, ctx)? {
             i = next_i;
@@ -47226,6 +47231,63 @@ fn try_fuse_bounded_optional_pay_x(
         *declined_dest = end_idx;
     }
     Ok(Some(next_i))
+}
+
+// In "choose ... with total power ... then sacrifice all other ...", other
+// refers to the complement of the choice, not to the source of the spell.
+fn try_fuse_keep_by_power_and_sacrifice_rest(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let v2::Effect::PromptChoice {
+        chooser: v2::PlayerRef::EachPlayer,
+        kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Counted { filter, count }),
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    let Some(v2::Effect::ZoneOp {
+        actor: v2::PlayerRef::EachPlayer,
+        op: v2::ZoneOpKind::Sacrifice,
+        subject: v2::SubjectRef::All(others),
+        except: None,
+        count: None,
+        ..
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    if !count.any_number
+        || filter.controller != Some(ast::ControllerRelation::ThatPlayer)
+        || !filter.zones.is_empty()
+        || ctx.in_loop_player
+        || filter.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+    {
+        return Ok(None);
+    }
+    let mut domain = (**filter).clone();
+    if extract_max_total_power_bound(&mut domain.stat_bounds).is_none() {
+        return Ok(None);
+    }
+    domain.flags.0 |= v2::FilterFlags::EXCLUDE_SELF.0;
+    if &domain != others.as_ref() {
+        return Ok(None);
+    }
+    // The multi-player prompt accumulates the unchosen objects from every
+    // player before the single simultaneous sacrifice.
+    lower_one_effect(&effects[i], acc, ctx)?;
+    let rest = ctx.last_unchosen_binding.ok_or(LoweringError::Unsupported(
+        "v2:choose-by-power:missing-unchosen-binding",
+    ))?;
+    acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+        ObjectQuery::Bound(rest),
+        EngineZoneDest::Graveyard {
+            semantics: GraveyardSemantics::Sacrifice,
+        },
+    ))));
+    Ok(Some(i + 2))
 }
 
 fn try_fuse_choose_counter_and_sacrifice_rest(

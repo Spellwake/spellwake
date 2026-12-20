@@ -2216,6 +2216,8 @@ fn cascade_bottomed_cards_stay_bottom_unordered_and_clear_on_shuffle() {
             action: PlayerAction::Choose {
                 decision: frame.decision.clone(),
                 response: PlayerChoice::CascadeCast {
+                    slot_targets: vec![],
+                    target_division: vec![],
                     face: None,
                     adventure: false,
                     chosen_x: None,

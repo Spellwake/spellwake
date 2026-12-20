@@ -437,6 +437,77 @@ fn hand_count(game: &GameState, seat: SeatId) -> usize {
 }
 
 #[test]
+fn slaughter_the_strong_keeps_each_players_choices_until_everyone_has_chosen() {
+    let vocab = test_vocab();
+    let spell = compile_card(
+        &vocab,
+        "Slaughter the Strong",
+        "Sorcery",
+        Some("{1}{W}{W}"),
+        None,
+        "Each player chooses any number of creatures they control with total power 4 or less, then sacrifices all other creatures they control.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut cards = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Hand,
+        program: spell,
+    }];
+    for id in 2..=6 {
+        let owner = if id <= 4 { ALICE } else { BOB };
+        cards.push(SeedCard {
+            card: CardId(id),
+            owner,
+            destination: ObjectDestination::Battlefield { controller: owner },
+            program: bear.clone(),
+        });
+    }
+    let game = start_game(vocab, cards, &[(ALICE, ManaType::White, 3)]);
+    let cast = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let first = resolve_top(&cast);
+    assert_eq!(first.pending_decision().unwrap().chooser(), ALICE);
+    let choose = |ids: &[u64]| {
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(
+            ids.iter().map(|id| object(&first, *id).id()).collect(),
+        ))
+    };
+    let second = reply(&first, choose(&[2, 4]));
+    assert_eq!(second.pending_decision().unwrap().chooser(), BOB);
+    assert_eq!(object(&second, 3).zone(), ObjectZone::Battlefield);
+    for kept in [&[6][..], &[][..]] {
+        let result = reply(&second, choose(kept));
+        for id in 2..=6 {
+            let expected = if [2, 4].contains(&id) || kept.contains(&id) {
+                ObjectZone::Battlefield
+            } else {
+                ObjectZone::Graveyard(if id <= 4 { ALICE } else { BOB })
+            };
+            assert_eq!(object(&result, id).zone(), expected, "card {id}");
+        }
+    }
+}
+
+#[test]
 fn wave1_self_antecedent_activated_sacrifice_deals_damage() {
     let vocab = test_vocab();
     let aeolipile = compile_card(
@@ -26729,6 +26800,13 @@ fn wave_b10_mana_spend_conversion_and_non_mana_attack_tax_gameplay() {
             defender: BOB,
             defending_planeswalker: None,
         }]),
+    );
+    game_attack = reply(
+        &game_attack,
+        DecisionReply::PayAttackCost {
+            life_symbols: 0.into(),
+            mana: spellwake_engine::mana::ManaPayment::default(),
+        },
     );
     assert_eq!(
         object(&game_attack, 4).zone(),
@@ -71420,6 +71498,13 @@ fn wave_b35_hollow_warrior_combat_tap_extra_cost_live_gameplay() {
             defending_planeswalker: None,
         }]),
     );
+    g2 = reply(
+        &g2,
+        DecisionReply::PayAttackCost {
+            life_symbols: 0.into(),
+            mana: spellwake_engine::mana::ManaPayment::default(),
+        },
+    );
     assert_eq!(
         object(&g2, 2).tapped(),
         Some(true),
@@ -71479,6 +71564,13 @@ fn wave_b35_hollow_warrior_combat_tap_extra_cost_live_gameplay() {
             blocker: bob_hw,
             attacker: alice_hw,
         }]),
+    );
+    g2 = reply(
+        &g2,
+        DecisionReply::PayAttackCost {
+            life_symbols: 0.into(),
+            mana: spellwake_engine::mana::ManaPayment::default(),
+        },
     );
     assert_eq!(
         object(&g2, 4).tapped(),

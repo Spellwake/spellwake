@@ -3,15 +3,17 @@ import { visiblePrint, type matchPrint, type MatchPrints } from "../../match/mat
 import type { ReconstructedCardDescriptor } from "../../match/reconstructed-card";
 import { faceDownLabel, faceDownScryfallUrl } from "../../match/face-down-art";
 import { permanentRotation } from "../../match/table-model";
+import { inspectionFacts } from "../../match/battlefield-stats";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { CardZoomOverlay } from "../cards/CardZoomOverlay";
 import { useAllowsControlMotion } from "@spellwake/ui";
-import type { PlayerObject } from "@spellwake/application-contracts";
+import type { PlayerObject, PlayerSnapshot } from "@spellwake/application-contracts";
 import type { SpecialActionItem } from "../../match/action-wiring";
 import { abilityChoice } from "./AbilityChoice";
 import { ChoiceText } from "./DecisionStage";
 import * as choice from "./decision-stage.css";
 import { cardDetails } from "./CardCounters";
+import * as hud from "./match-hud.css";
 import * as sheet from "./action-sheet.css";
 import * as s from "./card-overlays.css";
 
@@ -27,6 +29,8 @@ export type HistoryCard = { id: string; name: string; print: ReturnType<typeof m
 /** Keep the entire printed face readable above the available actions. */
 export function CardInspectOverlay({
   object,
+  seatNames,
+  stackCard,
   historyCard,
   roleCard,
   fromPile = false,
@@ -47,6 +51,12 @@ export function CardInspectOverlay({
   onClose,
 }: {
   object: PlayerObject | null;
+  seatNames?: ReadonlyMap<string, string>;
+  stackCard?: {
+    entry: PlayerSnapshot["stack"][number];
+    controller: string | undefined;
+    lines: string[];
+  } | undefined;
   historyCard?: HistoryCard;
   roleCard?: KingdomFace;
   fromPile?: boolean;
@@ -75,14 +85,32 @@ export function CardInspectOverlay({
   const [closing, setClosing] = useState(false);
   const [arrived, setArrived] = useState(false);
   const allowsMotion = useAllowsControlMotion();
-  const handle = object?.handle ?? historyCard?.id ?? roleCard?.name;
-  const details = object && cardDetails(object, onBattlefield, reconstructedDescriptor);
+  const handle = stackCard?.entry.handle ?? object?.handle ?? historyCard?.id ?? roleCard?.name;
+  const facts = object && !stackCard ? inspectionFacts(object, onBattlefield, seatNames) : [];
+  const details = object && cardDetails(object, onBattlefield, reconstructedDescriptor, facts);
   const showAbilities = hasPriority && abilities.length > 0;
   const showCastOrPlay = hasPriority && canCastOrPlay && Boolean(onCastOrPlay);
   const showSpecialActions =
     hasPriority && specialActions.length > 0 && Boolean(onSpecialAction);
-  const hasDetails = !!details || showAbilities;
-  const hasActions = showCastOrPlay || showSpecialActions;
+  const [selection, setSelection] = useState<string | null>(null);
+  const actions = object ? [
+    ...(showCastOrPlay && onCastOrPlay ? [{
+      id: "play", label: castOrPlayLabel, choose: () => onCastOrPlay(object),
+    }] : []),
+    ...(showAbilities ? abilities.map(ability => ({
+      id: "ability:" + ability.handle,
+      label: <ChoiceText {...abilityChoice(ability)} />,
+      choose: () => onActivateAbility(object, ability),
+    })) : []),
+    ...(showSpecialActions && onSpecialAction ? specialActions.map(item => ({
+      id: "special:" + item.id,
+      label: <ChoiceText label={item.label} />,
+      choose: () => onSpecialAction(object, item),
+    })) : []),
+  ] : [];
+  const selected = actions.length === 1 ? actions[0] : actions.find(item => item.id === selection);
+  const hasActions = actions.length > 0;
+  const hasDetails = !!details || hasActions || !!stackCard;
   const knownTypeLine =
     object?.identity.kind === "known"
       ? object.identity.characteristics.typeLine
@@ -119,6 +147,7 @@ export function CardInspectOverlay({
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element || !handle) return;
+    setSelection(null);
     setClosing(false);
     setArrived(false);
     element.showModal();
@@ -132,7 +161,7 @@ export function CardInspectOverlay({
     return () => window.clearTimeout(timer);
   }, [handle, closing, onClose]);
 
-  const title = object ? cardLabel(object) : historyCard?.name ?? roleCard?.name;
+  const title = object ? cardLabel(object) : historyCard?.name ?? roleCard?.name ?? stackCard?.entry.label;
   if (title === undefined) return null;
   const dismiss = () => setClosing(true);
   const controls = (visualCardWidth: number, controlsTop: number, stacked: boolean, tools: React.ReactNode) => (
@@ -140,70 +169,60 @@ export function CardInspectOverlay({
       {hasDetails && (
         <div
           className={s.inspectDetails}
-          style={{ "--card-width": `${visualCardWidth}px` } as CSSProperties}
+          style={{ "--action-offset": hasActions && !stacked ? "min(200PX, 18vw)" : "0px", "--card-width": `${visualCardWidth}px` } as CSSProperties}
         >
-          {details}
-          {object && showAbilities && (
-            <div className={s.inspectAbilities} role="group" aria-label={`Abilities of ${title}`}>
-              {abilities.map(ability => (
-                <div key={ability.handle} className={choice.option}>
-                  <button
-                    type="button"
-                    className={choice.effect}
-                    disabled={commandPending}
-                    onClick={() => {
-                      onActivateAbility(object, ability);
-                      onClose();
-                    }}
-                  >
-                    <span><ChoiceText {...abilityChoice(ability)} /></span>
-                  </button>
-                </div>
-              ))}
+          {stackCard && (
+            <div className={s.cardDetails}>
+              <strong>{[stackCard.entry.label, stackCard.controller].filter(Boolean).join(" · ")}</strong>
+              {stackCard.entry.oracleText && <p><ChoiceText label={stackCard.entry.oracleText} /></p>}
+              {stackCard.lines.map((line) => <div key={line}>{line}</div>)}
+            </div>
+          )}
+          {!hasActions && details}
+          {hasActions && (
+            <div className={s.inspectAbilities} role="group" aria-label={`Actions for ${title}`}>
+              <div className={s.inspectOptions}>
+                {facts.length > 0 && <div className={s.inspectFacts}>{facts.join(" · ")}</div>}
+                {actions.map(item => (
+                  <div key={item.id} className={choice.option} data-picked={selected === item}>
+                    <button
+                      type="button"
+                      className={choice.effect}
+                      disabled={commandPending}
+                      aria-pressed={selected === item}
+                      onClick={() => setSelection(item.id)}
+                    >
+                      <span>{item.label}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className={s.inspectConfirm}>
+                <button type="button" className={hud.secondaryActionBtn} onClick={dismiss}>Cancel</button>
+                <button
+                  type="button"
+                  className={hud.primaryActionBtn}
+                  disabled={commandPending || !selected}
+                  onClick={() => {
+                    if (!selected || commandPending) return;
+                    selected.choose();
+                    onClose();
+                  }}
+                >Confirm</button>
+              </div>
             </div>
           )}
         </div>
       )}
 
-      {(hasActions || tools) && (
+      {tools && (
         <div
           className={sheet.inspectActionRow}
           style={stacked ? undefined : {
             top: `calc(50% + ${controlsTop}px)`,
             maxHeight: `calc(50% - ${controlsTop}px)`,
           }}
-          role="group"
-          aria-label={`Actions for ${title}`}
         >
-          {object && showCastOrPlay && onCastOrPlay && (
-            <button
-              type="button"
-              className={sheet.inspectPrimaryActionButton}
-              disabled={commandPending}
-              onClick={() => {
-                onCastOrPlay(object);
-                onClose();
-              }}
-            >
-              {castOrPlayLabel}
-            </button>
-          )}
-          {object && showSpecialActions &&
-            onSpecialAction &&
-            specialActions.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={sheet.inspectActionButton}
-                disabled={commandPending}
-                onClick={() => {
-                  onSpecialAction(object, item);
-                  onClose();
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
           {tools}
         </div>
       )}
