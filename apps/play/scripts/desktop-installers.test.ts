@@ -266,12 +266,15 @@ test("website links require a published release and matching anonymous downloads
   );
 });
 
-test("macOS DMG signing script strips base64 whitespace and passes explicit security import format", async () => {
+test("macOS DMG signing script matches tauri-macos-sign keychain setup and search list", async () => {
   const scriptPath = join(import.meta.dir, "macos", "sign-dmg.sh");
   const script = await Bun.file(scriptPath).text();
   expect(script).not.toContain("\r");
+  expect(script).toContain('keychain="$HOME/Library/Keychains/');
   expect(script).toContain('security import "$cert" -f "$cert_format" -t agg');
   expect(script).toContain('security set-keychain-settings -t 3600 -u "$keychain"');
+  expect(script).toContain('security list-keychain -d user -s "${existing_keychains[@]}" "$keychain"');
+  expect(script).toContain('security list-keychain -d user -s "${existing_keychains[@]}"');
   expect(script).toContain("base64.b64decode");
   expect(script).toContain('"pemseq"');
   expect(script).toContain('"pkcs12"');
