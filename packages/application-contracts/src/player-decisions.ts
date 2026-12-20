@@ -23,6 +23,11 @@ import {
   type PlayerTarget,
 } from "./player-actions.ts";
 export const playerOptionSchema = z.strictObject({
+  optionObject: playerHandleSchema.optional(),
+  copyChoice: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("retain") }),
+    z.strictObject({ kind: z.literal("change"), target: playerTargetSchema }),
+  ]).optional(),
   handle: playerHandleSchema,
   label: playerDisplayTextSchema(1024).refine((v) => v.length > 0),
 });
@@ -30,6 +35,58 @@ const handles = z
   .array(playerHandleSchema)
   .max(PLAYER_ITEMS)
   .refine((xs) => uniquePlayerValues(xs, (x) => x));
+const untapConstraints = z.strictObject({
+  optionalObjects: handles.optional(),
+  defaultKeepTapped: handles.optional(),
+  untapCaps: z.array(z.strictObject({
+    candidates: handles,
+    maxUntap: rulesCountSchema,
+  })).max(PLAYER_ITEMS).optional(),
+  untapTypeChoices: z.array(z.strictObject({
+    governed: handles,
+    typeGroups: z.array(handles).min(1).max(PLAYER_ITEMS),
+  })).max(PLAYER_ITEMS).optional(),
+});
+
+/** A kept permanent must be optional, blocked by a full cap, or excluded by a chosen type. */
+export function untapSelectionIssue(
+  constraints: z.infer<typeof untapConstraints>,
+  selected: readonly string[],
+): "cap" | "type" | "required" | null {
+  const kept = new Set(selected);
+  const required = new Set(selected);
+  for (const handle of constraints.optionalObjects ?? []) required.delete(handle);
+  for (const { candidates, maxUntap } of constraints.untapCaps ?? []) {
+    const count = candidates.filter((handle) => !kept.has(handle)).length;
+    if (BigInt(count) > BigInt(maxUntap)) return "cap";
+    if (BigInt(count) === BigInt(maxUntap)) {
+      for (const handle of candidates) required.delete(handle);
+    }
+  }
+  // Each restriction chooses a group independently. Keep only minimal sets of
+  // permanents still needing a reason to stay tapped after each choice.
+  let remaining = [required];
+  for (const { governed, typeGroups } of constraints.untapTypeChoices ?? []) {
+    const untapping = governed.filter((handle) => !kept.has(handle));
+    const next: Set<string>[] = [];
+    for (const group of typeGroups) {
+      const allowed = new Set(group);
+      if (!untapping.every((handle) => allowed.has(handle))) continue;
+      for (const previous of remaining) {
+        const needed = new Set(previous);
+        for (const handle of governed) if (!allowed.has(handle)) needed.delete(handle);
+        if (next.some((s) => [...s].every((id) => needed.has(id)))) continue;
+        for (let i = next.length - 1; i >= 0; i--) {
+          if ([...needed].every((id) => next[i]!.has(id))) next.splice(i, 1);
+        }
+        next.push(needed);
+      }
+    }
+    if (!next.length) return "type";
+    remaining = next;
+  }
+  return remaining.some((s) => !s.size) ? null : "required";
+}
 const targets = z
   .array(playerTargetSchema)
   .max(PLAYER_ITEMS)
@@ -46,10 +103,22 @@ const legend = z.strictObject({
   conflict: playerHandleSchema,
   objects: handles.refine((xs) => xs.length > 0),
 });
-const bandQualities = ["legendary-creatures", "creatures-named-wolves-of-the-hunt"] as const;
+const bandQuality = z.union([
+  z.enum(["legendary-creatures", "creatures-named-wolves-of-the-hunt"]),
+  z.strictObject({ "creature-subtype": z.string().trim().min(1).max(128) }),
+]);
+const combatPrice = {
+  generic: rulesCountSchema,
+  whitePhyrexian: rulesCountSchema,
+  life: rulesCountSchema.optional(),
+  extraCosts: z.array(z.strictObject({
+    kind: z.enum(["sacrifice", "return-to-hand", "tap"]),
+    count: z.number().int().min(1).max(255),
+  })).max(PLAYER_ITEMS).optional(),
+};
 const attacker = z.strictObject({
-  bandQualities: z.array(z.enum(bandQualities)).max(bandQualities.length).optional(),
-  bandsWithOther: z.array(z.enum(bandQualities)).max(bandQualities.length).optional(),
+  bandQualities: z.array(bandQuality).max(PLAYER_ITEMS).optional(),
+  bandsWithOther: z.array(bandQuality).max(PLAYER_ITEMS).optional(),
   banding: z.boolean().optional(),
   attacker: playerHandleSchema,
   defenders: targets.refine(
@@ -130,7 +199,7 @@ const rawDomain = z.discriminatedUnion("kind", [
       targets,
     })).max(PLAYER_ITEMS),
   }),
-  z.strictObject({kind:z.literal("madness-cast"),allowsX:z.boolean().optional(),xManaSymbols:z.number().int().min(0).max(255).optional(),spell:playerHandleSchema,targetRequired:z.boolean(),targets,generic:rulesCountSchema,
+  z.strictObject({kind:z.literal("madness-cast"),targetSlots:z.array(playerTargetSlotDomainSchema).max(PLAYER_ITEMS).optional(),allowsX:z.boolean().optional(),xManaSymbols:z.number().int().min(0).max(255).optional(),spell:playerHandleSchema,targetRequired:z.boolean(),targets,generic:rulesCountSchema,
     required:z.array(playerManaSpendSchema).max(6).refine(xs=>uniquePlayerValues(xs,x=>x.color))}),
   z.strictObject({kind:z.literal("impulse-cast"),spell:playerHandleSchema,targetRequired:z.boolean(),targets,generic:rulesCountSchema,
     allowsX:z.boolean().optional(),xManaSymbols:z.number().int().min(0).max(255).optional(),allowsAlternative:z.boolean().optional(),alternativeTargetless:z.boolean().optional(),alternativePrice:z.strictObject({xManaSymbols:z.number().int().min(0).max(255).optional(),generic:rulesCountSchema,required:z.array(playerManaSpendSchema).max(6).refine(xs=>uniquePlayerValues(xs,x=>x.color))}).optional(),
@@ -141,9 +210,13 @@ const rawDomain = z.discriminatedUnion("kind", [
     modes:z.strictObject({entwineIndex:z.number().int().nonnegative().optional(),minimum:z.number().int().min(0).max(255),maximum:z.number().int().min(0).max(255),allowRepeat:z.boolean(),
       modes:z.array(z.strictObject({multiple:z.tuple([z.number().int().min(0),z.number().int().min(0)]).optional(),index:z.number().int().min(0).max(255),targetRequired:z.boolean(),targets})).max(PLAYER_ITEMS)}).optional(),
     required:z.array(playerManaSpendSchema).max(6).refine(xs=>uniquePlayerValues(xs,x=>x.color))}),
-  z.strictObject({kind:z.enum(["suspended-cast","rebound-cast","cascade-cast"]),allowsX:z.boolean().optional(),spell:playerHandleSchema,targetRequired:z.boolean(),targets}),
+  z.strictObject({kind:z.enum(["suspended-cast","rebound-cast","cascade-cast"]),targetSlots:z.array(playerTargetSlotDomainSchema).max(PLAYER_ITEMS).optional(),allowsX:z.boolean().optional(),spell:playerHandleSchema,targetRequired:z.boolean(),targets}),
   z.strictObject({
     kind: z.literal("library-search"),
+    restriction: z.strictObject({
+      kind: z.enum(["different-names", "different-powers"]),
+      groups: z.array(z.array(z.number().int().nonnegative().max(4294967295)).max(PLAYER_ITEMS)).max(PLAYER_ITEMS),
+    }).optional(),
     sharedLandType: z.boolean().optional(),
     forestAndPlains: z.boolean().optional(),
     maximum: z.number().int().nonnegative().optional(),
@@ -170,6 +243,7 @@ const rawDomain = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("objects"),
+    untapConstraints: untapConstraints.optional(),
     priorChoices:z.array(z.strictObject({seatId:z.uuid(),object:playerHandleSchema})).max(6).refine(xs=>uniquePlayerValues(xs,x=>x.seatId)).optional(),
     priorVotes:z.array(z.strictObject({seatId:z.uuid(),object:playerHandleSchema})).optional(),
     objects: handles,
@@ -190,6 +264,7 @@ const rawDomain = z.discriminatedUnion("kind", [
     minimum: rulesIntegerSchema,
     maximum: rulesIntegerSchema,
     manaSplit: z.tuple([playerManaColorSchema, playerManaColorSchema]).optional(),
+    piles: z.tuple([handles, handles]).optional(),
   }),
   z.strictObject({
     kind: z.literal("target-list"),
@@ -233,8 +308,7 @@ const rawDomain = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("attack-cost"),
-    generic: rulesCountSchema,
-    whitePhyrexian: rulesCountSchema,
+    ...combatPrice,
     activations: z.array(z.strictObject({
       id: z.number().int().nonnegative(),
       source: playerHandleSchema.nullable(),
@@ -244,7 +318,7 @@ const rawDomain = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("attackers"),
-    prices:z.array(z.strictObject({defender:playerTargetSchema,generic:rulesCountSchema,whitePhyrexian:rulesCountSchema})).max(PLAYER_ITEMS).optional(),
+    prices: z.array(z.strictObject({ defender: playerTargetSchema, ...combatPrice })).max(PLAYER_ITEMS).optional(),
     cappedDefenders: z.array(identifierSchema).max(6).refine(xs=>uniquePlayerValues(xs,id=>id)).optional(),
     singleAttacker: z.boolean().optional(),
     allowRestart: z.boolean().optional(),
@@ -298,6 +372,10 @@ const manaAmount = (
   xs: readonly z.infer<typeof playerManaSpendSchema>[],
   color: string,
 ): bigint => BigInt(xs.find((x) => x.color === color)?.amount ?? "0");
+function hasCombatCost(cost: Omit<Extract<RawDomain, { kind: "attack-cost" }>, "kind" | "activations">) {
+  return BigInt(cost.generic) + BigInt(cost.whitePhyrexian) + BigInt(cost.life ?? "0") > 0n ||
+    !!cost.extraCosts?.length;
+}
 function validDomain(v: RawDomain): boolean {
   switch (v.kind) {
     case "trigger-modes":
@@ -313,7 +391,9 @@ function validDomain(v: RawDomain): boolean {
     case "madness-cast":
     case "cascade-cast":
     case "rebound-cast":
-    case "suspended-cast": return v.targetRequired === (v.targets.length>0);
+    case "suspended-cast": return v.targetRequired === (v.targets.length > 0) &&
+      (!v.targetSlots || (!v.targetRequired && v.targetSlots.length > 0 &&
+        v.targetSlots.every(slot => slot.minimum <= slot.maximum)));
     case "library-search":
       return v.eligible.every((option) => v.inspected.includes(option.label)) &&
         (v.entryColorOffers ?? []).every((offer) => v.eligible.some((option) => option.handle === offer.object)) &&
@@ -340,12 +420,25 @@ function validDomain(v: RawDomain): boolean {
         secondary.every((group) => hasTarget(v.targets, group.primary))
       );
     }
-    case "objects":
+    case "objects": {
+      const constraints = v.untapConstraints;
+      if (constraints) {
+        const known = new Set(v.objects);
+        const offered = (h: string) => known.has(h);
+        if (![
+          ...(constraints.optionalObjects ?? []),
+          ...(constraints.defaultKeepTapped ?? []),
+        ].every(offered) ||
+          constraints.untapCaps?.some((cap) => !cap.candidates.every(offered)) ||
+          constraints.untapTypeChoices?.some((choice) => !choice.governed.every(offered) ||
+            choice.typeGroups.some((group) => !group.every(offered)))) return false;
+      }
       return (
         (v.priorVotes ?? []).every(vote=>v.objects.includes(vote.object)) &&
         BigInt(v.minimum) <= BigInt(v.maximum) &&
         BigInt(v.maximum) <= BigInt(v.objects.length)
       );
+    }
     case "ordering":
       return (
         v.labels.length === v.objects.length &&
@@ -355,6 +448,8 @@ function validDomain(v: RawDomain): boolean {
       return v.available.length > 0 && v.available.every((entry) => entry.count <= v.maximum);
     case "number":
       return BigInt(v.minimum) <= BigInt(v.maximum) &&
+        (v.piles === undefined || (v.minimum === "1" && v.maximum === "2" &&
+          uniquePlayerValues(v.piles.flat(), handle => handle))) &&
         (v.manaSplit === undefined || (v.manaSplit[0] !== v.manaSplit[1] && BigInt(v.minimum) === 0n && BigInt(v.maximum) > 0n));
     case "payment":
       return (
@@ -370,11 +465,14 @@ function validDomain(v: RawDomain): boolean {
         (BigInt(v.required) === 0n ||
           BigInt(v.minimumPerTarget) <= BigInt(v.required))
       );
-    case "attack-cost": return BigInt(v.generic) + BigInt(v.whitePhyrexian) > 0n &&
+    case "attack-cost": return hasCombatCost(v) &&
       (v.activations ?? []).every((a, i) => a.id === i && new Set(a.dependsOn).size === a.dependsOn.length &&
         a.dependsOn.every(id => id < a.id));
     case "attackers":
-      return v.required.every((x) => v.choices.some((c) => c.attacker === x));
+      return v.required.every((x) => v.choices.some((c) => c.attacker === x)) &&
+        uniquePlayerValues(v.prices ?? [], price => playerTargetKey(price.defender)) &&
+        (v.prices ?? []).every(price => hasCombatCost(price) &&
+          v.choices.some(choice => hasTarget(choice.defenders, price.defender)));
     case "blockers":
       return (
         v.required.every((x) => v.choices.some((c) => c.blocker === x)) &&
@@ -401,6 +499,9 @@ const singleDomain = rawDomain.refine(validDomain);
 const castFace = singleDomain.refine((d): d is Extract<RawDomain, { spell: string }> =>
   ["impulse-cast", "madness-cast", "cascade-cast", "rebound-cast", "suspended-cast"].includes(d.kind));
 export const playerPromptCategorySchema = z.enum([
+  "source-chosen-permanent",
+  "life-redistribution",
+  "guess",
   "generic",
   "modal",
   "villainous-choice",
@@ -415,6 +516,20 @@ export const playerPromptCategorySchema = z.enum([
   "physical-flip",
   "custom",
 ]);
+const selectionRule = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("distinct-names") }),
+  z.strictObject({ kind: z.literal("distinct-powers") }),
+  z.strictObject({ kind: z.literal("distinct-mana-values"), values: z.array(rulesIntegerSchema).max(PLAYER_ITEMS) }),
+  z.strictObject({ kind: z.literal("shared-card-type") }),
+  z.strictObject({ kind: z.literal("distinct-card-types") }),
+  z.strictObject({ kind: z.literal("min-distinct-card-types"), minimum: z.number().int().min(0).max(255) }),
+  z.strictObject({
+    kind: z.literal("max-total-mana-value"), maximum: z.number().int().min(0).max(65535),
+    values: z.array(rulesIntegerSchema).max(PLAYER_ITEMS),
+  }),
+  z.strictObject({ kind: z.literal("min-total-power"), minimum: rulesIntegerSchema }),
+  z.strictObject({ kind: z.literal("max-total-power"), maximum: rulesIntegerSchema }),
+]);
 export const playerPromptDomainSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("objects"),
@@ -422,7 +537,9 @@ export const playerPromptDomainSchema = z.discriminatedUnion("kind", [
     minimum: rulesCountSchema,
     maximum: rulesCountSchema,
     hidden: z.boolean(),
-  }),
+    rules: z.array(selectionRule).max(3).optional(),
+  }).refine(p => p.rules?.every(r => !("values" in r) || !r.values.length ||
+    (!p.hidden && r.values.length === p.candidates.length)) ?? true),
   z.strictObject({
     kind: z.literal("players"),
     seats: z.array(identifierSchema).max(6).refine((xs) => uniquePlayerValues(xs, (x) => x)),
@@ -554,6 +671,7 @@ const utcMicrosecond = z.string().refine((v) => {
 export const playerDecisionSchema = z.strictObject({
   decision: playerHandleSchema,
   subjectLabel: playerDisplayTextSchema(1024).refine((label) => label.length > 0).optional(),
+  castingSource: playerHandleSchema.optional(),
   basis: playerBasisSchema,
   respondingSeatIds: z
     .array(identifierSchema)
@@ -635,7 +753,7 @@ function supports(domain: PlayerDomain, kind: PlayerDecision["kind"]): boolean {
       return kind === "trigger-target" || (
         (kind === "return-commanders" && domain.minimum === "0" && domain.objects.length > 0 && BigInt(domain.maximum) === BigInt(domain.objects.length)) ||
         kind === "discard" ||
-        (kind === "entry-reveal" && domain.minimum === "0" && BigInt(domain.maximum) === BigInt(Math.min(1, domain.objects.length))) ||
+        (kind === "entry-reveal" && BigInt(domain.maximum) === BigInt(Math.min(1, domain.objects.length))) ||
         (kind === "bottom" && domain.minimum === domain.maximum) ||
         (kind === "select-resolution" && BigInt(domain.maximum) > 0n)
       );
@@ -661,6 +779,7 @@ function supports(domain: PlayerDomain, kind: PlayerDecision["kind"]): boolean {
     case "prompt-choice":
       return kind === "prompt-choice";
     case "attack-cost":
+      return kind === "declare-attackers" || kind === "declare-blockers";
     case "attackers":
       return kind === "declare-attackers";
     case "blockers":
@@ -680,6 +799,7 @@ export function validPlayerDecision(
   authorizedFullDisclosure = false,
 ): boolean {
   return (
+    (v.castingSource === undefined || v.kind === "prompt-choice") &&
     roster.length >= 1 &&
     roster.length <= 6 &&
     uniquePlayerValues(roster, (x) => x) &&
@@ -718,6 +838,46 @@ export function validPlayerChoicePage(
 }
 const hasTarget = (xs: readonly PlayerTarget[], x: PlayerTarget): boolean =>
   xs.some((t) => playerTargetKey(t) === playerTargetKey(x));
+/** Members must share a defender and satisfy one banding rule together. */
+export function validAttackBand(
+  choices: readonly z.infer<typeof attacker>[],
+  members: readonly { attacker: string; defender: PlayerTarget }[],
+): boolean {
+  const first = members[0];
+  if (!first || !members.every(m => playerTargetKey(m.defender) === playerTargetKey(first.defender))) return false;
+  const attackers = choices.filter(c => members.some(m => m.attacker === c.attacker));
+  if (attackers.length !== members.length) return false;
+  const banders = attackers.filter(c => c.banding).length;
+  if (banders && members.length - banders <= 1) return true;
+  const key = (quality: z.infer<typeof bandQuality>) =>
+    typeof quality === "string" ? quality : "subtype:" + quality["creature-subtype"];
+  return attackers.some(leader => leader.bandsWithOther?.some(quality =>
+    attackers.every(c => c.bandQualities?.some(match => key(match) === key(quality)))));
+}
+
+/** Expanded slots of the same divided clause share one total. */
+export function validTargetSlots(
+  slots: readonly z.infer<typeof playerTargetSlotDomainSchema>[],
+  selected: readonly PlayerTarget[][],
+  shares: readonly number[],
+): boolean {
+  if (slots.length !== selected.length) return false;
+  let divided = 0;
+  let total = 0;
+  for (const [i, slot] of slots.entries()) {
+    const chosen = selected[i]!;
+    if (chosen.length < slot.minimum || chosen.length > slot.maximum ||
+        !uniquePlayerValues(chosen, playerTargetKey) ||
+        !chosen.every((target) => hasTarget(slot.targets, target))) return false;
+    if (slot.divisionTotal !== undefined) {
+      divided += chosen.length;
+      total = slot.divisionTotal;
+    }
+  }
+  return shares.length === divided && (!divided || (shares.every(n => Number.isSafeInteger(n) && n > 0) &&
+    shares.reduce((sum, n) => sum + n, 0) === total));
+}
+
 function allows(
   d: PlayerDomain,
   r: PlayerChoice,
@@ -816,25 +976,8 @@ function allows(
       const fixedTargets = r.fixedTargets ?? [];
       const slotTargets = r.slotTargets ?? [];
       const targetDivision = r.targetDivision ?? [];
-      const slotDiv = d.targetSlots
-        ?.map((slot, i) =>
-          slot.divisionTotal !== undefined
-            ? { len: slotTargets[i]?.length ?? 0, total: slot.divisionTotal }
-            : undefined,
-        )
-        .find((entry) => entry !== undefined);
       const permDivTotal = d.permanentTargets?.divisionTotal;
-      if (slotDiv !== undefined) {
-        if (slotDiv.len === 0) {
-          if (targetDivision.length > 0) return false;
-        } else if (
-          targetDivision.length !== slotDiv.len ||
-          targetDivision.some((share) => share === 0) ||
-          targetDivision.reduce((sum, share) => sum + share, 0) !== slotDiv.total
-        ) {
-          return false;
-        }
-      } else if (permDivTotal !== undefined) {
+      if (permDivTotal !== undefined) {
         if (
           targetDivision.length !== permanentTargets.length ||
           targetDivision.some((share) => share === 0) ||
@@ -842,7 +985,7 @@ function allows(
         ) {
           return false;
         }
-      } else if (targetDivision.length > 0) {
+      } else if (!d.targetSlots && targetDivision.length > 0) {
         return false;
       }
       const hybridChoices = r.hybridChoices ?? [];
@@ -857,23 +1000,14 @@ function allows(
       ) {
         return false;
       }
-      if (r.useAlternative && d.alternativeTargetless) return r.target === null && modes.length === 0 && permanentTargets.length === 0 && fixedTargets.length === 0 && slotTargets.length === 0;
+      if (r.useAlternative && d.alternativeTargetless) return r.target === null && modes.length === 0 && permanentTargets.length === 0 && fixedTargets.length === 0 && slotTargets.length === 0 && targetDivision.length === 0;
       if (d.targetSlots) {
         return (
           r.target === null &&
           modes.length === 0 &&
           permanentTargets.length === 0 &&
           fixedTargets.length === 0 &&
-          slotTargets.length === d.targetSlots.length &&
-          d.targetSlots.every((slot, i) => {
-            const chosen = slotTargets[i]!;
-            return (
-              chosen.length >= slot.minimum &&
-              chosen.length <= slot.maximum &&
-              uniquePlayerValues(chosen, playerTargetKey) &&
-              chosen.every((t) => hasTarget(slot.targets, t))
-            );
-          })
+          validTargetSlots(d.targetSlots, slotTargets, targetDivision)
         );
       }
       if (slotTargets.length > 0) return false;
@@ -893,7 +1027,14 @@ function allows(
     case "madness-cast":
     case "cascade-cast":
     case "rebound-cast":
-    case "suspended-cast": return r.kind==="decline" || (r.kind===(d.kind==="suspended-cast"?"suspend-cast":d.kind) && (r.chosenX===undefined || !!d.allowsX) && (r.target===null ? !d.targetRequired : d.targetRequired && hasTarget(d.targets,r.target)));
+    case "suspended-cast":
+      if (r.kind === "decline") return true;
+      if (r.kind !== "madness-cast" && r.kind !== "suspend-cast" &&
+          r.kind !== "cascade-cast" && r.kind !== "rebound-cast") return false;
+      return r.kind === (d.kind === "suspended-cast" ? "suspend-cast" : d.kind) &&
+        (r.chosenX === undefined || !!d.allowsX) &&
+        (r.target === null ? !d.targetRequired : d.targetRequired && hasTarget(d.targets, r.target)) &&
+        validTargetSlots(d.targetSlots ?? [], r.slotTargets ?? [], r.targetDivision ?? []);
     case "library-search": {
       if (d.mode === "hand-graveyard") {
         if (r.kind !== "search-hand-graveyard") return false;
@@ -944,7 +1085,8 @@ function allows(
         r.kind === "objects" &&
         BigInt(r.objects.length) >= BigInt(d.minimum) &&
         BigInt(r.objects.length) <= BigInt(d.maximum) &&
-        r.objects.every((x) => d.objects.includes(x))
+        r.objects.every((x) => d.objects.includes(x)) &&
+        (!d.untapConstraints || untapSelectionIssue(d.untapConstraints, r.objects) === null)
       );
     case "ordering":
       return (
@@ -966,21 +1108,9 @@ function allows(
       if (r.kind !== "target-list") return false;
       const slotTargets = r.slotTargets ?? [];
       if (d.targetSlots !== undefined) {
-        return (
-          r.targets.length === 0 &&
-          slotTargets.length === d.targetSlots.length &&
-          d.targetSlots.every((slot, i) => {
-            const chosen = slotTargets[i]!;
-            return (
-              chosen.length >= slot.minimum &&
-              chosen.length <= slot.maximum &&
-              uniquePlayerValues(chosen, playerTargetKey) &&
-              chosen.every((t) => hasTarget(slot.targets, t))
-            );
-          })
-        );
+        return !r.targets.length && validTargetSlots(d.targetSlots, slotTargets, r.targetDivision ?? []);
       }
-      if (slotTargets.length > 0) return false;
+      if (slotTargets.length || r.targetDivision?.length) return false;
       if (
         BigInt(r.targets.length) < BigInt(d.minimum) ||
         BigInt(r.targets.length) > BigInt(d.maximum)
@@ -1055,12 +1185,7 @@ function allows(
         r.kind === "attackers" &&
         [...new Set(r.assignments.flatMap(a => a.band === undefined ? [] : [a.band]))].every(band => {
           const members = r.assignments.filter(a => a.band === band);
-          const banders = members.filter(a => d.choices.some(c => c.attacker === a.attacker && c.banding));
-          const qualified = bandQualities.some(quality =>
-            members.every(a => d.choices.some(c => c.attacker === a.attacker && c.bandQualities?.includes(quality))) &&
-            members.some(a => d.choices.some(c => c.attacker === a.attacker && c.bandsWithOther?.includes(quality))));
-          return (qualified || (banders.length > 0 && members.length - banders.length <= 1)) &&
-            members.every(a => playerTargetKey(a.defender) === playerTargetKey(members[0]!.defender));
+          return validAttackBand(d.choices, members);
         }) &&
         (d.cappedDefenders ?? []).every(id=>r.assignments.filter(a=>a.defender.kind === "seat" && a.defender.seatId === id).length<=1) &&
         (d.singleAttacker
@@ -1181,6 +1306,7 @@ export function playerDecisionReferences(
   stack: ReadonlySet<string>,
   roster: readonly string[],
 ): boolean {
+  if (d.castingSource !== undefined && !objects.has(d.castingSource)) return false;
   const target = (t: PlayerTarget): boolean =>
     t.kind === "seat"
       ? roster.includes(t.seatId)
@@ -1188,6 +1314,13 @@ export function playerDecisionReferences(
         ? stack.has(t.handle)
         : objects.has(t.handle);
   switch (d.domain.kind) {
+    case "options":
+      return d.domain.options.every(({ copyChoice, optionObject }) =>
+        (optionObject === undefined || (d.kind === "modes" && objects.has(optionObject))) &&
+        (copyChoice === undefined || (d.kind === "copy-targets" &&
+          (copyChoice.kind === "retain" || target(copyChoice.target)))));
+    case "number":
+      return d.domain.piles?.every(pile => pile.every(handle => objects.has(handle))) ?? true;
     case "split-cast": return (!d.domain.left || playerDecisionReferences({...d,domain:d.domain.left},objects,stack,roster)) && playerDecisionReferences({...d,domain:d.domain.right},objects,stack,roster);
     case "adventure-cast": return (!d.domain.normal || playerDecisionReferences({...d, domain:d.domain.normal}, objects, stack, roster))
       && playerDecisionReferences({...d, domain:d.domain.adventure}, objects, stack, roster);
@@ -1200,7 +1333,9 @@ export function playerDecisionReferences(
     case "madness-cast":
     case "cascade-cast":
     case "rebound-cast":
-    case "suspended-cast": return objects.has(d.domain.spell) && d.domain.targets.every(target);
+    case "suspended-cast": return objects.has(d.domain.spell) && d.domain.targets.every(target) &&
+      (d.domain.targetSlots?.every(slot => (slot.perPlayerSeatId === undefined ||
+        roster.includes(slot.perPlayerSeatId)) && slot.targets.every(target)) ?? true);
     case "target-list":
       return (
         d.domain.targets.every(target) &&

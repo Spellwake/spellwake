@@ -35,32 +35,45 @@ import {
   type BugDiagnosticsSnapshot,
 } from "../lib/bug-diagnostics";
 
+import { OverlayErrorBoundary } from "../components/OverlayErrorBoundary";
+import { loadWithRetry } from "../routes/route-preload";
+
 // Lazy-load heavy account/cosmetics/profile/policy dialogs so AppShell never
 // bundles ~500 KB of 3D dice/sleeve/playmat code into initial startup routes.
-const LazyAccountSettingsDialog = lazy(() =>
-  import("../routes/account/AccountSettingsDialog").then((m) => ({
-    default: m.AccountSettingsDialog,
-  })),
+const LazyAccountSettingsDialog = lazy(
+  loadWithRetry(() =>
+    import("../routes/account/AccountSettingsDialog").then((m) => ({
+      default: m.AccountSettingsDialog,
+    })),
+  ),
 );
-const LazyPublicProfileDialog = lazy(() =>
-  import("../routes/profile/PublicProfileDialog").then((m) => ({
-    default: m.PublicProfileDialog,
-  })),
+const LazyPublicProfileDialog = lazy(
+  loadWithRetry(() =>
+    import("../routes/profile/PublicProfileDialog").then((m) => ({
+      default: m.PublicProfileDialog,
+    })),
+  ),
 );
-const LazyCosmeticsDialog = lazy(() =>
-  import("../routes/cosmetics/CosmeticsDialog").then((m) => ({
-    default: m.CosmeticsDialog,
-  })),
+const LazyCosmeticsDialog = lazy(
+  loadWithRetry(() =>
+    import("../routes/cosmetics/CosmeticsDialog").then((m) => ({
+      default: m.CosmeticsDialog,
+    })),
+  ),
 );
-const LazyPolicyCommitmentDialog = lazy(() =>
-  import("../routes/policy/PolicyCommitmentDialog").then((m) => ({
-    default: m.PolicyCommitmentDialog,
-  })),
+const LazyPolicyCommitmentDialog = lazy(
+  loadWithRetry(() =>
+    import("../routes/policy/PolicyCommitmentDialog").then((m) => ({
+      default: m.PolicyCommitmentDialog,
+    })),
+  ),
 );
-const LazyReportBugDialog = lazy(() =>
-  import("../routes/account/ReportBugDialog").then((m) => ({
-    default: m.ReportBugDialog,
-  })),
+const LazyReportBugDialog = lazy(
+  loadWithRetry(() =>
+    import("../routes/account/ReportBugDialog").then((m) => ({
+      default: m.ReportBugDialog,
+    })),
+  ),
 );
 
 const ACCOUNT_SECTIONS: readonly AccountSection[] = [
@@ -256,55 +269,82 @@ export function AccountOverlays({
   return (
     <>
       {reportBug.open && (
-        <Suspense fallback={null}>
-          <LazyReportBugDialog
-            open={reportBug.open}
-            initialScreenshot={reportBug.screenshot}
-            initialDiagnostics={reportBug.diagnostics}
-            returnFocusRef={accountButton}
-            onClose={() =>
-              setReportBug({ open: false, screenshot: null, diagnostics: null })
-            }
-          />
-        </Suspense>
+        <OverlayErrorBoundary
+          label="bug report"
+          onClose={() =>
+            setReportBug({ open: false, screenshot: null, diagnostics: null })
+          }
+        >
+          <Suspense fallback={null}>
+            <LazyReportBugDialog
+              open={reportBug.open}
+              initialScreenshot={reportBug.screenshot}
+              initialDiagnostics={reportBug.diagnostics}
+              returnFocusRef={accountButton}
+              onClose={() =>
+                setReportBug({ open: false, screenshot: null, diagnostics: null })
+              }
+            />
+          </Suspense>
+        </OverlayErrorBoundary>
       )}
       {policy && (
-        <Suspense fallback={null}>
-          <LazyPolicyCommitmentDialog
-            returnFocusRef={accountButton}
-            section={policy}
-            onSectionChange={(next) => void setPolicy(next)}
-            onClose={() => void setPolicy(null)}
-          />
-        </Suspense>
+        <OverlayErrorBoundary
+          label="policy"
+          onClose={() => void setPolicy(null)}
+        >
+          <Suspense fallback={null}>
+            <LazyPolicyCommitmentDialog
+              returnFocusRef={accountButton}
+              section={policy}
+              onSectionChange={(next) => void setPolicy(next)}
+              onClose={() => void setPolicy(null)}
+            />
+          </Suspense>
+        </OverlayErrorBoundary>
       )}
       {open && (
-        <Suspense fallback={null}>
-          <AccountSettings
-            returnFocusRef={accountButton}
-            section={open}
-            onSectionChange={(next) => void setOpen(next)}
-            onClose={() => void setOpen(null)}
-          />
-        </Suspense>
+        <OverlayErrorBoundary
+          label="account settings"
+          onClose={() => void setOpen(null)}
+        >
+          <Suspense fallback={null}>
+            <AccountSettings
+              returnFocusRef={accountButton}
+              section={open}
+              onSectionChange={(next) => void setOpen(next)}
+              onClose={() => void setOpen(null)}
+            />
+          </Suspense>
+        </OverlayErrorBoundary>
       )}
       {view && (
-        <Suspense fallback={null}>
-          <AccountCosmetics
-            returnFocusRef={accountButton}
-            view={view}
-            onViewChange={(next) => void setView(next)}
-            onClose={() => void setView(null)}
-          />
-        </Suspense>
+        <OverlayErrorBoundary
+          label="cosmetics"
+          onClose={() => void setView(null)}
+        >
+          <Suspense fallback={null}>
+            <AccountCosmetics
+              returnFocusRef={accountButton}
+              view={view}
+              onViewChange={(next) => void setView(next)}
+              onClose={() => void setView(null)}
+            />
+          </Suspense>
+        </OverlayErrorBoundary>
       )}
       {player && (
-        <Suspense fallback={null}>
-          <AccountProfile
-            playerId={player}
-            onClose={() => void setPlayer(null)}
-          />
-        </Suspense>
+        <OverlayErrorBoundary
+          label="player profile"
+          onClose={() => void setPlayer(null)}
+        >
+          <Suspense fallback={null}>
+            <AccountProfile
+              playerId={player}
+              onClose={() => void setPlayer(null)}
+            />
+          </Suspense>
+        </OverlayErrorBoundary>
       )}
     </>
   );

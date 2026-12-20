@@ -1,6 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
-import { standardMotion } from "@spellwake/ui/motion";
 
 const { ink, font, glass, shadow, radius, chrome } = t;
 // Match the 1440-wide lineup with the app's desktop density. These sizes
@@ -262,31 +261,16 @@ export const lineup = style({
   vars: { "--diameter": "187px", "--seat-width": "276px" },
   selectors: {
     "&[data-small=true]": { vars: { "--seat-width": "347px" } },
-    "&[data-compact=true]": {
-      right: "440px",
-      vars: { "--diameter": "136px", "--seat-width": "168px" },
-    },
-    "&[data-small=true][data-compact=true]": {
-      vars: { "--diameter": "136px", "--seat-width": "168px" },
-    },
     "&[data-dense=true]": {
       vars: { "--diameter": "176px", "--seat-width": "218px" },
-    },
-    "&[data-dense=true][data-compact=true]": {
-      vars: { "--diameter": "124px", "--seat-width": "148px" },
     },
     "&[data-large=true]": {
       paddingBottom: 0,
       paddingTop: "2%",
       vars: { "--diameter": "132px", "--seat-width": "207px" },
     },
-    "&[data-large=true][data-compact=true]": {
-      vars: { "--diameter": "127px", "--seat-width": "162px" },
-    },
   },
   "@media": {
-    [standardMotion]: { transition: "right 200ms ease" },
-    [narrow]: { selectors: { "&[data-compact=true]": { right: 0 } } },
     [small]: {
       position: "relative",
       padding: "8px 16px",
@@ -412,7 +396,6 @@ export const name = style({
   whiteSpace: "nowrap",
   selectors: {
     [`${lineup}[data-dense=true] &`]: { fontSize: type.xl },
-    [`${lineup}[data-dense=true][data-compact=true] &`]: { fontSize: type.md },
     [`${lineup}[data-large=true] ${person}[data-self=true] &`]: {
       color: ink.goldBright,
     },
@@ -458,7 +441,6 @@ export const status = style({
   selectors: {
     [`${role} + &`]: { marginTop: 0, fontSize: type.sm },
     "&[data-warning=true]": { color: t.status.warningInk },
-    [`${lineup}[data-dense=true][data-compact=true] &`]: { fontSize: type.xs },
   },
   "@media": { [narrow]: { fontSize: type.xs } },
 });
@@ -493,9 +475,6 @@ export const teams = style({
   width: "100%",
   minWidth: 0,
   gap: "36px",
-  selectors: {
-    [`${lineup}[data-compact=true] &`]: { gap: "16px" },
-  },
   "@media": { [small]: { flexDirection: "column" } },
 });
 export const team = style({
@@ -504,9 +483,6 @@ export const team = style({
   minWidth: 0,
   alignItems: "center",
   gap: "18px",
-  selectors: {
-    [`${lineup}[data-compact=true] &`]: { gap: "12px" },
-  },
 });
 export const teamHeader = style({
   ...centered,
@@ -706,21 +682,13 @@ globalStyle(deckChoice + " button[role=combobox] [aria-hidden=true]:has(img)", {
 globalStyle(deckChoice + " button[role=combobox] > span:first-child", {
   font: heading,
   color: ink.primary,
+  minWidth: 0,
+  overflow: "hidden",
   "@media": { [narrow]: { fontSize: type.md } },
 });
 globalStyle(deckChoice + " button[role=combobox][data-placeholder] > span:first-child", {
   color: ink.secondary,
   fontWeight: 500,
-});
-// Keep two lines available for commander pairs without moving the action buttons.
-globalStyle(deckChoice + " button[role=combobox] > span:first-child > span:last-child", {
-  whiteSpace: "normal !important",
-  textWrap: "balance !important",
-  overflowWrap: "anywhere",
-  display: "-webkit-box",
-  WebkitLineClamp: 2,
-  WebkitBoxOrient: "vertical",
-  lineHeight: 1.15,
 });
 globalStyle(deckChoice + " button[role=combobox][data-variant=toolbar]", {
   height: "57px",
@@ -830,6 +798,7 @@ export const panel = style({
   right: "49px",
   bottom: "181px",
   width: "456px",
+  background: glass.elevated,
   overflow: "hidden",
   zIndex: 5,
   height: "min(661px,calc(100% - 311px))",
@@ -840,7 +809,6 @@ export const panel = style({
     [narrow]: {
       right: "23px",
       bottom: "225px",
-      background: glass.elevated,
       height: "min(661px,calc(100% - 337px))",
     },
     [small]: {
@@ -850,7 +818,6 @@ export const panel = style({
       bottom: "93px",
       height: "min(64dvh,674px)",
       width: "auto",
-      background: glass.elevated,
     },
   },
 });
@@ -1110,31 +1077,5 @@ globalStyle(dock + " > div:first-child", {
 });
 export const lendBody = style({
   ...column,
-  gap: "22px",
-  font: sub,
-  color: ink.secondary,
+  gap: "14px",
 });
-export const lendOption = style({
-  ...touch,
-  justifyContent: "start",
-  padding: "12px 20px 12px 4px",
-  border: "1px solid " + glass.border,
-  background: glass.recessed,
-  font: heading,
-  color: ink.primary,
-  overflowWrap: "anywhere",
-  textAlign: "left",
-  selectors: {
-    "&[aria-pressed=true]": {
-      background: chrome.selected,
-      borderColor: chrome.selectedBorder,
-    },
-  },
-  ":hover": { borderColor: chrome.selectedBorder },
-});
-export const loanBox = style({
-  width: "122px",
-  height: "122px",
-  flexShrink: 0,
-});
-globalStyle(lendOption + " svg", { marginLeft: "auto" });

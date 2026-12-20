@@ -1646,6 +1646,7 @@ impl EffectWindow {
             ObjectMutation::RemoveAllMarkedDamage => {
                 for &id in &selected {
                     let had_dmg = self.damage.remove(&id).is_some();
+                    self.damage_by_source.remove(&id);
                     let had_dt = self.deathtouch_damage.remove(&id);
                     if had_dmg || had_dt {
                         mutated.push(id);

@@ -30,6 +30,8 @@ export function useSocialDraft(conversationId: string | null) {
   );
   const durable = useAtomValue(cell?.stateAtom ?? emptyDraftAtom);
   const key = cell?.key ?? "";
+  const keyRef = useRef(key);
+  keyRef.current = key;
   const [local, setLocal] = useState<LocalDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
@@ -151,10 +153,22 @@ export function useSocialDraft(conversationId: string | null) {
       }
     }, 350);
   }
-  async function clearSent(expected: string) {
-    if (!cell || !owner || !isCurrentSession(owner)) return;
+  async function clearSent(expected: string, overrideConversationId?: string | null) {
+    if (!owner || !services || !isCurrentSessionRef.current(owner)) return;
+    const targetCell =
+      overrideConversationId && overrideConversationId !== conversationId
+        ? createSocialDraft(
+            services.api.origin,
+            owner.accountId,
+            owner.subjectId,
+            overrideConversationId,
+            () => window.localStorage,
+          )
+        : cell;
+    if (!targetCell) return;
+    const targetKey = targetCell.key;
     const matchesPending =
-      pendingSaveRef.current?.key === key &&
+      pendingSaveRef.current?.key === targetKey &&
       pendingSaveRef.current.text === expected;
     if (matchesPending) {
       if (debounceTimerRef.current !== null) {
@@ -162,33 +176,39 @@ export function useSocialDraft(conversationId: string | null) {
         debounceTimerRef.current = null;
       }
       pendingSaveRef.current = null;
-      if (isCurrentSession(owner)) {
+      if (isCurrentSessionRef.current(owner)) {
         setLocal((current) =>
-          current?.key === key && current.text === expected
-            ? { key, text: "" }
+          current?.key === targetKey && current.text === expected
+            ? { key: targetKey, text: "" }
             : current,
         );
       }
-      const priorDurable = lastCommittedTextRef.current.get(key);
+      const priorDurable = lastCommittedTextRef.current.get(targetKey);
       if (priorDurable !== undefined) {
         const clearedPrior = await atoms.set(
-          cell.clearIfTextAtom,
+          targetCell.clearIfTextAtom,
           priorDurable,
         );
-        if (clearedPrior) lastCommittedTextRef.current.delete(key);
+        if (clearedPrior) lastCommittedTextRef.current.delete(targetKey);
       }
       return;
     }
-    const cleared = await atoms.set(cell.clearIfTextAtom, expected);
+    const cleared = await atoms.set(targetCell.clearIfTextAtom, expected);
     if (cleared) {
-      lastCommittedTextRef.current.delete(key);
-      if (isCurrentSession(owner)) {
+      lastCommittedTextRef.current.delete(targetKey);
+      if (isCurrentSessionRef.current(owner)) {
         setLocal((current) =>
-          current?.key === key && current.text === expected
-            ? { key, text: "" }
+          current?.key === targetKey && current.text === expected
+            ? { key: targetKey, text: "" }
             : current,
         );
       }
+    } else if (isCurrentSessionRef.current(owner) && keyRef.current === targetKey) {
+      setLocal((current) =>
+        current?.key === targetKey && current.text === expected
+          ? { key: targetKey, text: "" }
+          : current,
+      );
     }
   }
   return {

@@ -18,6 +18,8 @@ import {
 import { parseValidatedBaseUrl, type Env } from "./cf-env.ts";
 
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
+export const DEFAULT_GEMINI_BASE_URL =
+  "https://generativelanguage.googleapis.com/v1beta";
 export const DEFAULT_CHATGPT_CODEX_BASE_URL =
   "https://chatgpt.com/backend-api/codex";
 export const DEFAULT_OPENAI_OAUTH_TOKEN_URL =
@@ -25,9 +27,15 @@ export const DEFAULT_OPENAI_OAUTH_TOKEN_URL =
 const DEFAULT_CODEX_OAUTH_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 const MAX_CHATGPT_AUTH_JSON_BYTES = 64 * 1024;
 export const DEFAULT_AI_MODEL_NORMAL = "gpt-6.1-terra";
-export const DEFAULT_AI_MODEL_ADVANCED = "gpt-6.2-astra";
+export const DEFAULT_AI_MODEL_ADVANCED = "gpt-6.3-astra";
 
-export type TierReasoningEffort = "medium" | "xhigh";
+export type TierReasoningEffort =
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max"
+  | "ultra";
 
 export interface TierModelSelection {
   model: string;
@@ -57,6 +65,8 @@ export interface ResponsesJsonCallParams {
   promptCacheKey: string;
   schemaName: string;
   schema: Record<string, unknown>;
+  modelOverride?: string | null;
+  effortOverride?: string | null;
 }
 
 export interface ResponsesJsonCallResult {
@@ -107,19 +117,51 @@ export class LlmClientError extends Error {
   }
 }
 
+function parseReasoningEffort(raw: string | null | undefined): TierReasoningEffort | null {
+  if (!raw) return null;
+  switch (raw.trim().toLowerCase()) {
+    case "low":
+      return "low";
+    case "medium":
+      return "medium";
+    case "high":
+      return "high";
+    case "xhigh":
+    case "extra-high":
+    case "extra_high":
+      return "xhigh";
+    case "max":
+      return "max";
+    case "ultra":
+      return "ultra";
+    default:
+      return null;
+  }
+}
+
 export function selectTierConfig(
   tier: AiWorkerTier,
   env: Env,
+  overrides?: {
+    modelOverride?: string | null | undefined;
+    effortOverride?: string | null | undefined;
+  },
 ): TierModelSelection {
-  if (tier === "advanced") {
-    return {
-      model: env.AI_MODEL_ADVANCED?.trim() || DEFAULT_AI_MODEL_ADVANCED,
-      effort: "xhigh",
-    };
-  }
+  const base: TierModelSelection =
+    tier === "advanced"
+      ? {
+          model: env.AI_MODEL_ADVANCED?.trim() || DEFAULT_AI_MODEL_ADVANCED,
+          effort: "high",
+        }
+      : {
+          model: env.AI_MODEL_NORMAL?.trim() || DEFAULT_AI_MODEL_NORMAL,
+          effort: "medium",
+        };
+  const overrideModel = overrides?.modelOverride?.trim();
+  const overrideEffort = parseReasoningEffort(overrides?.effortOverride);
   return {
-    model: env.AI_MODEL_NORMAL?.trim() || DEFAULT_AI_MODEL_NORMAL,
-    effort: "medium",
+    model: overrideModel && overrideModel.length > 0 ? overrideModel : base.model,
+    effort: overrideEffort ?? base.effort,
   };
 }
 
@@ -738,18 +780,199 @@ async function parseUpstreamResponsePayload(response: Response): Promise<unknown
   }
 }
 
+function isGeminiModel(model: string): boolean {
+  return model.trim().toLowerCase().startsWith("gemini");
+}
+
+function toGeminiThinkingLevel(effort: TierReasoningEffort): "LOW" | "MEDIUM" | "HIGH" {
+  if (effort === "low") return "LOW";
+  if (effort === "medium") return "MEDIUM";
+  return "HIGH";
+}
+
+function extractGeminiOutputText(payload: unknown): string | null {
+  if (!isPlainRecord(payload) || !Array.isArray(payload.candidates)) {
+    return null;
+  }
+  for (const cand of payload.candidates) {
+    if (!isPlainRecord(cand) || !isPlainRecord(cand.content) || !Array.isArray(cand.content.parts)) {
+      continue;
+    }
+    for (const part of cand.content.parts) {
+      if (!isPlainRecord(part) || part.thought === true) {
+        continue;
+      }
+      if (typeof part.text === "string" && part.text.trim().length > 0) {
+        return part.text.trim();
+      }
+    }
+  }
+  return null;
+}
+
+function extractGeminiTelemetry(
+  payload: unknown,
+  selection: TierModelSelection,
+  latencyMs: number,
+  workerIsolateId?: string,
+): AiWorkerTelemetry {
+  const payloadObj = isPlainRecord(payload) ? payload : {};
+  const usageObj = isPlainRecord(payloadObj.usageMetadata) ? payloadObj.usageMetadata : {};
+  const telemetry: AiWorkerTelemetry = {
+    model: selection.model,
+    effort: selection.effort,
+    latencyMs: Math.max(0, Math.trunc(latencyMs)),
+  };
+  const inputTokens = asNonNegativeInt(usageObj.promptTokenCount);
+  if (inputTokens !== undefined) telemetry.inputTokens = inputTokens;
+  const outputTokens = asNonNegativeInt(usageObj.candidatesTokenCount);
+  if (outputTokens !== undefined) telemetry.outputTokens = outputTokens;
+  const cachedTokens = asNonNegativeInt(usageObj.cachedContentTokenCount);
+  if (cachedTokens !== undefined) telemetry.cachedInputTokens = cachedTokens;
+  const isolateId = workerIsolateId?.trim();
+  if (isolateId && isolateId.length > 0) telemetry.workerIsolateId = isolateId;
+  return telemetry;
+}
+
+function toGeminiContents(messages: LlmInputMessage[]): Array<{ role: string; parts: Array<Record<string, unknown>> }> {
+  return messages
+    .filter((m) => m.role !== "system")
+    .map((m) => {
+      const parts: Array<Record<string, unknown>> = [];
+      for (const part of m.content) {
+        if (part.type === "input_text" || part.type === "output_text") {
+          parts.push({ text: part.text });
+        } else if (part.type === "input_image") {
+          const match = /^data:([^;]+);base64,(.+)$/.exec(part.image_url);
+          if (match && match[1] && match[2]) {
+            parts.push({
+              inlineData: { mimeType: match[1], data: match[2] },
+            });
+          }
+        }
+      }
+      return {
+        role: m.role === "assistant" ? "model" : "user",
+        parts,
+      };
+    });
+}
+
 /**
- * Invoke the upstream Responses API (ChatGPT OAuth Codex or direct OpenAI API)
- * with multimodal `input_text` + `input_image` messages and strict JSON Schema
- * structured output.
+ * Invoke the upstream LLM API (Gemini API when a `gemini*` model is selected,
+ * ChatGPT OAuth Codex Responses API, or direct OpenAI Responses API) with
+ * multimodal `input_text` + `input_image` messages and strict JSON output.
  */
 export async function invokeResponsesJson(
   params: ResponsesJsonCallParams,
   env: Env,
   options?: LlmClientOptions,
 ): Promise<ResponsesJsonCallResult> {
+  const selection = selectTierConfig(params.tier, env, {
+    modelOverride: params.modelOverride,
+    effortOverride: params.effortOverride,
+  });
+  const geminiApiKey = env.GEMINI_API_KEY?.trim();
   const chatgptAuthRaw = env.SPELLWAKE_AI_CHATGPT_AUTH_JSON?.trim();
   const apiKey = env.OPENAI_API_KEY?.trim();
+  const useGemini = isGeminiModel(selection.model);
+
+  if (useGemini) {
+    if (!geminiApiKey) {
+      throw new LlmClientError(
+        503,
+        "missing_llm_credentials",
+        "GEMINI_API_KEY is required when a Gemini model is selected",
+        false,
+      );
+    }
+    let geminiBaseUrl: string;
+    try {
+      geminiBaseUrl = parseValidatedBaseUrl(
+        env.GEMINI_BASE_URL ?? DEFAULT_GEMINI_BASE_URL,
+        "GEMINI_BASE_URL",
+      );
+    } catch {
+      throw new LlmClientError(
+        500,
+        "invalid_gemini_base_url",
+        "GEMINI_BASE_URL configuration is invalid",
+        false,
+      );
+    }
+    const now = options?.now ?? Date.now;
+    const fetchImpl = options?.fetchImpl ?? fetch;
+    const startedAt = now();
+    const endpoint = `${geminiBaseUrl}/models/${encodeURIComponent(selection.model)}:generateContent`;
+    const body = {
+      systemInstruction: { parts: [{ text: params.system }] },
+      contents: toGeminiContents(params.messages),
+      generationConfig: {
+        responseMimeType: "application/json",
+        thinkingConfig: {
+          thinkingLevel: toGeminiThinkingLevel(selection.effort),
+        },
+      },
+    };
+    let response: Response;
+    try {
+      response = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": geminiApiKey,
+        },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new LlmClientError(
+        502,
+        "upstream_transport_error",
+        "Failed to reach upstream Gemini endpoint",
+        true,
+      );
+    }
+    if (!response.ok) {
+      throw classifyUpstreamHttpError(response.status);
+    }
+    const payload = await parseUpstreamResponsePayload(response);
+    const outputText = extractGeminiOutputText(payload);
+    if (!outputText) {
+      throw new LlmClientError(
+        502,
+        "missing_llm_output",
+        "Upstream Gemini response contained no output text",
+        false,
+      );
+    }
+    let parsedOutput: unknown;
+    try {
+      parsedOutput = JSON.parse(outputText);
+    } catch {
+      throw new LlmClientError(
+        502,
+        "malformed_llm_output",
+        "Upstream Gemini output text was not valid JSON",
+        false,
+      );
+    }
+    if (!isPlainRecord(parsedOutput)) {
+      throw new LlmClientError(
+        502,
+        "malformed_llm_output",
+        "Upstream Gemini output JSON must be an object",
+        false,
+      );
+    }
+    const latencyMs = Math.max(0, now() - startedAt);
+    const telemetry = extractGeminiTelemetry(
+      payload,
+      selection,
+      latencyMs,
+      options?.workerIsolateId,
+    );
+    return { parsed: parsedOutput, telemetry };
+  }
 
   if (!chatgptAuthRaw && !apiKey) {
     throw new LlmClientError(
@@ -760,7 +983,6 @@ export async function invokeResponsesJson(
     );
   }
 
-  const selection = selectTierConfig(params.tier, env);
   const now = options?.now ?? Date.now;
   const fetchImpl = options?.fetchImpl ?? fetch;
   const startedAt = now();
@@ -1000,6 +1222,8 @@ export async function decideWithLlm(
       promptCacheKey,
       schemaName: "spellwake_compact_reply",
       schema: request.responseSchema,
+      modelOverride: request.modelOverride ?? null,
+      effortOverride: request.effortOverride ?? null,
     },
     env,
     options,

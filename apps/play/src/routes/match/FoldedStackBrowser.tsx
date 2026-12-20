@@ -34,6 +34,7 @@ type BrowserProps = {
   onChangeZone?: (zone: SharedPile["zone"]) => void;
   faceOf: (object: PlayerObject) => string | undefined;
   onSelectCard: (object: PlayerObject, rect?: DOMRect) => void;
+  onInspectCard?: (object: PlayerObject, rect?: DOMRect) => void;
   onClose: () => void;
   /** The action-aware card inspector temporarily owns the modal surface. */
   inspecting?: boolean;
@@ -56,6 +57,19 @@ type Grab = {
 const clamp = (value: number, low: number, high: number) =>
   Math.max(low, Math.min(high, value));
 
+function publicPrint(card: StackBrowserCard, prints: MatchPrints) {
+  if (!card.faceUp) return undefined;
+  if (card.planarName) return planarPrint(card.planarName);
+  if (card.schemeName) return schemePrint(card.schemeName);
+  if (card.revealedFace) {
+    const face = card.revealedFace;
+    const print = prints.get("name:" + face.name.trim().toLowerCase());
+    // Never display a different face of a split card in place of the revealed one.
+    if (print?.cardName === face.name && print.typeLine === face.typeLine) return print;
+  }
+  return undefined;
+}
+
 /** Each new pile opens at its top. Inspection preserves the existing view. */
 export function FoldedStackBrowser(props: BrowserProps): ReactElement | null {
   return props.open ? <OpenPile key={props.shared?.seatId ?? props.title} {...props} /> : null;
@@ -73,6 +87,7 @@ function OpenPile({
   cards,
   faceOf,
   onSelectCard,
+  onInspectCard = onSelectCard,
   onClose,
   inspecting: inspectingObject,
   prints,
@@ -188,18 +203,21 @@ function OpenPile({
     if (position.raised) setPosition({ ...position, raised: false });
   }
 
-  function inspect() {
+  function inspect(index = cursor, readOnly = false) {
+    const current = cards[index];
     if (!current?.faceUp) return;
-    const rect = stage.current?.querySelector(`[data-pile-index="${cursor}"]`)?.getBoundingClientRect();
+    const rect = stage.current?.querySelector(`[data-pile-index="${index}"]`)?.getBoundingClientRect();
     if (current.object?.identity.kind === "known") {
-      onSelectCard(current.object, rect);
+      (readOnly ? onInspectCard : onSelectCard)(current.object, rect);
       return;
     }
-    const print = current.planarName ? planarPrint(current.planarName)
-      : current.schemeName ? schemePrint(current.schemeName) : undefined;
+    const print = publicPrint(current, prints);
     if (print && current.fallbackTitle) {
       setHistoryCard({ id: current.id, name: current.fallbackTitle, print, rect });
-    } else if (current.fallbackTitle) setAbility(current.id);
+    } else if (current.fallbackTitle) {
+      select(index);
+      setAbility(current.id);
+    }
   }
 
   function back() {
@@ -325,6 +343,7 @@ function OpenPile({
         <button type="button" className={s.fanAbility} onClick={back}>
           <strong>{abilityTitle}</strong>
           {current?.fallbackSubtitle}
+          {current?.revealedFace && <RevealedDetails face={current.revealedFace} />}
         </button>
       ) : !count ? (
         <p className={s.fanEmpty}>No cards here</p>
@@ -405,6 +424,15 @@ function OpenPile({
             onPointerCancel={() => {
               grab.current = null;
             }}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              grab.current = null;
+              const item = event.target instanceof Element
+                ? event.target.closest<HTMLElement>("[data-pile-index]")
+                : null;
+              inspect(Number(item?.dataset.pileIndex ?? cursor), true);
+            }}
             onClick={(event) => {
               // Wait for the compatibility click on touch so it cannot dismiss the new inspector.
               const press = grab.current;
@@ -412,14 +440,12 @@ function OpenPile({
               if (press?.moved) return;
               const index = press
                 ? press.index
-                : event.target instanceof HTMLElement
+                : event.target instanceof Element
                   ? event.target.closest<HTMLElement>("[data-pile-index]")
                       ?.dataset.pileIndex
                   : null;
               if (index == null) onClose();
-              else if (Number(index) !== cursor || !position.raised)
-                select(Number(index), Boolean(cards[Number(index)]?.faceUp));
-              else inspect();
+              else inspect(Number(index));
             }}
           >
             {cards.map((card, index) => {
@@ -436,9 +462,8 @@ function OpenPile({
                   : null;
               const label =
                 known?.name ?? (card.faceUp ? card.fallbackTitle : undefined);
-              const image = visible ? faceOf(visible)
-                : card.planarName ? planarPrint(card.planarName)?.url
-                : card.schemeName ? schemePrint(card.schemeName)?.url : undefined;
+              const print = visible ? visiblePrint(prints, visible) : publicPrint(card, prints);
+              const image = visible ? faceOf(visible) : print?.url;
               const slot = pileSlot(pose, count, cardWidth, stride);
               const tilt = active ? 0 : slot.angle;
               const lift = active ? -0.114 * cardWidth : slot.y;
@@ -477,7 +502,7 @@ function OpenPile({
                     <MatchCardFace
                       url={image}
                       name={label}
-                      print={visiblePrint(prints, visible)}
+                      print={print}
                       className={s.inspectCardImg}
                     />
                   ) : (
@@ -511,5 +536,18 @@ function OpenPile({
         </>
       )}
     </dialog>
+  );
+}
+
+function RevealedDetails({ face }: { face: NonNullable<StackBrowserCard["revealedFace"]> }) {
+  return (
+    <>
+      {face.manaCost && <span>{face.manaCost}</span>}
+      {face.rulesText && <span>{face.rulesText}</span>}
+      {face.printedPower !== null && face.printedToughness !== null &&
+        <span>{face.printedPower}/{face.printedToughness}</span>}
+      {face.printedLoyalty !== null && <span>Loyalty {face.printedLoyalty}</span>}
+      {face.printedDefense !== undefined && <span>Defense {face.printedDefense}</span>}
+    </>
   );
 }

@@ -2,6 +2,7 @@
 import { z } from "zod";
 import {
   identifierSchema,
+  instantSchema,
   publicAccountIdentitySchema,
   instantNanoseconds,
 } from "./primitives.ts";
@@ -12,6 +13,19 @@ import {
   socialMessageBodySchema,
   type MessageCursor,
 } from "./social.ts";
+export const gameChatStatusKindSchema = z.enum([
+  "disconnected",
+  "reconnected",
+]);
+export const gameChatStatusEventSchema = z.strictObject({
+  id: identifierSchema,
+  kind: gameChatStatusKindSchema,
+  accountId: identifierSchema,
+  seatId: identifierSchema,
+  occurredAt: instantSchema,
+});
+export type GameChatStatusEvent = z.infer<typeof gameChatStatusEventSchema>;
+
 export const sendGameMessageSchema = z.strictObject({
   requestId: identifierSchema,
   body: socialMessageBodySchema,
@@ -25,6 +39,7 @@ export const gameChatPageSchema = z
     canSend: z.boolean(),
     items: z.array(directMessageSchema).max(16),
     nextCursor: messageCursorSchema.nullable(),
+    statusEvents: z.array(gameChatStatusEventSchema).max(32).optional(),
   })
   .refine(
     (page) =>
@@ -42,7 +57,13 @@ export const gameChatPageSchema = z
           (i === 0 ||
             (previous !== undefined && messagePositionBefore(m, previous)))
         );
-      }),
+      }) &&
+      (page.statusEvents === undefined ||
+        (new Set(page.statusEvents.map((e) => e.id)).size ===
+          page.statusEvents.length &&
+          page.statusEvents.every((e) =>
+            page.participants.some((p) => p.id === e.accountId),
+          ))),
   );
 export type GameChatPage = z.infer<typeof gameChatPageSchema>;
 /** Caller and cursor context must be checked after shape parsing. */

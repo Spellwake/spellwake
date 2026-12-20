@@ -33,6 +33,9 @@ impl EffectWindow {
                     .iter()
                     .filter(|(_, o)| o.zone == ObjectZone::Battlefield)
                     .filter_map(|(&src_id, source)| {
+                        if source.phased_out {
+                            return None;
+                        }
                         let src_ctrl = source.controller?;
                         Some((src_id, src_ctrl, source))
                     })
@@ -69,9 +72,57 @@ impl EffectWindow {
                                 .then_some((src_id, src_ctrl, selector))
                             })
                     })
+                    .chain(self.temporary_rules.iter().filter_map(|active| {
+                        let rule = self.active_temporary_static(active, current)?;
+                        let selector = match rule {
+                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                rule:
+                                    crate::characteristics::StaticModifierRule::IgnoreLegendForSelector(
+                                        selector,
+                                    ),
+                                ..
+                            } => selector.as_ref(),
+                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                rule:
+                                    crate::characteristics::StaticModifierRule::StateBasedActionsDontApply {
+                                        selector: Some(selector),
+                                        ..
+                                    },
+                                ..
+                            } => selector.as_ref(),
+                            _ => return None,
+                        };
+                        Some((
+                            active.source_object.unwrap_or(ObjectId::SENTINEL),
+                            active.controller,
+                            selector,
+                        ))
+                    }))
+                    .chain(current.emblem_rules.iter().filter_map(|(seat, rule)| {
+                        let selector = match rule {
+                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                rule:
+                                    crate::characteristics::StaticModifierRule::IgnoreLegendForSelector(
+                                        selector,
+                                    ),
+                                ..
+                            } => selector.as_ref(),
+                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                rule:
+                                    crate::characteristics::StaticModifierRule::StateBasedActionsDontApply {
+                                        selector: Some(selector),
+                                        ..
+                                    },
+                                ..
+                            } => selector.as_ref(),
+                            _ => return None,
+                        };
+                        Some((ObjectId::SENTINEL, *seat, selector))
+                    }))
                     .collect();
             for (id, traits) in &current.objects {
                 if traits.zone != ObjectZone::Battlefield
+                    || traits.phased_out
                     || traits.controller != Some(controller)
                     || !traits.current_supertypes.contains(&Supertype::Legendary)
                     || traits.cant_leave_battlefield

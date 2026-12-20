@@ -1,4 +1,42 @@
 import type { PlayerObject } from "@spellwake/application-contracts";
+import { hasFaceDownReminder } from "./face-down-art";
+
+export const sectorNames = ["Alpha", "Beta", "Gamma"] as const;
+
+export function battlefieldDesignations(card: PlayerObject): string[] {
+  const facts: string[] = [];
+  if (card.ringBearer) facts.push("Ring-bearer");
+  if (card.goaded) facts.push("Goaded");
+  if (card.spaceSector !== undefined) facts.push(`Sector ${sectorNames[card.spaceSector]}`);
+  return facts;
+}
+
+/** The face-down ordinal identifies a public back, never its private face. */
+export function inspectionFacts(
+  card: PlayerObject,
+  onBattlefield: boolean,
+  seatNames?: ReadonlyMap<string, string>,
+): string[] {
+  const facts = onBattlefield ? battlefieldDesignations(card) : [];
+  if (card.faceDownOrder) facts.push(`${card.faceDown === "cloak" ? "Cloak" : "Face down"} #${card.faceDownOrder}`);
+  if (card.identity.kind === "concealed") return facts;
+  if (!onBattlefield) {
+    if (card.freeExileTypes?.length) facts.push("Unused types for a free cast: " + card.freeExileTypes.join(", "));
+    if (card.exileMana) facts.push(card.exileMana === "any-type"
+      ? "Spend mana as though it were any type" : "Spend mana as though it were any color");
+    return facts;
+  }
+
+  const props = card.publicProperties;
+  const protector = card.protectorSeatId && seatNames?.get(card.protectorSeatId);
+  if (protector) facts.push(`Protected by ${protector}`);
+  if (props?.chosenCreatureType) facts.push(`Chosen type · ${props.chosenCreatureType}`);
+  if (props?.renowned) facts.push("Renowned");
+  if (card.saddled) facts.push("Saddled");
+  if (card.bestowed) facts.push("Bestowed");
+  if (card.timesMutated) facts.push(`Mutated ×${card.timesMutated}`);
+  return facts;
+}
 
 function tone(current: string, printed: string | null) {
   if (printed === null || !/^-?\d+$/.test(printed) || current === printed) return "normal";
@@ -21,11 +59,9 @@ export function battlefieldStats(
   }
   const { power, toughness } = props;
   const damaged = card.damageMarked !== "0";
-  // Face-down creatures (Manifest, Cloak, Morph, Disguise) display 2/2 inside
-  // their translucent card-back overlay; only show the modified corner P/T badge
-  // when buffed, reduced, or damaged relative to 2/2.
+  // Suppress the baseline only if the reminder overlay already shows 2/2.
   if (card.faceDown) {
-    if (!damaged && power === "2" && toughness === "2") return null;
+    if (!damaged && power === "2" && toughness === "2" && hasFaceDownReminder(card.faceDown)) return null;
     return {
       power,
       toughness: damaged

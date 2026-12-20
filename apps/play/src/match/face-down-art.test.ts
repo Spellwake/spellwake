@@ -12,6 +12,8 @@ describe("face-down-art", () => {
 
   it("maps face-down mechanics to human-readable zoom titles", () => {
     expect(faceDownLabel("manifest")).toBe("Manifest");
+    expect(faceDownLabel("cloak")).toBe("Cloak");
+    expect(faceDownLabel("forest")).toBe("Forest");
     expect(faceDownLabel("morph")).toBe("Morph");
     expect(faceDownLabel("disguise")).toBe("Disguise");
     expect(faceDownLabel(undefined)).toBe("Face-down card");

@@ -5,7 +5,8 @@ import {
   CompositedTriggerCard,
   type CompositedTriggerCardSpec,
 } from "./CompositedTriggerCard";
-import { Check, Minus, Plus } from "@spellwake/ui/icons";
+import { Check, Minus, Plus, SkipForward, Undo2 } from "@spellwake/ui/icons";
+import * as hud from "./match-hud.css";
 import { manaSymbolUrl } from "@spellwake/card-renderer/mana-symbols";
 import { manaSymbols } from "../../match/seat-counters";
 import * as s from "./decision-stage.css";
@@ -35,6 +36,7 @@ type StageProps = {
   focusId?: string | null | undefined;
   pending?: boolean;
   onChoose: (id: string) => void;
+  onUndo?: (() => void) | null;
   onRemove?: ((id: string) => void) | undefined;
   onBack?: (() => void) | undefined;
   onCancel?: (() => void) | undefined;
@@ -57,6 +59,8 @@ type WorkspaceProps = Pick<
   onConfirm: () => void;
   confirmLabel?: string;
   label?: string;
+  onUndo?: (() => void) | null;
+  onSkip?: (() => void) | undefined;
 };
 
 /** Preserve input focus, draft and scroll while the live table is read-only. */
@@ -74,6 +78,8 @@ export function DecisionWorkspace({
   onConfirm,
   confirmLabel = "Confirm",
   label,
+  onUndo,
+  onSkip,
 }: WorkspaceProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const connection = useContext(DecisionConnection);
@@ -132,7 +138,18 @@ export function DecisionWorkspace({
         event.preventDefault();
         cancel();
       }}
-      onKeyDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (
+          onUndo !== undefined && !peeking &&
+          (event.metaKey || event.ctrlKey) && !event.shiftKey &&
+          event.key.toLowerCase() === "z" &&
+          !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
+        ) {
+          event.preventDefault();
+          if (!pending && connection === "live") onUndo?.();
+        }
+      }}
     >
       <div
         className={s.content}
@@ -182,7 +199,7 @@ export function DecisionWorkspace({
             </div>
           )}
         </div>
-        <div className={s.actions}>
+        <div className={s.actions} data-reversible={onUndo !== undefined || !!onSkip || undefined}>
           {onBack && (
             <ActionButton
               className={s.cancel}
@@ -214,6 +231,31 @@ export function DecisionWorkspace({
               {connection === "reconnecting" ? "Reconnecting…" : confirmLabel}
             </ActionButton>
           )}
+          {onUndo !== undefined && connection !== "ended" && (
+            <button
+              type="button"
+              className={hud.skipBtn}
+              aria-label="Undo last move"
+              aria-keyshortcuts="Control+z Meta+z"
+              title="Undo last move (Ctrl+Z)"
+              disabled={!onUndo || pending || connection !== "live"}
+              onClick={() => onUndo?.()}
+            >
+              <Undo2 size={20} aria-hidden="true" />
+            </button>
+          )}
+          {onSkip && connection !== "ended" && (
+            <button
+              type="button"
+              className={hud.skipBtn}
+              aria-label="Skip payment"
+              title="Skip payment"
+              disabled={pending || connection !== "live"}
+              onClick={onSkip}
+            >
+              <SkipForward size={20} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
       <ActionButton
@@ -237,6 +279,11 @@ export function RulesText({ text }: { text: string }) {
         );
         const symbol =
           !mana && part.startsWith("{") ? manaSymbolUrl(part) : null;
+        if (!symbol && /^\{\d+\}$/.test(part)) {
+          const amount = part.slice(1, -1);
+          return <span key={index} className={s.numericMana} role="img"
+            aria-label={amount + " generic mana"}>{amount}</span>;
+        }
         return symbol ? (
           <img
             key={index}
@@ -294,6 +341,7 @@ export function DecisionStage({
   pending = false,
   onChoose,
   onRemove,
+  onUndo,
   onBack,
   onCancel,
   next,
@@ -304,12 +352,12 @@ export function DecisionStage({
     (choice) =>
       choice.id === single && !choice.disabled && !choice.unavailableReason,
   );
-  const labels = new Map(choices.map(({ id, label }) => [id, label]));
   return (
     <DecisionWorkspace
       title={title}
       face={face}
       pending={pending}
+      {...(onUndo !== undefined && { onUndo })}
       onBack={onBack}
       onCancel={onCancel}
       focusId={focusId}
@@ -358,7 +406,7 @@ export function DecisionStage({
                 >
                   <Minus />
                 </button>
-                <span>{count}</span>
+                <span aria-live="polite" aria-atomic="true">{count}</span>
                 <button
                   type="button"
                   aria-label={`One more: ${label}`}
@@ -372,16 +420,6 @@ export function DecisionStage({
           </div>
         );
       })}
-      {onRemove && (
-        <ol className={s.order} aria-label="Selected modes" aria-live="polite">
-          {selected.map((id, index) => (
-            <li key={index}>
-              <span aria-hidden="true">{index + 1}</span>
-              {labels.get(id)}
-            </li>
-          ))}
-        </ol>
-      )}
     </DecisionWorkspace>
   );
 }

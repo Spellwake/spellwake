@@ -160,12 +160,16 @@ fn choice<'a>(value: &'a PlayerChoice, out: &mut BTreeSet<&'a PlayerHandle>) {
         }
         PlayerChoice::MadnessCast {
             target: selected,
+            slot_targets,
             resources,
             mana_abilities,
             payment,
             ..
         } => {
             payment_handle(payment.as_ref(), out);
+            for t in slot_targets.iter().flatten() {
+                target(t, out);
+            }
             if let Some(t) = selected {
                 target(t, out);
             }
@@ -178,23 +182,29 @@ fn choice<'a>(value: &'a PlayerChoice, out: &mut BTreeSet<&'a PlayerHandle>) {
         }
         PlayerChoice::CascadeCast {
             target: selected,
+            slot_targets,
             resources,
             payment,
             ..
         }
         | PlayerChoice::ReboundCast {
             target: selected,
+            slot_targets,
             resources,
             payment,
             ..
         }
         | PlayerChoice::SuspendCast {
             target: selected,
+            slot_targets,
             resources,
             payment,
             ..
         } => {
             payment_handle(payment.as_ref(), out);
+            for t in slot_targets.iter().flatten() {
+                target(t, out);
+            }
             if let Some(t) = selected {
                 target(t, out);
             }

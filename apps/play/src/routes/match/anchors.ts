@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
+import { stackVisibleBand } from "../../match/stack-layout";
 
 /** Where a named card or portrait sits, measured from an overlay's corner. */
 export interface AnchorRect {
@@ -92,13 +93,24 @@ export function useAnchors(
         );
         const rect = node?.getBoundingClientRect();
         if (!rect || rect.width === 0) continue;
+        let { top, bottom } = rect;
+        if (name.startsWith("stack:")) {
+          const next = node?.nextElementSibling;
+          const band = stackVisibleBand(
+            rect,
+            next?.hasAttribute("data-item") ? next.getBoundingClientRect().top : undefined,
+            node?.closest("[data-scrollable]")?.getBoundingClientRect(),
+          );
+          if (!band) continue;
+          ({ top, bottom } = band);
+        }
         rects.set(name, {
           left: rect.left - origin.left,
-          top: rect.top - origin.top,
+          top: top - origin.top,
           right: rect.right - origin.left,
-          bottom: rect.bottom - origin.top,
+          bottom: bottom - origin.top,
           width: rect.width,
-          height: rect.height,
+          height: bottom - top,
         });
       }
       const next = { rects, width: origin.width, height: origin.height };

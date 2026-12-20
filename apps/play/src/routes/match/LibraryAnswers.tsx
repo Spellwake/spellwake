@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { ActionButton, TextField } from "@spellwake/ui";
+import { ActionButton, OriginalCardFace, TextField } from "@spellwake/ui";
 import { DecisionStage, DecisionWorkspace } from "./DecisionStage";
+import { useDecisionHistory } from "./use-decision-history";
 import type { PlayerDecision } from "@spellwake/application-contracts";
 import {
   initialLibrarySearchDraft,
@@ -11,6 +12,7 @@ import {
   librarySearchReply,
   librarySearchSetHandGraveyard,
   librarySearchToggle,
+  searchGroupAllowed,
   libraryTopReply,
   moveLibraryTopCard,
   moved,
@@ -28,6 +30,59 @@ import {
 
 import * as p from "./prompt-choice.css";
 import * as l from "./library-answers.css";
+import * as ui from "./decision-fields.css";
+
+/** Both piles are indivisible choices. An empty pile is still a legal reply. */
+export function ChoosePile({
+  piles,
+  cardFace,
+  pending,
+  onChoose,
+}: {
+  piles: NonNullable<Domain<"number">["piles"]>;
+  cardFace: NonNullable<Shared["cardFace"]>;
+} & Pick<Shared, "pending" | "onChoose">) {
+  const [selected, select, undo] = useDecisionHistory<number | null>(() => null);
+  return (
+    <DecisionWorkspace
+      wide
+      title="Choose a pile"
+      pending={pending}
+      enabled={selected !== null}
+      onUndo={undo}
+      onConfirm={() => {
+        if (selected !== null) onChoose({ kind: "number", value: String(selected + 1) });
+      }}
+    >
+      {piles.map((pile, index) => (
+        <button
+          type="button"
+          key={index}
+          data-choice={index + 1}
+          className={ui.zone}
+          disabled={pending}
+          aria-pressed={selected === index}
+          onClick={() => select(() => index)}
+        >
+          <span className={ui.zoneTitle}>
+            {index === 0 ? "Pile one" : "Pile two"} · {pile.length}
+          </span>
+          <span className={ui.cards}>
+            {pile.length === 0 && <span className={l.direction}>No cards</span>}
+            {pile.map((handle) => {
+              const { name, src } = cardFace(handle);
+              return (
+                <span key={handle} className={ui.piece} data-print={Boolean(src)}>
+                  {src ? <OriginalCardFace image={{ name, src, width: 488, height: 680 }} /> : name}
+                </span>
+              );
+            })}
+          </span>
+        </button>
+      ))}
+    </DecisionWorkspace>
+  );
+}
 
 export function LibraryTop({
   domain,
@@ -36,16 +91,47 @@ export function LibraryTop({
   pending,
   onChoose,
 }: { domain: Domain<"library-top">; kind: PlayerDecision["kind"] } & Shared) {
-  const [draft, setDraft] = useState(() => initialLibraryTopDraft(domain));
+  const [draft, setDraft, undo] = useDecisionHistory(() => initialLibraryTopDraft(domain));
   const surveil = kind === "surveil";
   const title = (surveil ? "Surveil " : "Scry ") + domain.inspected.length;
   const names = new Map(
     domain.inspected.map(({ handle, label }) => [handle, label]),
   );
+  const only = domain.inspected[0];
+  if (only && domain.inspected.length === 1) {
+    const keep = draft.top.length === 1;
+    return (
+      <DecisionStage
+        title={title}
+        face={cardFace?.(only.handle, only.label) ?? { name: only.label }}
+        pending={pending}
+        choices={[
+          { id: "top", label: "Keep on top" },
+          { id: "other", label: surveil ? "Put in graveyard" : "Put on bottom" },
+        ]}
+        onUndo={undo}
+        selected={[keep ? "top" : "other"]}
+        onChoose={(id) => {
+          if ((id === "top") !== keep)
+            setDraft((curr) => moveLibraryTopCard(curr, keep ? "top" : "other", 0, "transfer"));
+        }}
+        next={{
+          enabled: true,
+          onActivate: () => onChoose(libraryTopReply(draft, surveil)),
+        }}
+      />
+    );
+  }
   function pile(key: keyof LibraryTopDraft, label: string, ordered: boolean) {
     const cards = draft[key];
+    const sortable = ordered && cards.length > 1;
+    const destination = key === "other" ? "top" : surveil ? "graveyard" : "bottom";
     return (
-      <CardZone title={label + " · " + cards.length} zone={key}>
+      <CardZone
+        title={label + " · " + cards.length}
+        zone={key}
+        controls={sortable && <span className={l.direction}>Draw order · first to last</span>}
+      >
         {cards.length
           ? cards.map((handle, i) => {
               const name = names.get(handle)!;
@@ -57,30 +143,28 @@ export function LibraryTop({
                 <DecisionCardChoice
                   key={handle}
                   face={cardFace?.(handle, name) ?? { name }}
-                  label={name + " (" + label + ")"}
+                  label={`${name} · ${label} · ${i + 1} of ${cards.length} · Move to ${destination}`}
                   disabled={pending}
                   selected={false}
-                  index={ordered && cards.length > 1 ? i : undefined}
+                  index={sortable ? i : undefined}
                   onClick={() => transfer()}
                   move={{
                     transfer: (_, to) => transfer(to),
                     reorder:
-                      ordered && cards.length > 1
+                      sortable
                         ? (to) =>
-                            setDraft((curr) => ({
-                              ...curr,
-                              [key]: moved(curr[key], i, to),
-                            }))
+                            setDraft((curr) =>
+                              to === i || to < 0 || to >= curr[key].length
+                                ? curr
+                                : { ...curr, [key]: moved(curr[key], i, to) },
+                            )
                         : undefined,
                   }}
-                  hint={
-                    "Move to " +
-                    (key === "other" ? "top" : surveil ? "graveyard" : "bottom")
-                  }
+                  hint={"Move to " + destination}
                 />
               );
             })
-          : "No cards"}
+          : <span className={l.direction}>Drop cards here</span>}
       </CardZone>
     );
   }
@@ -90,6 +174,7 @@ export function LibraryTop({
       title={title}
       pending={pending}
       enabled
+      onUndo={undo}
       onConfirm={() => onChoose(libraryTopReply(draft, surveil))}
     >
       {pile("top", "Top of library", true)}
@@ -120,7 +205,10 @@ function searchTitle(domain: Search, max: number) {
     case "battlefield-timestamp-order":
       return "Enter the battlefield together";
     case "hand-batch":
-      return `Find ${quantity} for your hand`;
+      // The batch describes the choice, not where its cards ultimately go.
+      return domain.restriction
+        ? `Find ${quantity} with different ${domain.restriction.kind === "different-names" ? "names" : "powers"}`
+        : `Find ${quantity}`;
     case "exile-batch":
       return `Exile ${quantity} from the library`;
     default:
@@ -151,7 +239,7 @@ export function LibrarySearch({
   const enabled = (handle: string) =>
     !pending &&
     (selected.has(handle) ||
-      selected.size < max ||
+      (selected.size < max && searchGroupAllowed(domain, [...draft.selected, handle])) ||
       (max === 1 && domain.mode !== "divide-pile"));
   const entry = domain.eligible[0];
   if (!entry)
@@ -300,7 +388,9 @@ export function LibrarySearch({
           return false;
         })
       : [];
-  const instructions = split
+  const instructions = domain.restriction && domain.mode !== "hand-batch"
+    ? domain.restriction.kind === "different-names" ? "Different names" : "Different powers"
+    : split
     ? "First to battlefield, second to hand"
     : timestamp
       ? "Choose in timestamp order"
@@ -337,6 +427,7 @@ export function LibrarySearch({
       title={title}
       pending={pending}
       enabled={ready}
+      confirmLabel={max > 1 && selected.size ? `Confirm (${selected.size})` : "Confirm"}
       onConfirm={confirm}
     >
       <CardZone
@@ -351,7 +442,7 @@ export function LibrarySearch({
                 Ineligible · {others.join(", ")}
               </span>
             )}
-            {filter && draft.selected.length > 0 && (
+            {(filter || domain.restriction) && draft.selected.length > 0 && (
               <span>Selected · {draft.selected.map(name).join(", ")}</span>
             )}
             {domain.mode === "battlefield-or-hand" &&

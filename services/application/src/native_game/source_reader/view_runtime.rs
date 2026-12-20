@@ -7,8 +7,10 @@ use crate::{
 };
 mod commander_opening;
 mod commands;
-pub(crate) use commander_opening::open_commander_game_with_runtime;
 pub use commander_opening::{CommanderWorker, ReleaseOpeningWorker, open_commander_game_from_env};
+pub(crate) use commander_opening::{
+    open_commander_game_with_runtime, sweep_due_response_clocks_with_runtime,
+};
 mod config;
 mod controller;
 pub(crate) use controller::ControllerStepPreview;
@@ -19,7 +21,9 @@ pub use controller::{
 mod history;
 mod qualified_opening;
 pub use qualified_opening::open_qualified_game_from_env;
-pub(crate) use qualified_opening::{OpenGameOutcome, open_qualified_game_with_runtime};
+pub(crate) use qualified_opening::{
+    OpenGameOutcome, open_custom_playtest_game_with_runtime, open_qualified_game_with_runtime,
+};
 mod replay;
 pub(crate) use history::NativeHistoryRead;
 pub(crate) use replay::NativeReplayRead;
@@ -76,6 +80,47 @@ impl From<NativeReadRefusal> for NativeViewOutcome {
         }
     }
 }
+/// Bounded in-process cache of verified `NativeHumanHistory` walks keyed by the exact
+/// immutable source tuple + viewer seat + runtime program identity.
+/// Every HTTP request still verifies `human_access` before lookup, re-checks
+/// `access.matches_source` against the cached `RecoveredNativeGame`, and refreshes
+/// SQL authority afterwards; hits only avoid re-walking the entire game and issuing
+/// hundreds of redundant per-cut view lookups across paginated history reads.
+struct VerifiedHistoryCache {
+    entries: std::sync::Mutex<
+        lru::LruCache<access::VerifiedHistoryCacheKey, std::sync::Arc<NativeHumanHistory>>,
+    >,
+}
+
+impl VerifiedHistoryCache {
+    fn new() -> Self {
+        let capacity = std::num::NonZeroUsize::new(16).expect("non-zero history cache capacity");
+        Self {
+            entries: std::sync::Mutex::new(lru::LruCache::new(capacity)),
+        }
+    }
+
+    fn get(
+        &self,
+        key: &access::VerifiedHistoryCacheKey,
+    ) -> Option<std::sync::Arc<NativeHumanHistory>> {
+        self.entries
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.get(key).cloned())
+    }
+
+    fn record(
+        &self,
+        key: access::VerifiedHistoryCacheKey,
+        value: std::sync::Arc<NativeHumanHistory>,
+    ) {
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.put(key, value);
+        }
+    }
+}
+
 /// Server-owned frozen source and private Store shared by bounded View/command requests.
 /// Deliberately neither Debug nor serializable; distributed clients never own it.
 pub struct NativeGameRuntime {
@@ -84,6 +129,7 @@ pub struct NativeGameRuntime {
     recovery: NativeRecoveryBudget,
     checkpoints: lifecycle::CheckpointCache,
     views: view::VerifiedViewCache,
+    histories: VerifiedHistoryCache,
     revisions: std::sync::Arc<
         std::sync::Mutex<std::collections::HashMap<Uuid, tokio::sync::broadcast::Sender<u64>>>,
     >,
@@ -153,6 +199,7 @@ impl NativeGameRuntime {
             recovery,
             checkpoints: lifecycle::CheckpointCache::new(),
             views: view::VerifiedViewCache::new(),
+            histories: VerifiedHistoryCache::new(),
             revisions: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             #[cfg(test)]
             hook: None,

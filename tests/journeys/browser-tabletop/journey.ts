@@ -278,6 +278,9 @@ await withPlayE2eRuntime(
             pendingRequests: "0",
           });
         }
+        if (method === "POST" && path === "/v1/social/presence") {
+          return apiSuccess({ accountId: ACCOUNT, status: "online" });
+        }
         if (method === "GET" && path === `/v1/players/${ACCOUNT}/summary`) {
           return apiSuccess({
             accountId: ACCOUNT,

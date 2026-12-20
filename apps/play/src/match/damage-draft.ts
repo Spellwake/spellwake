@@ -143,7 +143,9 @@ export function canPlus(
   if (target < 0 || target >= amounts.length) return false;
   const total = count(source.total);
   if (sum(amounts) < total) {
-    // A point from the pool may go anywhere it leaves the split legal.
+    // Multiple unassigned points may leave several blockers short of lethal.
+    // Let each shortfall be repaired before the entire split is confirmable.
+    if (seatIndex(source) >= 0 && amounts[target]! < lethalFloors(source)[target]!) return true;
     const next = amounts.map((value, at) =>
       at === target ? value + 1 : value,
     );
@@ -186,7 +188,10 @@ export function sourceComplete(
 ): boolean {
   const amounts = amountsOf(draft, source);
   return (
-    sum(amounts) === count(source.total) && tramplesLegally(source, amounts)
+    amounts.length === source.targets.length &&
+    amounts.every(amount => Number.isSafeInteger(amount) && amount >= 0) &&
+    BigInt(sum(amounts)) === BigInt(source.total) &&
+    tramplesLegally(source, amounts)
   );
 }
 /** Confirm can be sent: every source is complete. */

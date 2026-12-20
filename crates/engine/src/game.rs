@@ -89,6 +89,109 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GameId(pub u128);
 
+/// Format-specific command-zone parameters (deck size, base starting life, lethal commander damage).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandZoneRules {
+    pub deck_size: usize,
+    pub starting_life: i64,
+    pub commander_damage_threshold: Option<i64>,
+}
+
+impl CommandZoneRules {
+    #[must_use]
+    pub const fn commander() -> Self {
+        Self {
+            deck_size: 100,
+            starting_life: 40,
+            commander_damage_threshold: Some(21),
+        }
+    }
+
+    #[must_use]
+    pub const fn predh() -> Self {
+        Self::commander()
+    }
+
+    #[must_use]
+    pub const fn pauper_commander() -> Self {
+        Self {
+            deck_size: 100,
+            starting_life: 30,
+            commander_damage_threshold: Some(16),
+        }
+    }
+
+    #[must_use]
+    pub const fn oathbreaker() -> Self {
+        Self {
+            deck_size: 60,
+            starting_life: 20,
+            commander_damage_threshold: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn duel_commander() -> Self {
+        Self {
+            deck_size: 100,
+            starting_life: 20,
+            commander_damage_threshold: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn tiny_leaders_reborn() -> Self {
+        Self {
+            deck_size: 50,
+            starting_life: 25,
+            commander_damage_threshold: None,
+        }
+    }
+
+    #[must_use]
+    pub fn for_format_key(key: &str) -> Option<Self> {
+        match key {
+            "commander" => Some(Self::commander()),
+            "predh" => Some(Self::predh()),
+            "paupercommander" => Some(Self::pauper_commander()),
+            "oathbreaker" => Some(Self::oathbreaker()),
+            "duel" => Some(Self::duel_commander()),
+            "tlr" => Some(Self::tiny_leaders_reborn()),
+            _ => None,
+        }
+    }
+
+    /// Scale base format starting life for team/asymmetric table variants.
+    #[must_use]
+    pub const fn variant_starting_life(base: i64, variant: crate::variants::TableVariant) -> i64 {
+        use crate::variants::TableVariant;
+        match variant {
+            TableVariant::TwoHeadedGiant => match base {
+                40 => 60,
+                30 => 45,
+                25 => 40,
+                20 => 30,
+                other => other + other / 2,
+            },
+            TableVariant::ThreeHeadedGiant => match base {
+                40 => 90,
+                30 => 60,
+                25 => 55,
+                20 => 45,
+                other => other * 2,
+            },
+            TableVariant::Archenemy => match base {
+                40 => 60,
+                30 => 45,
+                25 => 40,
+                20 => 40,
+                other => other + other / 2,
+            },
+            _ => base,
+        }
+    }
+}
+
 /// Owned immutable source identities. Constructors validate shape, not source truth
 /// or all-card qualification; the enclosing publisher must establish those claims.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1158,7 +1261,9 @@ impl GameState {
         name: impl Into<String>,
         program: crate::program::Program,
     ) -> Result<(), crate::program::DefinitionError> {
-        self.execution.register_conjure_card(name, program)
+        // Conjure catalog entries do not affect layer characteristic evaluation;
+        // mutate the inner EffectWindow directly to preserve the sealed cache.
+        self.execution.0.register_conjure_card(name, program)
     }
 
     /// Register a validated card program in this game's named-card conjure catalog under each
@@ -1170,7 +1275,7 @@ impl GameState {
         &mut self,
         program: crate::program::Program,
     ) -> Result<(), crate::program::DefinitionError> {
-        self.execution.register_conjure_program(program)
+        self.execution.0.register_conjure_program(program)
     }
 
     /// Attach a shared pre-validated named-card conjure catalog to this game.
@@ -1178,7 +1283,7 @@ impl GameState {
         &mut self,
         catalog: std::sync::Arc<BTreeMap<String, crate::program::Program>>,
     ) {
-        self.execution.set_conjure_catalog(catalog);
+        self.execution.0.set_conjure_catalog(catalog);
     }
 
     /// Whether `name` resolves in this game's conjure catalog or seeded card programs.
@@ -1369,6 +1474,12 @@ impl GameState {
         self
     }
 
+    /// Install an explicit deterministic [`EntropyTape`] inside a pre-drive setup callback
+    /// for scheduled games that need live shuffle/randomness support without opening setup.
+    pub fn seed_entropy(&mut self, entropy: EntropyTape) {
+        self.random = Some(entropy);
+    }
+
     /// Seed a supplemental side deck (e.g., Attraction, Sticker, Planar, Contraption) for `owner`.
     #[must_use]
     pub fn with_side_deck(
@@ -1451,7 +1562,7 @@ impl GameState {
     }
     /// Configure whether CR 407 ante rules are enabled for this game.
     pub fn set_playing_for_ante(&mut self, enabled: bool) {
-        self.execution.set_playing_for_ante(enabled);
+        self.execution.0.set_playing_for_ante(enabled);
     }
     /// Whether CR 407 ante rules are enabled for this game.
     #[must_use]
@@ -1499,16 +1610,12 @@ impl GameState {
         self.execution.starting_player_conspiracy_seats()
     }
     /// Start a constructed Commander game with the declared command cards face up.
-    /// Card and partner eligibility is determined by the catalogue's pregame deck admission.
-    ///
-    /// # Errors
-    /// Requires 100 cards, one or two command cards and 40 starting life per participant
-    /// (50 for the King in Kingdoms),
-    /// in addition to the ordinary opening requirements.
-    pub fn initialize_commander_opening(
+    /// Rules parameters for command-zone openings (Commander, PreDH, PDH, Oathbreaker, Duel, TLR).
+    pub fn initialize_command_zone_opening(
         game: GameId,
         context: GameContext,
         mut setup: OpeningSetup,
+        rules: CommandZoneRules,
     ) -> Result<NativeCandidate, GameError> {
         let mut designated = BTreeSet::new();
         for &seat in &setup.seed.seats {
@@ -1549,20 +1656,22 @@ impl GameState {
                     designated.insert(card.card);
                 }
             }
-            let expected_life =
-                if setup.seed.table_variant == crate::variants::TableVariant::Archenemy {
-                    60.into()
-                } else if setup.seed.table_variant == crate::variants::TableVariant::Kingdoms {
+            let expected_life: spellwake_contracts::RulesInteger =
+                if setup.seed.table_variant == crate::variants::TableVariant::Kingdoms {
                     setup
                         .seed
                         .kingdoms
                         .as_ref()
                         .ok_or(OpeningError::InvalidSetup)?
-                        .starting_life_for(seat, 40.into())
+                        .starting_life_for(seat, rules.starting_life.into())
                 } else {
-                    40.into()
+                    CommandZoneRules::variant_starting_life(
+                        rules.starting_life,
+                        setup.seed.table_variant,
+                    )
+                    .into()
                 };
-            if personal != 100
+            if personal != rules.deck_size
                 || !(1..=2).contains(&commanders)
                 || !setup
                     .seed
@@ -1573,18 +1682,25 @@ impl GameState {
                 return Err(OpeningError::InvalidSetup.into());
             }
         }
-        Self::initialize_opening_with_commanders(game, context, setup, designated)
+        let mut opening =
+            Self::initialize_opening_with_commanders(game, context, setup, designated)?;
+        opening
+            .next
+            .execution
+            .set_commander_damage_threshold(rules.commander_damage_threshold.map(Into::into));
+        Ok(opening)
     }
-    /// Start a Commander opening with the trusted, deck-admitted combined identity for each player.
-    /// Partner and pregame color choices must already be included in each set.
+
+    /// Start a command-zone opening with trusted, deck-admitted color identities and format rules.
     ///
     /// # Errors
-    /// Rejects missing, extra or duplicate-seat identity coverage and all invalid Commander setups.
-    pub fn initialize_commander_opening_with_identities(
+    /// Rejects missing, extra or duplicate-seat identity coverage and invalid command-zone setups.
+    pub fn initialize_command_zone_opening_with_identities(
         game: GameId,
         context: GameContext,
         setup: OpeningSetup,
         identities: BTreeMap<SeatId, BTreeSet<crate::characteristics::Color>>,
+        rules: CommandZoneRules,
     ) -> Result<NativeCandidate, GameError> {
         let seats: BTreeSet<_> = setup.seed.seats.iter().copied().collect();
         if identities.keys().copied().collect::<BTreeSet<_>>() != seats
@@ -1592,7 +1708,7 @@ impl GameState {
         {
             return Err(OpeningError::InvalidSetup.into());
         }
-        let mut opening = Self::initialize_commander_opening(game, context, setup)?;
+        let mut opening = Self::initialize_command_zone_opening(game, context, setup, rules)?;
         for card in opening.next.execution.window().cards().iter() {
             if let Some(chosen) = card
                 .card_id()
@@ -1609,6 +1725,39 @@ impl GameState {
             .execution
             .set_commander_color_identities(identities);
         Ok(opening)
+    }
+
+    /// Card and partner eligibility is determined by the catalogue's pregame deck admission.
+    ///
+    /// # Errors
+    /// Requires 100 cards, one or two command cards and 40 starting life per participant
+    /// (50 for the King in Kingdoms, 60 in 2HG/Archenemy, 90 in 3HG),
+    /// in addition to the ordinary opening requirements.
+    pub fn initialize_commander_opening(
+        game: GameId,
+        context: GameContext,
+        setup: OpeningSetup,
+    ) -> Result<NativeCandidate, GameError> {
+        Self::initialize_command_zone_opening(game, context, setup, CommandZoneRules::commander())
+    }
+    /// Start a Commander opening with the trusted, deck-admitted combined identity for each player.
+    /// Partner and pregame color choices must already be included in each set.
+    ///
+    /// # Errors
+    /// Rejects missing, extra or duplicate-seat identity coverage and all invalid Commander setups.
+    pub fn initialize_commander_opening_with_identities(
+        game: GameId,
+        context: GameContext,
+        setup: OpeningSetup,
+        identities: BTreeMap<SeatId, BTreeSet<crate::characteristics::Color>>,
+    ) -> Result<NativeCandidate, GameError> {
+        Self::initialize_command_zone_opening_with_identities(
+            game,
+            context,
+            setup,
+            identities,
+            CommandZoneRules::commander(),
+        )
     }
     pub fn initialize_opening(
         game: GameId,
@@ -3875,6 +4024,7 @@ impl GameState {
             (RuleFrame::ZoneReplacement(_), _) if self.execution.has_pending_cost_or_linked() => {
                 true
             }
+            (RuleFrame::PromptChoice(_), _) if self.execution.has_pending_mana_conversion() => true,
             (RuleFrame::OptionalEffect(_), TurnWork::Cleanup)
                 if self.execution.has_pending_turn_replacement() =>
             {
@@ -4823,6 +4973,15 @@ impl GameState {
         self.mandatory_event_loop.reset();
         let previous = previous_turn.position();
         let position = next.position();
+        if previous != position
+            && self.execution.maybe_suspend_step_mana_conversion(
+                &previous_turn,
+                &next,
+                preselected_active,
+            )?
+        {
+            return Ok(());
+        }
         let before = self.execution.window().active_player();
         let after = if previous.number != position.number {
             let next_active = if let Some(seat) = preselected_active {

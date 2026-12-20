@@ -6,18 +6,13 @@ import {
   type PlayerTarget,
 } from "@spellwake/application-contracts";
 import { abilityRulesText } from "../../match/ability-rules";
-import { ColorChoices, Stepper } from "./DecisionCard";
+import { ColorChoices } from "./DecisionCard";
 import { DecisionWorkspace, RulesText } from "./DecisionStage";
 import {
   buildActivateEmblemAction,
-  buildActivateLoyaltyXAction,
   buildActivatePermanentTargetsAction,
   buildActivateTargetedAbilityAction,
-  buildActivateUntargetedXAction,
   buildActivateWithCostObjectsAction,
-  buildActivateWithCreaturesAction,
-  buildCycleAction,
-  buildNinjutsuAction,
   buildPlayLandAction,
   buildPlayLandWithEntryColorAction,
   buildPlayLandWithEntryRevealAction,
@@ -32,38 +27,13 @@ export type ActionSheetRequest =
       object: PlayerObject;
       ability: PlayerObject["abilities"][number];
       multi: boolean;
-    }
-  | {
-      kind: "untargeted-x";
-      object: PlayerObject;
-      ability: PlayerObject["abilities"][number];
-    }
-  | {
-      kind: "cycle-x";
-      object: PlayerObject;
-      ability: PlayerObject["abilities"][number];
-    }
-  | {
-      kind: "loyalty-x";
-      object: PlayerObject;
-      ability: PlayerObject["abilities"][number];
-    }
-  | {
-      kind: "creatures";
-      object: PlayerObject;
-      ability: PlayerObject["abilities"][number];
-      actionLabel: string;
+      targets?: readonly PlayerTarget[] | undefined;
     }
   | {
       kind: "cost-objects";
       object: PlayerObject;
       ability: PlayerObject["abilities"][number];
       needsTarget: boolean;
-    }
-  | {
-      kind: "ninjutsu";
-      object: PlayerObject;
-      ability: PlayerObject["abilities"][number];
     }
   | {
       kind: "emblem";
@@ -116,7 +86,7 @@ function describeTarget(
 
 /**
  * Quiet, restrained Obsidian Glass parameter sheet for activated abilities,
- * emblems, and land entry choices that require targets, X values, cost objects,
+ * emblems, and land entry choices that require targets, cost objects,
  * or entry selections.
  */
 export function ActionSheet({
@@ -127,6 +97,7 @@ export function ActionSheet({
   pending,
   onSubmit,
   onClose,
+  onChooseTarget,
 }: {
   request: ActionSheetRequest | null;
   faceOf?: (object: PlayerObject) => string | undefined;
@@ -135,8 +106,8 @@ export function ActionSheet({
   pending: boolean;
   onSubmit: (action: MatchActionCommand) => void;
   onClose: () => void;
+  onChooseTarget?: (target: PlayerTarget) => void;
 }): ReactElement | null {
-  const [xIndex, setXIndex] = useState(0);
   const [selectedTargets, setSelectedTargets] = useState<PlayerTarget[]>([]);
   const [selectedHandles, setSelectedHandles] = useState<string[]>([]);
   const [selectedColor, setSelectedColor] = useState<EntryManaColor | null>(
@@ -145,7 +116,6 @@ export function ActionSheet({
   const [normal, setNormal] = useState(false);
 
   useEffect(() => {
-    setXIndex(0);
     setSelectedTargets([]);
     setSelectedHandles([]);
     setSelectedColor(null);
@@ -250,13 +220,8 @@ export function ActionSheet({
 
   const submitAndClose = (action: MatchActionCommand) => {
     onSubmit(action);
-    onClose();
   };
 
-  const choices = "ability" in request ? request.ability.activation?.xChoices : undefined;
-  const chosen = choices?.[xIndex];
-  const chosenX = chosen?.x ?? xIndex;
-  const validX = !choices || chosen !== undefined;
   let title = "Choose action";
   let subtitle = "ability" in request ? abilityRulesText(request.ability) : "";
   let canConfirm = false;
@@ -268,7 +233,9 @@ export function ActionSheet({
     canConfirm = optionalTargets || selectedTargets.length > 0;
     onConfirm = () => {
       if (!optionalTargets && selectedTargets.length === 0) return;
-      if (request.multi) {
+      if (onChooseTarget) {
+        onChooseTarget(selectedTargets[0]!);
+      } else if (request.multi) {
         submitAndClose(
           buildActivatePermanentTargetsAction(
             request.object.handle,
@@ -286,55 +253,6 @@ export function ActionSheet({
         );
       }
     };
-  } else if (request.kind === "cycle-x") {
-    title = cardTitle(request.object);
-    canConfirm = validX;
-    onConfirm = () =>
-      submitAndClose(
-        buildCycleAction(
-          request.object.handle,
-          request.ability.handle,
-          chosenX,
-        ),
-      );
-  } else if (request.kind === "untargeted-x") {
-    title = cardTitle(request.object);
-    canConfirm = validX;
-    onConfirm = () =>
-      submitAndClose(
-        buildActivateUntargetedXAction(
-          request.object.handle,
-          request.ability.handle,
-          chosenX,
-        ),
-      );
-  } else if (request.kind === "loyalty-x") {
-    title = cardTitle(request.object);
-    canConfirm = validX && selectedTargets.length > 0 &&
-      (!chosen?.targets || chosen.targets.some(t =>
-        playerTargetKey(t) === playerTargetKey(selectedTargets[0]!)));
-    onConfirm = () => {
-      if (selectedTargets.length === 0) return;
-      submitAndClose(
-        buildActivateLoyaltyXAction(
-          request.object.handle,
-          request.ability.handle,
-          selectedTargets[0]!,
-          chosenX,
-        ),
-      );
-    };
-  } else if (request.kind === "creatures") {
-    title = `${request.actionLabel} — ${cardTitle(request.object)}`;
-    canConfirm = selectedHandles.length > 0;
-    onConfirm = () =>
-      submitAndClose(
-        buildActivateWithCreaturesAction(
-          request.object.handle,
-          request.ability.handle,
-          selectedHandles,
-        ),
-      );
   } else if (request.kind === "cost-objects") {
     title = cardTitle(request.object);
     canConfirm =
@@ -349,20 +267,6 @@ export function ActionSheet({
           selectedTargets[0] ?? null,
         ),
       );
-  } else if (request.kind === "ninjutsu") {
-    title = `Ninjutsu — ${cardTitle(request.object)}`;
-    canConfirm = selectedHandles.length === 1;
-    onConfirm = () => {
-      const attacker = selectedHandles[0];
-      if (!attacker) return;
-      submitAndClose(
-        buildNinjutsuAction(
-          request.object.handle,
-          request.ability.handle,
-          attacker,
-        ),
-      );
-    };
   } else if (request.kind === "emblem") {
     title = request.label;
     subtitle = "Choose a creature you control to sacrifice.";
@@ -400,12 +304,7 @@ export function ActionSheet({
           );
   }
 
-  const creatureCandidates =
-    request.kind === "creatures"
-      ? zoneObjects.myCreatures.filter(
-          (c) => c.handle !== request.object.handle,
-        )
-      : zoneObjects.myCreatures;
+  const creatureCandidates = zoneObjects.myCreatures;
 
   const costObjectCandidates = (() => {
     if (request.kind !== "cost-objects") return [];
@@ -450,7 +349,7 @@ export function ActionSheet({
     ]);
   })();
 
-  const targetCandidates = chosen?.targets ?? (
+  const targetCandidates = request.kind === "target" && request.targets ? request.targets : (
     "ability" in request &&
     request.ability.activation?.targets &&
     request.ability.activation.targets.length > 0
@@ -466,13 +365,9 @@ export function ActionSheet({
     "object" in request && request.object.identity.kind === "known"
       ? { name: cardTitle(request.object), src: faceOf?.(request.object) }
       : null;
-  const variable =
-    request.kind === "untargeted-x" ||
-    request.kind === "cycle-x" ||
-    request.kind === "loyalty-x";
   return (
     <DecisionWorkspace
-      title={variable ? "Choose X" : title}
+      title={title}
       face={face}
       pending={pending}
       onCancel={onClose}
@@ -484,31 +379,9 @@ export function ActionSheet({
             <RulesText text={subtitle} />
           </p>
         )}
-      {variable && (
-        <Stepper
-          label="Value of X"
-          value={chosenX}
-          least={choices?.[0]?.x ?? 0}
-          most={choices?.at(-1)?.x ?? Number.MAX_SAFE_INTEGER}
-          canAdd={!choices || xIndex + 1 < choices.length}
-          disabled={pending}
-          onStep={(delta) => {
-            setXIndex((value) => value + delta);
-            setSelectedTargets([]);
-          }}
-        />
-      )}
-      {(request.kind === "creatures" ||
-        request.kind === "ninjutsu" ||
-        request.kind === "emblem") && (
+      {request.kind === "emblem" && (
         <div className={s.sheetSection}>
-          <span className={s.sheetLabel}>
-            {request.kind === "ninjutsu"
-              ? "Attacker to return"
-              : request.kind === "emblem"
-                ? "Creature to sacrifice"
-                : "Creatures to tap"}
-          </span>
+          <span className={s.sheetLabel}>Creature to sacrifice</span>
           {creatureCandidates.length === 0 ? (
             <p className={s.emptyNote}>No eligible creatures on battlefield.</p>
           ) : (
@@ -522,12 +395,7 @@ export function ActionSheet({
                     className={s.chipButton}
                     data-selected={selected ? "true" : undefined}
                     disabled={pending}
-                    onClick={() =>
-                      toggleHandle(
-                        creature.handle,
-                        request.kind === "creatures",
-                      )
-                    }
+                    onClick={() => toggleHandle(creature.handle, false)}
                   >
                     {cardTitle(creature)}
                   </button>
@@ -566,7 +434,6 @@ export function ActionSheet({
       )}
 
       {(request.kind === "target" ||
-        request.kind === "loyalty-x" ||
         (request.kind === "cost-objects" && request.needsTarget)) && (
         <div className={s.sheetSection}>
           <span className={s.sheetLabel}>

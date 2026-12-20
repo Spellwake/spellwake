@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -193,6 +194,7 @@ export function useConnectedSupply(): SupplySource {
     queryKey: ["set-supply-shop", session?.accountId, session?.sessionId],
     enabled: Boolean(session && services),
     staleTime: 60_000,
+    placeholderData: keepPreviousData,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({ signal }) => {
       if (!session || !services) throw new Error(LOAD_FAILED);
@@ -205,6 +207,27 @@ export function useConnectedSupply(): SupplySource {
       return result.data.pools;
     },
   });
+
+  // Never discard already-loaded live shop pools on a transient post-purchase
+  // refetch hiccup or empty race, which would otherwise drop all sets into
+  // "Archive Set · 0 / 0 · Sold out".
+  const lastPoolsRef = useRef<{
+    accountId: string | null;
+    pools: NonNullable<typeof supplyShop.data>;
+  }>({ accountId: null, pools: [] });
+  if (lastPoolsRef.current.accountId !== (session?.accountId ?? null)) {
+    lastPoolsRef.current = { accountId: session?.accountId ?? null, pools: [] };
+  }
+  if (supplyShop.data && supplyShop.data.length > 0) {
+    lastPoolsRef.current = {
+      accountId: session?.accountId ?? null,
+      pools: supplyShop.data,
+    };
+  }
+  const effectivePools =
+    supplyShop.data && supplyShop.data.length > 0
+      ? supplyShop.data
+      : lastPoolsRef.current.pools;
 
   const scryfallSets = useScryfallSets();
   const scryfallByCode = useMemo(
@@ -220,7 +243,7 @@ export function useConnectedSupply(): SupplySource {
         .map((entry) => [entry.code!.toUpperCase(), entry]),
     );
 
-    const pools = supplyShop.data ?? [];
+    const pools = effectivePools;
     const offeredCodes = new Set<string>();
     const productTiles: SupplyTile[] = [];
 
@@ -301,27 +324,30 @@ export function useConnectedSupply(): SupplySource {
       }
     }
 
-    const bare = setList
-      .filter(
-        (set) =>
-          isCollectibleSupplySet(set) &&
-          (!set.code || !offeredCodes.has(set.code.toUpperCase())),
-      )
-      .map((set): SupplyTile => {
-        const code = set.code?.toUpperCase() ?? null;
-        return {
-          kind: "set",
-          id: set.id,
-          setName: set.name,
-          setCode: code,
-          releasedAt:
-            set.releasedAt ??
-            (code ? (scryfallByCode.get(code)?.releasedAt ?? null) : null),
-          keyArtUrl: set.keyArtUrl ?? null,
-        };
-      });
+    const bare =
+      pools.length === 0 && (supplyShop.isFetching || supplyShop.isError)
+        ? []
+        : setList
+            .filter(
+              (set) =>
+                isCollectibleSupplySet(set) &&
+                (!set.code || !offeredCodes.has(set.code.toUpperCase())),
+            )
+            .map((set): SupplyTile => {
+              const code = set.code?.toUpperCase() ?? null;
+              return {
+                kind: "set",
+                id: set.id,
+                setName: set.name,
+                setCode: code,
+                releasedAt:
+                  set.releasedAt ??
+                  (code ? (scryfallByCode.get(code)?.releasedAt ?? null) : null),
+                keyArtUrl: set.keyArtUrl ?? null,
+              };
+            });
     return [...productTiles, ...bare];
-  }, [sets.data, supplyShop.data, scryfallByCode]);
+  }, [sets.data, effectivePools, supplyShop.isFetching, supplyShop.isError, scryfallByCode]);
 
   // The open dialog's quote, for its product and quantity.
   const [target, setTarget] = useState<{

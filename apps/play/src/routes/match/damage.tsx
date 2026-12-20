@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { useDecisionHistory } from "./use-decision-history";
 import { QuantityControl } from "@spellwake/ui";
 import * as fields from "./decision-fields.css";
 import type { PlayerDecision } from "@spellwake/application-contracts";
@@ -14,7 +15,6 @@ import {
   reconcileDamage,
   selectSource,
   startDamage,
-  type DamageDomain,
   type DamageDraft,
 } from "../../match/damage-draft";
 import type { ReadyMatch } from "../../match/match-sources";
@@ -48,12 +48,6 @@ export interface DamageUi extends CombatUi {
   sources: readonly DamageSourceView[];
 }
 
-interface Held {
-  key: string;
-  domain: DamageDomain;
-  draft: DamageDraft;
-}
-
 /**
  * Combat damage being assigned, on the table itself: the active source and
  * its targets rimmed in gold, a pill of minus, amount and plus beside each
@@ -68,38 +62,36 @@ export function useDamage(
   const domain =
     decision?.domain.kind === "combat-damage" ? decision.domain : null;
   const key = domain ? (decision?.decision ?? null) : null;
-  const [held, setHeld] = useState<Held | null>(null);
+  const [draft, edit, undo, reset, replace] = useDecisionHistory<DamageDraft>(
+    () => domain ? startDamage(domain) : { active: null, amounts: new Map() },
+  );
+  const revision = source.snapshot.throughEventSequence;
+  const previous = useRef({ key, domain, revision });
   const [changed, setChanged] = useState(false);
   const [sentKey, setSentKey] = useState<string | null>(null);
 
-  // The same decision offered again keeps every split that is still offered as it was.
-  useEffect(() => {
-    if (!domain || !key || !held || held.key !== key || held.domain === domain)
+  // Switching sources is navigation. Only a point transfer adds an undo step.
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = { key, domain, revision };
+    if (!domain || key !== before.key || !before.domain) {
+      if (key !== before.key) {
+        reset(domain ? startDamage(domain) : { active: null, amounts: new Map() });
+        setChanged(false);
+        setSentKey(null);
+      }
       return;
-    const next = reconcileDamage(held.draft, held.domain, domain);
-    setHeld({ key, domain, draft: next.draft });
+    }
+    if (before.domain === domain && before.revision === revision) return;
+    const next = reconcileDamage(draft, before.domain, domain);
+    if (next.changed || before.revision !== revision) reset(next.draft);
     if (next.changed) setChanged(true);
-  }, [domain, key, held]);
-  useEffect(() => {
-    setChanged(false);
-  }, [key]);
+  }, [domain, key, revision, draft, reset]);
 
   if (!domain || !key) return null;
-  const draft =
-    held && held.key === key && held.domain === domain
-      ? held.draft
-      : held && held.key === key
-        ? reconcileDamage(held.draft, held.domain, domain).draft
-        : startDamage(domain);
-  const edit = (change: (draft: DamageDraft) => DamageDraft) =>
-    setHeld((current) => {
-      const base =
-        current && current.key === key ? current.draft : startDamage(domain);
-      return { key, domain, draft: change(base) };
-    });
 
   const { commandPending, commandError, sendAction, seatNames } = source;
-  const sending = commandPending && sentKey === key;
+  const sending = commandPending;
   const failed = sentKey === key && !commandPending && Boolean(commandError);
   const active = domain.sources.find((entry) => entry.source === draft.active);
 
@@ -145,13 +137,13 @@ export function useDamage(
       assigned: assignedOf(draft, entry),
       active: entry === active,
       select: () =>
-        edit((current) => selectSource(current, domain, entry.source)),
+        replace((current) => selectSource(current, domain, entry.source)),
     })),
     // One of your own sources chooses whose targets carry the controls.
     onCard: (object) => {
       if (!domain.sources.some((entry) => entry.source === object.handle))
         return false;
-      edit((current) => selectSource(current, domain, object.handle));
+      replace((current) => selectSource(current, domain, object.handle));
       return true;
     },
     // A portrait keeps moving the camera: its pill is the damage control.
@@ -161,6 +153,7 @@ export function useDamage(
       disabled: !canConfirmDamage(draft, domain),
       pending: sending,
       onActivate: () => {
+        if (commandPending || !canConfirmDamage(draft, domain)) return;
         setSentKey(key);
         setChanged(false);
         void sendAction({
@@ -173,7 +166,7 @@ export function useDamage(
         });
       },
     },
-    secondary: null,
+    secondary: undo ? { label: "Undo", disabled: commandPending, onActivate: undo } : null,
     status: failed
       ? "Couldn’t assign damage."
       : changed
@@ -229,14 +222,33 @@ export function DamagePills({
   for (const pill of pills) {
     const rect = rects.get(pill.anchor.replace(/^seat:/, "seat-board:"));
     if (!rect || (pill.anchor.startsWith("card:") && rect.width < 72)) break;
-    const x = rect.left + rect.width / 2;
-    const y = prefer === "over" ? rect.top - halfHeight - 8 : rect.top + rect.height / 2;
+    let x = rect.left + rect.width / 2;
+    let y = prefer === "over" ? rect.top - halfHeight - 8 : rect.top + rect.height / 2;
+    // Above the far player's portrait is the player strip. Keep their
+    // control alongside the portrait, clear of the arrow and life total.
+    if (prefer === "over" && pill.anchor.startsWith("seat:")) {
+      const left = x - Math.max(44, rect.width / 2) - 12 - halfWidth;
+      if (left >= halfWidth + 8) {
+        x = left;
+        y = rect.top + rect.height / 2;
+      } else if (y < ceiling + halfHeight) {
+        y = rect.top + rect.height / 2 + Math.max(48, rect.height / 2) + halfHeight + 8;
+      }
+    }
+    // Stagger adjacent spell controls above their targets before falling
+    // back to a list that can obscure the cards being selected.
+    if (prefer === "over") {
+      while (placed.some(other => Math.abs(x - other.x) < 2 * halfWidth + 8 &&
+          Math.abs(y - other.y) < 2 * halfHeight + 8)) {
+        y -= 2 * halfHeight + 8;
+      }
+    }
     if (
       x < halfWidth + 8 ||
       x > width - halfWidth - 8 ||
       y < ceiling + halfHeight ||
       y > floor - halfHeight ||
-      (side && x + halfWidth > side.left && y + halfHeight > side.top) ||
+      (rail && x + halfWidth > rail.left && y + halfHeight > rail.top) ||
       placed.some(
         ({ x: otherX, y: otherY }) =>
           Math.abs(x - otherX) < 2 * halfWidth + 8 &&

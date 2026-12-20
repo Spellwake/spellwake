@@ -49,6 +49,7 @@ export function useSeatBadges(
     queryKey: ["match-seat-art", owner?.accountId, seatPortraitIds.join(",")],
     enabled: !!owner && !!services && seatPortraitIds.length > 0,
     staleTime: 10 * 60_000,
+    retry: 3,
     queryFn: async ({ signal }) => {
       if (!owner || !services) return new Map<string, string>();
       const res = await services.api.cardMetadata(
@@ -56,13 +57,14 @@ export function useSeatBadges(
         { printingIds: seatPortraitIds },
         signal,
       );
+      if (res.status !== "success") {
+        throw new Error("Could not load match seat portraits.");
+      }
       const map = new Map<string, string>();
-      if (res.status === "success") {
-        for (const p of res.data.printings) {
-          const url =
-            scryfallImage(p.externalPrintingRef, "art_crop") ?? p.imageUrl;
-          if (url) map.set(p.printingId, url);
-        }
+      for (const p of res.data.printings) {
+        const url =
+          scryfallImage(p.externalPrintingRef, "art_crop") ?? p.imageUrl;
+        if (url) map.set(p.printingId, url);
       }
       return map;
     },

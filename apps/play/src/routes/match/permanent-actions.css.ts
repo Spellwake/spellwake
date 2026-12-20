@@ -45,7 +45,7 @@ export const color = style({
     "&:first-child:nth-last-child(3)::after": {
       content: '""',
       position: "absolute",
-      inset: "0 50% 0 auto",
+      inset: "0 -1px 0 auto",
       width: "2PX",
       background: t.ink.inverse,
     },
@@ -79,3 +79,9 @@ globalStyle(`${color} img`, {
   height: "26%",
   transform: "translate(-50%, -50%)",
 });
+globalStyle(
+  `${color}:first-child:nth-last-child(3) img, ${color}:nth-child(2):nth-last-child(2) img`,
+  {
+    width: "52%",
+  },
+);

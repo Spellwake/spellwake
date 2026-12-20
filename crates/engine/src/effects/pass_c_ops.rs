@@ -244,6 +244,7 @@ impl EffectWindow {
     ) -> Result<EffectDecision, EffectError> {
         let count = u8::try_from(labels.len()).map_err(|_| EffectError::InconsistentProgram)?;
         Ok(EffectDecision::OptionIndex(OptionIndexFrame {
+            option_objects: Vec::new(),
             revision: self.revision,
             origin: OptionOrigin::Resolution {
                 entry: entry_id,
@@ -3256,12 +3257,12 @@ impl EffectWindow {
                                             )
                                         })
                                         .collect();
-                                    return Ok(StepOutcome::Pending(self.option_frame(
-                                        entry.id(),
-                                        index,
-                                        controller,
-                                        labels,
-                                    )?));
+                                    let mut decision =
+                                        self.option_frame(entry.id(), index, controller, labels)?;
+                                    if let EffectDecision::OptionIndex(frame) = &mut decision {
+                                        frame.option_objects = creatures;
+                                    }
+                                    return Ok(StepOutcome::Pending(decision));
                                 };
                                 creatures.get(usize::from(idx)).copied()
                             }

@@ -6,6 +6,37 @@ use crate::{
     turn::{Step, TurnStage},
 };
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum ManaConversionContinuation {
+    StepTransition {
+        next_turn: crate::turn::TurnScheduler,
+        preselected_active: Option<SeatId>,
+    },
+    EmptyManaPool,
+}
+
+/// Pending CR 616.1 choice when a player controls multiple distinct `ConvertUnspentMana`
+/// replacement effects (e.g. Kruphix, God of Horizons and Omnath, Locus of All) as unspent mana
+/// would be lost.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PendingManaConversion {
+    pub(super) continuation: ManaConversionContinuation,
+    /// Remaining `(seat, distinct_targets)` prompts in APNAP/effect order; index 0 is active.
+    pub(super) queue: Vec<(SeatId, Vec<ManaType>)>,
+    pub(super) chosen: BTreeMap<SeatId, ManaType>,
+}
+
+fn mana_conversion_option_label(target: ManaType) -> String {
+    match target {
+        ManaType::White => "Convert unspent mana to white".to_owned(),
+        ManaType::Blue => "Convert unspent mana to blue".to_owned(),
+        ManaType::Black => "Convert unspent mana to black".to_owned(),
+        ManaType::Red => "Convert unspent mana to red".to_owned(),
+        ManaType::Green => "Convert unspent mana to green".to_owned(),
+        ManaType::Colourless => "Convert unspent mana to colorless".to_owned(),
+    }
+}
+
 impl EffectWindow {
     fn lifecycle_player_relation_matches(
         &self,
@@ -97,11 +128,10 @@ impl EffectWindow {
                 );
             }
         }
-        for object in current
-            .objects
-            .values()
-            .filter(|p| p.zone == ObjectZone::Battlefield)
-        {
+        for object in current.objects.values().filter(|p| {
+            p.zone == ObjectZone::Battlefield
+                && self.window.cards().phased_out_under(p.object).is_none()
+        }) {
             let Some(player) = object.controller else {
                 continue;
             };
@@ -120,14 +150,34 @@ impl EffectWindow {
                 }
             }
         }
+        for (player, ability) in &current.emblem_rules {
+            if let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::RetainMana {
+                        colors,
+                        include_colorless,
+                        players,
+                    },
+                ..
+            } = ability
+            {
+                insert_mask(
+                    &mut retained,
+                    *player,
+                    *colors,
+                    *include_colorless,
+                    *players,
+                );
+            }
+        }
         retained
     }
 
-    pub(super) fn converted_unspent_mana_types(
+    pub(super) fn converted_unspent_mana_options(
         &self,
         current: &EvaluatedCharacteristics,
-    ) -> BTreeMap<SeatId, ManaType> {
-        let mut converted = BTreeMap::new();
+    ) -> BTreeMap<SeatId, Vec<ManaType>> {
+        let mut by_seat: BTreeMap<SeatId, BTreeSet<ManaType>> = BTreeMap::new();
         for active in &self.temporary_rules {
             if let Some(ability) = self.active_temporary_static(active, current)
                 && let crate::characteristics::StaticContinuousAbility::Modifier {
@@ -135,14 +185,16 @@ impl EffectWindow {
                     ..
                 } = ability
             {
-                converted.insert(active.controller, *target);
+                by_seat
+                    .entry(active.controller)
+                    .or_default()
+                    .insert(*target);
             }
         }
-        for object in current
-            .objects
-            .values()
-            .filter(|p| p.zone == ObjectZone::Battlefield)
-        {
+        for object in current.objects.values().filter(|p| {
+            p.zone == ObjectZone::Battlefield
+                && self.window.cards().phased_out_under(p.object).is_none()
+        }) {
             let Some(player) = object.controller else {
                 continue;
             };
@@ -152,11 +204,274 @@ impl EffectWindow {
                     ..
                 } = ability
                 {
-                    converted.insert(player, *target);
+                    by_seat.entry(player).or_default().insert(*target);
                 }
             }
         }
-        converted
+        for (player, ability) in &current.emblem_rules {
+            if let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule: crate::characteristics::StaticModifierRule::ConvertUnspentMana(target),
+                ..
+            } = ability
+            {
+                by_seat.entry(*player).or_default().insert(*target);
+            }
+        }
+        by_seat
+            .into_iter()
+            .map(|(seat, targets)| (seat, targets.into_iter().collect()))
+            .collect()
+    }
+
+    pub(super) fn has_unspent_mana_burn(&self, current: &EvaluatedCharacteristics) -> bool {
+        let is_burn = |ability: &crate::characteristics::StaticContinuousAbility| {
+            matches!(
+                ability,
+                crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule: crate::characteristics::StaticModifierRule::UnspentManaLossCausesLifeLoss,
+                    ..
+                }
+            )
+        };
+        if self.temporary_rules.iter().any(|active| {
+            self.active_temporary_static(active, current)
+                .is_some_and(is_burn)
+        }) {
+            return true;
+        }
+        if current.objects.values().any(|p| {
+            p.zone == ObjectZone::Battlefield
+                && self.window.cards().phased_out_under(p.object).is_none()
+                && p.has_battlefield_rule(is_burn)
+        }) {
+            return true;
+        }
+        current
+            .emblem_rules
+            .iter()
+            .any(|(_, ability)| is_burn(ability))
+    }
+
+    pub(super) fn has_any_unspent_mana(&self) -> bool {
+        !self.mana.is_empty()
+            || !self.floating_mana.half_mana.is_empty()
+            || !self.floating_mana.infinite_colorless.is_empty()
+    }
+
+    pub(super) fn seat_has_any_unspent_mana(&self, seat: SeatId) -> bool {
+        self.mana
+            .iter()
+            .any(|(&(p, _), amt)| p == seat && amt.is_positive())
+            || self
+                .floating_mana
+                .half_mana
+                .iter()
+                .any(|(&(p, _), amt)| p == seat && amt.is_positive())
+            || self.floating_mana.infinite_colorless.contains(&seat)
+    }
+
+    fn seat_has_convertible_step_mana(
+        &self,
+        seat: SeatId,
+        ended_step: Step,
+        retained: &BTreeSet<(SeatId, ManaType)>,
+    ) -> bool {
+        let mut retained_lots: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
+        for (_, lot) in self.floating_mana_lots() {
+            if lot.player != seat {
+                continue;
+            }
+            let survives = matches!(lot.effect, crate::mana::ManaSpendEffect::RetainUntilCleanup)
+                || (ended_step != Step::EndCombat
+                    && matches!(
+                        lot.effect,
+                        crate::mana::ManaSpendEffect::RetainUntilEndOfCombat
+                    ));
+            if survives {
+                let entry = retained_lots
+                    .entry(lot.mana_type)
+                    .or_insert_with(|| RulesInteger::from(0));
+                *entry = entry.plus(&lot.remaining);
+            }
+        }
+        for (&(p, kind), amount) in &self.mana {
+            if p != seat || !amount.is_positive() || retained.contains(&(seat, kind)) {
+                continue;
+            }
+            let keep = retained_lots
+                .get(&kind)
+                .cloned()
+                .unwrap_or_else(|| RulesInteger::from(0));
+            if amount.minus(&keep).is_positive() {
+                return true;
+            }
+        }
+        for (&(p, kind), amount) in &self.floating_mana.half_mana {
+            if p == seat && amount.is_positive() && !retained.contains(&(seat, kind)) {
+                return true;
+            }
+        }
+        self.floating_mana.infinite_colorless.contains(&seat)
+            && !retained.contains(&(seat, ManaType::Colourless))
+    }
+
+    pub(crate) fn maybe_suspend_step_mana_conversion(
+        &mut self,
+        previous_turn: &TurnScheduler,
+        next_turn: &TurnScheduler,
+        preselected_active: Option<SeatId>,
+    ) -> Result<bool, EffectError> {
+        if !self.has_any_unspent_mana() || self.resolved_step_mana_conversions.is_some() {
+            return Ok(false);
+        }
+        let current = self.evaluated_characteristics()?;
+        let retained = self.retained_mana_types(&current);
+        let options = self.converted_unspent_mana_options(&current);
+        let ended_step = previous_turn.position().step;
+        let mut queue = Vec::new();
+        for seat in self.window.apnap_players()? {
+            if let Some(targets) = options.get(&seat)
+                && targets.len() >= 2
+                && self.seat_has_convertible_step_mana(seat, ended_step, &retained)
+            {
+                queue.push((seat, targets.clone()));
+            }
+        }
+        if queue.is_empty() {
+            return Ok(false);
+        }
+        self.pending_mana_conversion = Some(Box::new(PendingManaConversion {
+            continuation: ManaConversionContinuation::StepTransition {
+                next_turn: next_turn.clone(),
+                preselected_active,
+            },
+            queue,
+            chosen: BTreeMap::new(),
+        }));
+        Ok(true)
+    }
+
+    pub(crate) fn has_pending_mana_conversion(&self) -> bool {
+        self.pending_mana_conversion.is_some()
+    }
+
+    pub(super) fn pending_mana_conversion_decision(&self) -> Option<EffectDecision> {
+        let work = self.pending_mana_conversion.as_ref()?;
+        let (chooser, targets) = work.queue.first()?;
+        let (entry, instruction) = self
+            .resolution_cursor()
+            .map(|c| (c.entry, c.instruction))
+            .or_else(|| self.window.resolving().map(|e| (e.id(), 0)))
+            .unwrap_or((StackEntryId::entry_replacement_creator(), 0));
+        Some(EffectDecision::PromptChoice(
+            crate::toolbox::PromptChoiceFrame {
+                revision: self.revision,
+                entry,
+                instruction,
+                chooser: *chooser,
+                category: crate::toolbox::ChoiceCategory::Generic,
+                domain: crate::toolbox::ResolvedPromptDomain::Options {
+                    labels: targets
+                        .iter()
+                        .copied()
+                        .map(mana_conversion_option_label)
+                        .collect(),
+                    min: 1,
+                    max: 1,
+                    allow_repeat: false,
+                },
+            },
+        ))
+    }
+
+    pub(super) fn resume_mana_conversion(
+        &self,
+        expected: u64,
+        frame: &crate::toolbox::PromptChoiceFrame,
+        actor: SeatId,
+        reply: DecisionReply,
+    ) -> Result<RuleProgress, EffectError> {
+        let revision = self.next_revision(expected)?;
+        if self.pending_mana_conversion_decision().as_ref()
+            != Some(&EffectDecision::PromptChoice(frame.clone()))
+        {
+            return Err(EffectError::WrongResolutionFrame);
+        }
+        if actor != frame.chooser() {
+            return Err(EffectError::WrongChooser);
+        }
+        let DecisionReply::PromptChoice(crate::toolbox::PromptChoiceReply::Options(indices)) =
+            reply
+        else {
+            return Err(EffectError::WrongDecisionKind);
+        };
+        if indices.len() != 1 {
+            return Err(EffectError::InvalidSelectionCount);
+        }
+        let chosen_idx = usize::from(indices[0]);
+        let mut next = self.clone();
+        next.revision = revision;
+        let Some(mut work) = next.pending_mana_conversion.take() else {
+            return Err(EffectError::WrongResolutionFrame);
+        };
+        if work.queue.is_empty() {
+            return Err(EffectError::WrongResolutionFrame);
+        }
+        let (seat, targets) = work.queue.remove(0);
+        let Some(&chosen_mana) = targets.get(chosen_idx) else {
+            return Err(EffectError::SelectionOutsideDomain);
+        };
+        work.chosen.insert(seat, chosen_mana);
+        if !work.queue.is_empty() {
+            next.pending_mana_conversion = Some(work);
+            let next_frame = next
+                .pending_mana_conversion_decision()
+                .ok_or(EffectError::WrongResolutionFrame)?;
+            return Ok(RuleProgress::new(
+                next,
+                RuleResult::Pending {
+                    checks: CheckJournal::default(),
+                    draws: DrawJournal::default(),
+                    frame: next_frame,
+                    journal: DamageJournal::default(),
+                    declarations: Vec::new(),
+                    assignments: Vec::new(),
+                },
+                RulesJournal::default(),
+            ));
+        }
+        match work.continuation {
+            ManaConversionContinuation::StepTransition {
+                next_turn,
+                preselected_active,
+            } => {
+                next.resolved_step_mana_conversions = Some(work.chosen);
+                next.deferred_turn_schedule = Some((next_turn, preselected_active));
+                Ok(RuleProgress::new(
+                    next,
+                    RuleResult::Complete {
+                        checks: CheckJournal::default(),
+                        draws: DrawJournal::default(),
+                        completion: RuleCompletion::Resolution,
+                        journal: DamageJournal::default(),
+                        declarations: Vec::new(),
+                        assignments: Vec::new(),
+                        permanent_entry: None,
+                    },
+                    RulesJournal::default(),
+                ))
+            }
+            ManaConversionContinuation::EmptyManaPool => {
+                next.resolved_empty_mana_conversions.extend(work.chosen);
+                next.progress_rules(
+                    DamageJournal::default(),
+                    vec![],
+                    vec![],
+                    DrawJournal::default(),
+                    RulesJournal::default(),
+                )
+            }
+        }
     }
 
     /// Whether active battlefield or temporary rules (not one-shot step skips) cause `active` to skip `step`.
@@ -951,12 +1266,25 @@ impl EffectWindow {
                 next.sync_stoned_players();
             }
         }
-        if let Some(ended) = previous.filter(|_| {
-            entered && (!self.mana.is_empty() || !self.floating_mana.half_mana.is_empty())
-        }) {
+        let chosen_step_conversions = next
+            .resolved_step_mana_conversions
+            .take()
+            .unwrap_or_default();
+        if let Some(ended) = previous.filter(|_| entered && self.has_any_unspent_mana()) {
             let before = self.rules_snapshot(Some(ended))?;
             let retained = self.retained_mana_types(&before.view().evaluated);
-            let converted = self.converted_unspent_mana_types(&before.view().evaluated);
+            let conversion_options = self.converted_unspent_mana_options(&before.view().evaluated);
+            let converted: BTreeMap<SeatId, ManaType> = conversion_options
+                .into_iter()
+                .filter_map(|(seat, opts)| {
+                    let chosen = chosen_step_conversions
+                        .get(&seat)
+                        .copied()
+                        .filter(|mt| opts.contains(mt))
+                        .or_else(|| opts.first().copied())?;
+                    Some((seat, chosen))
+                })
+                .collect();
             if ended.position().step == crate::turn::Step::EndCombat {
                 next.floating_mana.end_combat_effects();
             }
@@ -964,18 +1292,7 @@ impl EffectWindow {
             let mut values = Vec::new();
             let mut mana_burn_losses: BTreeMap<SeatId, crate::life::LifeAdjustment> =
                 BTreeMap::new();
-            let mana_loss_burns = before.view().evaluated.objects.values().any(|p| {
-                p.zone == ObjectZone::Battlefield
-                    && p.has_battlefield_rule(|rule| {
-                        matches!(
-                            rule,
-                            crate::characteristics::StaticContinuousAbility::Modifier {
-                                rule: crate::characteristics::StaticModifierRule::UnspentManaLossCausesLifeLoss,
-                                ..
-                            }
-                        )
-                    })
-            });
+            let mana_loss_burns = self.has_unspent_mana_burn(&before.view().evaluated);
             for player in self.window.apnap_players()? {
                 if converted.contains_key(&player) {
                     continue;
@@ -2451,11 +2768,49 @@ impl EffectWindow {
             if let Some(selector) = untap_selector {
                 for candidate in evaluated.objects.values() {
                     if candidate.zone == ObjectZone::Battlefield
+                        && !candidate.phased_out
                         && crate::characteristics::selector_matches_permanent(
                             next.window.cards(),
                             &evaluated,
                             temp.source_object.unwrap_or(ObjectId::SENTINEL),
                             temp.controller,
+                            selector,
+                            candidate.object,
+                            &next.name_rules,
+                        )
+                    {
+                        additional.insert(candidate.object);
+                    }
+                }
+            }
+        }
+        for (seat, ability) in &evaluated.emblem_rules {
+            let untap_selector = match ability {
+                crate::characteristics::StaticContinuousAbility::UntapRule {
+                    rule:
+                        crate::characteristics::StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(
+                            selector,
+                        ),
+                    ..
+                } if !active_team.contains(seat) => Some(selector),
+                crate::characteristics::StaticContinuousAbility::UntapRule {
+                    rule:
+                        crate::characteristics::StaticUntapRule::UntapMatchingDuringEachPlayersUntap(
+                            selector,
+                        ),
+                    ..
+                } => Some(selector),
+                _ => None,
+            };
+            if let Some(selector) = untap_selector {
+                for candidate in evaluated.objects.values() {
+                    if candidate.zone == ObjectZone::Battlefield
+                        && !candidate.phased_out
+                        && crate::characteristics::selector_matches_permanent(
+                            next.window.cards(),
+                            &evaluated,
+                            ObjectId::SENTINEL,
+                            *seat,
                             selector,
                             candidate.object,
                             &next.name_rules,

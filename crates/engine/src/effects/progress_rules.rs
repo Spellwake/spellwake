@@ -62,7 +62,8 @@ impl EffectWindow {
                 ));
             }
             if let Some(frame) = self
-                .pending_turn_replacement_decision()
+                .pending_mana_conversion_decision()
+                .or_else(|| self.pending_turn_replacement_decision())
                 .or_else(|| self.pending_life_replacement_decision())
                 .or_else(|| self.pending_token_replacement_decision())
                 .or_else(|| self.pending_entering_attacker_decision())
@@ -1592,6 +1593,7 @@ impl EffectWindow {
                 .and_then(|c| c.chosen_option_index.take());
             let Some(idx) = chosen else {
                 let frame = EffectDecision::OptionIndex(OptionIndexFrame {
+                    option_objects: Vec::new(),
                     revision: self.revision,
                     origin: OptionOrigin::Resolution {
                         entry: entry.id(),
@@ -5193,6 +5195,7 @@ impl EffectWindow {
                         })
                         .collect();
                     let frame = EffectDecision::OptionIndex(OptionIndexFrame {
+                        option_objects: Vec::new(),
                         revision: self.revision,
                         origin: OptionOrigin::Resolution {
                             entry: entry.id(),

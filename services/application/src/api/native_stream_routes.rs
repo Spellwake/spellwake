@@ -50,6 +50,7 @@ struct StreamState {
     // These belong to the body state, never to an uncancellable blocking closure.
     _lifetime: OwnedSemaphorePermit,
     _account_guard: super::AccountStreamGuard,
+    _presence_guard: super::match_presence::MatchPresenceGuard,
 }
 
 const MAX_STREAM_LIFETIME: Duration = Duration::from_secs(7_200);
@@ -100,6 +101,10 @@ pub(super) async fn read(
     let Some(account_guard) = state.account_streams.try_acquire(owner) else {
         return fail(StatusCode::TOO_MANY_REQUESTS, "rate", "limited");
     };
+    let presence_guard =
+        state
+            .match_presence
+            .connect(first.access.match_id(), first.access.seat_id(), owner);
     let updates = state
         .config
         .native_views
@@ -115,6 +120,7 @@ pub(super) async fn read(
         started_at: std::time::Instant::now(),
         _lifetime: lifetime,
         _account_guard: account_guard,
+        _presence_guard: presence_guard,
     };
     (
         [

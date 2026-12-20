@@ -882,6 +882,10 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
           toast.error("Could not confirm your deck.");
           return false;
         }
+      } else if (services && session) {
+        toast.error("Reconnecting to the event table — try submitting again.");
+        void eventDetailQuery.refetch();
+        return false;
       }
       toast.success("Deck submitted");
       void navigate(`/events/${eventId}/hub`);

@@ -30,6 +30,16 @@ const top = initialLibraryTopDraft({
   inspected: eligible,
 });
 
+test("a one-card decision keeps, moves, or restores exactly the inspected card before confirmation", () => {
+  const initial = initialLibraryTopDraft({ kind: "library-top", inspected: eligible.slice(0, 1) });
+  const other = moveLibraryTopCard(initial, "top", 0, "transfer");
+  const restored = moveLibraryTopCard(other, "other", 0, "transfer");
+  expect(libraryTopReply(initial, false)).toEqual({ kind: "scry", top: ["option-0"], bottom: [] });
+  expect(libraryTopReply(other, false)).toEqual({ kind: "scry", top: [], bottom: ["option-0"] });
+  expect(libraryTopReply(other, true)).toEqual({ kind: "surveil", top: [], graveyard: ["option-0"] });
+  expect(restored).toEqual(initial);
+});
+
 test("scry preserves both draw orders even with duplicate card names", () => {
   let draft = moveLibraryTopCard(top, "top", 0, "transfer");
   draft = moveLibraryTopCard(draft, "top", 1, "transfer");
@@ -77,6 +87,30 @@ test("pile one obeys the narrower supplied limit, the other cards form pile two"
   ).toBe(blank);
   expect(librarySearchMax({ ...domain, maximum: 10 })).toBe(5);
   expect(librarySearchMax({ ...domain, mode: "look-top" })).toBe(1);
+});
+
+test("library selection compares all supplied name groups independently of display labels", () => {
+  const domain = {
+    ...search, mode: "hand-batch" as const, maximum: 4,
+    restriction: { kind: "different-names" as const, groups: [[1, 2], [3], [2], [4]] },
+  };
+  const first = librarySearchToggle(domain, initialLibrarySearchDraft(domain), "option-0");
+  expect(librarySearchToggle(domain, first, "option-2")).toBe(first);
+  expect(librarySearchReady(domain, { ...first, selected: ["option-0", "option-2"] })).toBe(false);
+  expect(librarySearchToggle(domain, first, "option-1").selected).toEqual(["option-0", "option-1"]);
+  const cleared = librarySearchToggle(domain, first, "option-0");
+  expect(librarySearchToggle(domain, cleared, "option-2").selected).toEqual(["option-2"]);
+});
+
+test("different powers must be known and distinct across the selection", () => {
+  const domain = {
+    ...search, mode: "hand-batch" as const, maximum: 2,
+    restriction: { kind: "different-powers" as const, groups: [[1], [1], [], [2]] },
+  };
+  const first = librarySearchToggle(domain, initialLibrarySearchDraft(domain), "option-0");
+  expect(librarySearchToggle(domain, first, "option-1")).toBe(first);
+  expect(librarySearchToggle(domain, first, "option-2")).toBe(first);
+  expect(librarySearchToggle(domain, first, "option-3").selected).toEqual(["option-0", "option-3"]);
 });
 
 test("changing destination order changes which entry choices are sent", () => {

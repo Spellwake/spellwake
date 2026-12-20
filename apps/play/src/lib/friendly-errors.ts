@@ -153,6 +153,10 @@ const EXACT_OR_SUBSTRING_MAP: readonly (readonly [RegExp, string])[] = [
     "Finish your active match before starting another.",
   ],
   [
+    /account already has an active event/i,
+    "You already have an active match or table in progress.",
+  ],
+  [
     /insufficient supply stock for bot packs|no active supply pool for bot entry packs|supply pool or sealed product unavailable/i,
     "Not enough packs in stock for another bot seat.",
   ],

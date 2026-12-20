@@ -725,6 +725,7 @@ pub(crate) enum OptionOrigin {
 /// General N-way option choice issued during resolution or a special action.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OptionIndexFrame {
+    pub(crate) option_objects: Vec<ObjectId>,
     pub(crate) revision: u64,
     pub(crate) origin: OptionOrigin,
     pub(crate) chooser: SeatId,
@@ -732,6 +733,13 @@ pub struct OptionIndexFrame {
     pub(crate) labels: Vec<String>,
 }
 impl OptionIndexFrame {
+    /// Exact permanents corresponding to the option indices, when this choice
+    /// designates a battlefield object rather than an abstract option.
+    #[must_use]
+    pub fn option_objects(&self) -> &[ObjectId] {
+        &self.option_objects
+    }
+
     pub(crate) fn is_planar(&self) -> bool {
         !matches!(self.origin, OptionOrigin::Resolution { .. })
     }
@@ -1980,6 +1988,9 @@ pub struct EffectWindow {
     programs: Arc<BTreeMap<CardId, Program>>,
     /// Named-card conjure catalog keyed by lowercase canonical card name.
     conjure_catalog: Arc<BTreeMap<String, Program>>,
+    /// Per-game conjure overrides (e.g. custom cards), checked before `conjure_catalog`
+    /// so registering game-local programs never clones the shared global catalog.
+    conjure_overrides: Arc<BTreeMap<String, Program>>,
     /// Additional Oracle creature card names selectable under CR 201.4 for
     /// `ChooseCreatureCardName` / `ChooseCardName` / `ChooseNonlandCardName`.
     known_creature_card_names: BTreeSet<spellwake_contracts::names::EnglishCardName>,
@@ -2026,6 +2037,10 @@ pub struct EffectWindow {
     regeneration_shields: BTreeMap<ObjectId, BTreeSet<(StackEntryId, usize)>>,
     // Deathtouch is checked once per dealt event even if destruction is prevented.
     deathtouch_damage: BTreeSet<ObjectId>,
+    /// Per-source marked damage on permanents (used by `StaticDamageRule::LethalRequiresSingleSource`, e.g. Ogre Enforcer).
+    damage_by_source: BTreeMap<ObjectId, BTreeMap<crate::damage::DamageSourceId, RulesInteger>>,
+    /// Creatures dealt damage this turn by a `DamagedCreaturesCannotBeRegenerated` source (e.g. Bone Shaman).
+    damaged_cant_regenerate_this_turn: BTreeSet<ObjectId>,
     // Only departed incarnations still referenced by an ability need keyword LKI.
     growth_last_known: BTreeMap<ObjectId, crate::occurrence::SupportedAppearance>,
     extra_turns: Vec<QueuedExtraTurn>,
@@ -2155,6 +2170,7 @@ pub struct EffectWindow {
     track_combat_prices: bool,
     track_discard_prices: bool,
     commanders: BTreeMap<CardId, CommanderRecord>,
+    commander_damage_threshold: Option<RulesInteger>,
     commander_color_identities: Option<BTreeMap<SeatId, BTreeSet<crate::characteristics::Color>>>,
     goaded: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     permanent_goaded: BTreeMap<ObjectId, BTreeSet<SeatId>>,
@@ -2266,6 +2282,9 @@ pub struct EffectWindow {
     pending_token_replacement: Option<Box<event_replacement::PendingTokenReplacement>>,
     pending_entering_attackers: VecDeque<(ObjectId, SeatId)>,
     pending_turn_replacement: Option<Box<event_replacement::PendingTurnReplacement>>,
+    pending_mana_conversion: Option<Box<lifecycle_flow::PendingManaConversion>>,
+    resolved_step_mana_conversions: Option<BTreeMap<SeatId, ManaType>>,
+    resolved_empty_mana_conversions: BTreeMap<SeatId, ManaType>,
     deferred_turn_schedule: Option<(crate::turn::TurnScheduler, Option<SeatId>)>,
     active_event_replacements:
         BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
@@ -2904,6 +2923,14 @@ struct DiscoverState {
     bottom_order: Option<Vec<ObjectId>>,
 }
 
+/// Additional requirements on the objects in an active resolution prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptObjectLimits {
+    pub constraint: Option<crate::toolbox::SelectionConstraint>,
+    pub minimum_power: Option<RulesInteger>,
+    pub maximum_power: Option<RulesInteger>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PendingImmediateCastState {
     pub(super) card_id: ObjectId,
@@ -3003,6 +3030,7 @@ struct ResolutionResults {
     clash_state: Option<ClashState>,
     life_bid_state: Option<LifeBidState>,
     pending_immediate_cast: Option<PendingImmediateCastState>,
+    immediate_cast_offer: Option<ObjectId>,
     pending_immediate_cast_queue: std::collections::VecDeque<ObjectId>,
     pending_immediate_cast_count: usize,
     secret_choice_state: Option<SecretChoiceState>,
@@ -3129,6 +3157,7 @@ impl Default for ResolutionResults {
             clash_state: None,
             life_bid_state: None,
             pending_immediate_cast: None,
+            immediate_cast_offer: None,
             pending_immediate_cast_queue: std::collections::VecDeque::new(),
             pending_immediate_cast_count: 0,
             secret_choice_state: None,
@@ -3466,6 +3495,87 @@ impl EffectWindow {
                 self.pending_work,
                 Some(PendingWork::ActivationCost(_) | PendingWork::SelectedActivationCost(_))
             )
+    }
+    /// The spell offered or being configured during this particular resolution prompt.
+    /// The caller must still limit disclosure to the chooser and visible objects.
+    #[must_use]
+    pub fn immediate_cast_source(
+        &self,
+        frame: &crate::toolbox::PromptChoiceFrame,
+    ) -> Option<ObjectId> {
+        let cursor = self.resolution_cursor()?;
+        if cursor.pending_prompt_frame.as_ref() != Some(frame) {
+            return None;
+        }
+        cursor
+            .results
+            .pending_immediate_cast
+            .as_ref()
+            .map(|cast| cast.card_id)
+            .or(cursor.results.immediate_cast_offer)
+    }
+    /// Resolve limits using the same source, cursor and controller as the reply validator.
+    /// # Errors
+    /// Returns the underlying expression error if a power limit cannot be evaluated.
+    pub fn prompt_object_limits(
+        &self,
+        frame: &crate::toolbox::PromptChoiceFrame,
+    ) -> Result<Option<PromptObjectLimits>, EffectError> {
+        use crate::toolbox::{PromptDomain, ResolvedPromptDomain, ZoneSelection};
+        let Some(cursor) = self.resolution_cursor() else {
+            return Ok(None);
+        };
+        if cursor.pending_prompt_frame.as_ref() != Some(frame)
+            || !matches!(&frame.domain, ResolvedPromptDomain::Objects { candidates, .. } if !candidates.is_empty())
+        {
+            return Ok(None);
+        }
+        // Entry decisions and other synthesized prompts may have no stack instruction.
+        let Ok(instruction) = self.current_instruction() else {
+            return Ok(None);
+        };
+        let limits = match instruction {
+            Instruction::PromptChoice(spec) => {
+                let PromptDomain::Objects {
+                    constraint,
+                    min_total_power,
+                    max_total_power,
+                    ..
+                } = &spec.domain
+                else {
+                    return Ok(None);
+                };
+                let entry = self
+                    .window
+                    .resolving()
+                    .ok_or(EffectError::WrongResolutionFrame)?;
+                let resolve = |expr: &crate::program::ValueExpr| {
+                    self.resolve_value_expr_with_source(
+                        entry.controller(),
+                        expr,
+                        Some(cursor),
+                        self.entry_source_object(Some(entry)),
+                    )
+                };
+                PromptObjectLimits {
+                    constraint: *constraint,
+                    minimum_power: min_total_power.as_deref().map(resolve).transpose()?,
+                    maximum_power: max_total_power.as_deref().map(resolve).transpose()?,
+                }
+            }
+            Instruction::ZoneOp(spec) => {
+                let ZoneSelection::Prompt { constraint, .. } = &spec.selection else {
+                    return Ok(None);
+                };
+                PromptObjectLimits {
+                    constraint: *constraint,
+                    minimum_power: None,
+                    maximum_power: None,
+                }
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(limits))
     }
     /// Cards selected by the searching player whose battlefield entries are
     /// waiting for replacement decisions. This privileged view is private to the
@@ -4299,6 +4409,7 @@ impl EffectWindow {
             window,
             commander_format: false,
             commanders: BTreeMap::new(),
+            commander_damage_threshold: Some(21.into()),
             commander_color_identities: None,
             goaded: BTreeMap::new(),
             permanent_goaded: BTreeMap::new(),
@@ -4451,6 +4562,7 @@ impl EffectWindow {
             })).then(BTreeMap::new),
             programs: Arc::new(programs),
             conjure_catalog: Arc::new(BTreeMap::new()),
+            conjure_overrides: Arc::new(BTreeMap::new()),
             known_creature_card_names: BTreeSet::new(),
             preferred_library_draw: BTreeMap::new(),
             tabletop_honor_daytime: None,
@@ -4479,6 +4591,8 @@ impl EffectWindow {
             damage_exile_until_cleanup: BTreeMap::new(),
             regeneration_shields: BTreeMap::new(),
             deathtouch_damage: BTreeSet::new(),
+            damage_by_source: BTreeMap::new(),
+            damaged_cant_regenerate_this_turn: BTreeSet::new(),
             growth_last_known: BTreeMap::new(),
             extra_turns: Vec::new(),
             schemes_cant_be_set_in_motion_this_turn: false,
@@ -4529,6 +4643,9 @@ impl EffectWindow {
             pending_token_replacement: None,
             pending_entering_attackers: VecDeque::new(),
             pending_turn_replacement: None,
+            pending_mana_conversion: None,
+            resolved_step_mana_conversions: None,
+            resolved_empty_mana_conversions: BTreeMap::new(),
             deferred_turn_schedule: None,
             active_event_replacements: BTreeSet::new(),
             inline_replacement_draw_events: Vec::new(),
@@ -4730,7 +4847,7 @@ impl EffectWindow {
             return Err(crate::program::DefinitionError::InvalidInstruction);
         }
         program.validate(&self.creature_vocabulary)?;
-        Arc::make_mut(&mut self.conjure_catalog).insert(key, program);
+        Arc::make_mut(&mut self.conjure_overrides).insert(key, program);
         Ok(())
     }
     /// Register a validated card program in this window's named-card conjure catalog under each
@@ -4746,11 +4863,11 @@ impl EffectWindow {
             return Err(crate::program::DefinitionError::InvalidInstruction);
         }
         program.validate(&self.creature_vocabulary)?;
-        let catalog = Arc::make_mut(&mut self.conjure_catalog);
+        let overrides = Arc::make_mut(&mut self.conjure_overrides);
         for name in program.names.iter() {
             let key = name.as_str().trim().to_ascii_lowercase();
             if !key.is_empty() {
-                catalog.insert(key, program.clone());
+                overrides.insert(key, program.clone());
             }
         }
         Ok(())
@@ -4771,7 +4888,11 @@ impl EffectWindow {
         if key.is_empty() {
             return None;
         }
-        if let Some(program) = self.conjure_catalog.get(&key) {
+        if let Some(program) = self
+            .conjure_overrides
+            .get(&key)
+            .or_else(|| self.conjure_catalog.get(&key))
+        {
             return Some(program.clone());
         }
         // A named token card defined by the creating effect, with no standalone
@@ -12596,6 +12717,46 @@ impl EffectWindow {
     /// Creatures dealt positive damage with deathtouch since the last SBA check.
     pub fn deathtouch_damage(&self) -> &BTreeSet<ObjectId> {
         &self.deathtouch_damage
+    }
+
+    /// Whether `viewer` may look at face-down permanents/cards any time due to an active
+    /// `CastPermissionRule::LookAtFaceDown` static, emblem, or temporary rule
+    /// (e.g. Lens of Clarity, Keeper of the Lens, Found Footage, Lumbering Laundry).
+    #[must_use]
+    pub fn player_may_look_at_face_down(&self, viewer: SeatId) -> bool {
+        let Ok(evaluated) = self.evaluated_characteristics() else {
+            return false;
+        };
+        let matches_rule =
+            |rule_ctrl: SeatId, ab: &crate::characteristics::StaticContinuousAbility| {
+                matches!(
+                    ab,
+                    crate::characteristics::StaticContinuousAbility::CastPermission {
+                        permission: crate::characteristics::CastPermissionRule::LookAtFaceDown { players },
+                        ..
+                    } if match players {
+                        crate::program::PlayerRelation::Controller => rule_ctrl == viewer,
+                        crate::program::PlayerRelation::Opponent => {
+                            self.opponents_of(rule_ctrl)
+                                .is_ok_and(|opps| opps.contains(&viewer))
+                        }
+                        crate::program::PlayerRelation::AnyParticipant => true,
+                    }
+                )
+            };
+        evaluated.objects.values().any(|perm| {
+            perm.controller.is_some_and(|ctrl| {
+                perm.active_battlefield_rules()
+                    .any(|ab| matches_rule(ctrl, ab))
+            })
+        }) || evaluated
+            .emblem_rules
+            .iter()
+            .any(|(ctrl, ab)| matches_rule(*ctrl, ab))
+            || self.temporary_rules.iter().any(|active| {
+                self.active_temporary_static(active, &evaluated)
+                    .is_some_and(|ab| matches_rule(active.controller, ab))
+            })
     }
     /// Unused regeneration shields on exact permanent incarnations through this turn's cleanup.
     pub fn regeneration_shields(&self) -> &BTreeMap<ObjectId, BTreeSet<(StackEntryId, usize)>> {
@@ -20610,7 +20771,9 @@ impl EffectWindow {
                 })
                 .collect();
             let (minimum, maximum) = clause
-                .permanent_target_bounds()
+                .unpaid_target_bounds
+                .map(|(_, min, max)| (usize::from(min), usize::from(max)))
+                .or_else(|| clause.permanent_target_bounds())
                 .or_else(|| clause.graveyard_target_bounds())
                 .unwrap_or((1, 1));
             if targets.len() < minimum {
@@ -27885,6 +28048,55 @@ impl EffectWindow {
                     self.matches_object_filter_with_source(
                         filter, p, controller, source, &excluded, evaluated,
                     )
+                }
+                TargetZone::OwnGraveyardOrExile {
+                    owned_flashback_only,
+                } => {
+                    let TargetRef::Object(id) = target else {
+                        return false;
+                    };
+                    let Some(card) = self.window.cards().get(id) else {
+                        return false;
+                    };
+                    if card.card_id().is_none() {
+                        return false;
+                    }
+                    match card.zone() {
+                        ObjectZone::Graveyard(owner) if owner == controller => {
+                            if filter == crate::program::ObjectFilter::any() {
+                                return true;
+                            }
+                            let Some(p) = evaluated.get(id) else {
+                                return false;
+                            };
+                            let excluded = BTreeSet::new();
+                            self.matches_object_filter_with_source(
+                                filter, p, controller, source, &excluded, evaluated,
+                            )
+                        }
+                        ObjectZone::Exile => {
+                            if card.owner() != controller {
+                                return false;
+                            }
+                            if owned_flashback_only {
+                                return self.face_down_exile_viewer(id).is_none()
+                                    && self
+                                        .copiable_program(id)
+                                        .is_some_and(|program| program.flashback.is_some());
+                            }
+                            if filter == crate::program::ObjectFilter::any() {
+                                return true;
+                            }
+                            let Some(p) = evaluated.get(id) else {
+                                return false;
+                            };
+                            let excluded = BTreeSet::new();
+                            self.matches_object_filter_with_source(
+                                filter, p, controller, source, &excluded, evaluated,
+                            )
+                        }
+                        _ => false,
+                    }
                 }
                 TargetZone::RecentlyDiscardedOrFromLibrary => {
                     let TargetRef::Object(id) = target else {

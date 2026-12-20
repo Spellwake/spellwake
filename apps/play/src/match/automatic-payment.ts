@@ -80,12 +80,39 @@ export function paymentPreviewSources(
   now: PlayerSnapshot,
   spell: string,
   original: readonly string[],
+  action?: MatchActionCommand,
 ): readonly string[] {
-  const offer = now.castOffers?.find((candidate) => candidate.source === spell);
+  const offer = action?.kind === "cast-with-resources"
+    ? paymentOffer(now, { ...action, source: spell })
+    : now.castOffers?.find((candidate) => candidate.source === spell);
   if (offer) return offer.paySources ?? [];
   return original.flatMap((handle) => {
     const card = currentObject(before, now, handle);
     return card ? [card.handle] : [];
+  });
+}
+
+type SeatMana = Pick<PlayerSnapshot["players"][number], "manaLots" | "manaPool" | "restrictedMana">;
+
+/** Only prompt when the same colour can be spent with different effects.
+ * Explicit preferences cover part or all of the unrestricted cost. */
+export function manaLotChoices(seat: SeatMana | undefined, payment: Offer["payment"],
+  selected: Record<string, string> = {}) {
+  if (!seat?.manaLots?.length || !payment || payment.fromLots) return [];
+  const lots = seat.manaLots;
+  return lots.flatMap(lot => {
+    const color = lot.color;
+    const sum = (rows: readonly { color: string; amount: string }[] = []) =>
+      rows.reduce((n, row) => row.color === color ? n + BigInt(row.amount) : n, 0n);
+    const due = sum(payment.spend) - sum(payment.restrictedMana);
+    const available = sum(seat.manaPool) - sum(seat.restrictedMana);
+    if (due <= 0n || available <= due) return [];
+    const sameColor = lots.filter(l => l.color === color);
+    if (available === sum(sameColor) && sameColor.every(l => l.effect === lot.effect)) return [];
+    const reserved = sameColor.reduce((n, l) => n + BigInt(selected[l.id] ?? 0), 0n);
+    const amount = BigInt(selected[lot.id] ?? 0);
+    return [{ ...lot, value: Number(amount), less: amount > 0n,
+      more: reserved < due && amount < BigInt(lot.amount) && amount < Number.MAX_SAFE_INTEGER }];
   });
 }
 
@@ -287,7 +314,7 @@ export function continuePayment(
     const target = next.target;
     if (
       !updated.targets?.some(
-        (candidate) => JSON.stringify(candidate) === JSON.stringify(target),
+        (candidate) => samePaymentValue(candidate, target),
       )
     )
       return null;
@@ -313,51 +340,37 @@ export function paymentOffer(view: PlayerSnapshot, action: MatchActionCommand) {
     case "cast-with-resources": {
       const base = view.castOffers?.find((row) => row.source === action.source);
       if (!base) return undefined;
-      if (action.chosenX !== undefined) {
-        const chosen = base.xChoices?.find(
-          (choice) => String(choice.x) === action.chosenX,
-        );
-        if (!chosen) return undefined;
-        if (chosen) {
-          return {
-            ...base,
-            cost: chosen.cost,
-            ...(chosen.taps ? { taps: chosen.taps } : { taps: [] }),
-            ...(chosen.paySources
-              ? { paySources: chosen.paySources }
-              : { paySources: [] }),
-            ...(chosen.payment !== undefined
-              ? { payment: chosen.payment }
-              : { payment: undefined }),
-            ...(chosen.targets !== undefined ? { targets: chosen.targets } : {}),
-          };
-        }
-      }
       const add = action.additional?.[0];
-      if (add) {
-        const kicker = base.kickerOptions?.find(
-          (opt) => opt.index === add.index && String(opt.times) === add.times,
-        );
-        if (!kicker) return undefined;
-        if (kicker) {
-          return {
-            ...base,
-            cost: kicker.cost,
-            ...(kicker.taps ? { taps: kicker.taps } : { taps: [] }),
-            ...(kicker.paySources
-              ? { paySources: kicker.paySources }
-              : { paySources: [] }),
-            ...(kicker.payment !== undefined
-              ? { payment: kicker.payment }
-              : { payment: undefined }),
-            ...(kicker.targets !== undefined ? { targets: kicker.targets } : {}),
-          };
-        }
+      const second = action.additional?.[1];
+      if (action.chosenX !== undefined || add) {
+        // These rows are whole, server-verified payments. Never pay a
+        // combined command from the price of only its first component.
+        if ((action.additional?.length ?? 0) > 2 ||
+            (second && (second.times !== "1" || add?.times !== "1" || add.index >= second.index)) ||
+            (add && action.chosenX !== undefined) ||
+            action.face || action.adventure || action.useAlternative ||
+            !samePaymentValue(action.resources, base.resources ?? [])) return undefined;
+        const choice = add
+          ? base.kickerOptions?.find(opt => opt.index === add.index && opt.secondIndex === second?.index &&
+              String(opt.times) === add.times)
+          : base.xChoices?.find(opt => String(opt.x) === action.chosenX);
+        if (!choice || !samePaymentValue(choice.hybridChoices ?? [], action.hybridChoices ?? []))
+          return undefined;
+        return {
+          ...base,
+          cost: choice.cost,
+          hybridChoices: choice.hybridChoices,
+          taps: choice.taps ?? [],
+          paySources: choice.paySources ?? [],
+          payment: choice.payment,
+          targets: choice.targets,
+        };
       }
       if (base.costOptions?.length) {
         const chosen = action.resources;
         const matched = base.costOptions.find(opt => {
-          if (!samePaymentValue(opt.face, action.face) ||
+          if (Boolean(opt.payment?.useGrantedFlashback) !== Boolean(action.payment?.useGrantedFlashback) ||
+            !samePaymentValue(opt.face, action.face) ||
             Boolean(opt.adventure) !== Boolean(action.adventure) ||
             Boolean(opt.useAlternative) !== Boolean(action.useAlternative) ||
             !samePaymentValue(opt.hybridChoices ?? [], action.hybridChoices ?? []))
@@ -370,27 +383,22 @@ export function paymentOffer(view: PlayerSnapshot, action: MatchActionCommand) {
               samePaymentValue(r, { ...resources[i], source: r.source }));
         });
         if (!matched) return undefined;
-        if (matched) {
-          return {
-            ...base,
-            cost: matched.cost,
-            ...(matched.taps ? { taps: matched.taps } : { taps: [] }),
-            ...(matched.paySources
-              ? { paySources: matched.paySources }
-              : { paySources: [] }),
-            ...(matched.payment !== undefined
-              ? { payment: matched.payment }
-              : { payment: undefined }),
-            ...(matched.targets !== undefined ? { targets: matched.targets } : {}),
-            ...(matched.slots !== undefined ? { slots: matched.slots } : {}),
-            ...(matched.useSlotTargets !== undefined
-              ? { useSlotTargets: matched.useSlotTargets }
-              : {}),
-          };
-        }
+        return {
+          ...base,
+          cost: matched.cost,
+          hybridChoices: matched.hybridChoices,
+          taps: matched.taps ?? [],
+          paySources: matched.paySources ?? [],
+          payment: matched.payment,
+          resources: chosen,
+          targets: matched.targets,
+          slots: matched.slots,
+          useSlotTargets: matched.useSlotTargets,
+        };
       }
       if (action.face || action.adventure || action.useAlternative ||
-          (action.resources.length && !samePaymentValue(action.resources, base.resources)))
+          !samePaymentValue(action.hybridChoices ?? [], base.hybridChoices ?? []) ||
+          !samePaymentValue(action.resources, base.resources ?? []))
         return undefined;
       return base;
     }

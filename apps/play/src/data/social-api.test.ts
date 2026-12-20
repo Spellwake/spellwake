@@ -281,3 +281,58 @@ test("sixteen maximum-length escaped Unicode messages fit the existing bounded t
   expect(result.data.items).toHaveLength(16);
   expect(result.data.items[0]?.body).toBe("🎲".repeat(4000));
 });
+
+test("presence is restricted to unblocked friends and reportPresence validates echoes", async () => {
+  const friend = {
+    ...person,
+    relationship: "friend" as const,
+    friendshipId: "55555555-5555-4555-8555-555555555555",
+    canContact: true,
+  };
+  for (const presence of ["online", "away", "offline", null, undefined] as const) {
+    expect(socialPersonSchema.safeParse({ ...friend, presence }).success).toBe(
+      true,
+    );
+  }
+  for (const invalid of [
+    { ...person, presence: "online" },
+    { ...friend, isBlocked: true, canContact: false, presence: "online" },
+    { ...friend, relationship: "incoming_request", presence: "away" },
+    { ...friend, presence: "invisible" },
+  ]) {
+    expect(socialPersonSchema.safeParse(invalid).success).toBe(false);
+  }
+
+  const seen: { url: string; method: string | undefined; body: string }[] = [];
+  let reply: unknown = { accountId: owner, status: "online" };
+  const api = ApplicationApi.create(
+    "https://api.example",
+    async (input, init) => {
+      seen.push({
+        url: String(input),
+        method: init?.method,
+        body: String(init?.body ?? ""),
+      });
+      return Response.json({ status: "success", data: reply });
+    },
+  );
+  if (!api) throw new Error("Expected configured client.");
+  const ok = await api.reportPresence("original-bearer", owner, "online");
+  expect(ok.status).toBe("success");
+  expect(seen).toEqual([
+    {
+      url: "https://api.example/v1/social/presence",
+      method: "POST",
+      body: JSON.stringify({ status: "online" }),
+    },
+  ]);
+
+  reply = { accountId: owner, status: "away" };
+  expect(
+    (await api.reportPresence("original-bearer", owner, "online")).status,
+  ).toBe("error");
+  reply = { accountId: peer, status: "online" };
+  expect(
+    (await api.reportPresence("original-bearer", owner, "online")).status,
+  ).toBe("error");
+});
