@@ -13,18 +13,13 @@ impl EffectWindow {
     ) -> Result<RuleProgress, EffectError> {
         self.ensure_resolution_or_idle()?;
         self.window.validate_action_actor(actor)?;
-        if !self
+        let cost = self
             .characteristics
             .emblems
             .get(&emblem)
-            .is_some_and(|value| {
-                value.controller == actor
-                    && value.definition
-                        == crate::emblem::EmblemDefinition::SacrificeCreatureGainLifeDraw
-            })
-        {
-            return Err(EffectError::UnknownActivatedAbility);
-        }
+            .filter(|value| value.controller == actor)
+            .and_then(|value| value.definition.sacrifice_activation_cost())
+            .ok_or(EffectError::UnknownActivatedAbility)?;
         if !self
             .evaluated_characteristics()?
             .get(creature)
@@ -36,10 +31,6 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidCastResource);
         }
-        let cost = ManaCost {
-            generic: 1.into(),
-            required: [(ManaType::Black, 1.into())].into(),
-        };
         let spend = self.prepare_mana_payment(&cost, payment, actor)?;
         let (window, entry) =
             self.window

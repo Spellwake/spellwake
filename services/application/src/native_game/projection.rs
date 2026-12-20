@@ -584,12 +584,63 @@ impl NativeScope<'_> {
         };
         let mut projected = builder.build()?;
         if spectator.is_none() && populate_offers {
+            if metadata.disclosure == NativeDisclosure::LiveParticipant {
+                populate_search_casts(&mut staged, display, &mut projected.snapshot)?;
+            }
             populate_cast_offers(&staged, metadata, &mut projected)?;
         }
         self.references = staged.references;
         self.used_handles = staged.used_handles;
         Ok(projected)
     }
+}
+
+fn populate_search_casts(
+    scope: &mut NativeScope<'_>,
+    display: &dyn NativeDisplaySource,
+    snapshot: &mut PlayerSnapshot,
+) -> Result<(), NativeProjectionError> {
+    use spellwake_engine::game::RuleFrame;
+    let Some(index) = snapshot
+        .decisions
+        .iter()
+        .position(|d| matches!(d.domain, PlayerDomain::LibrarySearch { .. }))
+    else {
+        return Ok(());
+    };
+    let Some(RuleFrame::LibraryTop(frame)) = scope.source.pending_decision().map(|d| d.frame())
+    else {
+        return Ok(());
+    };
+    let engine = scope.source.execution();
+    let mut offers = Vec::new();
+    for &id in frame.domain_top_first() {
+        let Some(program) = engine
+            .copiable_program(id)
+            .filter(|p| p.cast_while_searching_library)
+        else {
+            continue;
+        };
+        let source = scope.issue(NativeReference::Object(id))?;
+        if let Some(payment) = legal_surface::search_cast_payment(scope, snapshot, &source, program)
+        {
+            let card = engine
+                .window()
+                .cards()
+                .get(id)
+                .ok_or(NativeProjectionError::MissingNativeValue)?;
+            let label = display.object(card, program)?.characteristics.name;
+            offers.push(PlayerSearchCastOffer {
+                source,
+                label,
+                payment,
+            });
+        }
+    }
+    if let PlayerDomain::LibrarySearch { cast_offers, .. } = &mut snapshot.decisions[index].domain {
+        *cast_offers = offers;
+    }
+    Ok(())
 }
 
 // These outputs describe choices for one atomic cast reply. No proposed
@@ -741,6 +792,8 @@ fn populate_cast_offers(
             .cloned()
             .collect();
         offers.push(crate::player_wire::PlayerCastOffer {
+            target_plans: spell.target_plans.clone(),
+            x_resources: spell.x_resources.clone(),
             hybrid_choices: match spell.sample_action.as_ref() {
                 Some(crate::player_wire::PlayerAction::CastWithResources {
                     hybrid_choices,
@@ -1000,6 +1053,11 @@ impl Projection<'_, '_> {
                 if counted.insert(id) {
                     for (&recipient, amount) in record.combat_damage() {
                         other_commander_damage.push(PlayerCommanderDamage {
+                            loss_threshold: source
+                                .execution()
+                                .commander_damage_threshold()
+                                .map(quantity)
+                                .transpose()?,
                             seat_id: self.app_seat(recipient)?,
                             amount: quantity(amount)?,
                         });
@@ -1725,6 +1783,13 @@ impl Projection<'_, '_> {
             }
             for (index, price) in options {
                 face_up_options.push(PlayerFaceUpOption {
+                    x_count: match preview.printed_text.face_up_abilities.get(index) {
+                        Some(spellwake_engine::face_down::FaceUpAbility::VariableX {
+                            x_count,
+                            ..
+                        }) => Some((*x_count).max(1)),
+                        _ => None,
+                    },
                     ability: u16::try_from(index)
                         .map_err(|_| NativeProjectionError::InvalidSnapshot)?,
                     generic: quantity(&price.generic)?,
@@ -2522,6 +2587,11 @@ impl Projection<'_, '_> {
                     .iter()
                     .map(|(&seat, amount)| {
                         Ok(PlayerCommanderDamage {
+                            loss_threshold: source
+                                .execution()
+                                .commander_damage_threshold()
+                                .map(quantity)
+                                .transpose()?,
                             seat_id: self.app_seat(seat)?,
                             amount: quantity(amount)?,
                         })
@@ -2774,6 +2844,9 @@ impl Projection<'_, '_> {
                 }
             }
             result.push(PlayerStackEntry {
+                awaiting_payment: matches!(entry.kind(), StackKind::CardSpell(id)
+                    if source.pending_decision().is_some_and(|pending|
+                        matches!(pending.frame(), spellwake_engine::game::RuleFrame::CastRecovery(frame) if frame.spell()==*id))),
                 copy_of: match entry.kind() {
                     StackKind::SpellCopy { copied_from, .. }
                         if source
@@ -2787,7 +2860,20 @@ impl Projection<'_, '_> {
                     }
                     _ => None,
                 },
-                oracle_text: entry.oracle_text().map(str::to_owned),
+                oracle_text: entry.oracle_text().map(str::to_owned).or_else(|| {
+                    use spellwake_engine::emblem::EmblemDefinition;
+                    let StackKind::Emblem { emblem } = entry.kind() else { return None };
+                    let value = source.execution().emblems().find(|e| e.id == *emblem)?;
+                    match &value.definition {
+                        EmblemDefinition::SacrificeCreatureGainLifeDraw => Some(
+                            "You gain X life and draw X cards, where X is the sacrificed creature’s power.".into()),
+                        EmblemDefinition::UpkeepDamage { amount } => Some(
+                            format!("This emblem deals {} damage to you.",String::from(amount.clone()))),
+                        EmblemDefinition::SpellcastDamage { amount, .. } => Some(
+                            format!("This emblem deals {} damage to any target.",String::from(amount.clone()))),
+                        _ => None,
+                    }
+                }),
                 chosen_x: entry.chosen_x().map(quantity).transpose()?,
                 modes: source.execution().chosen_spell_modes(entry.id()).collect(),
                 visible_contributors,

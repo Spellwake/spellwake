@@ -32,6 +32,7 @@ fn mutating_cast_replays_top_or_bottom_and_projects_the_result_to_both_seats() {
         use_alternative: true,
         payment: None,
         additional: vec![],
+        intent: None,
         gift_recipient_seat_id: None,
         sticker_kicker: false,
         resources: vec![],

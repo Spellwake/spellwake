@@ -1382,7 +1382,7 @@ export function useConnectedMatch(
         if (extra?.taps?.length) {
           // These special actions can spend floating mana, but cannot end a cast batch.
           const manual = action.kind === "foretell" || action.kind === "suspend" ||
-            action.kind === "plot" || action.kind === "turn-face-up";
+            action.kind === "plot";
           if (manual || !autoTap || extra.taps.some(t => t.chosenColor)) {
             setCommandError("Choose your mana sources before paying.");
             return;
@@ -1424,7 +1424,17 @@ export function useConnectedMatch(
             setCommandError("The casting choices changed. Choose how to cast again.");
             return;
           }
-          if (offer) {
+          if (offer && !autoTap && offer.paySources?.length &&
+              (action.kind === "cast-untargeted" || action.kind === "cast-targeted" || action.kind === "cast-with-resources") &&
+              !action.payment) {
+            // Announce the spell without consuming the solver's preferred taps.
+            // The engine now owns which mana abilities and payments remain legal.
+            const cast = action.kind === "cast-with-resources" ? action : {
+              kind: "cast-with-resources" as const, source: action.source, resources: [],
+              target: action.kind === "cast-targeted" ? action.target : null, payment: null,
+            };
+            finalAction = { ...cast, intent: { ...("intent" in cast ? cast.intent : {}), openManaWindow: true } };
+          } else if (offer) {
             const taps = paymentTaps(current, offer);
             if (!taps || (taps.length && !autoTap && "ability" in action)) {
               setCommandError("Choose your mana sources before paying.");

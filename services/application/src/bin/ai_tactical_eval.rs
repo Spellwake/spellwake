@@ -126,6 +126,7 @@ fn simple_castable(
     cost_text: &str,
 ) -> CastableSpell {
     CastableSpell {
+        target_plans: Vec::new(),
         source,
         zone: PlayerZoneKind::Hand,
         untargeted,
@@ -140,6 +141,7 @@ fn simple_castable(
         x_choices: None,
         slots: None,
         use_slot_targets: false,
+        x_resources: vec![],
         cost_options: None,
         resources: vec![],
         sample_action: None,

@@ -4,6 +4,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useReducer,
   useState,
   type ReactElement,
 } from "react";
@@ -127,6 +128,7 @@ export function ListingsPage({
 }): ReactElement {
   const [params, setParams] = useQueryStates(queryParsers);
   const isCompact = useShellLayout() === "compact";
+  const [filterKey, resetDrafts] = useReducer((key: number) => key + 1, 0);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
   const [sellingOrder, setSellingOrder] = useState<BuyOrder | null>(null);
@@ -279,7 +281,8 @@ export function ListingsPage({
     [setParams],
   );
 
-  const resetFilters = (): void =>
+  const resetFilters = (): void => {
+    resetDrafts();
     update({
       kind: "all",
       format: null,
@@ -295,6 +298,7 @@ export function ListingsPage({
       priceMin: null,
       priceMax: null,
     });
+  };
 
   const select = (id: string | null) =>
     void setParams({ listing: id }, { history: "replace" });
@@ -572,6 +576,7 @@ export function ListingsPage({
   const filters =
     ready && facets ? (
       <ListingFilters
+        key={filterKey}
         query={query}
         facets={facets}
         sets={sets}

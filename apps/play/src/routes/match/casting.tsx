@@ -1,3 +1,4 @@
+import { targetGroupLabel } from "../../match/activation-targets";
 import {
   useCallback,
   useEffect,
@@ -15,6 +16,7 @@ import { useResolutionCast } from "./use-resolution-cast";
 import { reachableTarget } from "./use-table-choice";
 import { decisionMana } from "../../match/decision-mana";
 import { anchorOf, CastAllocation, CastAmount, CastPrice, CastOptions, castMarks } from "./CastSteps";
+import { DraftCards } from "./DecisionCard";
 import { DecisionStage, RulesText, type StageChoice } from "./DecisionStage";
 import * as hud from "./match-hud.css";
 import {
@@ -27,11 +29,15 @@ import {
   canSharePlus,
   castAction,
   castSteps,
+  castGroupProgress,
+  finishCastGroup,
   castDivision,
   castTargetKey,
   castTargets,
   chooseCastCostOption,
+  castOptionsAt,
   chooseCastResource,
+  selectedCostOption,
   confirmCastResources,
   chooseCastKicker,
   chooseCastMode,
@@ -45,7 +51,8 @@ import {
   modeCount,
   offerFor,
   payCast,
-  paymentSegments,
+  paymentSegments, quotedModeLabel,
+  modifierChoices,
   reconcileCast,
   sharedOut,
   toggleShare,
@@ -129,7 +136,7 @@ export interface Casting {
 /** Any spell's card face for center-stage casting, with optional printed mode/slot regions. */
 function routedFace(face: CastFace | null, choice?: CastOffer["costOptions"], id?: string): CastFace | null {
   const route = id && choice?.find(option => option.id === id);
-  return face && route && (route.face || route.adventure) ? { ...face, tag: route.label } : face;
+  return face && route && (route.face || route.adventure) ? { ...face, tag: route.face === "prepare" ? "Prepared" : route.label } : face;
 }
 
 export interface CastFace {
@@ -140,6 +147,7 @@ export interface CastFace {
   printed?: PrintedModes | null | undefined;
 }
 export interface ModeChoiceView {
+  cards?: readonly { id: string; face: CastFace }[];
   title?: string | undefined;
   face: CastFace | null;
   modes: readonly StageChoice[];
@@ -366,8 +374,8 @@ export function useCasting(
   }, [sent, snapshot]);
   const choosingMode = draft?.stage === "mode" && !sending;
   const choosingKicker = draft?.stage === "kicker" && !sending;
-  const resourceChoice = draft?.selectedResources
-    ? offer?.costOptions?.find(opt => opt.id === draft.costOptionId)
+  const resourceChoice = draft?.selectedResources && offer
+    ? selectedCostOption(offer, draft)
     : undefined;
   const choosingCostOption = draft?.stage === "cost-option" && !sending;
   const choosingX = draft?.stage === "choose-x" && !sending;
@@ -376,8 +384,12 @@ export function useCasting(
   const resourceTargets = resourceChoice?.candidates?.map(handle => ({ kind: "object" as const, handle }));
   const onTable = choosingCostOption && resourceTargets?.length &&
     resourceTargets.every(target => reachableTarget(source, target));
-  const payments = choosingCostOption && !resourceChoice ? paymentSegments(offer?.costOptions) : undefined;
-  const choosingDialog = choosingMode || (choosingCostOption && !onTable && !payments) || !!alternatives;
+  const costRows = choosingCostOption && offer ? castOptionsAt(offer, draft.chosenX) : [];
+  const modifiers = choosingCostOption && !resourceChoice ? modifierChoices(costRows, draft.costOptionId) : undefined;
+  const paymentList = modifiers?.listFirst && !draft?.costOptionId ? modifiers.routes : undefined;
+  const counters = paymentList ? undefined : modifiers;
+  const payments = choosingCostOption && !resourceChoice ? paymentSegments(costRows) : undefined;
+  const choosingDialog = choosingMode || (choosingCostOption && !onTable && !payments && !counters) || !!alternatives;
   const shown = draft && offer && !sending && !choosingDialog;
   const draftRef = useRef<CastDraft | null>(draft);
   draftRef.current = draft;
@@ -501,7 +513,34 @@ export function useCasting(
 
     const edit = (next: CastDraft) => apply({ kind: "draft", draft: next }, draft);
     let nextStep: CastStep | undefined;
-    if (payments) {
+    const progress = draft.stage === "target" ? castGroupProgress(offer, draft) : undefined;
+    if (progress && draft.groups) {
+      const count = draft.groups?.at(-1)?.length ?? 0;
+      controls = <div className={hud.castControl}>
+        <span>{progress.width > 1
+          ? targetGroupLabel(draft.groups.length, progress.width)
+          : `${count} ${count === 1 ? "target" : "targets"}`}</span>
+        <CastPrice cost={variant?.cost ?? offer.cost} />
+      </div>;
+      nextStep = finishCastGroup(offer, draft);
+    } else if (counters) {
+      const { active, amounts, routes, route } = counters;
+      const change = (next?: { id: string }) => {
+        if (next) edit({ ...draft, costOptionId: next.id });
+      };
+      const rows = amounts.map(({ source, label, value, less, more }, index) =>
+        <CastAmount key={source} label={label} value={value} cost={index === 0 ? active.cost : ""}
+          less={!!less} more={!!more} onStep={by => change(by < 0 ? less : more)} />);
+      controls = (counters.listFirst || routes.length === 1) && rows.length === 1 ? rows[0]! : (
+        <div className={hud.lotControls}>
+          {!counters.listFirst && routes.length > 1 && <CastOptions label="Payment" value={route.id}
+            options={routes.map(r => ({ value: r.id, label: r.intent?.lifeSource ? r.label : "Mana" }))}
+            onValueChange={id => change(counters.changeRoute(id))} />}
+          {rows.length ? rows : <div className={hud.castControl}><span>Pay</span><CastPrice cost={active.cost} /></div>}
+        </div>
+      );
+      nextStep = chooseCastCostOption(offers, draft, active.id);
+    } else if (payments) {
       const selected = draft.costOptionId ?? payments[0]!.id;
       controls = payments.length === 1
         ? <div className={hud.castControl}><span>Pay</span><CastPrice cost={payments[0]!.cost} /></div>
@@ -595,7 +634,9 @@ export function useCasting(
         <CastAllocation assigned={sharedOut(draft)} total={division.total} cost={variant?.cost ?? offer.cost} />
       );
     }
-    const paymentChosen = draft.costOptionId && paymentSegments(offer.costOptions);
+    const selectedPrice = selectedCostOption(offer, draft);
+    const paymentChosen = selectedPrice?.additional?.length || selectedPrice?.intent ||
+      (draft.costOptionId && paymentSegments(offer.costOptions));
     if (!controls && !paying && (draft.chosenX !== undefined || draft.kicker || paymentChosen)) {
       controls = (
         <div className={hud.castControl}>
@@ -616,12 +657,12 @@ export function useCasting(
         seatMarks.get(seatId) === "target" && press({ kind: "seat", seatId }),
       primary: nextStep
         ? {
-            label: nextStep.kind === "submit" ? "Cast" : "Continue",
+            label: nextStep.kind === "submit" || progress?.last ? "Cast" : "Continue",
             disabled: nextStep.kind === "ignored",
             onActivate: () => apply(nextStep, draft),
           }
         : paying
-          ? { label: lots.length ? "Pay" : "Auto Pay", onActivate: () => apply(payCast(offers, draft), draft) }
+          ? { label: lots.length ? "Pay" : (variant?.paySources ?? offer.paySources).length ? "Choose mana" : "Pay", onActivate: () => apply(payCast(offers, draft), draft) }
           : draft.stage === "divide" && canConfirmShares(offers, draft)
             ? { label: "Confirm", onActivate: () => apply(confirmShares(offers, draft), draft) }
             : { label: "Cancel", cancelOnly: true, onActivate: cancelDraft },
@@ -630,7 +671,13 @@ export function useCasting(
     };
   }
 
+  // A deferred payment has a real engine object but still occupies the cast slot.
+  const announced = snapshot.stack.find(entry => entry.awaitingPayment);
   const sourceFace = useMemo((): CastSourceView | null => {
+    if (announced?.sourceObject) {
+      return { source: announced.sourceObject, face: castFace(announced.sourceObject) ?? { name: announced.label },
+        highlights: [], links: [] };
+    }
     if (pending?.entry.sourceObject && sent?.spell?.entry.sourceObject) {
       return {
         source: pending.entry.sourceObject,
@@ -681,6 +728,8 @@ export function useCasting(
     return { source: draft.source, face: resolvedFace, highlights, links };
     // The draft and offer carry everything the face shows.
   }, [
+    announced,
+    castFace,
     pending,
     sent,
     draft,
@@ -750,6 +799,7 @@ export function useCasting(
     activeSource: pending?.entry.sourceObject ?? draft?.source ?? null,
     pending,
     lockedTargets: useMemo((): readonly CastTarget[] => {
+      if (announced) return announced.targets;
       if (pending) return pending.entry.targets;
       if (!draft || !shown) return [];
       if (draft.stage === "divide") {
@@ -758,7 +808,7 @@ export function useCasting(
       return draft.targets.filter(
         (target): target is CastTarget => target !== null,
       );
-    }, [draft, shown, pending]),
+    }, [draft, shown, pending, announced]),
     showCursorArrow: Boolean(
       draft && shown && (draft.stage === "target" || needsMoreShares),
     ),
@@ -828,10 +878,11 @@ export function useCasting(
             ? {
                 title: resourceChoice.label,
                 face,
-                modes: resourceChoice.candidates.map((id, i) => {
+                modes: [],
+                cards: resourceChoice.candidates.map((id) => {
                   const card = snapshot.visibleObjects.find(o => o.handle === id);
                   const name = card?.identity.kind === "known" ? card.identity.characteristics.name : "Card";
-                  return { id, label: `${i + 1}. ${name}`, cost: undefined };
+                  return { id, face: castFace(id) ?? { name } };
                 }),
                 count: resourceChoice.resources.length,
                 selected: [...(draft.selectedResources ?? [])],
@@ -841,7 +892,7 @@ export function useCasting(
                   if (sendingRef.current || edits.current.revision !== revision) return;
                   const history = edits.current.values;
                   const index = history.findLastIndex(item =>
-                    item.stage === "cost-option" && !item.selectedResources);
+                    item.stage === "choose-x" || (item.stage === "cost-option" && !item.selectedResources));
                   if (index < 0) return cancelDraft();
                   const prior = history[index]!;
                   history.length = index;
@@ -853,20 +904,26 @@ export function useCasting(
                 },
                 onCancel: cancelDraft,
               }
-          : choosingCostOption && !onTable && !payments && draft && offer?.costOptions?.length
+          : choosingCostOption && !onTable && !payments && !counters && draft && offer?.costOptions?.length
             ? {
-                title: "Choose how to cast",
+                title: costRows.every(o => o.modeSlots?.length) ? "Choose modes" : "Choose how to cast",
                 face,
-                modes: offer.costOptions.map((opt) => ({
+                modes: (paymentList ?? costRows).map((opt) => ({
                   id: opt.id,
-                  label: opt.label,
+                  label: opt.intent?.assistantSeatId
+                    ? `Ask ${source.seatNames.get(opt.intent.assistantSeatId) ?? "opponent"} for help`
+                    : opt.giftRecipientSeatId
+                    ? `Promise a gift to ${source.seatNames.get(opt.giftRecipientSeatId) ?? "opponent"}`
+                    : quotedModeLabel(costRows, opt),
                   cost: opt.cost || undefined,
                 })),
                 count: 1,
                 selected: [],
                 focusId: undefined,
                 onChoose: (id) => {
-                  apply(chooseCastCostOption(offers, draft, id), draft);
+                  apply(paymentList
+                    ? { kind: "draft", draft: { ...draft, costOptionId: id } }
+                    : chooseCastCostOption(offers, draft, id), draft);
                 },
                 next: null,
                 onCancel: cancelDraft,
@@ -887,6 +944,13 @@ export function ModeChoice({
   choice: ModeChoiceView | null;
 }): ReactElement | null {
   if (!choice) return null;
+  if (choice.cards && choice.next) return (
+    <DraftCards title={choice.title ?? "Choose cards"} selected={choice.selected}
+      cards={choice.cards.map(card => ({ ...card,
+        disabled: choice.selected.length >= choice.count && !choice.selected.includes(card.id) }))}
+      enabled={choice.next.enabled} pending={false} onPick={choice.onChoose}
+      onConfirm={choice.next.onActivate} onCancel={choice.onCancel} onBack={choice.onBack} />
+  );
   return (
     <DecisionStage
       title={choice.title ?? `Choose ${COUNT_WORDS[choice.count] ?? choice.count}`}

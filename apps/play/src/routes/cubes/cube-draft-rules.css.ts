@@ -22,7 +22,7 @@ export const modalShell = style({
     },
     '&&[data-presentation="drawer"]': {
       width: "100%",
-      height: "min(92dvh, 760PX)",
+      maxHeight: "min(92dvh, 760PX)",
     },
   },
 });
@@ -62,6 +62,7 @@ export const modalBody = style({
   "@media": {
     "(max-width: 820px)": {
       gridTemplateColumns: "minmax(0, 1fr)",
+      gridTemplateRows: "auto minmax(0, 1fr)",
       height: "auto",
       minHeight: 0,
     },
@@ -93,6 +94,11 @@ export const showcaseChamber = style({
   },
 });
 
+globalStyle(`${modalShell}[data-presentation="drawer"] ${showcaseChamber}`, {
+  flexDirection: "row",
+  padding: "12px 46px",
+});
+
 export const showcaseGlow = style({
   position: "absolute",
   zIndex: 0,
@@ -118,6 +124,11 @@ export const cubeStage = style({
       height: "200px",
     },
   },
+});
+
+globalStyle(`${modalShell}[data-presentation="drawer"] ${cubeStage}`, {
+  width: "96px",
+  height: "96px",
 });
 
 export const cubeBoxCanvas = style({
@@ -154,6 +165,10 @@ export const showcaseSubtitle = style({
   font: `400 14px/1.4 ${shellTokens.sans}`,
   color: "rgba(226, 224, 214, 0.64)",
   fontVariantNumeric: "tabular-nums",
+});
+
+globalStyle(`${modalShell}[data-presentation="drawer"] ${showcaseSubtitle}`, {
+  display: "none",
 });
 
 export const showcasePill = style({

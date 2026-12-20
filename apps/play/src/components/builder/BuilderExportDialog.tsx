@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { Check, Copy } from "@spellwake/ui/icons";
 import { ActionButton, Dialog, toast } from "@spellwake/ui";
 import { saveTextFile, textFileName } from "../../lib/save-text-file";
@@ -17,7 +17,7 @@ export type BuilderExportDialogProps = {
 
 /**
  * Shared export dialog for Deck Builder and Cube Builder:
- * read-only list preview, clipboard copy with visual check + toast feedback,
+ * read-only list preview, clipboard copy with inline confirmation,
  * and `.txt` file download.
  */
 export function BuilderExportDialog({
@@ -27,7 +27,13 @@ export function BuilderExportDialog({
   exportText,
   onClose,
 }: BuilderExportDialogProps): ReactElement {
-  const [copied, setCopied] = useState(false);
+  const [copyCount, setCopyCount] = useState(0);
+  const copied = copyCount > 0;
+  useEffect(() => {
+    if (!copyCount) return;
+    const timer = window.setTimeout(() => setCopyCount(0), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copyCount]);
   const label = kind === "deck" ? "Deck" : "Cube";
   const isEmpty = exportText.trim().length === 0;
 
@@ -36,7 +42,7 @@ export function BuilderExportDialog({
       open={open}
       title={`Export ${kind}`}
       onClose={() => {
-        setCopied(false);
+        setCopyCount(0);
         onClose();
       }}
       actions={
@@ -68,11 +74,7 @@ export function BuilderExportDialog({
           disabled={isEmpty}
           onClick={() => {
             void navigator.clipboard.writeText(exportText).then(
-              () => {
-                setCopied(true);
-                toast.success(`${label} list copied.`);
-                window.setTimeout(() => setCopied(false), 1800);
-              },
+              () => setCopyCount((count) => count + 1),
               () => toast.error("Couldn’t copy list."),
             );
           }}

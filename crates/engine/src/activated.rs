@@ -1680,6 +1680,8 @@ pub enum ActivationOrigin {
         extra_objects: Vec<ObjectId>,
     },
     Contributors(Vec<ObjectId>),
+    /// Explicitly pay the alternative counter cost even if the permanent could tap.
+    PowerCounter(ObjectId),
     Ninjutsu(ObjectId),
     Untargeted,
     Targeted(crate::targets::TargetRef),

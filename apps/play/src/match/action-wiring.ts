@@ -123,7 +123,7 @@ export function resolveObjectZoneType(
 
 /** Format a face-up option cost (generic + colored mana spends) into a compact string. */
 export function formatFaceUpCost(
-  option: NonNullable<PlayerObject["faceUpOptions"]>[number],
+  option: Pick<NonNullable<PlayerObject["faceUpOptions"]>[number], "generic" | "required">,
 ): string {
   const parts: string[] = [];
   if (option.generic !== "0") parts.push(`{${option.generic}}`);
@@ -255,6 +255,7 @@ export function castPlayLabel(
   zoneType: PlayerZone["zoneType"] | null,
   options?: NonNullable<PlayerSnapshot["castOffers"]>[number]["costOptions"],
 ): string {
+  if (zoneType === "battlefield" && options?.[0]?.face === "prepare") return "Cast prepared spell";
   if (zoneType === "hand" && object.identity.kind === "known" && options?.length === 1) {
     const route = options[0]!;
     const face = route.adventure ? object.adventureFace :
@@ -292,7 +293,10 @@ export function offeredSpecialActionLabel(
       return action.appearance === "morph" ? "Morph {3}" : "Disguise {3}";
     case "turn-face-up": {
       const cost = source?.faceUpOptions?.find(option => option.ability === action.ability);
-      return cost ? "Turn face up " + formatFaceUpCost(cost) : "Turn face up";
+      if (!cost) return "Turn face up";
+      const base = formatFaceUpCost(cost);
+      if (!cost.xCount) return "Turn face up " + base;
+      return "Turn face up " + "{X}".repeat(cost.xCount) + (base === "{0}" ? "" : base);
     }
     case "foretell": return "Foretell {2}";
     case "plot": return "Plot";
@@ -306,7 +310,7 @@ export function detectSpecialActions(
   object: PlayerObject,
   zoneType: PlayerZone["zoneType"] | null,
   viewerSeatId: string,
-  snapshot?: Pick<PlayerSnapshot, "actionOffers">,
+  snapshot?: Pick<PlayerSnapshot, "actionOffers" | "landPlayOffers">,
 ): SpecialActionItem[] {
   const items: SpecialActionItem[] = [];
   const legacy = snapshot?.actionOffers === undefined;
@@ -335,9 +339,9 @@ export function detectSpecialActions(
     }
   }
 
-  // A land played from another zone has the same entry choices. The caller
-  // separately checks landPlayOffers before starting any of these actions.
-  if (isLandObject(object) && ((zoneType === "hand" && isOwner) ||
+  // Current games request entry choices after PlayLand, including replacements
+  // and modal faces. Text detection is only for views predating land offers.
+  if (snapshot?.landPlayOffers === undefined && isLandObject(object) && ((zoneType === "hand" && isOwner) ||
       zoneType === "graveyard" || zoneType === "library" || zoneType === "exile" ||
       zoneType === "command")) {
     if (LAND_ENTRY_COLOR_RE.test(rulesText)) {
@@ -411,6 +415,7 @@ export function classifyAbility(
   ability: PlayerObject["abilities"][number],
 ): AbilityActivationMode {
   if (ability.canActivate === false || ability.exhausted) return { kind: "non-activatable" };
+  if (ability.activation?.targetPlans?.length) return { kind: "target", multi: true };
   const choices = ability.activation?.xChoices;
   if (choices?.length) {
     if (ability.kind === "cycling") return { kind: "cycle-x" };
@@ -731,8 +736,8 @@ export function activationCreatures(snapshot: PlayerSnapshot, source: string, ni
     (ninjutsu ? attacking.has(card.handle) && !blocked.has(card.handle) : !card.tapped));
 }
 
-/** A counter payment is a single permanent, used only if normal tapping fails. */
-export function powerPayment(ability: Ability, picks: readonly string[]) {
+/** Default to tapping when the same selection also allows a counter payment. */
+export function powerPayment(ability: Ability, picks: readonly string[], useCounter = false) {
   const cost = ability.powerCost;
   if (!cost) return null;
   const sources = new Map(cost.contributors.map(row => [row.source, row]));
@@ -740,13 +745,15 @@ export function powerPayment(ability: Ability, picks: readonly string[]) {
   const total = selected.reduce((n, row) => n + BigInt(row?.power ?? 0), 0n);
   const normal = selected.every(row => row?.power != null) &&
     (ability.kind === "station" ? picks.length === 1 : total >= BigInt(cost.minimum));
-  const alternative = !normal && picks.length === 1 ? selected[0]?.alternative : null;
+  const counter = picks.length === 1 ? selected[0]?.alternative : null;
+  const alternative = !normal || useCounter ? counter : null;
   return {
     total: total.toString(),
     minimum: cost.minimum,
+    choice: normal ? counter : null,
     alternative,
     ready: ability.canActivate === true && new Set(picks).size === picks.length &&
-      (normal || !!alternative),
+      ((normal && !useCounter) || !!alternative),
   };
 }
 
@@ -785,9 +792,11 @@ export function buildActivatePermanentTargetsAction(
   source: string,
   ability: string,
   targets: readonly PlayerTarget[],
+  slotTargets?: PlayerTarget[][],
 ): MatchActionCommand {
   return {
     kind: "activate-permanent-targets",
+    ...(slotTargets && { slotTargets }),
     source,
     ability,
     targets: [...targets],
@@ -829,9 +838,11 @@ export function buildActivateWithCreaturesAction(
   source: string,
   ability: string,
   creatures: readonly string[],
+  useCounter = false,
 ): MatchActionCommand {
   return {
     kind: "activate-with-creatures",
+    ...(useCounter ? { useCounter: true as const } : {}),
     source,
     ability,
     creatures: [...new Set(creatures)],
@@ -854,14 +865,28 @@ export function buildActivateWithCostObjectsAction(
   };
 }
 
-export function buildActivateEmblemAction(
-  emblemIndex: number,
-  creature: string,
-): MatchActionCommand {
-  return {
-    kind: "activate-emblem",
-    emblemIndex,
-    creature,
-    payment: null,
-  };
+/** Only return full commands that passed the server's cost and creature checks. */
+export function emblemActions(snapshot: Pick<PlayerSnapshot, "actionOffers">, index: number) {
+  return (snapshot.actionOffers ?? []).flatMap(({ action }) =>
+    action.kind === "activate-emblem" && action.emblemIndex === index && action.payment ? [action] : []);
+}
+
+/** The engine binds X to the paid excess divided by the number of printed X
+ * symbols. Preserve its exact offer, including the tap plan and any gaps. */
+export function faceUpSteps(snapshot: Pick<PlayerSnapshot, "actionOffers">,
+  source: PlayerObject, ability: number) {
+  const base = source.faceUpOptions?.find(o => o.ability === ability);
+  if (!base?.xCount) return [];
+  const count = BigInt(base.xCount);
+  const sum = (rows: readonly {amount: string}[]) =>
+    rows.reduce((total, row) => total + BigInt(row.amount), 0n);
+  const fixed = BigInt(base.generic) + sum(base.required);
+  return (snapshot.actionOffers ?? []).flatMap(({action}) => {
+    if (action.kind !== "turn-face-up" || action.source !== source.handle ||
+        action.ability !== ability || action.selectedObjects?.length) return [];
+    const extra = sum(action.payment?.spend ?? []) - fixed;
+    if (extra < 0n || extra % count !== 0n || extra > Number.MAX_SAFE_INTEGER) return [];
+    const cost = formatFaceUpCost({ generic: String(BigInt(base.generic) + extra), required: base.required });
+    return [{x: Number(extra / count), action, cost}];
+  }).sort((a, b) => a.x - b.x);
 }

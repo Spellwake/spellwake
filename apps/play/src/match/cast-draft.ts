@@ -5,6 +5,7 @@ import {
   type PlayerCastCostOption,
   type PlayerTarget,
 } from "@spellwake/application-contracts";
+import { activationTargets, independentGroup, undoActivationTarget } from "./activation-targets";
 import type { MatchActionCommand } from "./match-sources";
 
 /**
@@ -39,6 +40,7 @@ export interface CastModeOffer {
 
 /** One printed instruction that takes a target, of a spell with several. */
 export interface CastSlotOffer {
+  group?: number | undefined;
   division?: { total: number; maximum: number } | undefined;
   tuples?: readonly (readonly CastTarget[])[] | undefined;
   /** What is asked for, such as Choose a creature. */
@@ -76,6 +78,9 @@ export interface CastKickerOffer extends KickerSelection {
 
 /** One affordable X value for an X-cost spell offered by the server. */
 export interface CastXOffer {
+  slots?: readonly CastSlotOffer[];
+  targetPlans?: PlayerCastOffer["targetPlans"];
+  useSlotTargets?: boolean;
   hybridChoices?: PlayerCastCostOption["hybridChoices"];
   x: number;
   cost: string;
@@ -85,7 +90,7 @@ export interface CastXOffer {
 
 /** One verified additional-cost / resource-payment cast variant offered by the server. */
 export interface CastCostOption extends Pick<PlayerCastCostOption,
-  "face" | "adventure" | "useAlternative" | "hybridChoices" | "candidates" | "payment"> {
+  "modeSlots" | "targetPlans" | "intent" | "x" | "additional" | "giftRecipientSeatId" | "face" | "adventure" | "useAlternative" | "hybridChoices" | "candidates" | "payment"> {
   id: string;
   label: string;
   cost: string;
@@ -96,12 +101,62 @@ export interface CastCostOption extends Pick<PlayerCastCostOption,
   paySources: readonly string[];
 }
 
-/** Small, mutually exclusive payments can use the turn row. Resources and
- * alternate faces still need their own selection steps. */
+/** Group verified counter amounts by their other costs. Each change selects
+ * another complete price, so a reduction cannot outlive its source. */
+export function modifierChoices(options: readonly CastCostOption[], selected?: string) {
+  if (!options.some(o => o.intent?.counterSource) ||
+    options.some(o => o.resources.length || o.additional?.length || o.face || o.useAlternative ||
+      o.giftRecipientSeatId || o.adventure || o.intent?.assistantSeatId ||
+      !(o.id === "normal" || o.id === "normal-x" || o.intent?.lifeSource || o.intent?.counterSource))) return;
+  const lifeKey = (o: CastCostOption) =>
+    JSON.stringify([o.intent?.lifeSource, ...(o.intent?.extraLifeSources ?? [])]);
+  const amount = (o: CastCostOption, handle: string) => o.intent?.counterSource === handle
+    ? o.intent.counterMana ?? 0 : o.intent?.extraCounterPayments?.find(([h]) => h === handle)?.[1] ?? 0;
+  const routes = options.filter(o => !o.intent?.counterSource);
+  if (!routes.length || options.some(o => !routes.some(r => lifeKey(r) === lifeKey(o)))) return;
+  const active = options.find(o => o.id === selected) ?? routes[0]!;
+  const prices = options.filter(o => lifeKey(o) === lifeKey(active));
+  const sources = [...new Set(prices.flatMap(o => o.intent?.counterSource
+    ? [o.intent.counterSource, ...(o.intent.extraCounterPayments ?? []).map(([h]) => h)] : []))];
+  const amounts = sources.map((source, index) => {
+    const steps = prices.filter(o => sources.every(h => h === source || amount(o, h) === amount(active, h)))
+      .sort((a, b) => amount(a, source) - amount(b, source));
+    const at = steps.indexOf(active);
+    return { source, label: sources.length === 1 ? "Extra" : "Extra " + (index + 1),
+      value: amount(active, source), less: steps[at - 1], more: steps[at + 1] };
+  });
+  const listFirst = routes.length > 2 || routes.some(r => r.intent?.lifeSource && r.label.length > 12);
+  return { active, amounts, routes, listFirst, route: routes.find(o => lifeKey(o) === lifeKey(active))!,
+    changeRoute: (id: string) => {
+      const next = routes.find(r => r.id === id);
+      if (!next) return;
+      return options.find(o => lifeKey(o) === lifeKey(next) &&
+        sources.every(h => amount(o, h) === amount(active, h)) &&
+        (!o.intent?.counterSource || sources.includes(o.intent.counterSource))) ?? next;
+    } };
+}
+
+/** Refer back to choices shown in this picker without repeating their rules text. */
+export function quotedModeLabel(options: readonly CastCostOption[], option: CastCostOption) {
+  const chosen = option.modeSlots;
+  if (!chosen || chosen.length < 2) return option.label;
+  const singles = options.flatMap(o => o.modeSlots?.length === 1 ? [o.modeSlots[0]![0]] : []);
+  if (!chosen.every(([id]) => singles.includes(id))) return option.label;
+  if (chosen.length === singles.length)
+    return chosen.length === 2 ? "Both modes" : "All " + chosen.length + " modes";
+  return "Modes " + chosen.map(([id]) => singles.indexOf(id) + 1).join(" + ");
+}
+
 export function paymentSegments(options: readonly CastCostOption[] | undefined) {
+  if (options?.length && options.length <= 3 && options.some(o => o.intent?.lifeSource) &&
+      options.every(o => o.id === "normal" || (o.intent?.lifeSource && o.label.length <= 12 && !o.intent.counterSource && !o.intent.extraLifeSources?.length))) {
+    return options.map(o => o.intent?.lifeSource
+      ? { ...o, cost: (o.cost && o.cost !== "{0}" ? o.cost + " + " : "") + o.label.replace(/^Pay /, "") }
+      : o);
+  }
   if (!options?.length || options.length > 3) return;
-  if (options.some(o => !o.hybridChoices?.length || o.face || o.adventure ||
-      o.useAlternative || o.resources.length || o.candidates?.length || !o.cost)) return;
+  if (options.some(o => o.intent || o.additional?.length || !o.hybridChoices?.length || o.face || o.adventure ||
+      o.giftRecipientSeatId || o.useAlternative || o.resources.length || o.candidates?.length || !o.cost)) return;
   if (options.length > 1 && (new Set(options.map(o => o.cost)).size !== options.length ||
       options.some(o => !/^(?:(?:\{[WUBRGC0-9]\}){1,3}(?: \+ \d+ life)?|\d+ life)$/.test(o.cost)))) return;
   return options;
@@ -109,6 +164,7 @@ export function paymentSegments(options: readonly CastCostOption[] | undefined) 
 
 /** One viewer-authorized cast. The absence of an offer never implies permission. */
 export interface CastOffer {
+  targetPlans?: PlayerCastOffer["targetPlans"];
   hybridChoices?: PlayerCastCostOption["hybridChoices"];
   /** The card that may be cast. */
   source: string;
@@ -129,6 +185,7 @@ export interface CastOffer {
   costOptions?: readonly CastCostOption[];
   /** Verified default cast resources when casting directly without choosing a cost option. */
   resources?: readonly PlayerCastResource[];
+  xResources?: readonly PlayerCastResource[];
   /** Several printed instructions, each given its own target in order. */
   slots?: readonly CastSlotOffer[];
   /** When true, `slots` submits `slotTargets`; otherwise `fixedTargets`. */
@@ -153,6 +210,7 @@ export interface CastShare {
 }
 
 export interface CastDraft {
+  groups?: CastTarget[][];
   fromLots?: Record<string, string>;
   source: string;
   /** Waiting for X, for kicker, for cost option, for modes, for a target, for a division, or for payment. */
@@ -248,22 +306,39 @@ export function kickerChoices(offer: CastOffer) {
   ];
 }
 
-function selectedCostOption(
+export function castOptionsAt(offer: CastOffer, x?: number): readonly CastCostOption[] {
+  if (x === undefined) return offer.costOptions ?? [];
+  const matched = offer.costOptions?.filter(o => o.x === x);
+  const row = offer.xChoices?.find(row => row.x === x);
+  if (!matched?.length || !row) return [];
+  return [{ ...row, id: "normal-x", label: "Cast normally", resources: [] }, ...matched];
+}
+
+export function selectedCostOption(
   offer: CastOffer,
-  draft?: Pick<CastDraft, "costOptionId"> | null,
+  draft?: Pick<CastDraft, "costOptionId" | "chosenX"> | null,
 ): CastCostOption | undefined {
+  if (offer.xResources && draft?.chosenX) {
+    const price = offer.xChoices?.find(row => row.x === draft.chosenX);
+    if (!price || price.x > offer.xResources.length) return;
+    return {
+      ...price, id: "x-resources",
+      label: `Exile ${price.x} ${price.x === 1 ? "card" : "cards"} from your graveyard`,
+      resources: offer.xResources.slice(0, price.x),
+      candidates: offer.xResources.map(r => r.source),
+    };
+  }
   if (!draft?.costOptionId || !offer.costOptions) return undefined;
-  return offer.costOptions.find((opt) => opt.id === draft.costOptionId);
+  return castOptionsAt(offer, draft.chosenX).find((opt) => opt.id === draft.costOptionId);
 }
 
 /** A split card's other face must never inherit the first face's division. */
 export function castDivision(
   offer: CastOffer | undefined,
-  draft?: Pick<CastDraft, "costOptionId"> | null,
+  draft?: Pick<CastDraft, "costOptionId" | "chosenX"> | null,
 ): CastDivision | undefined {
   if (!offer) return undefined;
-  const variant = selectedCostOption(offer, draft);
-  const slot = (variant ? variant.slots : offer.slots)?.[0];
+  const slot = targetRoute(offer, draft ?? undefined).slots?.[0];
   return slot?.division
     ? { ask: slot.ask, targets: slot.targets, total: slot.division.total, minimum: 1, most: slot.division.maximum }
     : offer.divide;
@@ -309,13 +384,63 @@ function modeOccurrences(offer: CastOffer, modes: readonly number[]) {
   return offer.modes?.flatMap(entry => modes.filter(mode => mode === entry.mode).map(() => entry)) ?? [];
 }
 
+function targetRoute(offer: CastOffer, draft?: Pick<CastDraft, "chosenX" | "costOptionId">) {
+  const variant = selectedCostOption(offer, draft);
+  if (variant) return variant;
+  const price = offer.xChoices?.find(row => row.x === draft?.chosenX);
+  if (!price) return offer;
+  // Earlier offers share fixed target slots across all X values. A
+  // distribution or variable plan belongs exclusively to its own price.
+  if (!price.slots && !price.targetPlans && offer.slots && !offer.slots[0]?.division)
+    return { ...price, slots: offer.slots, useSlotTargets: offer.useSlotTargets };
+  return price;
+}
+
+/** Both spells and abilities follow only prefixes of complete engine announcements. */
+export function castGroupProgress(offer: CastOffer, draft: CastDraft) {
+  const route = targetRoute(offer, draft);
+  const independent = independentGroup(route);
+  if (independent && draft.groups?.length === 1) return independent(draft.groups[0]!);
+  const plans = route.targetPlans;
+  return plans && draft.groups ? activationTargets(plans, draft.groups, true) : undefined;
+}
+
+function withGroups(draft: CastDraft, groups: CastTarget[][]): CastDraft {
+  const targets = groups.flat();
+  return { ...draft, stage: "target", groups, targets, step: targets.length };
+}
+
+function continueGroups(offer: CastOffer, draft: CastDraft): CastStep {
+  const progress = castGroupProgress(offer, draft);
+  if (!progress || (!progress.ready && !progress.targets.length)) return IGNORED;
+  if (progress.targets.length) return { kind: "draft", draft };
+  return finishCastGroup(offer, draft);
+}
+
+export function finishCastGroup(offer: CastOffer, draft: CastDraft): CastStep {
+  const progress = castGroupProgress(offer, draft);
+  if (draft.stage !== "target" || !progress?.ready || !draft.groups) return IGNORED;
+  if (progress.last) return settle(offer, draft);
+  return continueGroups(offer, withGroups(draft, [...draft.groups, []]));
+}
+
 /** The targets a draft will be asked for, in printed order. */
 export function castSteps(
   offer: CastOffer,
   modes: readonly number[],
-  draft?: Pick<CastDraft, "chosenX" | "kicker" | "costOptionId"> & Partial<Pick<CastDraft, "targets">>,
+  draft?: Pick<CastDraft, "chosenX" | "kicker" | "costOptionId"> & Partial<Pick<CastDraft, "targets" | "groups">>,
 ): CastTargetStep[] {
   if (castDivision(offer, draft)) return [];
+  const route = targetRoute(offer, draft);
+  const plans = route.targetPlans;
+  const independent = independentGroup(route);
+  if (draft?.groups && (plans || independent)) {
+    const picked: CastTargetStep[] = draft.groups.flatMap(group =>
+      group.map(target => ({ ask: ASK, targets: [target], of: null })));
+    const { targets } = independent ? independent(draft.groups[0]!) : activationTargets(plans!, draft.groups, true);
+    if (targets.length) picked.push({ ask: ASK, targets, of: null });
+    return picked;
+  }
   if (offer.modes)
     return modeOccurrences(offer, modes).flatMap((entry) =>
       entry.targets !== null
@@ -328,8 +453,7 @@ export function castSteps(
           ]
         : [],
     );
-  const variant = selectedCostOption(offer, draft);
-  const activeSlots = variant ? variant.slots : offer.slots;
+  const activeSlots = targetRoute(offer, draft).slots;
   if (activeSlots) {
     const tuples = activeSlots[0]?.tuples;
     return activeSlots.map((slot, index) => ({
@@ -374,6 +498,9 @@ export function castAction(
     resources: activeResources,
     ...(costOpt?.face && { face: costOpt.face }),
     ...(costOpt?.adventure && { adventure: true }),
+    ...(costOpt?.intent && { intent: costOpt.intent }),
+    ...(costOpt?.additional?.length && { additional: costOpt.additional }),
+    ...(costOpt?.giftRecipientSeatId && { giftRecipientSeatId: costOpt.giftRecipientSeatId }),
     ...(costOpt?.useAlternative && { useAlternative: true }),
     ...(hybridChoices?.length && { hybridChoices }),
     ...(draft.chosenX !== undefined && { chosenX: String(draft.chosenX) }),
@@ -384,6 +511,16 @@ export function castAction(
       ],
     }),
   };
+  if (costOpt?.modeSlots) {
+    let index = 0;
+    return {
+      ...resources,
+      modes: costOpt.modeSlots.map(([mode, targeted]) => ({
+        mode,
+        target: targeted ? draft.targets[index++] ?? null : null,
+      })),
+    };
+  }
   if (offer.modes) {
     let targetIndex = 0;
     return {
@@ -394,28 +531,37 @@ export function castAction(
       })),
     };
   }
-  const activeSlots = costOpt ? costOpt.slots : offer.slots;
+  if (draft.groups) {
+    const groups = castGroupProgress(offer, draft)?.witness ?? draft.groups;
+    return targetRoute(offer, draft).useSlotTargets
+      ? { ...resources, slotTargets: groups }
+      : { ...resources, permanentTargets: groups[0] ?? [] };
+  }
+  const route = targetRoute(offer, draft);
+  const activeSlots = route.slots;
   if (activeSlots?.[0]?.division) {
     const shares = inOfferedOrder(castDivision(offer, draft)!, draft.shares);
     const targets = shares.map((s) => s.target);
     return {
       ...resources,
-      ...((costOpt ?? offer).useSlotTargets ? { slotTargets: [targets] } : { permanentTargets: targets }),
+      ...(route.useSlotTargets ? { slotTargets: [targets] } : { permanentTargets: targets }),
       targetDivision: shares.map((s) => s.amount),
     };
   }
   if (activeSlots) {
     const chosen = draft.targets.flatMap((target) => (target ? [target] : []));
-    const useSlots = costOpt?.slots ? Boolean(costOpt.useSlotTargets) : Boolean(offer.useSlotTargets);
-    return useSlots
-      ? {
-          ...resources,
-          slotTargets: chosen.map((target) => [target]),
-        }
-      : {
-          ...resources,
-          fixedTargets: chosen,
-        };
+    const useSlots = Boolean(route.useSlotTargets);
+    if (!useSlots) return activeSlots[0]?.group !== undefined
+      ? { ...resources, permanentTargets: chosen }
+      : { ...resources, fixedTargets: chosen };
+    const slotTargets: CastTarget[][] = [];
+    for (const [index, target] of chosen.entries()) {
+      const group = activeSlots[index]?.group;
+      if (index && group !== undefined && group === activeSlots[index - 1]?.group)
+        slotTargets[slotTargets.length - 1]!.push(target);
+      else slotTargets.push([target]);
+    }
+    return { ...resources, slotTargets };
   }
   if (offer.divide)
     return {
@@ -465,6 +611,9 @@ const settle = (offer: CastOffer, draft: CastDraft): CastStep =>
 
 /** Go on to the first target, or finish when nothing is targeted. */
 function toTargets(offer: CastOffer, draft: CastDraft): CastStep {
+  const route = targetRoute(offer, draft);
+  if (route.targetPlans?.length || independentGroup(route))
+    return continueGroups(offer, withGroups(draft, [[]]));
   const steps = castSteps(offer, draft.modes, draft);
   if (steps.length === 0) return settle(offer, draft);
   // A spell that needs a target and is offered none cannot go on.
@@ -533,7 +682,7 @@ export function beginCast(
     // resource or accept an alternative cost in order to take that route.
     if (only && (only.face || only.adventure ||
         (only.hybridChoices?.length && !/life|\/P\}/i.test(only.cost))) && !only.resources.length &&
-        !only.candidates?.length && !only.useAlternative) {
+        !only.intent && !only.additional?.length && !only.candidates?.length && !only.giftRecipientSeatId && !only.useAlternative) {
       return afterCastOptions(offer, { ...draft, costOptionId: only.id });
     }
     return {
@@ -554,11 +703,11 @@ export function chooseCastCostOption(
   if (
     !offer?.costOptions ||
     draft.stage !== "cost-option" ||
-    !offer.costOptions.some((opt) => opt.id === optionId)
+    !castOptionsAt(offer, draft.chosenX).some((opt) => opt.id === optionId)
   ) {
     return IGNORED;
   }
-  const opt = offer.costOptions.find(o => o.id === optionId)!;
+  const opt = castOptionsAt(offer, draft.chosenX).find(o => o.id === optionId)!;
   if (opt.candidates?.length) {
     if (!opt.resources.length || opt.resources.length > opt.candidates.length) return IGNORED;
     return { kind: "draft", draft: { ...draft, costOptionId: optionId, selectedResources: [] } };
@@ -606,8 +755,15 @@ export function chooseCastX(
     return IGNORED;
   }
   const next: CastDraft = { ...draft, chosenX: x };
+  if (offer.xResources && x > 0) {
+    if (x > offer.xResources.length) return IGNORED;
+    return { kind: "draft", draft: { ...next, stage: "cost-option", selectedResources: [] } };
+  }
   if (offer.kickerOptions && offer.kickerOptions.length > 0) {
     return { kind: "draft", draft: { ...next, stage: "kicker" } };
+  }
+  if (castOptionsAt(offer, x).length) {
+    return { kind: "draft", draft: { ...next, stage: "cost-option" } };
   }
   return afterCastOptions(offer, next);
 }
@@ -733,6 +889,10 @@ export function chooseCastTarget(
   const offer = offerFor(offers, draft.source);
   const step = currentStep(offers, draft);
   if (!offer || !step || !offered(step.targets, target)) return IGNORED;
+  if (draft.groups) {
+    const groups = draft.groups.map((group, i) => i + 1 === draft.groups!.length ? [...group, target] : group);
+    return continueGroups(offer, withGroups(draft, groups));
+  }
   const targets = draft.targets.map((entry, index) =>
     index === draft.step ? target : index > draft.step ? null : entry,
   );
@@ -745,7 +905,7 @@ export function chooseCastTarget(
 /** The first target can return to the mode, cost-option, kicker, or X picker. */
 export const canGoBack = (draft: CastDraft | null): boolean =>
   draft?.stage === "target" &&
-  (draft.step > 0 ||
+  ((draft.groups?.length ?? 0) > 1 || draft.step > 0 ||
     draft.modes.length > 0 ||
     draft.costOptionId !== undefined ||
     draft.kicker !== undefined ||
@@ -757,6 +917,12 @@ export const canGoBack = (draft: CastDraft | null): boolean =>
  */
 export function backCast(draft: CastDraft): CastStep {
   if (!canGoBack(draft)) return IGNORED;
+  if (draft.groups) {
+    const groups = undoActivationTarget(draft.groups);
+    if (groups) return { kind: "draft", draft: withGroups(draft, groups) };
+    draft = { ...draft };
+    delete draft.groups;
+  }
   if (draft.step > 0) {
     return { kind: "draft", draft: { ...draft, step: draft.step - 1 } };
   }
@@ -1026,11 +1192,12 @@ export function reconcileCast(
   if (draft.kicker && !chosenKicker(offer, draft.kicker)) return null;
   if (draft.stage === "choose-x") return offer.xChoices?.length ? draft : null;
   if (draft.stage === "kicker") return offer.kickerOptions?.length ? draft : null;
-  if (draft.stage === "cost-option") return offer.costOptions?.length ? draft : null;
+  if (offer.xResources && draft.chosenX && !draft.selectedResources) return null;
+  if (draft.stage === "cost-option") return castOptionsAt(offer, draft.chosenX).length || draft.selectedResources ? draft : null;
   if (draft.stage === "mode") return offer.modes?.length ? draft : null;
   if ((offer.xChoices?.length && draft.chosenX === undefined) ||
       (offer.kickerOptions?.length && draft.kicker === undefined) ||
-      (offer.costOptions?.length && draft.costOptionId === undefined))
+      (castOptionsAt(offer, draft.chosenX).length && draft.costOptionId === undefined))
     return null;
   const division = castDivision(offer, draft);
   if (Boolean(division) !== (draft.stage === "divide" || hasShares(draft)))
@@ -1046,7 +1213,13 @@ export function reconcileCast(
     return draft;
   }
   const steps = castSteps(offer, draft.modes, draft);
-  if (steps.length !== draft.targets.length) return null;
+  if (draft.groups) {
+    const progress = castGroupProgress(offer, draft);
+    if (!progress || (!progress.ready && !progress.targets.length)) return null;
+    if (draft.stage === "payment" && (!progress.ready || !progress.last)) return null;
+    return draft;
+  }
+  if (targetRoute(offer, draft).targetPlans?.length || steps.length !== draft.targets.length) return null;
   if (draft.stage === "payment" && draft.targets.includes(null)) return null;
   const kept = draft.targets.every(
     (target, index) => !target || offered(steps[index]!.targets, target),
@@ -1064,10 +1237,12 @@ export function mapCastOffers(offers: readonly PlayerCastOffer[], autoTap: boole
     return offers.map((offer) => ({
       source: offer.source,
       hybridChoices: offer.hybridChoices,
+      targetPlans: offer.targetPlans,
       targets: offer.targets ?? null,
       ...(offer.slots?.length ? { slots: offer.slots } : {}),
       ...(offer.useSlotTargets ? { useSlotTargets: true } : {}),
       ...(offer.resources?.length ? { resources: offer.resources } : {}),
+      ...(offer.xResources?.length ? { xResources: offer.xResources } : {}),
       ...(offer.modes
         ? {
             modes: offer.modes.map((m) => ({
@@ -1101,6 +1276,9 @@ export function mapCastOffers(offers: readonly PlayerCastOffer[], autoTap: boole
         ? {
             xChoices: offer.xChoices.map((choice) => ({
               hybridChoices: choice.hybridChoices,
+              targetPlans: choice.targetPlans,
+              ...(choice.slots?.length ? { slots: choice.slots } : {}),
+              ...(choice.useSlotTargets ? { useSlotTargets: true } : {}),
               x: choice.x,
               cost: choice.cost,
               targets: choice.targets ?? null,
@@ -1112,11 +1290,17 @@ export function mapCastOffers(offers: readonly PlayerCastOffer[], autoTap: boole
         ? {
             costOptions: offer.costOptions.map((opt) => ({
               id: opt.id,
+              modeSlots: opt.modeSlots,
               payment: opt.payment,
               label: opt.label,
               cost: opt.cost,
               face: opt.face,
               adventure: opt.adventure,
+              targetPlans: opt.targetPlans,
+              intent: opt.intent,
+              additional: opt.additional,
+              x: opt.x,
+              giftRecipientSeatId: opt.giftRecipientSeatId,
               useAlternative: opt.useAlternative,
               hybridChoices: opt.hybridChoices,
               candidates: opt.candidates,

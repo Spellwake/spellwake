@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { tableOptions } from "../routes/match/use-table-choice";
+import { targetListView } from "./target-list";
+import { copyTargets, tableOptions, permanentChoices } from "../routes/match/use-table-choice";
 
 test("choosing a permanent by handle distinguishes identical names and never defaults", () => {
   const options = [
@@ -38,4 +39,34 @@ test("a copied spell uses offered handles for retain and retarget, even with dup
   expect(tableOptions({ ...decision, domain: { ...decision.domain, options: [
     ...options, { handle: "unmapped", label: "Elf" },
   ] } })).toBeNull();
+});
+
+test("a permanent-only trigger keeps its optional minimum and object reply on the table", () => {
+  const domain = {kind: "objects" as const, objects: ["a", "b"], minimum: "0", maximum: "2"};
+  expect(permanentChoices({kind: "modes", domain})).toBeNull();
+  const trigger = permanentChoices({kind: "trigger-target", domain})!;
+  expect(targetListView(trigger.domain, {chosen: [[]]}).reply).not.toBeNull();
+  expect(trigger.reply([])).toEqual({kind: "objects", objects: []});
+  expect(trigger.reply(["b", "a"])).toEqual({kind: "objects", objects: ["b", "a"]});
+  const required = permanentChoices({kind: "trigger-target", domain: {...domain, minimum: "1"}})!;
+  expect(targetListView(required.domain, {chosen: [[]]}).reply).toBeNull();
+});
+
+test("a copy replaces one occurrence and undo restores the engine's pending targets", () => {
+  const retained = { kind: "seat" as const, seatId: "one" };
+  const changed = { kind: "object" as const, handle: "creature" };
+  const next = { kind: "stack" as const, handle: "spell" };
+  const preview = { source: "original", index: 1, targets: [changed, retained, retained] };
+  expect(copyTargets(preview, next)).toEqual([changed, next, retained]);
+  expect(copyTargets(preview)).toEqual([changed, retained, retained]);
+});
+
+test("keeping a legend binds a single on-table object to its own conflict", () => {
+  const choice = permanentChoices({ kind: "keep-legend", domain: {
+    kind: "legend", conflicts: [{ conflict: "first", objects: ["a", "b"] }, { conflict: "other", objects: ["c", "d"] }],
+  } })!;
+  expect(choice.reply([])).toBeNull();
+  expect(choice.reply(["c"])).toBeNull();
+  expect(choice.reply(["a", "b"])).toBeNull();
+  expect(choice.reply(["b"])).toEqual({ kind: "legend", conflict: "first", keep: "b" });
 });

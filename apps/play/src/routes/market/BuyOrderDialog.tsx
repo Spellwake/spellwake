@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -16,42 +15,22 @@ import {
   TextField,
   toast,
 } from "@spellwake/ui";
-import {
-  displayListingName,
-  listingName,
-  readWhole,
-  type ListingItem,
-} from "../../market/listing-sources";
+import { listingName, readWhole } from "../../market/listing-sources";
+import { BidProductRow } from "./BidProductRow";
 import { SetBadge } from "../../components/SetBadge";
-import { COIN, formatDisplayTreatment, ListingArt, SplitShowcase } from "./ListingDialogs";
+import { COIN, SplitShowcase } from "./ListingDialogs";
+import {
+  type BuyOrderTarget,
+  initialBidPrice,
+  priceBand,
+  productMatcher,
+  suggestedOffer,
+} from "./order-draft";
 import * as s from "./market.css";
 
-export type BuyOrderTarget = {
-  assetId: string;
-  item: ListingItem;
-  referenceUnitPrice: number | null;
-  highestBidPrice?: number | null;
-  /** Lightweight small thumbnail URL for fast infinite-scroll picker rows. */
-  thumbUrl?: string | null;
-};
+export type { BuyOrderTarget } from "./order-draft";
 
-/**
- * Place bid modal: Two-Tone Split Stage with live 3D showcase, quiet
- * red-outline validation, 1-tap Beat bid / Match ask chips, no "0% fee"
- * clutter, warm-ivory `Place bid` CTA, and quiet text-only Cancel.
- */
-export function BuyOrderDialog({
-  open,
-  targets,
-  initialAssetId,
-  balance,
-  lowestAsk,
-  highestBid,
-  tradeRestricted = false,
-  onPlace,
-  onClose,
-  returnFocusRef,
-}: {
+type BuyOrderProps = {
   open: boolean;
   targets: readonly BuyOrderTarget[];
   initialAssetId?: string | null;
@@ -66,86 +45,75 @@ export function BuyOrderDialog({
   }) => Promise<{ ok: true; orderId: string } | { ok: false; message: string }>;
   onClose: () => void;
   returnFocusRef: RefObject<HTMLElement | null>;
-}): ReactElement {
-  const [stage, setStage] = useState<"pick" | "terms">("pick");
-  const [fromPicker, setFromPicker] = useState(true);
+};
+
+export function BuyOrderDialog(props: BuyOrderProps): ReactElement | null {
+  // A fresh draft belongs to each opening, not each quote update.
+  return props.open ? <BidDraft {...props} /> : null;
+}
+
+function BidDraft({
+  open,
+  targets,
+  initialAssetId,
+  balance,
+  lowestAsk,
+  highestBid,
+  tradeRestricted = false,
+  onPlace,
+  onClose,
+  returnFocusRef,
+}: BuyOrderProps): ReactElement {
+  const [initial] = useState(() =>
+    targets.find((target) => target.assetId === initialAssetId),
+  );
+  const [stage, setStage] = useState<"pick" | "terms">(
+    initial ? "terms" : "pick",
+  );
+  const fromPicker = !initial;
   const [query, setQuery] = useState("");
   const pickerListRef = useRef<HTMLDivElement>(null);
   useScrollTopOnChange(pickerListRef, query);
-  const [chosenId, setChosenId] = useState<string | null>(null);
+  const [selection, setSelection] = useState(initial);
+  const chosenId = selection?.assetId;
   const [quantity, setQuantity] = useState(1);
-  const [unitPrice, setUnitPrice] = useState("");
+  const [unitPrice, setUnitPrice] = useState(() =>
+    initialBidPrice(
+      highestBid ?? initial?.highestBidPrice,
+      lowestAsk ?? initial?.referenceUnitPrice,
+    ),
+  );
   const [touched, setTouched] = useState(false);
   const [pending, setPending] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    const preselected = initialAssetId
-      ? (targets.find((t) => t.assetId === initialAssetId) ?? null)
-      : null;
-    setStage(preselected ? "terms" : "pick");
-    setFromPicker(!preselected);
-    setQuery("");
-    setChosenId(preselected?.assetId ?? targets[0]?.assetId ?? null);
+  const shown = useMemo(() => {
+    const matches = productMatcher(query);
+    return targets.filter((target) => matches(target.item));
+  }, [targets, query]);
+  const current = targets.find((target) => target.assetId === chosenId);
+  const chosen =
+    stage === "pick"
+      ? (shown.find((target) => target.assetId === chosenId) ?? shown[0])
+      : (current ?? selection);
+
+  function enterTerms(target: BuyOrderTarget) {
+    setSelection(target);
     setQuantity(1);
-    const activeBid = highestBid ?? preselected?.highestBidPrice ?? null;
-    const activeAsk = lowestAsk ?? preselected?.referenceUnitPrice ?? null;
-    const defaultPrice =
-      activeBid !== null
-        ? activeAsk !== null && activeBid + 1 >= activeAsk
-          ? activeBid
-          : activeBid + 1
-        : activeAsk !== null
-          ? Math.max(1, Math.round(activeAsk * 0.9))
-          : null;
-    setUnitPrice(defaultPrice !== null ? String(defaultPrice) : "");
     setTouched(false);
-    setPending(false);
-  }, [open, initialAssetId, targets, highestBid, lowestAsk]);
+    setUnitPrice(suggestedOffer(target));
+    setStage("terms");
+  }
 
-  const tokens = query
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
-  const shown = useMemo(
-    () =>
-      targets.filter((target) => {
-        if (tokens.length === 0) return true;
-        const treatment =
-          target.item.kind === "card"
-            ? (formatDisplayTreatment(target.item.finish) ?? "")
-            : "sealed pack";
-        const haystack = [
-          listingName(target.item),
-          target.item.setName,
-          target.item.setCode ?? "",
-          treatment,
-          treatment.toLowerCase().includes("borderless")
-            ? "full art fullart"
-            : "",
-        ]
-          .join(" ")
-          .toLowerCase();
-        return tokens.every((token) => haystack.includes(token));
-      }),
-    [targets, tokens],
-  );
-  const chosen = targets.find((t) => t.assetId === chosenId) ?? shown[0] ?? null;
-
-  const effectiveAsk = lowestAsk ?? chosen?.referenceUnitPrice ?? null;
-  const effectiveBid = highestBid ?? chosen?.highestBidPrice ?? null;
+  const sameAsset = chosen?.assetId === initialAssetId;
+  const effectiveAsk =
+    (sameAsset ? lowestAsk : null) ?? chosen?.referenceUnitPrice ?? null;
+  const effectiveBid =
+    (sameAsset ? highestBid : null) ?? chosen?.highestBidPrice ?? null;
 
   const unit = readWhole(unitPrice);
   const unitInvalid = unit === "invalid" || unit === null || unit < 1;
   const refPrice = effectiveAsk ?? effectiveBid;
-  const restrictedBand =
-    tradeRestricted && refPrice !== null && refPrice > 0
-      ? {
-          min: Math.max(1, Math.floor(refPrice * 0.6)),
-          max: Math.max(1, Math.ceil(refPrice * 1.4)),
-        }
-      : null;
+  const restrictedBand = priceBand(tradeRestricted, refPrice);
   const outOfBand =
     !unitInvalid &&
     restrictedBand !== null &&
@@ -163,7 +131,15 @@ export function BuyOrderDialog({
     effectiveAsk !== null && (unitInvalid || unit < effectiveAsk);
 
   const submit = async () => {
-    if (!chosen || unitInvalid || shortOfCoins || outOfBand || !totalCoins) {
+    if (
+      pending ||
+      !current ||
+      !chosen ||
+      unitInvalid ||
+      shortOfCoins ||
+      outOfBand ||
+      !totalCoins
+    ) {
       setTouched(true);
       return;
     }
@@ -177,7 +153,9 @@ export function BuyOrderDialog({
       if (result.ok) {
         onClose();
       } else {
-        toast.error(friendlyErrorMessage(result.message, "Couldn’t place bid."));
+        toast.error(
+          friendlyErrorMessage(result.message, "Couldn’t place bid."),
+        );
       }
     } finally {
       setPending(false);
@@ -241,62 +219,15 @@ export function BuyOrderDialog({
               aria-label="Available market assets"
             >
               {shown.length > 0 ? (
-                shown.map((target) => {
-                  const selected = chosen?.assetId === target.assetId;
-                  const treatment =
-                    target.item.kind === "card"
-                      ? formatDisplayTreatment(target.item.finish)
-                      : null;
-                  return (
-                    <button
-                      key={target.assetId}
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      className={s.modalPickerRow}
-                      onClick={() => setChosenId(target.assetId)}
-                      onDoubleClick={() => {
-                        setChosenId(target.assetId);
-                        const nextPrice =
-                          target.highestBidPrice != null
-                            ? target.highestBidPrice + 1
-                            : target.referenceUnitPrice;
-                        if (nextPrice) setUnitPrice(String(nextPrice));
-                        setStage("terms");
-                      }}
-                    >
-                      <span className={s.modalPickerThumb} aria-hidden="true">
-                        <ListingArt item={target.item} hideFinishTag />
-                      </span>
-                      <span className={s.myMarketRowBody}>
-                        <span className={s.myMarketRowTitleLine}>
-                          <span className={s.myMarketRowName}>
-                            {displayListingName(target.item)}
-                          </span>
-                        </span>
-                        <span className={s.myMarketRowMeta}>
-                          <SetBadge
-                            setCode={target.item.setCode}
-                            setName={target.item.setName}
-                            variant="full"
-                            size="sm"
-                          />
-                          {treatment && <span>{` · ${treatment}`}</span>}
-                        </span>
-                      </span>
-                      <span className={s.modalPickerEnd}>
-                        {target.referenceUnitPrice !== null ? (
-                          <>
-                            <img className={s.inlineCoin} src={COIN} alt="" />
-                            {target.referenceUnitPrice.toLocaleString("en-US")}
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                      </span>
-                    </button>
-                  );
-                })
+                shown.map((target) => (
+                  <BidProductRow
+                    key={target.assetId}
+                    target={target}
+                    selected={chosen?.assetId === target.assetId}
+                    onSelect={() => setSelection(target)}
+                    onConfirm={() => enterTerms(target)}
+                  />
+                ))
               ) : (
                 <div className={s.myMarketEmpty}>
                   <EmptyState title="No matching items." />
@@ -309,17 +240,7 @@ export function BuyOrderDialog({
                 type="button"
                 className={s.splitPrimaryBtn}
                 disabled={!chosen}
-                onClick={() => {
-                  if (!chosen) return;
-                  if (unitPrice === "") {
-                    const nextPrice =
-                      chosen.highestBidPrice != null
-                        ? chosen.highestBidPrice + 1
-                        : chosen.referenceUnitPrice;
-                    if (nextPrice) setUnitPrice(String(nextPrice));
-                  }
-                  setStage("terms");
-                }}
+                onClick={() => chosen && enterTerms(chosen)}
               >
                 Continue
               </button>
@@ -458,6 +379,7 @@ export function BuyOrderDialog({
                 className={s.splitPrimaryBtn}
                 disabled={
                   pending ||
+                  !current ||
                   outOfBand ||
                   (touched && (unitInvalid || shortOfCoins))
                 }

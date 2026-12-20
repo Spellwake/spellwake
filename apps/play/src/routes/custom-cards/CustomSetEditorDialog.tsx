@@ -283,12 +283,10 @@ export function CustomSetEditorDialog({
           </div>
         </div>
 
-        <div className={s.pluginSection}>
-          <span className={s.fieldLabel}>Rules Engine Plugin</span>
-          <div className={s.pluginWell}>
-            {totalPluginRules === 0 ? (
-              <p className={s.pluginEmptyMono}>No custom plugin rules</p>
-            ) : (
+        {totalPluginRules > 0 && (
+          <div className={s.pluginSection}>
+            <span className={s.fieldLabel}>Rules Engine Plugin</span>
+            <div className={s.pluginWell}>
               <div className={s.pluginCodeList}>
                 {creatureTypes.map((typeName) => (
                   <div key={`ct:${typeName}`} className={s.pluginCodeRow}>
@@ -382,9 +380,9 @@ export function CustomSetEditorDialog({
                   );
                 })}
               </div>
-            )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </Dialog>
   );

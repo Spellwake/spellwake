@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { atom, useAtom } from "jotai";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
+import { openExternalUrl } from "../lib/external-url";
 import { useAccount } from "../auth/AccountProvider";
 import type { ApplicationServices } from "../auth/services";
 import { ownerBearer, useOwnProfile } from "../data/account";
@@ -30,8 +31,8 @@ import type { RegisteredSession } from "./connected-account";
  * Coming back from Patreon proves nothing about membership. "Active
  * supporter" is shown only when the account's own profile says so.
  *
- * The native app is not linked here: Patreon returns to a web address, and
- * handing that back to the app is not built. It offers neither action.
+ * The native app does not link Patreon here because OAuth returns to a web
+ * address; managing an existing membership opens in the system browser.
  */
 
 /** What Patreon sent back, held until Account settings finishes it. Memory only. */
@@ -254,12 +255,10 @@ export function usePatreonLink(
     tier,
     connect:
       canLink && (link === "unknown" || link === "unlinked") ? connect : null,
-    manage: isTauri()
-      ? null
-      : () => {
-          window.open(MANAGE_URL, "_blank", "noopener");
-          return Promise.resolve(succeeded(undefined));
-        },
+    manage: async () => {
+      await openExternalUrl(MANAGE_URL);
+      return succeeded(undefined);
+    },
     isLinking,
     problem,
     dismissProblem: () => setProblem(null),

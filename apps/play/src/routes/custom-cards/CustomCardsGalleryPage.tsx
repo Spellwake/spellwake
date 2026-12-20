@@ -5,6 +5,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useReducer,
   useState,
   type ReactElement,
 } from "react";
@@ -488,6 +489,7 @@ export function CustomCardsGalleryPage({
   const navigate = useNavigate();
   const [params, setParams] = useQueryStates(queryParsers);
   const isCompact = useShellLayout() === "compact";
+  const [filterKey, resetDrafts] = useReducer((key: number) => key + 1, 0);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -714,6 +716,7 @@ export function CustomCardsGalleryPage({
   );
 
   const reset = () => {
+    resetDrafts();
     void setParams({ playability: null });
     update({
       ...NEUTRAL_QUERY,
@@ -1457,6 +1460,7 @@ export function CustomCardsGalleryPage({
         >
           <>
             <CardFilters
+              key={filterKey}
               query={query}
               facets={{
                 formats: null,
@@ -1531,6 +1535,7 @@ export function CustomCardsGalleryPage({
           onClose={() => setIsFilterOpen(false)}
         >
           <CardFilters
+            key={filterKey}
             query={query}
             facets={{
               formats: null,

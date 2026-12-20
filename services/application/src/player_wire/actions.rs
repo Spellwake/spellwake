@@ -1659,6 +1659,59 @@ impl PlayerCastMode {
     }
 }
 
+/// Explicit choices for a single announcement. Only the invited player can
+/// provide assist mana, through their own recovery decision.
+#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerCastIntent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creature_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub life_source: Option<PlayerHandle>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_life_sources: Vec<PlayerHandle>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_counter_payments: Vec<(PlayerHandle, u32)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counter_source: Option<PlayerHandle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counter_mana: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assistant_seat_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub open_mana_window: bool,
+}
+impl PlayerCastIntent {
+    pub(crate) fn valid(&self) -> bool {
+        self.creature_type
+            .as_ref()
+            .is_none_or(|s| !s.trim().is_empty() && s.len() <= 128)
+            && self.counter_source.is_some() == self.counter_mana.is_some()
+            && self.counter_mana != Some(0)
+            && list(&self.extra_life_sources)
+            && list(&self.extra_counter_payments)
+            && (self.extra_life_sources.is_empty() || self.life_source.is_some())
+            && (self.extra_counter_payments.is_empty() || self.counter_source.is_some())
+            && unique(self.life_source.iter().chain(&self.extra_life_sources))
+            && unique(
+                self.counter_source
+                    .iter()
+                    .chain(self.extra_counter_payments.iter().map(|(h, _)| h)),
+            )
+            && self.extra_counter_payments.iter().all(|(_, n)| *n > 0)
+            && self
+                .assistant_seat_id
+                .is_none_or(|id| !id.is_nil() && self.open_mana_window)
+    }
+    pub(crate) fn sources(&self) -> impl Iterator<Item = &PlayerHandle> {
+        self.life_source
+            .iter()
+            .chain(&self.extra_life_sources)
+            .chain(&self.counter_source)
+            .chain(self.extra_counter_payments.iter().map(|(h, _)| h))
+    }
+}
+
 /// Optional additional cost selected at announcement.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1864,6 +1917,8 @@ pub enum PlayerAction {
         additional: Vec<PlayerAdditionalCost>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gift_recipient_seat_id: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        intent: Option<PlayerCastIntent>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         sticker_kicker: bool,
         source: PlayerHandle,
@@ -1905,6 +1960,8 @@ pub enum PlayerAction {
         source: PlayerHandle,
         ability: PlayerHandle,
         creatures: Vec<PlayerHandle>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        use_counter: bool,
     },
     ActivateWithCostObjects {
         source: PlayerHandle,
@@ -2114,8 +2171,14 @@ impl PlayerAction {
         match self {
             #[cfg(debug_assertions)]
             Self::Developer { change } => change.valid(),
-            Self::ActivateWithCreatures { creatures, .. } => {
-                list(creatures) && unique(creatures.iter())
+            Self::ActivateWithCreatures {
+                creatures,
+                use_counter,
+                ..
+            } => {
+                (!use_counter || creatures.len() == 1)
+                    && list(creatures)
+                    && unique(creatures.iter())
             }
             Self::ActivateManaForPlayer {
                 recipient_seat_id, ..
@@ -2152,6 +2215,7 @@ impl PlayerAction {
                 slot_targets,
                 modes,
                 gift_recipient_seat_id,
+                intent,
                 target,
                 payment,
                 resources,
@@ -2167,6 +2231,7 @@ impl PlayerAction {
                     && slot_targets.iter().all(|slot| {
                         list(slot) && slot.iter().all(PlayerTarget::valid) && unique(slot.iter())
                     })
+                    && intent.as_ref().is_none_or(PlayerCastIntent::valid)
                     && gift_recipient_seat_id.is_none_or(|id| !id.is_nil())
                     && valid_cast_payment(target, payment, resources, additional)
                     && list(modes)

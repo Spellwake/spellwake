@@ -806,7 +806,8 @@ export function MatchTable({
             (card) => {
               const mark = marks?.get(card.handle);
               // Keep the row stable as choices temporarily reach their limit.
-              if (individualCards?.has(card.handle) || mark === "gold" || mark === "linked")
+              if (individualCards?.has(card.handle) || mark === "gold" || mark === "linked" ||
+                  (targetingActive && mark === "teal"))
                 return card.handle;
               return `${mark ?? ""}:${!!isOffered?.(card)}`;
             },
@@ -821,7 +822,7 @@ export function MatchTable({
             focusedSeatId: view.kind === "seat" ? view.seatId : null,
             tilted: view.kind === "seat",
           },
-    [snapshot, view, stage, clearBottom, handRightInset, handBottomInset, showRoleCard, isPlayable, handOrder, seatPets, marks, isOffered, individualCards],
+    [snapshot, view, stage, clearBottom, handRightInset, handBottomInset, showRoleCard, isPlayable, handOrder, seatPets, marks, isOffered, individualCards, targetingActive],
   );
   useLayoutEffect(() => {
     if (layout.handOrder !== handOrder) setHandOrder(layout.handOrder);

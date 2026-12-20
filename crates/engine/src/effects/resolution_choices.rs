@@ -5408,7 +5408,7 @@ impl EffectWindow {
         }
 
         if let Some(PendingWork::CastRecovery(frame)) = &self.pending_work {
-            if frame.caster() != actor {
+            if frame.payer() != actor {
                 return Err(EffectError::WrongChooser);
             }
             let parent = self

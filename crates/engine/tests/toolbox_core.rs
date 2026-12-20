@@ -1442,6 +1442,13 @@ fn mutate_object_counters_add_remove_clear_double_move_and_add_one_of_each() {
         ],
         &vocab,
     );
+    let double_all = sorcery(
+        vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+            flyer_query(),
+            ObjectMutation::Counters(CounterOp::Double { kind: None }),
+        )))],
+        &vocab,
+    );
     let double_plus_one = sorcery(
         vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
             flyer_query(),
@@ -1485,6 +1492,7 @@ fn mutate_object_counters_add_remove_clear_double_move_and_add_one_of_each() {
             in_hand(10, P0, seed_and_proliferate_one),
             in_hand(11, P0, double_plus_one),
             in_hand(12, P0, remove_and_move),
+            in_hand(14, P0, double_all),
             in_hand(13, P0, clear_all),
             bf(
                 2,
@@ -1506,6 +1514,21 @@ fn mutate_object_counters_add_remove_clear_double_move_and_add_one_of_each() {
     assert_eq!(
         s1.execution().counters_of_kind(b2, CounterKind::Charge),
         RulesInteger::from(2)
+    );
+
+    // Doubling every kind must include counters with dedicated storage.
+    let doubled = cast_untargeted(&s1, 14).into_state();
+    assert_eq!(
+        doubled
+            .execution()
+            .counters_of_kind(b2, CounterKind::Charge),
+        RulesInteger::from(4)
+    );
+    assert_eq!(
+        doubled
+            .execution()
+            .counters_of_kind(b2, CounterKind::PlusOne),
+        RulesInteger::from(6)
     );
 
     // DoubleCounters(Some(PlusOne)) -> 6 +1/+1, Charge unchanged at 2.

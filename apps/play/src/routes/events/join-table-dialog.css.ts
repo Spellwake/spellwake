@@ -187,13 +187,6 @@ export const deckErrorTitle = style({
   color: t.status.dangerInk,
 });
 
-export const deckErrorBody = style({
-  margin: 0,
-  font: `400 ${t.type.xs}/1.4 ${t.font.face}`,
-  color: t.status.dangerInk,
-  opacity: 0.88,
-});
-
 export const footerBar = style({
   display: "flex",
   alignItems: "center",

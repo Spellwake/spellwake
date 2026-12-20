@@ -14,6 +14,7 @@ import {
   PLAYER_ITEMS,
   playerCounterQuantitiesSchema,
   playerManaSpendSchema,
+  playerPaymentSchema,
   playerManaColorSchema,
   playerTargetSchema,
   playerTargetKey,
@@ -23,6 +24,7 @@ import {
   type PlayerTarget,
 } from "./player-actions.ts";
 export const playerOptionSchema = z.strictObject({
+  takeEffect: z.boolean().optional(),
   optionObject: playerHandleSchema.optional(),
   copyChoice: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("retain") }),
@@ -142,6 +144,8 @@ const damage = z
     source: playerHandleSchema,
     targets,
     total: rulesCountSchema,
+    singleRecipientOnly: z.boolean().optional(),
+    defendingObject: playerHandleSchema.optional(),
     trampleLethal: z
       .array(
         z.strictObject({
@@ -154,11 +158,14 @@ const damage = z
       .optional(),
   })
   .refine((v) => BigInt(v.total) === 0n || v.targets.length > 0)
+  .refine(v => v.defendingObject === undefined ||
+    (v.targets.some(t => t.kind === "object" && t.handle === v.defendingObject) &&
+      !v.trampleLethal?.some(row => row.blocker === v.defendingObject)))
   .refine(
     (v) =>
       !v.trampleLethal?.length ||
-      (v.targets.filter((target) => target.kind === "seat").length === 1 &&
-        v.targets.length === v.trampleLethal.length + 1 &&
+      ((v.defendingObject !== undefined || v.targets.some(target => target.kind === "seat")) &&
+        v.targets.every(target => target.kind !== "stack") &&
         v.trampleLethal.every((row) =>
           v.targets.some(
             (target) =>
@@ -213,6 +220,11 @@ const rawDomain = z.discriminatedUnion("kind", [
   z.strictObject({kind:z.enum(["suspended-cast","rebound-cast","cascade-cast"]),targetSlots:z.array(playerTargetSlotDomainSchema).max(PLAYER_ITEMS).optional(),allowsX:z.boolean().optional(),spell:playerHandleSchema,targetRequired:z.boolean(),targets}),
   z.strictObject({
     kind: z.literal("library-search"),
+    castOffers: z.array(z.strictObject({
+      source: playerHandleSchema,
+      label: playerDisplayTextSchema(1024),
+      payment: playerPaymentSchema,
+    })).max(PLAYER_ITEMS).refine(xs => uniquePlayerValues(xs, x => x.source)).optional(),
     restriction: z.strictObject({
       kind: z.enum(["different-names", "different-powers"]),
       groups: z.array(z.array(z.number().int().nonnegative().max(4294967295)).max(PLAYER_ITEMS)).max(PLAYER_ITEMS),
@@ -256,6 +268,7 @@ const rawDomain = z.discriminatedUnion("kind", [
     // Non-object references, such as token previews and trigger instances,
     // need source descriptions without becoming phantom physical objects.
     labels: z.array(playerOptionSchema.extend({
+      sourceObject: playerHandleSchema.optional(),
       oracleText: playerDisplayTextSchema(8192).refine((v) => v.length > 0).optional(),
     })).max(PLAYER_ITEMS).refine((xs) => uniquePlayerValues(xs, (x) => x.handle)),
   }),
@@ -396,6 +409,7 @@ function validDomain(v: RawDomain): boolean {
         v.targetSlots.every(slot => slot.minimum <= slot.maximum)));
     case "library-search":
       return v.eligible.every((option) => v.inspected.includes(option.label)) &&
+        (v.castOffers ?? []).every(offer => v.inspected.includes(offer.label)) &&
         (v.entryColorOffers ?? []).every((offer) => v.eligible.some((option) => option.handle === offer.object)) &&
         (v.entryRevealOffers ?? []).every((offer) => v.eligible.some((option) => option.handle === offer.object));
     case "options":
@@ -672,6 +686,12 @@ export const playerDecisionSchema = z.strictObject({
   decision: playerHandleSchema,
   subjectLabel: playerDisplayTextSchema(1024).refine((label) => label.length > 0).optional(),
   castingSource: playerHandleSchema.optional(),
+  sectorSubject: playerHandleSchema.optional(),
+  copyPreview: z.strictObject({
+    source: playerHandleSchema,
+    index: z.number().int().nonnegative(),
+    targets: z.array(playerTargetSchema).min(1).max(PLAYER_ITEMS),
+  }).refine(row => row.index < row.targets.length).optional(),
   basis: playerBasisSchema,
   respondingSeatIds: z
     .array(identifierSchema)
@@ -799,6 +819,8 @@ export function validPlayerDecision(
   authorizedFullDisclosure = false,
 ): boolean {
   return (
+    (v.sectorSubject === undefined || v.kind === "modes") &&
+    (v.copyPreview === undefined || v.kind === "copy-targets") &&
     (v.castingSource === undefined || v.kind === "prompt-choice") &&
     roster.length >= 1 &&
     roster.length <= 6 &&
@@ -1234,8 +1256,10 @@ function allows(
           );
           return (
             total(assigned.map((row) => row.amount)) === BigInt(s.total) &&
+            (!s.singleRecipientOnly || assigned.length <= 1) &&
             (!assigned.some(
-              (row) => row.target.kind === "seat" && BigInt(row.amount) > 0n,
+              ({ target, amount }) => BigInt(amount) > 0n && (target.kind === "seat" ||
+                (target.kind === "object" && target.handle === s.defendingObject)),
             ) ||
               (s.trampleLethal ?? []).every(
                 (minimum) =>
@@ -1313,9 +1337,12 @@ export function playerDecisionReferences(
       : t.kind === "stack"
         ? stack.has(t.handle)
         : objects.has(t.handle);
+  if (d.sectorSubject && !objects.has(d.sectorSubject)) return false;
+  if (d.copyPreview && (!stack.has(d.copyPreview.source) || !d.copyPreview.targets.every(target))) return false;
   switch (d.domain.kind) {
     case "options":
-      return d.domain.options.every(({ copyChoice, optionObject }) =>
+      return d.domain.options.every(({ copyChoice, optionObject, takeEffect }) =>
+        (takeEffect === undefined || d.kind === "optional-effect") &&
         (optionObject === undefined || (d.kind === "modes" && objects.has(optionObject))) &&
         (copyChoice === undefined || (d.kind === "copy-targets" &&
           (copyChoice.kind === "retain" || target(copyChoice.target)))));
@@ -1357,7 +1384,8 @@ export function playerDecisionReferences(
     case "objects":
       return (d.domain.priorChoices ?? []).every(row=>roster.includes(row.seatId) && objects.has(row.object)) && d.domain.objects.every((x) => objects.has(x)) && (d.domain.priorVotes ?? []).every(vote=>roster.includes(vote.seatId));
     case "ordering":
-      return (
+      return d.domain.labels.every(row => !row.sourceObject ||
+        (d.kind === "order-triggers" && objects.has(row.sourceObject))) && (
         !["order-graveyard", "order-resolution-graveyard"].includes(d.kind) ||
         d.domain.objects.every((x) => objects.has(x))
       );

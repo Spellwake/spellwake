@@ -118698,3 +118698,45 @@ fn kruphix_god_of_horizons_converts_step_and_mana_short_and_prompts_with_omnath_
     assert_eq!(both.execution().mana(ALICE, ManaType::Black), 2.into());
     assert_eq!(both.execution().mana(ALICE, ManaType::Colourless), 0.into());
 }
+
+#[test]
+fn multikicker_damage_reaches_each_player_in_the_announced_group() {
+    let vocab = test_vocab();
+    let spell = compile_card(
+        &vocab,
+        "Comet Storm",
+        "Instant",
+        Some("{X}{R}{R}"),
+        None,
+        "Multikicker {1}\nChoose any target, then choose another target for each time this spell was kicked. Comet Storm deals X damage to each of them.",
+    );
+    let game = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: spell,
+        }],
+        &[(ALICE, ManaType::Red, 5)],
+    );
+    let cast = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 5)]),
+                chosen_x: Some(2.into()),
+                additional: [(0, 1.into())].into_iter().collect(),
+                slot_targets: vec![vec![TargetRef::Player(ALICE), TargetRef::Player(BOB)]],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let result = resolve_top(&cast);
+    assert_eq!(life(&result, ALICE), 18.into());
+    assert_eq!(life(&result, BOB), 18.into());
+}

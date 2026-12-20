@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { PlayerObject, PlayerSnapshot } from "@spellwake/application-contracts";
-import { basicTap, plannedCommands, previewMana, validManaPlan } from "./mana-plan";
+import { basicTap, mayActWithPriority, plannedCommands, previewMana, validManaPlan } from "./mana-plan";
 
 const mountain = (handle: string) => ({
   handle, controllerSeatId: "self", tapped: false,
@@ -16,6 +16,15 @@ const view = {
 } as unknown as PlayerSnapshot;
 const tap = basicTap(card, "tap")!;
 const cast = { kind: "cast-untargeted", source: "spell", payment: null } as const;
+
+test("a partial team pass preserves mana planning only with current action permission", () => {
+  const afterPass = {
+    ...view, turn: { prioritySeatIds: ["other"] }, hasPriorityAction: true, landPlayOffers: [],
+  } as unknown as PlayerSnapshot;
+  expect(mayActWithPriority(afterPass)).toBe(true);
+  expect(mayActWithPriority({ ...afterPass, hasPriorityAction: false })).toBe(false);
+  expect(mayActWithPriority(view)).toBe(false);
+});
 
 test("a tap changes only the private preview and leaves the source untouched", () => {
   const preview = previewMana(view, [tap]);
@@ -45,4 +54,15 @@ test("no stale, duplicated or newly ineligible source can be submitted", () => {
   expect(basicTap({ ...card, abilities: [] }, "tap")).toBeNull();
   expect(plannedCommands(view, [tap], { kind: "pass" }, true)).toBeNull();
   expect(plannedCommands(view, [tap], { ...cast, source: "gone" }, true)).toBeNull();
+});
+
+test("an offered emblem can spend a planned basic tap only once", () => {
+  const action = {kind: "activate-emblem" as const, emblemIndex: 0, creature: "body",
+    payment: {spend: [{color: "red" as const, amount: "1"}, {color: "black" as const, amount: "1"}]}};
+  const offered = {...view, actionOffers: [{action, taps: [{source: "two", ability: "tap"}]}]};
+  const commands = plannedCommands(offered, [tap], action, false);
+  expect(commands?.map(c => c.action)).toEqual([
+    {kind: "activate-mana", source: "one", ability: "tap"}, action,
+  ]);
+  expect(plannedCommands(offered, [tap], {...action, creature: "other"}, true)).toBeNull();
 });

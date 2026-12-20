@@ -671,8 +671,72 @@ impl EffectWindow {
                     .deferred_mana_cast
                     .take()
                     .ok_or(EffectError::InconsistentProgram)?;
-                let mut cursor = deferred.parent_cursor.take();
                 let mut append = RulesJournal::default();
+                if bound.assisting {
+                    // Only this chooser may authorize the contribution. Reserve it
+                    // until both payments can be applied in a single transition.
+                    let offered = match choice {
+                        CastRecoveryChoice::Abandon => None,
+                        CastRecoveryChoice::Retry(payment) => payment,
+                        CastRecoveryChoice::RetryRestricted {
+                            payment,
+                            restricted_mana,
+                        } => {
+                            if !restricted_mana.is_empty() {
+                                return Err(EffectError::InvalidCastResource);
+                            }
+                            payment
+                        }
+                    };
+                    let prepared = &mut deferred.prepared;
+                    if let Some(mana) = offered {
+                        let total = mana
+                            .spend
+                            .iter()
+                            .fold(RulesInteger::from(0), |sum, item| sum.plus(&item.amount));
+                        if total > prepared.unpaid_mana.generic {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                        let cost = ManaCost {
+                            generic: total.clone(),
+                            required: BTreeMap::new(),
+                        };
+                        next.prepare_cast_mana_payment(
+                            &cost,
+                            Some(&mana),
+                            actor,
+                            prepared.entry,
+                            &[],
+                        )?;
+                        prepared.unpaid_mana.generic = prepared.unpaid_mana.generic.minus(&total);
+                        prepared.payment.assist_mana = Some(mana.clone());
+                        prepared.assist_payment = Some((actor, mana));
+                    }
+                    let frame = CastRecoveryFrame {
+                        revision,
+                        assisting: false,
+                        chooser: deferred.chooser_override.unwrap_or(prepared.actor),
+                        caster: prepared.actor,
+                        spell: bound.spell,
+                        life_cost: prepared.life_payment.clone().unwrap_or_else(|| 0.into()),
+                        mana_cost: prepared.unpaid_mana.clone(),
+                    };
+                    next.deferred_mana_cast = Some(deferred);
+                    next.pending_work = Some(PendingWork::CastRecovery(Box::new(frame.clone())));
+                    return Ok(RuleProgress::new(
+                        next,
+                        RuleResult::Pending {
+                            checks: CheckJournal::default(),
+                            frame: EffectDecision::CastRecovery(frame),
+                            journal: DamageJournal::default(),
+                            declarations: vec![],
+                            assignments: vec![],
+                            draws: DrawJournal::default(),
+                        },
+                        append,
+                    ));
+                }
+                let mut cursor = deferred.parent_cursor.take();
                 match choice {
                     CastRecoveryChoice::Retry(payment) => {
                         deferred.prepared.payment.mana = payment;

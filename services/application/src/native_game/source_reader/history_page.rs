@@ -2,8 +2,8 @@
 use super::cuts::{CutSource, HistoryCut};
 use super::*;
 use crate::player_wire::{
-    MAX_PLAYER_WIRE_BYTES, PlayerEventFacts, PlayerHistoryFacts, PlayerHistoryPage,
-    PlayerHistoryQuery, PlayerVisibleEvent,
+    MAX_COMPLETED_REPLAY_BYTES, MAX_PLAYER_WIRE_BYTES, PlayerEventFacts, PlayerHistoryFacts,
+    PlayerHistoryPage, PlayerHistoryQuery, PlayerVisibleEvent,
 };
 
 /// Raw SQL scans one page may consume. An explicit per-request work bound: a
@@ -11,6 +11,15 @@ use crate::player_wire::{
 const MAX_PAGE_SCANS: usize = 16;
 /// Reserved for the page envelope, query and cursor around the visible events.
 const PAGE_ENVELOPE_BYTES: usize = 8_192;
+
+// Match the response serializer. Only an authorized completed perspective
+// includes the full libraries in both the reserved snapshot and its delta.
+fn page_limit(disclosure: NativeDisclosure) -> usize {
+    match disclosure {
+        NativeDisclosure::LiveParticipant => MAX_PLAYER_WIRE_BYTES,
+        NativeDisclosure::CompletedParticipant => MAX_COMPLETED_REPLAY_BYTES,
+    }
+}
 
 /// Consecutive verified cuts `index - 1` and `index` as delta facts. A native
 /// conclusion ends the game, so a cut after a terminal observation is malformed.
@@ -167,7 +176,7 @@ impl NativeSourceRepository {
                         PlayerVisibleEvent::from_projections(&facts).map_err(|_| invalid())?
                     {
                         let size = encoded_len(&event)?;
-                        if staged_bytes.saturating_add(size) > MAX_PLAYER_WIRE_BYTES {
+                        if staged_bytes.saturating_add(size) > page_limit(source.disclosure) {
                             overflow = true;
                             break;
                         }

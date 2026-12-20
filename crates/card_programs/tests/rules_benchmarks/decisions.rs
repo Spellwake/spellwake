@@ -666,6 +666,7 @@ impl BenchmarkSession {
                         keep,
                     }
                 }
+                CheckDecision::AssignSector(_) => DecisionReply::OptionIndex(0),
                 CheckDecision::BattleProtector(frame) => {
                     let opp = frame
                         .domain()

@@ -17,6 +17,12 @@ import {
   castAction,
   castTargets,
   chooseCastCostOption,
+  chooseCastResource,
+  confirmCastResources,
+  chooseCastX,
+  modifierChoices,
+  finishCastGroup,
+  paymentSegments,
   chooseCastMode,
   chooseCastTarget,
   confirmCastModes,
@@ -67,6 +73,108 @@ const draftOf = (step: CastStep): CastDraft => {
   if (step.kind === "ignored") throw new Error("The step was ignored.");
   return step.draft;
 };
+
+describe("complete cast prices", () => {
+  test("variable counts can stop at zero or a valid prefix and auto-finish at maximum", () => {
+    const offer = { ...krenko, targetPlans: [[[]], [[alex]], [[alex, angel]]] };
+    const start = draftOf(beginCast([offer], offer.source));
+    expect(finishCastGroup(offer, start)).toMatchObject({ kind: "submit", action: { permanentTargets: [] } });
+    const one = draftOf(chooseCastTarget([offer], start, alex));
+    expect(castTargets([offer], one)).toEqual([angel]);
+    expect(chooseCastTarget([offer], one, alex).kind).toBe("ignored");
+    expect(finishCastGroup(offer, one)).toMatchObject({ kind: "submit", action: { permanentTargets: [alex] } });
+    expect(draftOf(backCast(one))).toEqual(start);
+    expect(reconcileCast([{ ...offer, targetPlans: [[[angel]]] }], one)).toBeNull();
+    expect(chooseCastTarget([offer], one, angel)).toMatchObject({
+      kind: "submit", action: { permanentTargets: [alex, angel] },
+    });
+  });
+  test("empty groups retain their position and the next group follows the approved branch", () => {
+    const offer = { ...krenko, useSlotTargets: true, targetPlans: [[[], [angel]], [[alex], [alex]]] };
+    const start = draftOf(beginCast([offer], offer.source));
+    const skipped = draftOf(finishCastGroup(offer, start));
+    expect(castTargets([offer], skipped)).toEqual([angel]);
+    expect(chooseCastTarget([offer], skipped, angel)).toMatchObject({ action: { slotTargets: [[], [angel]] } });
+    const chosen = draftOf(chooseCastTarget([offer], start, alex));
+    expect(castTargets([offer], chosen)).toEqual([alex]);
+    expect(chooseCastTarget([offer], chosen, alex)).toMatchObject({ action: { slotTargets: [[alex], [alex]] } });
+  });
+  test("life plus extra counters keeps the exact server-authorized amount", () => {
+    const normal = { id: "normal", cost: "{R}", label: "Mana", resources: [], targets: null, paySources: [] };
+    const life = { ...normal, id: "life", cost: "{0}", intent: { lifeSource: "discount" } };
+    const counter = { ...normal, id: "counter", cost: "{1}{R}", intent: { counterSource: "buff", counterMana: 1 } };
+    const both = { ...normal, id: "both", cost: "{1}", intent: { ...life.intent, ...counter.intent } };
+    const options = [normal, life, counter, both];
+    expect(modifierChoices(options, "counter")?.changeRoute("life")).toEqual(both);
+    expect(modifierChoices(options, "life")?.amounts[0]?.more).toEqual(both);
+    expect(modifierChoices(options, "both")?.amounts[0]?.less).toEqual(life);
+    expect(modifierChoices(options, "both")?.amounts[0]?.more).toBeUndefined();
+    const offer = { ...krenko, costOptions: options };
+    expect(chooseCastCostOption([offer], draftOf(beginCast([offer], offer.source)), "both"))
+      .toMatchObject({ kind: "submit", action: { intent: both.intent } });
+  });
+  test("two picks can share a target group without collapsing separate clauses", () => {
+    const other = { kind: "seat" as const, seatId: PREVIEW_SEATS[0].seatId };
+    const targets = [alex, other];
+    const slots = [
+      { group: 0, ask: "First", targets, tuples: [[alex, other], [other, alex]] },
+      { group: 0, ask: "Second", targets },
+    ];
+    const offer = { ...krenko, slots, useSlotTargets: true };
+    const first = draftOf(beginCast([offer], offer.source));
+    const second = draftOf(chooseCastTarget([offer], first, alex));
+    expect(chooseCastTarget([offer], second, alex).kind).toBe("ignored");
+    const done = chooseCastTarget([offer], second, other);
+    expect(done).toMatchObject({ kind: "submit", action: { slotTargets: [[alex, other]] } });
+    const complete = draftOf(done);
+    expect(castAction({ ...offer, useSlotTargets: false }, complete)).toMatchObject({ permanentTargets: [alex, other] });
+    expect(castAction({ ...offer, slots: slots.map((s, group) => ({ ...s, group })) }, complete))
+      .toMatchObject({ slotTargets: [[alex], [other]] });
+  });
+  const extra = {
+    id: "behold", label: "Behold", cost: "{2}{G}{W}", paySources: [], targets: null,
+    intent: { creatureType: "Goblin" }, additional: [{ index: 0, times: "1" }],
+    x: 2, candidates: ["first", "second", "third"],
+    resources: ["first", "second"].map(source => ({ kind: "extra-cost" as const, source })),
+  };
+  const offer = { ...krenko, costOptions: [extra], xChoices: [
+    { x: 1, targets: null, cost: "{1}{G}{W}", paySources: [] },
+    { x: 2, targets: null, cost: "{2}{G}{W}", paySources: [] },
+  ] };
+  test("only the selected X can unlock the second choice, which can be declined", () => {
+    const start = draftOf(beginCast([offer], offer.source));
+    expect(chooseCastX([offer], start, 1)).toMatchObject({ kind: "submit", action: { chosenX: "1" } });
+    const price = draftOf(chooseCastX([offer], start, 2));
+    expect(chooseCastCostOption([offer], { ...price, chosenX: 1 }, "behold").kind).toBe("ignored");
+    const normal = chooseCastCostOption([offer], price, "normal-x");
+    expect(normal).toMatchObject({ kind: "submit", action: { chosenX: "2", resources: [] } });
+    if (normal.kind === "submit") expect(normal.action).not.toHaveProperty("additional");
+  });
+  test("a typed additional cost never spends its sample cards", () => {
+    const price = draftOf(chooseCastX([offer], draftOf(beginCast([offer], offer.source)), 2));
+    const picker = draftOf(chooseCastCostOption([offer], price, "behold"));
+    const one = draftOf(chooseCastResource([offer], picker, "third"));
+    expect(confirmCastResources([offer], one).kind).toBe("ignored");
+    const both = draftOf(chooseCastResource([offer], one, "first"));
+    expect(reconcileCast([{ ...offer, costOptions: [{ ...extra, candidates: ["first", "second"] }] }], both)).toBeNull();
+    expect(confirmCastResources([offer], both)).toMatchObject({ kind: "submit", action: {
+      chosenX: "2", intent: extra.intent, additional: extra.additional,
+      resources: [{ source: "third" }, { source: "first" }],
+    } });
+  });
+  test("life and counters require the selected source and remain explicit", () => {
+    const normal = { id: "normal", label: "Cast normally", cost: "{R}", resources: [], paySources: [], targets: null };
+    const life = { ...normal, id: "life", label: "Pay 2 life", cost: "{0}", intent: { lifeSource: "permanent" } };
+    const counter = { ...normal, id: "counter", cost: "{2}{R}", intent: { counterSource: "chorus", counterMana: 2 } };
+    expect(paymentSegments([normal, life])?.map(o => o.cost)).toEqual(["{R}", "2 life"]);
+    expect(modifierChoices([normal, life, counter])?.routes).toEqual([normal, life]);
+    for (const opt of [life, counter]) {
+      const offers = [{ ...krenko, costOptions: [normal, opt] }];
+      const start = draftOf(beginCast(offers, krenko.source));
+      expect(chooseCastCostOption(offers, start, opt.id)).toMatchObject({ kind: "submit", action: { intent: opt.intent } });
+    }
+  });
+});
 
 describe("starting a cast", () => {
   test("a card the game does not offer is not started (BC-08)", () => {

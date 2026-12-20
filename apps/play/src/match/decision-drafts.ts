@@ -756,10 +756,11 @@ export function paymentTotal(draft: PaymentDraft): number {
 export function initialPaymentDraft(domain: Domain<"payment">): PaymentDraft {
   const next: Partial<Record<ManaColor, number>> = {};
   for (const entry of domain.maximumSpend) {
-    next[entry.color] = paymentMinOf(domain, entry.color);
+    next[entry.color] = Math.min(Number(entry.amount), paymentMinOf(domain, entry.color));
   }
   if (!domain.upTo) {
-    let remaining = Number(domain.total) - paymentTotal(next);
+    // Reserve the compulsory colors even when they have not been tapped yet.
+    let remaining = Number(domain.total) - domain.minimumSpend.reduce((sum, entry) => sum + Number(entry.amount), 0);
     for (const entry of domain.maximumSpend) {
       if (remaining <= 0) break;
       const current = next[entry.color] ?? 0;
@@ -796,7 +797,7 @@ export function paymentReady(
   const sum = paymentTotal(draft);
   const required = Number(domain.total);
   const totalOk = domain.upTo ? sum <= required : sum === required;
-  if (!totalOk) return false;
+  if (!totalOk || domain.minimumSpend.some(entry => (draft[entry.color] ?? 0) < Number(entry.amount))) return false;
   return domain.maximumSpend.every((entry) => {
     const value = draft[entry.color] ?? 0;
     const min = paymentMinOf(domain, entry.color);
