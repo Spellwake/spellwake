@@ -129,7 +129,7 @@ impl StressBoardPreset {
 }
 
 struct SandboxPrograms {
-    conjures: Arc<BTreeMap<String, Program>>,
+    conjures: Arc<BTreeMap<String, Arc<Program>>>,
     bear: Program,
     myr: Program,
     flier: Program,

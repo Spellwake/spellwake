@@ -1999,7 +1999,7 @@ pub struct EffectWindow {
     commander_format: bool,
     programs: Arc<BTreeMap<CardId, Program>>,
     /// Named-card conjure catalog keyed by lowercase canonical card name.
-    conjure_catalog: Arc<BTreeMap<String, Program>>,
+    conjure_catalog: Arc<BTreeMap<String, Arc<Program>>>,
     /// Per-game conjure overrides (e.g. custom cards), checked before `conjure_catalog`
     /// so registering game-local programs never clones the shared global catalog.
     conjure_overrides: Arc<BTreeMap<String, Program>>,
@@ -4885,7 +4885,7 @@ impl EffectWindow {
         Ok(())
     }
     /// Attach a shared pre-validated named-card conjure catalog to this window.
-    pub fn set_conjure_catalog(&mut self, catalog: Arc<BTreeMap<String, Program>>) {
+    pub fn set_conjure_catalog(&mut self, catalog: Arc<BTreeMap<String, Arc<Program>>>) {
         self.conjure_catalog = catalog;
     }
     /// Whether `name` resolves in this window's conjure catalog or seeded card programs.
@@ -4903,7 +4903,7 @@ impl EffectWindow {
         if let Some(program) = self
             .conjure_overrides
             .get(&key)
-            .or_else(|| self.conjure_catalog.get(&key))
+            .or_else(|| self.conjure_catalog.get(&key).map(Arc::as_ref))
         {
             return Some(program.clone());
         }

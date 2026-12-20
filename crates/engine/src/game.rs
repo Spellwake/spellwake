@@ -818,7 +818,7 @@ impl NativeCandidate {
     /// Attach a shared pre-validated named-card conjure catalog to this opening candidate.
     pub fn set_conjure_catalog(
         &mut self,
-        catalog: std::sync::Arc<BTreeMap<String, crate::program::Program>>,
+        catalog: std::sync::Arc<BTreeMap<String, std::sync::Arc<crate::program::Program>>>,
     ) {
         self.next.set_conjure_catalog(catalog);
     }
@@ -1281,7 +1281,7 @@ impl GameState {
     /// Attach a shared pre-validated named-card conjure catalog to this game.
     pub fn set_conjure_catalog(
         &mut self,
-        catalog: std::sync::Arc<BTreeMap<String, crate::program::Program>>,
+        catalog: std::sync::Arc<BTreeMap<String, std::sync::Arc<crate::program::Program>>>,
     ) {
         self.execution.0.set_conjure_catalog(catalog);
     }
