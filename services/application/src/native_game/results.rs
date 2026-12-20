@@ -22,11 +22,19 @@ impl NativeActivity {
         roster: &[NativeSeatBinding],
     ) -> Result<Self, NativeCheckpointError> {
         let basis = candidate.state().basis();
+        let scheduled_initial_ok = candidate.state().opening().is_none()
+            && candidate.state().turn().is_some()
+            && matches!(
+                candidate.turn_transitions(),
+                [transition] if transition.from.is_none()
+            );
+        let opening_initial_ok = candidate.state().opening().is_some()
+            && candidate.state().turn().is_none()
+            && candidate.turn_transitions().is_empty();
         if !matches!(candidate.base(), CandidateBase::Initialize { game, context } if *game == basis.game && *context == basis.context)
             || basis.epoch != 0
             || basis.revision != 0
-            || candidate.state().turn().is_some()
-            || !candidate.turn_transitions().is_empty()
+            || (!opening_initial_ok && !scheduled_initial_ok)
         {
             return Err(NativeCheckpointError::Invalid);
         }

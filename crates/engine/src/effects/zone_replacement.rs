@@ -1433,7 +1433,7 @@ impl EffectWindow {
         })
     }
     pub(super) fn zone_replacement_sources(&self) -> Result<ZoneReplacementSources, EffectError> {
-        let evaluated = Arc::new(self.evaluated_characteristics()?);
+        let evaluated = self.evaluated_characteristics_shared()?;
         let mut sources = BTreeMap::new();
         for before in self
             .window

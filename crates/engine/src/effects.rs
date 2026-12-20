@@ -1980,6 +1980,9 @@ pub struct EffectWindow {
     programs: Arc<BTreeMap<CardId, Program>>,
     /// Named-card conjure catalog keyed by lowercase canonical card name.
     conjure_catalog: Arc<BTreeMap<String, Program>>,
+    /// Per-game conjure overrides (e.g. custom cards), checked before `conjure_catalog`
+    /// so registering game-local programs never clones the shared global catalog.
+    conjure_overrides: Arc<BTreeMap<String, Program>>,
     /// Additional Oracle creature card names selectable under CR 201.4 for
     /// `ChooseCreatureCardName` / `ChooseCardName` / `ChooseNonlandCardName`.
     known_creature_card_names: BTreeSet<spellwake_contracts::names::EnglishCardName>,
@@ -4458,6 +4461,7 @@ impl EffectWindow {
             })).then(BTreeMap::new),
             programs: Arc::new(programs),
             conjure_catalog: Arc::new(BTreeMap::new()),
+            conjure_overrides: Arc::new(BTreeMap::new()),
             known_creature_card_names: BTreeSet::new(),
             preferred_library_draw: BTreeMap::new(),
             tabletop_honor_daytime: None,
@@ -4742,7 +4746,7 @@ impl EffectWindow {
             return Err(crate::program::DefinitionError::InvalidInstruction);
         }
         program.validate(&self.creature_vocabulary)?;
-        Arc::make_mut(&mut self.conjure_catalog).insert(key, program);
+        Arc::make_mut(&mut self.conjure_overrides).insert(key, program);
         Ok(())
     }
     /// Register a validated card program in this window's named-card conjure catalog under each
@@ -4758,11 +4762,11 @@ impl EffectWindow {
             return Err(crate::program::DefinitionError::InvalidInstruction);
         }
         program.validate(&self.creature_vocabulary)?;
-        let catalog = Arc::make_mut(&mut self.conjure_catalog);
+        let overrides = Arc::make_mut(&mut self.conjure_overrides);
         for name in program.names.iter() {
             let key = name.as_str().trim().to_ascii_lowercase();
             if !key.is_empty() {
-                catalog.insert(key, program.clone());
+                overrides.insert(key, program.clone());
             }
         }
         Ok(())
@@ -4783,7 +4787,11 @@ impl EffectWindow {
         if key.is_empty() {
             return None;
         }
-        if let Some(program) = self.conjure_catalog.get(&key) {
+        if let Some(program) = self
+            .conjure_overrides
+            .get(&key)
+            .or_else(|| self.conjure_catalog.get(&key))
+        {
             return Some(program.clone());
         }
         // A named token card defined by the creating effect, with no standalone

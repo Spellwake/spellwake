@@ -17,6 +17,7 @@ import {
   MoreVertical,
   Pencil,
   PenNib,
+  Play,
   Plus,
   RefreshCw,
   Trash2,
@@ -47,6 +48,7 @@ import {
   CUSTOM_CARD_FRAME_ACCENTS,
   CUSTOM_CARD_LAYOUTS,
   CUSTOM_CARD_RARITIES,
+  PLAYTESTABLE_CUSTOM_CARD_LAYOUTS,
   TWO_FACE_CUSTOM_CARD_LAYOUTS,
   setRulesPluginSchema,
   type CustomCardColor,
@@ -316,6 +318,7 @@ export function CustomCardBuilderPage({
     setIsDirty(false);
   }, [existingCard, printingsMap, importedCard, customSets]);
   const [isSaving, setIsSaving] = useState(false);
+  const [isPlaytesting, setIsPlaytesting] = useState(false);
   const [isCompiling, setIsCompiling] = useState(false);
   const [compileFailed, setCompileFailed] = useState(false);
   const [showCompileSpinner, setShowCompileSpinner] = useState(false);
@@ -1567,8 +1570,40 @@ export function CustomCardBuilderPage({
     else void navigate("/open-play/custom-cards");
   };
 
+  const handlePlaytest = async () => {
+    if (isPlaytesting || isSaving) return;
+    let targetRevisionId = revisionId;
+    if (!targetRevisionId || isDirty) {
+      targetRevisionId = await handleSave({ skipRedirect: true });
+      if (!targetRevisionId) return;
+    }
+    setIsPlaytesting(true);
+    const returnPath = cardId
+      ? `/open-play/custom-cards/${cardId}`
+      : "/open-play/custom-cards";
+    const cardName =
+      faces[0]?.name.trim() || existingCard?.currentRevision.name || "Custom Card";
+    void navigate(
+      `/match/playtest?revision=${encodeURIComponent(targetRevisionId)}&name=${encodeURIComponent(cardName)}&return=${encodeURIComponent(returnPath)}`,
+      {
+        state: {
+          customCardRevisionId: targetRevisionId,
+          cardName,
+          ...(activeSetPlugin ? { setPlugin: activeSetPlugin } : {}),
+          returnPath,
+        },
+      },
+    );
+  };
+
   const hasCompileReport = compileReport !== null;
   const playable = compileReport?.stage2Playable ?? false;
+  const canPlaytest =
+    !showCompileSpinner &&
+    !compileFailed &&
+    hasCompileReport &&
+    playable &&
+    PLAYTESTABLE_CUSTOM_CARD_LAYOUTS.has(layout);
   const diagnostics = compileReport?.diagnostics ?? [];
   const issueDiagnostics = diagnostics.filter((d) => d.severity !== "info");
   const engineState = showCompileSpinner
@@ -1700,6 +1735,18 @@ export function CustomCardBuilderPage({
             </span>
           );
         })()}
+        {canPlaytest && (
+          <ActionButton
+            treatment="compact-form"
+            icon={<Play />}
+            pending={isPlaytesting}
+            pendingPlacement="center"
+            disabled={isPlaytesting || isSaving}
+            onClick={() => void handlePlaytest()}
+          >
+            Test card
+          </ActionButton>
+        )}
         <ActionButton
           treatment="compact-form"
           emphasis="primary"

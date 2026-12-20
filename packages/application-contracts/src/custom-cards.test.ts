@@ -3,11 +3,14 @@ import {
   customCardCompileInputSchema,
   customCardDeckUsageResponseSchema,
   customCardFileV1Schema,
+  customCardPlaytestRequestSchema,
+  customCardPlaytestResponseSchema,
   deckFaceCardSchema,
   deckSettingsChangeSchema,
   deckSummarySchema,
   ENCHANTMENT_SUBTYPES,
   PLANESWALKER_SUBTYPES,
+  PLAYTESTABLE_CUSTOM_CARD_LAYOUTS,
   playerObjectIdentitySchema,
   playerPublicPropertiesSchema,
   playerSeatViewSchema,
@@ -701,5 +704,52 @@ describe("custom card wire contracts", () => {
         removedFromDecks: [{ deckId: U3, name: "Mono-Red Homebrew" }],
       }).success,
     ).toBe(true);
+  });
+
+  test("validates custom card playtest request, response, and playtestable layouts", () => {
+    expect(
+      customCardPlaytestRequestSchema.safeParse({
+        requestId: U1,
+        customCardRevisionId: U2,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      customCardPlaytestRequestSchema.safeParse({
+        requestId: U1,
+        customCardRevisionId: U2,
+        setPlugin: {
+          creatureTypes: ["Starborn"],
+          customSubtypes: [],
+          customTokens: [],
+          keywordMacros: [],
+          engineHooks: [],
+        },
+      }).success,
+    ).toBe(true);
+
+    expect(
+      customCardPlaytestRequestSchema.safeParse({
+        requestId: U1,
+        customCardRevisionId: U2,
+        extraField: true,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      customCardPlaytestResponseSchema.safeParse({
+        matchId: U1,
+        gameId: U2,
+        contextId: U3,
+        roomId: U4,
+      }).success,
+    ).toBe(true);
+
+    expect(PLAYTESTABLE_CUSTOM_CARD_LAYOUTS.has("normal")).toBe(true);
+    expect(PLAYTESTABLE_CUSTOM_CARD_LAYOUTS.has("transform")).toBe(true);
+    expect(PLAYTESTABLE_CUSTOM_CARD_LAYOUTS.has("planeswalker")).toBe(true);
+    expect(PLAYTESTABLE_CUSTOM_CARD_LAYOUTS.has("token")).toBe(false);
+    expect(PLAYTESTABLE_CUSTOM_CARD_LAYOUTS.has("emblem")).toBe(false);
+    expect(PLAYTESTABLE_CUSTOM_CARD_LAYOUTS.has("scheme")).toBe(false);
   });
 });

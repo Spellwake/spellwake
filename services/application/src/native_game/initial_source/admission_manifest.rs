@@ -99,6 +99,14 @@ impl AdmissionManifest {
         self.legality_revision_id
     }
 
+    /// Returns `true` when the admission manifest includes the official card's Oracle ID.
+    pub(crate) fn has_approved_oracle(&self, oracle: &OracleId) -> bool {
+        let Ok(uuid) = Uuid::parse_str(oracle.as_str()) else {
+            return false;
+        };
+        self.cards.iter().any(|card| card.oracle_id == uuid)
+    }
+
     /// Player-created single games require a scoped, noncompetitive BO1 profile.
     /// Command-zone variants cannot be opened by the constructed engine yet.
     #[cfg(test)]
@@ -351,6 +359,17 @@ impl AdmissionManifest {
         observation: &preparation_source::NativeRoomSource,
     ) -> Result<Option<(String, serde_json::Value)>, preparation_source::NativePreparationError>
     {
+        self.prepare_event_start_with_custom_plugin(repo, programs, observation, None)
+    }
+
+    pub(crate) fn prepare_event_start_with_custom_plugin(
+        &self,
+        repo: &NativePreparationRepository,
+        programs: &NativeProgramSource,
+        observation: &preparation_source::NativeRoomSource,
+        set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
+    ) -> Result<Option<(String, serde_json::Value)>, preparation_source::NativePreparationError>
+    {
         let t = observation.terms();
         let Some(p) = self.bound_profile(repo, t.room.format_id, &t.profile, &t.release)? else {
             return Ok(None);
@@ -386,8 +405,11 @@ impl AdmissionManifest {
         {
             return Ok(None);
         }
-        let Ok(qualification_ref) = programs.constructed_room_reference(observation, &p.format_key)
-        else {
+        let Ok(qualification_ref) = programs.constructed_room_reference_with_custom_plugin(
+            observation,
+            &p.format_key,
+            set_plugin,
+        ) else {
             return Ok(None);
         };
         let mut inputs = Vec::with_capacity(t.slots.len());

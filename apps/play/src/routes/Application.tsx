@@ -90,6 +90,9 @@ const TradeRoute = lazy(() =>
 const MatchRoute = lazy(() =>
   routeLoaders.match().then((m) => ({ default: m.MatchRoute })),
 );
+const PlaytestMatchRoute = lazy(() =>
+  routeLoaders.match().then((m) => ({ default: m.PlaytestMatchRoute })),
+);
 const SpectatorRoute = lazy(() =>
   routeLoaders.spectator().then((m) => ({ default: m.SpectatorRoute })),
 );
@@ -338,6 +341,11 @@ const router = createBrowserRouter(
         },
         { path: "lobby", element: <Navigate to="/open-play/tables" replace /> },
         { path: "match", handle: immersive, element: gated(<MatchRoute />) },
+        {
+          path: "match/playtest",
+          handle: immersive,
+          element: gated(<PlaytestMatchRoute />),
+        },
         {
           path: "match/:gameId",
           handle: immersive,

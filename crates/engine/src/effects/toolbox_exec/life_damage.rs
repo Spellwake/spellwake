@@ -5194,12 +5194,17 @@ impl EffectWindow {
                     .map(str::to_owned);
                 let mut granted_ids = Vec::new();
                 if let Some(name) = chosen_name {
-                    let program_opt = self.conjure_catalog.get(&name).cloned().or_else(|| {
-                        self.programs
-                            .values()
-                            .find(|p| p.names.iter().any(|n| n.as_str() == name))
-                            .cloned()
-                    });
+                    let program_opt = self
+                        .conjure_overrides
+                        .get(&name)
+                        .or_else(|| self.conjure_catalog.get(&name))
+                        .cloned()
+                        .or_else(|| {
+                            self.programs
+                                .values()
+                                .find(|p| p.names.iter().any(|n| n.as_str() == name))
+                                .cloned()
+                        });
                     if let Some(program) = program_opt {
                         let is_daybound = program.nightbound_back.is_some();
                         for &seat in &seats {

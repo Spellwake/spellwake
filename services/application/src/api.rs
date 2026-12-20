@@ -1124,6 +1124,10 @@ fn router_with_state(state: ApiState) -> Router {
             post(custom_card_routes::import_vision),
         )
         .route(
+            "/v1/custom-cards/playtest",
+            post(custom_card_routes::playtest),
+        )
+        .route(
             "/v1/custom-cards/{card}",
             patch(custom_card_routes::patch).delete(custom_card_routes::delete),
         )

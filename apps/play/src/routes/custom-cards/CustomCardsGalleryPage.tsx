@@ -21,6 +21,7 @@ import {
 import {
   Copy,
   MoreVertical,
+  Play,
   Plus,
   RefreshCw,
   SlidersHorizontal,
@@ -37,9 +38,10 @@ import {
   TextField,
   toast,
 } from "@spellwake/ui";
-import type {
-  CustomCardCompileResult,
-  CustomCardFileV1,
+import {
+  PLAYTESTABLE_CUSTOM_CARD_LAYOUTS,
+  type CustomCardCompileResult,
+  type CustomCardFileV1,
 } from "@spellwake/application-contracts";
 import { exportPrintingPng } from "../../custom-cards/export-printing";
 import {
@@ -245,8 +247,10 @@ function CustomCardInspector({
   bearer,
   compileReport,
   isCompiling,
+  isPlaytesting = false,
   inDialog = false,
   onChoosePrinting,
+  onPlaytest,
   onEdit,
   onDuplicate,
   onExport,
@@ -260,8 +264,10 @@ function CustomCardInspector({
   bearer: string | null;
   compileReport: CustomCardCompileResult | null;
   isCompiling: boolean;
+  isPlaytesting?: boolean;
   inDialog?: boolean;
   onChoosePrinting: (printing: CustomCardPrinting) => void;
+  onPlaytest: () => void;
   onEdit: () => void;
   onDuplicate: () => void;
   onExport: () => void;
@@ -309,6 +315,10 @@ function CustomCardInspector({
   const playable = compileReport
     ? compileReport.stage2Playable
     : card.currentRevision.stage2Playable;
+  const canPlaytest =
+    !isCompiling &&
+    playable &&
+    PLAYTESTABLE_CUSTOM_CARD_LAYOUTS.has(card.currentRevision.layout);
   const combinedTypeLine = card.currentRevision.faces
     .map((f) => f.typeLine ?? "")
     .filter(Boolean)
@@ -420,6 +430,19 @@ function CustomCardInspector({
         >
           Edit card
         </ActionButton>
+        {canPlaytest && (
+          <ActionButton
+            treatment="compact-form"
+            icon={<Play />}
+            className={s.primaryActionGrow}
+            pending={isPlaytesting}
+            pendingPlacement="center"
+            disabled={isPlaytesting}
+            onClick={onPlaytest}
+          >
+            Test card
+          </ActionButton>
+        )}
         <ActionMenu
           label="Custom card actions"
           commands={[
@@ -468,6 +491,7 @@ export function CustomCardsGalleryPage({
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [isPlaytesting, setIsPlaytesting] = useState(false);
 
   const [customSets, setCustomSets] = useAtom(customSetsAtom);
   const [printingsMap, setPrintingsMap] = useAtom(customCardPrintingsAtom);
@@ -1211,6 +1235,32 @@ export function CustomCardsGalleryPage({
     }
   };
 
+  const handlePlaytest = (
+    card: VaultCard,
+    printing: CustomCardPrinting,
+  ) => {
+    if (isPlaytesting) return;
+    setIsPlaytesting(true);
+    const activeSet =
+      customSets.find((entry) => entry.id === printing.setId) ?? null;
+    const setPlugin = hasActiveSetRulesPlugin(activeSet?.rulesPlugin)
+      ? activeSet.rulesPlugin
+      : undefined;
+    const returnPath = `/open-play/custom-cards?card=${encodeURIComponent(card.id)}`;
+    const cardName = card.currentRevision.name || "Custom Card";
+    void navigate(
+      `/match/playtest?revision=${encodeURIComponent(card.currentRevision.revisionId)}&name=${encodeURIComponent(cardName)}&return=${encodeURIComponent(returnPath)}`,
+      {
+        state: {
+          customCardRevisionId: card.currentRevision.revisionId,
+          cardName,
+          ...(setPlugin ? { setPlugin } : {}),
+          returnPath,
+        },
+      },
+    );
+  };
+
   if (source.isLoading) {
     return (
       <section
@@ -1383,7 +1433,9 @@ export function CustomCardsGalleryPage({
               bearer={source.bearer}
               compileReport={compileReport}
               isCompiling={isCompiling}
+              isPlaytesting={isPlaytesting}
               onChoosePrinting={(p) => void setParams({ printing: p.id })}
+              onPlaytest={() => void handlePlaytest(chosen, chosenPrinting)}
               onEdit={() =>
                 void navigate(`/open-play/custom-cards/${chosen.id}`)
               }
@@ -1460,8 +1512,10 @@ export function CustomCardsGalleryPage({
             bearer={source.bearer}
             compileReport={compileReport}
             isCompiling={isCompiling}
+            isPlaytesting={isPlaytesting}
             inDialog
             onChoosePrinting={(p) => void setParams({ printing: p.id })}
+            onPlaytest={() => void handlePlaytest(chosen, chosenPrinting)}
             onEdit={() => void navigate(`/open-play/custom-cards/${chosen.id}`)}
             onDuplicate={() => void handleDuplicate(chosen)}
             onExport={() => void handleExport(chosen, chosenPrinting)}

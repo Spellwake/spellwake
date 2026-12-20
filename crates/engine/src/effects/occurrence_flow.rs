@@ -2773,7 +2773,7 @@ impl EffectWindow {
         turn: Option<&TurnScheduler>,
     ) -> Result<RulesSnapshot, EffectError> {
         Ok(RulesSnapshot {
-            evaluated: Arc::new(self.evaluated_characteristics()?),
+            evaluated: self.evaluated_characteristics_shared()?,
             window: self.window.clone(),
             programs: self.programs.clone(),
             vocabulary: self.creature_vocabulary.clone(),
@@ -3642,10 +3642,10 @@ impl EffectWindow {
         }
         self.prune_non_battlefield_state();
         let old_clock = self.day_night();
-        let mut evaluated = Arc::new(self.evaluated_characteristics()?);
+        let mut evaluated = self.evaluated_characteristics_shared()?;
         let (clock, flipped) = self.reconcile_day_night(None, &evaluated)?;
         if !flipped.is_empty() {
-            evaluated = Arc::new(self.evaluated_characteristics()?);
+            evaluated = self.evaluated_characteristics_shared()?;
         }
         let mut ended_control_effects = Vec::new();
         let mut control_exiles = Vec::new();
@@ -3655,7 +3655,7 @@ impl EffectWindow {
                 .expire_source_control(self.window.cards(), &evaluated);
             if !expired.is_empty() {
                 ended_control_effects.extend(expired);
-                evaluated = Arc::new(self.evaluated_characteristics()?);
+                evaluated = self.evaluated_characteristics_shared()?;
                 continue;
             }
             if self.window.participants().len() == self.window.original_participants().len() {
@@ -3686,7 +3686,7 @@ impl EffectWindow {
             self.window = window;
             control_exiles.extend(changes);
             self.prune_non_battlefield_state();
-            evaluated = Arc::new(self.evaluated_characteristics()?);
+            evaluated = self.evaluated_characteristics_shared()?;
         }
         let world_changes = self.characteristics.reconcile_world_tenures(&evaluated)?;
         let controllers = self.synchronize_controllers(&evaluated)?;
@@ -3726,7 +3726,7 @@ impl EffectWindow {
             .expire_suspend_haste(self.window.cards());
         let broke_pair = self.reconcile_pairs(&evaluated, &controllers);
         let evaluated = if expired_haste || broke_pair {
-            Arc::new(self.evaluated_characteristics()?)
+            self.evaluated_characteristics_shared()?
         } else {
             evaluated
         };

@@ -266,12 +266,30 @@ impl NativeProgramSource {
         custom_entries: &[preparation_source::PreparationCustomEntry],
         allow_custom_cards: bool,
     ) -> Result<(u32, u32), NativeInitialError> {
+        self.inspect_selected_match_deck_with_custom_plugin(
+            format_key,
+            entries,
+            custom_entries,
+            allow_custom_cards,
+            None,
+        )
+    }
+
+    pub(crate) fn inspect_selected_match_deck_with_custom_plugin(
+        &self,
+        format_key: &str,
+        entries: &[preparation_source::PreparationEntry],
+        custom_entries: &[preparation_source::PreparationCustomEntry],
+        allow_custom_cards: bool,
+        set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
+    ) -> Result<(u32, u32), NativeInitialError> {
         let counts = self
-            .selected_match_deck_counts_with_custom(
+            .selected_match_deck_counts_with_custom_plugin(
                 format_key,
                 entries,
                 custom_entries,
                 allow_custom_cards,
+                set_plugin,
             )?
             .map_err(|_| NativeInitialError::ForeignSource)?;
         Ok((counts.main, counts.sideboard))
@@ -286,6 +304,23 @@ impl NativeProgramSource {
         custom_entries: &[preparation_source::PreparationCustomEntry],
         allow_custom_cards: bool,
     ) -> Result<Result<DeckCounts, DeckFailure>, NativeInitialError> {
+        self.selected_match_deck_counts_with_custom_plugin(
+            format_key,
+            entries,
+            custom_entries,
+            allow_custom_cards,
+            None,
+        )
+    }
+
+    pub(super) fn selected_match_deck_counts_with_custom_plugin(
+        &self,
+        format_key: &str,
+        entries: &[preparation_source::PreparationEntry],
+        custom_entries: &[preparation_source::PreparationCustomEntry],
+        allow_custom_cards: bool,
+        set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
+    ) -> Result<Result<DeckCounts, DeckFailure>, NativeInitialError> {
         if !preparation_source::valid_all_entries(entries, custom_entries) {
             return Err(NativeInitialError::ForeignSource);
         }
@@ -295,7 +330,12 @@ impl NativeProgramSource {
             {
                 return Err(NativeInitialError::ForeignSource);
             }
-            return self.constructed_deck_with_custom(format_key, entries, custom_entries);
+            return self.constructed_deck_with_custom(
+                format_key,
+                entries,
+                custom_entries,
+                set_plugin,
+            );
         }
         let entries = entries
             .iter()
@@ -333,6 +373,7 @@ impl NativeProgramSource {
         format_key: &str,
         entries: &[preparation_source::PreparationEntry],
         custom_entries: &[preparation_source::PreparationCustomEntry],
+        set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
     ) -> Result<Result<DeckCounts, DeckFailure>, NativeInitialError> {
         if !super::admission_manifest::is_1v1_constructed_format(format_key)
             || super::admission_manifest::is_command_zone_1v1_format(format_key)
@@ -399,7 +440,7 @@ impl NativeProgramSource {
                     layout: ce.layout.clone(),
                     rarity: ce.rarity.clone(),
                     faces: ce.faces_rules.clone(),
-                    set_plugin: None,
+                    set_plugin: set_plugin.cloned(),
                 },
                 &self.vocabulary,
             );

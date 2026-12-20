@@ -49,6 +49,29 @@ export const TWO_FACE_CUSTOM_CARD_LAYOUTS: ReadonlySet<CustomCardLayout> =
     "flip",
   ]);
 
+/** Main-deck custom card layouts that can be launched into mid-game playtest vs. Basic Bot. */
+export const PLAYTESTABLE_CUSTOM_CARD_LAYOUTS: ReadonlySet<CustomCardLayout> =
+  new Set([
+    "normal",
+    "transform",
+    "modal_dfc",
+    "adventure",
+    "omen",
+    "split",
+    "room",
+    "aftermath",
+    "flip",
+    "planeswalker",
+    "saga",
+    "class",
+    "case",
+    "mutate",
+    "prototype",
+    "leveler",
+    "station",
+    "meld",
+  ]);
+
 export const CUSTOM_CARD_RARITIES = [
   "common",
   "uncommon",
@@ -734,6 +757,25 @@ export const quickTestAckSchema = z.strictObject({
   aiSlotId: identifierSchema.nullable(),
 });
 export type QuickTestAck = z.infer<typeof quickTestAckSchema>;
+
+export const customCardPlaytestRequestSchema = z.strictObject({
+  requestId: identifierSchema,
+  customCardRevisionId: identifierSchema,
+  setPlugin: setRulesPluginSchema.optional(),
+});
+export type CustomCardPlaytestRequest = z.infer<
+  typeof customCardPlaytestRequestSchema
+>;
+
+export const customCardPlaytestResponseSchema = z.strictObject({
+  matchId: identifierSchema,
+  gameId: identifierSchema,
+  contextId: identifierSchema,
+  roomId: identifierSchema,
+});
+export type CustomCardPlaytestResponse = z.infer<
+  typeof customCardPlaytestResponseSchema
+>;
 
 export const customCardArtRelativePathSchema = z
   .string()

@@ -1,12 +1,41 @@
-import { useCallback, useEffect, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, type ReactElement } from "react";
+import { useSetAtom } from "jotai";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
+import type { SetRulesPlugin } from "@spellwake/application-contracts";
+import { toast } from "@spellwake/ui";
 import { useAccount } from "../auth/AccountProvider";
+import { ownerBearer } from "../data/account";
+import {
+  friendlyErrorMessage,
+  friendlyFailMessage,
+} from "../lib/friendly-errors";
+import { MatchLoadingScreen } from "../routes/match/MatchLoadingScreen";
 import { MatchPage } from "../routes/match/MatchPage";
 import { useConnectedMatch } from "./connected-match";
+import { publicLineup, tableLineup } from "./table-lineup";
 import { mobilePlatform, standalone, webHost } from "../pwa/runtime";
 import { forgetTable, lastTable, rememberTable } from "../pwa/last-table";
 import { keepTableAwake } from "./screen-wake";
+
+const SAFE_CUSTOM_CARD_RETURN_RE =
+  /^\/open-play\/custom-cards(\/[0-9a-f-]{36})?(\?card=[0-9a-f-]{36})?$/i;
+
+function sanitizePlaytestReturnPath(raw: string | null | undefined): string | null {
+  return raw && SAFE_CUSTOM_CARD_RETURN_RE.test(raw) ? raw : null;
+}
+
+export type PlaytestLaunchState = {
+  customCardRevisionId?: string;
+  cardName?: string;
+  setPlugin?: SetRulesPlugin;
+  returnPath?: string;
+};
 
 function ConnectedMatch(): ReactElement {
   const { state } = useAccount();
@@ -16,18 +45,20 @@ function ConnectedMatch(): ReactElement {
   const { gameId } = useParams();
   const [params] = useSearchParams();
   const returnEventId = params.get("event");
+  const safeReturnPath = sanitizePlaytestReturnPath(params.get("return"));
   const isOpenPlay = params.get("mode") === "open";
   const leave = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ["account-summary"] });
     void queryClient.invalidateQueries({ queryKey: ["economy-inventory"] });
     void navigate(
-      returnEventId
-        ? `/events/${encodeURIComponent(returnEventId)}/hub`
-        : isOpenPlay
-          ? "/open-play/tables"
-          : "/collection/decks",
+      safeReturnPath ??
+        (returnEventId
+          ? `/events/${encodeURIComponent(returnEventId)}/hub`
+          : isOpenPlay
+            ? "/open-play/tables"
+            : "/collection/decks"),
     );
-  }, [navigate, queryClient, returnEventId, isOpenPlay]);
+  }, [navigate, queryClient, safeReturnPath, returnEventId, isOpenPlay]);
   const source = useConnectedMatch(
     {
       gameId: gameId ?? params.get("game"),
@@ -57,6 +88,148 @@ function ConnectedMatch(): ReactElement {
     return undefined;
   }, [active]);
   return <MatchPage source={source} />;
+}
+
+/** Immediate preparing-table view that launches a custom card playtest match in the background
+ * with both player portraits visible on frame 1. */
+export function PlaytestMatchRoute(): ReactElement {
+  const { state, services } = useAccount();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [params] = useSearchParams();
+  const carryLineup = useSetAtom(tableLineup);
+  const launchedRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const launchState = (location.state ?? null) as PlaytestLaunchState | null;
+  const revisionId =
+    launchState?.customCardRevisionId ?? params.get("revision") ?? "";
+  const cardName =
+    launchState?.cardName ?? params.get("name") ?? "Custom Card Playtest";
+  const setPlugin = launchState?.setPlugin;
+  const returnPath =
+    sanitizePlaytestReturnPath(launchState?.returnPath ?? params.get("return")) ??
+    "/open-play/custom-cards";
+
+  const owner =
+    state.status === "ready" && state.session.accountId ? state.session : null;
+  const accountId = owner?.accountId ?? null;
+
+  const lineup = useMemo(() => {
+    if (!accountId) return undefined;
+    return publicLineup("Custom Card Playtest", accountId, [
+      {
+        id: "playtest-human",
+        username: "You",
+        aiTier: null,
+        controllerKind: "human",
+        seatIndex: 0,
+        accountId,
+      },
+      {
+        id: "playtest-bot",
+        username: "Basic Bot",
+        aiTier: "normal",
+        controllerKind: "ai",
+        seatIndex: 1,
+        accountId: null,
+      },
+    ]);
+  }, [accountId]);
+
+  const leave = useCallback(() => {
+    void navigate(returnPath, { replace: true });
+  }, [navigate, returnPath]);
+
+  useEffect(() => {
+    if (!owner || !services || !lineup) return;
+    if (!revisionId) {
+      void navigate(returnPath, { replace: true });
+      return;
+    }
+    const key = `${owner.accountId}:${revisionId}`;
+    if (launchedRef.current === key) return;
+    launchedRef.current = key;
+
+    void (async () => {
+      try {
+        const token = await ownerBearer(services, owner);
+        const res = await services.api.playtestCustomCard(token, {
+          requestId: crypto.randomUUID(),
+          customCardRevisionId: revisionId,
+          ...(setPlugin ? { setPlugin } : {}),
+        });
+        if (!mountedRef.current) return;
+        if (res.status === "success") {
+          carryLineup({
+            ...lineup,
+            matchId: res.data.matchId,
+            arriving: true,
+          });
+          void navigate(
+            `/match/${res.data.gameId}?match=${res.data.matchId}&context=${res.data.contextId}&mode=open&return=${encodeURIComponent(returnPath)}`,
+            { replace: true },
+          );
+          return;
+        }
+        let message = "Couldn’t start a test match right now.";
+        if (res.status === "fail") {
+          if (res.data.card === "not_playable") {
+            message = "This card isn’t playable in the rules engine yet.";
+          } else if (res.data.card === "layout_not_playtestable") {
+            message = "This card layout can’t be playtested in a deck.";
+          } else if (res.data.match) {
+            message =
+              "Finish or concede your active match before starting a card test.";
+          } else if (res.data.bot) {
+            message = res.data.bot;
+          } else {
+            message = friendlyFailMessage(res.data, message);
+          }
+        } else {
+          message = friendlyErrorMessage(res.message, message);
+        }
+        toast.error(message);
+        void navigate(returnPath, { replace: true });
+      } catch (err) {
+        if (!mountedRef.current) return;
+        toast.error(
+          friendlyErrorMessage(
+            err instanceof Error ? err.message : null,
+            "Couldn’t connect. Check your connection and try again.",
+          ),
+        );
+        void navigate(returnPath, { replace: true });
+      }
+    })();
+  }, [
+    owner,
+    services,
+    lineup,
+    revisionId,
+    setPlugin,
+    returnPath,
+    carryLineup,
+    navigate,
+  ]);
+
+  return (
+    <MatchLoadingScreen
+      {...(lineup ? { lineup } : {})}
+      title="Custom Card Playtest"
+      subtitle={cardName}
+      structure="bo1"
+      onLeave={leave}
+      leaveLabel="Back"
+    />
+  );
 }
 
 /** Live match route backed by the connected application service. */
