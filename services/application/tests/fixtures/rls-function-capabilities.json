@@ -555,6 +555,13 @@
     ]
   },
   {
+    "name": "create_custom_card_playtest_room_command",
+    "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_custom_card_revision_id uuid, p_profile_id uuid, p_human_entries jsonb, p_bot_entries jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "create_deck_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_name text, p_mode text, p_format uuid",
     "roles": [
@@ -1755,6 +1762,13 @@
     "arguments": "p_card_id uuid",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "read_custom_playtest_room_state",
+    "arguments": "p_room uuid",
+    "roles": [
+      "service_role"
     ]
   },
   {

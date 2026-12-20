@@ -36,9 +36,11 @@ impl EffectWindow {
         self.window = self.window.record_special_action(actor)?;
         match change {
             DeveloperAction::GiveCard { name, printing } => {
+                let key = card_key(&name);
                 let program = self
-                    .conjure_catalog
-                    .get(&card_key(&name))
+                    .conjure_overrides
+                    .get(&key)
+                    .or_else(|| self.conjure_catalog.get(&key))
                     .cloned()
                     .ok_or(EffectError::InconsistentProgram)?;
                 let highest = self

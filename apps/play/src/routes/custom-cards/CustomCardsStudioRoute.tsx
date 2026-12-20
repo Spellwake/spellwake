@@ -303,6 +303,70 @@ function useCustomCardsSource(): CustomCardsStudioSource {
           };
         }
       },
+      playtestCard: async ({ customCardRevisionId, setPlugin }) => {
+        if (!services) {
+          return {
+            ok: false,
+            message: "Sign in to test custom cards.",
+          };
+        }
+        try {
+          const res = await services.api.playtestCustomCard(await getToken(), {
+            requestId: crypto.randomUUID(),
+            customCardRevisionId,
+            ...(setPlugin ? { setPlugin } : {}),
+          });
+          if (res.status === "success") {
+            return { ok: true, data: res.data };
+          }
+          if (res.status === "fail") {
+            if (res.data.card === "not_playable") {
+              return {
+                ok: false,
+                message: "This card isn’t playable in the rules engine yet.",
+              };
+            }
+            if (res.data.card === "layout_not_playtestable") {
+              return {
+                ok: false,
+                message: "This card layout can’t be playtested in a deck.",
+              };
+            }
+            if (res.data.match) {
+              return {
+                ok: false,
+                message:
+                  "Finish or concede your active match before starting a card test.",
+              };
+            }
+            if (res.data.bot) {
+              return { ok: false, message: res.data.bot };
+            }
+            return {
+              ok: false,
+              message: friendlyFailMessage(
+                res.data,
+                "Couldn’t start a test match right now.",
+              ),
+            };
+          }
+          return {
+            ok: false,
+            message: friendlyErrorMessage(
+              res.message,
+              "Couldn’t start a test match right now.",
+            ),
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            message: friendlyErrorMessage(
+              err instanceof Error ? err.message : null,
+              "Couldn’t connect. Check your connection and try again.",
+            ),
+          };
+        }
+      },
     }),
     [
       services,

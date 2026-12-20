@@ -23,6 +23,8 @@ import {
   customCardDeckUsageResponseSchema,
   customCardMutationAckSchema,
   customCardPageSchema,
+  customCardPlaytestRequestSchema,
+  customCardPlaytestResponseSchema,
   customCardRevisionViewSchema,
   saveCustomCardRequestSchema,
   savedCustomCardResponseSchema,
@@ -31,6 +33,7 @@ import {
   visionImportResultSchema,
   type CustomCardArchiveRequest,
   type CustomCardCompileInput,
+  type CustomCardPlaytestRequest,
   type SaveCustomCardRequest,
   type VisionImportRequest,
   profileConfigurationPageSchema,
@@ -2941,6 +2944,31 @@ export class ApplicationApi {
       : Promise.resolve<ApiResponse<z.infer<typeof visionImportResultSchema>>>({
           status: "fail",
           data: { image: "invalid" },
+        });
+  }
+
+  /** Launch a non-patron private mid-game playtest match against a Basic Bot with the custom card in hand. */
+  playtestCustomCard(
+    bearer: string,
+    input: CustomCardPlaytestRequest,
+    signal?: AbortSignal,
+  ) {
+    const parsed = customCardPlaytestRequestSchema.safeParse(input);
+    return parsed.success
+      ? this.request(
+          "/v1/custom-cards/playtest",
+          bearer,
+          customCardPlaytestResponseSchema,
+          parsed.data,
+          signal,
+          "POST",
+          30000,
+        )
+      : Promise.resolve<
+          ApiResponse<z.infer<typeof customCardPlaytestResponseSchema>>
+        >({
+          status: "fail",
+          data: { request: "invalid" },
         });
   }
 

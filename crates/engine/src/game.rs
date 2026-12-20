@@ -1158,7 +1158,9 @@ impl GameState {
         name: impl Into<String>,
         program: crate::program::Program,
     ) -> Result<(), crate::program::DefinitionError> {
-        self.execution.register_conjure_card(name, program)
+        // Conjure catalog entries do not affect layer characteristic evaluation;
+        // mutate the inner EffectWindow directly to preserve the sealed cache.
+        self.execution.0.register_conjure_card(name, program)
     }
 
     /// Register a validated card program in this game's named-card conjure catalog under each
@@ -1170,7 +1172,7 @@ impl GameState {
         &mut self,
         program: crate::program::Program,
     ) -> Result<(), crate::program::DefinitionError> {
-        self.execution.register_conjure_program(program)
+        self.execution.0.register_conjure_program(program)
     }
 
     /// Attach a shared pre-validated named-card conjure catalog to this game.
@@ -1178,7 +1180,7 @@ impl GameState {
         &mut self,
         catalog: std::sync::Arc<BTreeMap<String, crate::program::Program>>,
     ) {
-        self.execution.set_conjure_catalog(catalog);
+        self.execution.0.set_conjure_catalog(catalog);
     }
 
     /// Whether `name` resolves in this game's conjure catalog or seeded card programs.
@@ -1369,6 +1371,12 @@ impl GameState {
         self
     }
 
+    /// Install an explicit deterministic [`EntropyTape`] inside a pre-drive setup callback
+    /// for scheduled games that need live shuffle/randomness support without opening setup.
+    pub fn seed_entropy(&mut self, entropy: EntropyTape) {
+        self.random = Some(entropy);
+    }
+
     /// Seed a supplemental side deck (e.g., Attraction, Sticker, Planar, Contraption) for `owner`.
     #[must_use]
     pub fn with_side_deck(
@@ -1451,7 +1459,7 @@ impl GameState {
     }
     /// Configure whether CR 407 ante rules are enabled for this game.
     pub fn set_playing_for_ante(&mut self, enabled: bool) {
-        self.execution.set_playing_for_ante(enabled);
+        self.execution.0.set_playing_for_ante(enabled);
     }
     /// Whether CR 407 ante rules are enabled for this game.
     #[must_use]

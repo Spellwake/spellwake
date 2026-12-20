@@ -28,6 +28,10 @@ mod printed;
 pub use printed::NativePrintedCard;
 mod overlay;
 pub use overlay::{FrozenCustomCardRules, NativeProgramOverlay};
+mod playtest;
+pub(crate) use playtest::{
+    build_playtest_deck_plan, is_playtestable_custom_layout, prepare_custom_playtest_opening,
+};
 mod display;
 pub use display::NativeImmutableDisplay;
 mod selected;
@@ -36,7 +40,8 @@ pub use selected::{NativeInitialProvenance, NativeInitialSelection, NativePhysic
 mod root;
 pub use root::{
     NativeInitialCard, NativeInitialExpected, NativeInitialIds, NativeInitialParticipant,
-    NativeInitialSpec, NativeInitialZone, PreparedNativeOpening, load_initial, prepare_initial,
+    NativeInitialSpec, NativeInitialZone, NativeScheduledStart, NativeScheduledStep,
+    PreparedNativeOpening, load_initial, prepare_initial, prepare_playtest_initial,
     prepare_reserved_commander_opening, prepare_selected_initial, restore_initial,
 };
 

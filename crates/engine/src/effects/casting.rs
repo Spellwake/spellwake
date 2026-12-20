@@ -1064,7 +1064,7 @@ impl EffectWindow {
                     })
                     .map(GameObject::id)
                     .collect();
-                Some(crate::characteristics::evaluate(
+                Some(Arc::new(crate::characteristics::evaluate(
                     crate::characteristics::CharacteristicWorld {
                         active_player: self.window.active_player(),
                         active_planes: &active_plane_ids,
@@ -1080,9 +1080,9 @@ impl EffectWindow {
                         vocabulary: &self.creature_vocabulary,
                         name_rules: &self.name_rules,
                     },
-                )?)
+                )?))
             } else {
-                Some(self.evaluated_characteristics()?)
+                Some(self.evaluated_characteristics_shared()?)
             }
         } else {
             None
@@ -1355,7 +1355,7 @@ impl EffectWindow {
                 .as_ref()
                 .map(|pc| pc.active_planes().iter().map(|p| p.object_id).collect())
                 .unwrap_or_default();
-            evaluate(CharacteristicWorld {
+            Arc::new(evaluate(CharacteristicWorld {
                 active_player: self.window.active_player(),
                 active_planes: &active_plane_ids,
                 participants: self.window.participants(),
@@ -1371,11 +1371,11 @@ impl EffectWindow {
                 vocabulary: &self.creature_vocabulary,
                 name_rules: &self.name_rules,
                 step: turn.map(|t| t.position().step).or(self.current_step),
-            })?
+            })?)
         } else if let Some(ev) = pre_eval {
             ev
         } else {
-            self.evaluated_characteristics()?
+            self.evaluated_characteristics_shared()?
         };
         let self_graveyard_permission = from_graveyard
             && !gy_abilities_removed
@@ -2032,7 +2032,7 @@ impl EffectWindow {
                                     && program.x_mana_symbols > 0
                                     && current.objects.contains_key(&spell)
                                 {
-                                    let mut proposed = current.clone();
+                                    let mut proposed = (*current).clone();
                                     if let Some(view) = proposed.objects.get_mut(&spell) {
                                         let extra = x.times(&RulesInteger::from(i64::from(
                                             program.x_mana_symbols,

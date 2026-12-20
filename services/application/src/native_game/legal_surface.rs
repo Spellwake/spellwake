@@ -1399,6 +1399,15 @@ pub fn probe_legal_surface(
         if zone == PlayerZoneKind::Stack {
             continue;
         }
+        // Sound zone-ownership pre-filter: skip opponent graveyard/hand/exile/command
+        // cards outright; for opponent battlefield permanents, only probe abilities
+        // explicitly marked AnyPlayer / OnlyOpponents (CR 602.5).
+        let is_own_battlefield = zone == PlayerZoneKind::Battlefield
+            && object.controller_seat_id == Some(snapshot.viewer_seat_id);
+        let is_opponent_battlefield = zone == PlayerZoneKind::Battlefield && !is_own_battlefield;
+        if zone != PlayerZoneKind::Battlefield && object.owner_seat_id != snapshot.viewer_seat_id {
+            continue;
+        }
         let native_char = native_characteristics(scope, evaluated.as_deref(), &object.handle);
 
         for ability in &object.abilities {
@@ -1411,6 +1420,26 @@ pub fn probe_legal_surface(
                 )
             {
                 continue;
+            }
+            if is_opponent_battlefield {
+                let allow_opponent = scope
+                    .reference(&ability.handle)
+                    .ok()
+                    .and_then(|r| match r {
+                        NativeReference::ActivatedAbility { ability: id, .. } => native_char
+                            .and_then(|c| c.printed_text.activation_tables.restrictions.get(&id)),
+                        _ => None,
+                    })
+                    .is_some_and(|restriction| {
+                        matches!(
+                            restriction,
+                            spellwake_engine::activated::ActivationRestriction::AnyPlayer
+                                | spellwake_engine::activated::ActivationRestriction::OnlyOpponents
+                        )
+                    });
+                if !allow_opponent {
+                    continue;
+                }
             }
             probe_activated_ability(
                 scope,
@@ -3968,6 +3997,37 @@ fn probe_cast_face_down(
     }
 }
 
+fn is_target_independent_activation_error(error: &NativeBridgeError) -> bool {
+    use spellwake_engine::stack_window::StackWindowError;
+    matches!(
+        error.native_error(),
+        Some(GameError::Effect(
+            EffectError::UnexpectedTarget
+                | EffectError::Timing(_)
+                | EffectError::NotAbilitySource
+                | EffectError::UnknownActivatedAbility
+                | EffectError::NotOwnHand
+                | EffectError::SplitSecond
+                | EffectError::OpponentActionProhibited
+                | EffectError::ArtifactActivationProhibited
+                | EffectError::CreatureTapRestricted
+                | EffectError::LoyaltyAlreadyActivated
+                | EffectError::InsufficientLoyalty
+                | EffectError::AlreadyExhausted
+                | EffectError::ActivationConditionNotMet
+                | EffectError::WrongPhase
+                | EffectError::Window(
+                    StackWindowError::NotOwnHand
+                        | StackWindowError::WrongController
+                        | StackWindowError::SourceTapped
+                        | StackWindowError::NotInPriority
+                        | StackWindowError::Priority(_)
+                        | StackWindowError::Objects(_)
+                )
+        ))
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn probe_activated_ability(
     scope: &NativeScope<'_>,
@@ -4229,7 +4289,13 @@ fn probe_activated_ability(
                 pt_targets.push(Some(target.clone()));
             }
         }
-        let accepted = probe_candidates_with_plan(scope, &plan, &pt_cands);
+        let accepted = probe_plan(
+            scope,
+            &plan,
+            &pt_cands,
+            |idx, _, error| idx == 0 && is_target_independent_activation_error(error),
+            |_| {},
+        );
         if !accepted.is_empty() {
             let legal_targets: Vec<PlayerTarget> = accepted
                 .iter()
@@ -4262,33 +4328,46 @@ fn probe_activated_ability(
     }
 
     // Standard Activated / ActivatedUntargeted (with solved mana payment!).
-    let mut candidates = Vec::with_capacity(1 + candidate_targets.len());
-    candidates.push(PlayerAction::ActivateUntargetedAbility {
+    // Probe `ActivateUntargetedAbility` first (1 probe); if it succeeds, skip the
+    // O(|targets|) targeted fan-out (optional "up to one target" abilities are
+    // already handled above via `ActivatePermanentTargets`). If it fails with a
+    // target-independent error (e.g. `StackNotEmpty`, `MainPhaseRequired`,
+    // `NotAbilitySource`, `LoyaltyAlreadyActivated`), bail immediately instead of
+    // cloning `GameState` across every target on the board.
+    let untargeted = [PlayerAction::ActivateUntargetedAbility {
         source: object.handle.clone(),
         ability: ability.handle.clone(),
         payment: payment_opt.clone(),
-    });
-    for target in candidate_targets {
-        candidates.push(PlayerAction::ActivateAbility {
-            source: object.handle.clone(),
-            ability: ability.handle.clone(),
-            target: target.clone(),
-            payment: payment_opt.clone(),
-        });
-    }
-    let accepted = probe_candidates_with_plan(scope, &plan, &candidates);
-    if !accepted.is_empty() {
-        let legal_targets: Vec<PlayerTarget> = accepted
-            .into_iter()
-            .filter(|&i| i > 0)
-            .map(|i| candidate_targets[i - 1].clone())
-            .collect();
+    }];
+    let mut untargeted_blocked = false;
+    let untargeted_ok = !probe_plan(
+        scope,
+        &plan,
+        &untargeted,
+        |_, _, _| false,
+        |error| {
+            if (is_target_independent_activation_error(error)
+                || matches!(
+                    error.native_error(),
+                    Some(GameError::Effect(EffectError::InvalidCastResource))
+                ))
+                && !matches!(
+                    error.native_error(),
+                    Some(GameError::Effect(EffectError::UnexpectedTarget))
+                )
+            {
+                untargeted_blocked = true;
+            }
+        },
+    )
+    .is_empty();
+    if untargeted_ok {
         activation_offers.push((
             ability.handle.clone(),
             crate::player_wire::PlayerCastOffer {
                 hybrid_choices: plan.hybrid_choices.clone(),
                 source: object.handle.clone(),
-                targets: (!legal_targets.is_empty()).then_some(legal_targets),
+                targets: None,
                 slots: None,
                 use_slot_targets: false,
                 modes: None,
@@ -4305,6 +4384,70 @@ fn probe_activated_ability(
         ));
         activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
         return;
+    }
+    if untargeted_blocked {
+        return;
+    }
+
+    if !native_extra_costs.iter().any(|c| c.uses_selected_objects())
+        && !candidate_targets.is_empty()
+    {
+        let targeted_cands: Vec<PlayerAction> = candidate_targets
+            .iter()
+            .map(|target| PlayerAction::ActivateAbility {
+                source: object.handle.clone(),
+                ability: ability.handle.clone(),
+                target: target.clone(),
+                payment: payment_opt.clone(),
+            })
+            .collect();
+        let accepted = probe_plan(
+            scope,
+            &plan,
+            &targeted_cands,
+            |idx, _, error| {
+                idx == 0
+                    && (is_target_independent_activation_error(error)
+                        || matches!(
+                            error.native_error(),
+                            Some(GameError::Effect(
+                                EffectError::InvalidCastResource
+                                    | EffectError::InsufficientMana
+                                    | EffectError::ManaPaymentRequired
+                                    | EffectError::InvalidManaPayment(_)
+                            ))
+                        ))
+            },
+            |_| {},
+        );
+        if !accepted.is_empty() {
+            let legal_targets: Vec<PlayerTarget> = accepted
+                .into_iter()
+                .map(|i| candidate_targets[i].clone())
+                .collect();
+            activation_offers.push((
+                ability.handle.clone(),
+                crate::player_wire::PlayerCastOffer {
+                    hybrid_choices: plan.hybrid_choices.clone(),
+                    source: object.handle.clone(),
+                    targets: (!legal_targets.is_empty()).then_some(legal_targets),
+                    slots: None,
+                    use_slot_targets: false,
+                    modes: None,
+                    choose: None,
+                    kicker_options: None,
+                    x_choices: None,
+                    cost_options: None,
+                    resources: Vec::new(),
+                    cost: String::new(),
+                    pay_sources: plan.pay_source_handles(),
+                    taps: plan.taps,
+                    payment: payment_opt,
+                },
+            ));
+            activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
+            return;
+        }
     }
 
     // Variable-X / Loyalty-X abilities.
@@ -4445,15 +4588,46 @@ fn probe_activated_ability(
                     .cloned(),
             );
         }
-        let mut co_cands = Vec::new();
+        // First probe untargeted cost-object activations (`target: None`), stopping at
+        // the first accepted cost object so untargeted sacrifice/discard/exile outlets
+        // (e.g. Claws of Gix, Ashnod's Altar) never run an O(|cost_objs| * |targets|) fan-out.
         for co in cost_objs.iter().take(16) {
-            co_cands.push(PlayerAction::ActivateWithCostObjects {
+            let untargeted_co = [PlayerAction::ActivateWithCostObjects {
                 source: object.handle.clone(),
                 ability: ability.handle.clone(),
                 target: None,
                 objects: vec![co.clone()],
                 payment: payment_opt.clone(),
-            });
+            }];
+            if !probe_candidates_with_plan(scope, &plan, &untargeted_co).is_empty() {
+                activation_offers.push((
+                    ability.handle.clone(),
+                    crate::player_wire::PlayerCastOffer {
+                        hybrid_choices: plan.hybrid_choices.clone(),
+                        source: object.handle.clone(),
+                        targets: None,
+                        slots: None,
+                        use_slot_targets: false,
+                        modes: None,
+                        choose: None,
+                        kicker_options: None,
+                        x_choices: None,
+                        cost_options: None,
+                        resources: Vec::new(),
+                        cost: String::new(),
+                        pay_sources: plan.pay_source_handles(),
+                        taps: plan.taps,
+                        payment: payment_opt,
+                    },
+                ));
+                activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
+                special_actions.push(untargeted_co[0].clone());
+                return;
+            }
+        }
+
+        let mut co_cands = Vec::new();
+        for co in cost_objs.iter().take(16) {
             for target in candidate_targets {
                 co_cands.push(PlayerAction::ActivateWithCostObjects {
                     source: object.handle.clone(),
@@ -4464,7 +4638,24 @@ fn probe_activated_ability(
                 });
             }
         }
-        let accepted = probe_candidates_with_plan(scope, &plan, &co_cands);
+        let accepted = probe_plan(
+            scope,
+            &plan,
+            &co_cands,
+            |idx, _, error| {
+                idx == 0
+                    && (is_target_independent_activation_error(error)
+                        || matches!(
+                            error.native_error(),
+                            Some(GameError::Effect(
+                                EffectError::InsufficientMana
+                                    | EffectError::ManaPaymentRequired
+                                    | EffectError::InvalidManaPayment(_)
+                            ))
+                        ))
+            },
+            |_| {},
+        );
         if let Some(&idx) = accepted.first() {
             let mut legal_targets = Vec::new();
             for &i in &accepted {

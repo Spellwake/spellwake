@@ -51,7 +51,7 @@ impl EffectWindow {
             .cards()
             .get(source)
             .ok_or(EffectError::UnknownObject)?;
-        let evaluated = self.evaluated_characteristics()?;
+        let evaluated = self.evaluated_characteristics_shared()?;
         let current = evaluated
             .get(source)
             .ok_or(EffectError::InconsistentProgram)?;
@@ -2829,7 +2829,7 @@ impl EffectWindow {
         u16,
         ManaCost,
     )> {
-        let Ok(evaluated) = self.evaluated_characteristics() else {
+        let Ok(evaluated) = self.evaluated_characteristics_shared() else {
             return Vec::new();
         };
         let mut out = Vec::new();
@@ -2989,7 +2989,7 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidCastResource);
         }
-        let evaluated = self.evaluated_characteristics()?;
+        let evaluated = self.evaluated_characteristics_shared()?;
         self.check_player_wide_mana_activation_restrictions(actor, &evaluated)?;
         let parent = match authorized_parent {
             Some(parent) => parent,
@@ -3184,7 +3184,7 @@ impl EffectWindow {
         source: ObjectId,
         rule_id: crate::characteristics::StaticAbilityId,
     ) -> Result<ManaActivationProgress, EffectError> {
-        let evaluated = self.evaluated_characteristics()?;
+        let evaluated = self.evaluated_characteristics_shared()?;
         self.check_player_wide_mana_activation_restrictions(actor, &evaluated)?;
         let Some((matched_src, _, life, add)) = self
             .active_pay_life_mana_rules(actor)

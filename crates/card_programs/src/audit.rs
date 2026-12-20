@@ -49,6 +49,7 @@ struct DedupRecord {
     bucket: CardBucket,
     subcategory: &'static str,
     printing: (Option<String>, Option<String>),
+    is_direct_paper: bool,
     is_base: bool,
     is_reversible: bool,
     line: String,
@@ -71,12 +72,17 @@ fn is_ordinary_base_format(legalities: &BTreeMap<String, String>) -> bool {
     })
 }
 
-fn classify_header(policy: &CataloguePolicy, raw: &RawCardHeader) -> CardBucket {
+fn classify_header(policy: &CataloguePolicy, raw: &RawCardHeader) -> (CardBucket, bool) {
     let has_paper = raw
         .games
         .as_ref()
         .is_none_or(|games| games.iter().any(|g| g.eq_ignore_ascii_case("paper")));
-    policy.classify_printing_full(
+    let has_paper_legality = CataloguePolicy::has_paper_format_legality(
+        raw.legalities
+            .iter()
+            .map(|(fmt, status)| (fmt.as_str(), status.as_str())),
+    );
+    let direct = policy.classify_printing_full(
         raw.set.as_deref().unwrap_or(""),
         raw.set_name.as_deref().unwrap_or(""),
         raw.set_type.as_deref(),
@@ -85,7 +91,19 @@ fn classify_header(policy: &CataloguePolicy, raw: &RawCardHeader) -> CardBucket 
         &raw.layout,
         &raw.name,
         raw.type_line.as_deref(),
-    )
+    );
+    let bucket = policy.classify_oracle_representative(
+        raw.set.as_deref().unwrap_or(""),
+        raw.set_name.as_deref().unwrap_or(""),
+        raw.set_type.as_deref(),
+        raw.digital.unwrap_or(false),
+        has_paper,
+        &raw.layout,
+        &raw.name,
+        raw.type_line.as_deref(),
+        has_paper_legality,
+    );
+    (bucket, direct.is_engine_supported())
 }
 
 fn classify_subcategory(
@@ -188,7 +206,7 @@ pub fn load(snapshot: &Path) -> Result<Corpus, String> {
         seq += 1;
         let header: RawCardHeader = serde_json::from_str(&line)
             .map_err(|e| format!("malformed JSONL at line {line_num}: {e}"))?;
-        let bucket = classify_header(policy, &header);
+        let (bucket, is_direct_paper) = classify_header(policy, &header);
         let is_base = is_ordinary_base_format(&header.legalities);
         let is_reversible = header.layout == "reversible_card";
         let key = canonical_card_key(&header, seq);
@@ -199,6 +217,8 @@ pub fn load(snapshot: &Path) -> Result<Corpus, String> {
                 let old_rank = bucket_rank(existing.bucket);
                 let replace = if new_rank != old_rank {
                     new_rank > old_rank
+                } else if is_direct_paper != existing.is_direct_paper {
+                    is_direct_paper && !existing.is_direct_paper
                 } else if is_base != existing.is_base {
                     is_base && !existing.is_base
                 } else {
@@ -209,6 +229,7 @@ pub fn load(snapshot: &Path) -> Result<Corpus, String> {
                         bucket,
                         subcategory,
                         printing: (header.set, header.set_type),
+                        is_direct_paper,
                         is_base,
                         is_reversible,
                         line,
@@ -222,6 +243,7 @@ pub fn load(snapshot: &Path) -> Result<Corpus, String> {
                         bucket,
                         subcategory,
                         printing: (header.set, header.set_type),
+                        is_direct_paper,
                         is_base,
                         is_reversible,
                         line,
@@ -449,6 +471,115 @@ mod tests {
             coverage.required_partial_bindings + coverage.required_without_binding,
             coverage.required_records
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn paper_legal_cards_with_digital_or_excluded_representative_enter_denominator() {
+        let path =
+            std::env::temp_dir().join(format!("audit-digital-rep-{}.jsonl", std::process::id()));
+        let lotus_vma = serde_json::json!({
+            "object": "card",
+            "id": "lotus-vma",
+            "oracle_id": "oracle-lotus",
+            "name": "Black Lotus",
+            "layout": "normal",
+            "type_line": "Artifact",
+            "oracle_text": "{T}, Sacrifice Black Lotus: Add three mana of any one color.",
+            "games": ["mtgo"],
+            "digital": true,
+            "legalities": { "vintage": "restricted", "commander": "banned" },
+            "set": "vma",
+            "set_name": "Vintage Masters",
+            "set_type": "masters"
+        });
+        let recall_ovnt = serde_json::json!({
+            "object": "card",
+            "id": "recall-ovnt",
+            "oracle_id": "oracle-recall",
+            "name": "Uncompilable Trophy Classic",
+            "layout": "normal",
+            "type_line": "Instant",
+            "oracle_text": "Synthesize a nonexistent rules clause that fails compilation.",
+            "games": ["paper"],
+            "digital": false,
+            "legalities": { "vintage": "restricted" },
+            "set": "ovnt",
+            "set_name": "Vintage Championship",
+            "set_type": "memorabilia"
+        });
+        let alchemy_only = serde_json::json!({
+            "object": "card",
+            "id": "alch-1",
+            "oracle_id": "oracle-alchemy",
+            "name": "A-Digital Only",
+            "layout": "normal",
+            "type_line": "Creature — Human",
+            "games": ["arena"],
+            "digital": true,
+            "legalities": { "alchemy": "legal", "historic": "legal", "vintage": "not_legal" },
+            "set": "ymkm",
+            "set_name": "Alchemy: MKM",
+            "set_type": "alchemy"
+        });
+
+        // Oracle-only feed where the sole representative printing is digital (`vma`) or
+        // excluded memorabilia (`ovnt`): both paper-legal identities MUST enter the denominator
+        // even when compilation fails, while the true Alchemy card stays excluded.
+        fs::write(
+            &path,
+            [
+                lotus_vma.to_string(),
+                recall_ovnt.to_string(),
+                alchemy_only.to_string(),
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        let corpus = load(&path).unwrap();
+        assert_eq!(corpus.inventory.cards.len(), 2);
+        assert_eq!(corpus.excluded_identities, 1);
+        assert_eq!(corpus.inventory.policy_bucket_summary().collectible, 2);
+
+        // When a combined snapshot also includes the physical paper printing (`lea`),
+        // deduplication keeps 1 identity per oracle and prefers the physical paper printing.
+        let lotus_lea = serde_json::json!({
+            "object": "card",
+            "id": "lotus-lea",
+            "oracle_id": "oracle-lotus",
+            "name": "Black Lotus",
+            "layout": "normal",
+            "type_line": "Artifact",
+            "oracle_text": "{T}, Sacrifice Black Lotus: Add three mana of any one color.",
+            "games": ["paper"],
+            "digital": false,
+            "legalities": { "vintage": "restricted", "commander": "banned" },
+            "set": "lea",
+            "set_name": "Limited Edition Alpha",
+            "set_type": "core"
+        });
+        fs::write(
+            &path,
+            [
+                lotus_vma.to_string(),
+                lotus_lea.to_string(),
+                recall_ovnt.to_string(),
+                alchemy_only.to_string(),
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        let combined = load(&path).unwrap();
+        assert_eq!(combined.inventory.cards.len(), 2);
+        assert_eq!(combined.excluded_identities, 1);
+        let lotus_idx = combined
+            .inventory
+            .cards
+            .iter()
+            .position(|c| c.oracle_id.as_deref() == Some("oracle-lotus"))
+            .unwrap();
+        assert_eq!(combined.printings[lotus_idx].0.as_deref(), Some("lea"));
+
         fs::remove_file(path).unwrap();
     }
 }
