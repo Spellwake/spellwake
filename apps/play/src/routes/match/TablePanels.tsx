@@ -42,11 +42,11 @@ import {
   SelectMenu,
   isLongOptionList,
   SettingSwitch,
-  Tooltip,
   toast,
 } from "@spellwake/ui";
 import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import {
+  ChatAvatarTooltip,
   MessageConversation,
   type ConversationMessage,
 } from "../messages/MessageThread";
@@ -288,20 +288,14 @@ export function TableChat({
               const botTier = meta?.aiTier ?? null;
               const label = meta?.tooltipLabel ?? msg.senderName ?? "Player";
               return (
-                <Tooltip
-                  text={label}
-                  placement="bottom-start"
-                  alignOffset={-6}
-                  className={inbox.avatarTrigger}
-                  aria-label={label}
-                >
+                <ChatAvatarTooltip label={label}>
                   <TableSeatAvatar
                     accountId={botTier ? null : msg.senderKey || null}
                     isBot={botTier !== null}
                     aiTier={botTier}
                     diameter={30}
                   />
-                </Tooltip>
+                </ChatAvatarTooltip>
               );
             }}
             composer={

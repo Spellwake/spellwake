@@ -461,6 +461,10 @@ export const avatarTrigger = style({
   flexShrink: 0,
 });
 
+export const avatarTriggerInteractive = style({
+  cursor: "pointer",
+});
+
 export const senderLabel = style({
   margin: "4px 0 3px calc(var(--chat-avatar-size, 30px) + 10px)",
   font: `500 ${t.type.xs}/1.2 ${t.font.face}`,

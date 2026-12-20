@@ -8,6 +8,7 @@ import {
   type UIEventHandler,
 } from "react";
 import { motion } from "motion/react";
+import { Tooltip } from "@spellwake/ui";
 import { ArrowUp } from "@spellwake/ui/icons";
 import * as s from "./messages.css";
 
@@ -74,6 +75,64 @@ export function MessageSystemDivider({
   children: ReactNode;
 }): ReactElement {
   return <p className={s.day}>{children}</p>;
+}
+
+/**
+ * Canonical 30px chat avatar wrapper with Spellwake's sculpted smoked-glass
+ * `<Tooltip>` centered dead-on the avatar icon across every chat surface.
+ */
+export function ChatAvatarTooltip({
+  label,
+  ariaLabel,
+  onClick,
+  ariaHasPopup,
+  className,
+  children,
+}: {
+  label: string;
+  ariaLabel?: string;
+  onClick?: (() => void) | undefined;
+  ariaHasPopup?: "dialog" | undefined;
+  className?: string | undefined;
+  children: ReactNode;
+}): ReactElement {
+  const trimmed = label.trim();
+  if (!trimmed && !onClick) {
+    return <>{children}</>;
+  }
+  const triggerClass = [
+    s.avatarTrigger,
+    onClick ? s.avatarTriggerInteractive : "",
+    className ?? "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (!trimmed) {
+    return (
+      <button
+        type="button"
+        className={triggerClass}
+        aria-label={ariaLabel}
+        aria-haspopup={ariaHasPopup}
+        onClick={onClick}
+      >
+        {children}
+      </button>
+    );
+  }
+  return (
+    <Tooltip
+      text={trimmed}
+      placement="bottom-start"
+      alignOffset={-6}
+      className={triggerClass}
+      aria-label={ariaLabel ?? trimmed}
+      aria-haspopup={ariaHasPopup}
+      onClick={onClick}
+    >
+      {children}
+    </Tooltip>
+  );
 }
 
 /**

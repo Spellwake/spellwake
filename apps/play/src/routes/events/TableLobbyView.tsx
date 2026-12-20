@@ -82,6 +82,7 @@ import {
   type CardZoomOrigin,
 } from "../cards/CardZoomOverlay";
 import {
+  ChatAvatarTooltip,
   MessageConversation,
   type ConversationMessage,
 } from "../messages/MessageThread";
@@ -202,22 +203,27 @@ function ChatAvatar({
   onOpenProfile?: (accountId: string) => void;
 }): ReactElement {
   const { portrait, sealId } = usePublicPlayerIdentity(accountId);
-  if (accountId && onOpenProfile) {
-    return (
-      <button
-        type="button"
-        className={s.chatAvatarBtn}
-        aria-haspopup="dialog"
-        aria-label={
-          senderName ? `View ${senderName}’s profile` : "View profile"
-        }
-        onClick={() => onOpenProfile(accountId)}
-      >
-        <Portrait portrait={portrait} sealId={sealId} diameter={30} />
-      </button>
-    );
-  }
-  return <Portrait portrait={portrait} sealId={sealId} diameter={30} />;
+  const canOpen = Boolean(accountId && onOpenProfile);
+  const label = senderName.trim() || "Player";
+  return (
+    <ChatAvatarTooltip
+      label={label}
+      className={canOpen ? s.chatAvatarBtn : undefined}
+      ariaHasPopup={canOpen ? "dialog" : undefined}
+      ariaLabel={
+        canOpen
+          ? senderName
+            ? `View ${senderName}’s profile`
+            : "View profile"
+          : label
+      }
+      onClick={
+        accountId && onOpenProfile ? () => onOpenProfile(accountId) : undefined
+      }
+    >
+      <Portrait portrait={portrait} sealId={sealId} diameter={30} />
+    </ChatAvatarTooltip>
+  );
 }
 
 export function TableLobbyView({

@@ -58,6 +58,7 @@ import { useCommand } from "../account/operation";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
+  ChatAvatarTooltip,
   formatRelativeStamp,
   GROUP_GAP_MS,
   MessageBubble,
@@ -1396,11 +1397,13 @@ const Event = memo(function Event({
         groupedWithNext={groupedWithNext}
         avatar={
           !event.isMine && showAvatar ? (
-            <PersonPortrait
-              personId={person.id}
-              fallbackPortrait={person.portrait}
-              diameter={30}
-            />
+            <ChatAvatarTooltip label={person.name}>
+              <PersonPortrait
+                personId={person.id}
+                fallbackPortrait={person.portrait}
+                diameter={30}
+              />
+            </ChatAvatarTooltip>
           ) : undefined
         }
       />
