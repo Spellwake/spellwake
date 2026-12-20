@@ -71,6 +71,14 @@ class ProductionChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 prod.check_history(["a", "b", "c"], remote, ["a"])
 
+    def test_unapplied_migrations_from_blocked_prior_main_commit_are_applied(self):
+        # A previous main push may have failed a build/release gate before migrate ran,
+        # leaving remote at an earlier non-empty prefix of before and local.
+        self.assertEqual(prod.check_history(["a", "b", "c"], ["a"], ["a", "b"]), ["b", "c"])
+        self.assertEqual(prod.check_history(["a", "b"], ["a"], ["a", "b"]), ["b"])
+        with self.assertRaises(ValueError):
+            prod.check_history(["a", "x", "c"], ["a"], ["a", "b"])
+
     def test_retry_resumes_from_committed_prefix_and_rechecks(self):
         local = {k: (None, k + ".sql") for k in "abc"}
         remote = ["a", "b"]
