@@ -235,6 +235,7 @@ pub const MAX_REACTION_REACTORS_SHOWN: usize = 20;
 /// Chat message table scope for reaction persistence and authorization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[serde(try_from = "String")]
 pub enum MessageReactionScope {
     Conversation,
     Event,
@@ -246,6 +247,17 @@ impl MessageReactionScope {
         match self {
             Self::Conversation => "conversation",
             Self::Event => "event",
+        }
+    }
+}
+
+impl TryFrom<String> for MessageReactionScope {
+    type Error = &'static str;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "conversation" => Ok(Self::Conversation),
+            "event" => Ok(Self::Event),
+            _ => Err("invalid string enum value"),
         }
     }
 }
