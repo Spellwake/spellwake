@@ -5,7 +5,8 @@ import type {
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
 import { previewSnapshot } from "./preview-table";
-import { CARD_RATIO, handHitSlots, layoutTable, seatBoard, tablePerspective } from "./table-model";
+import { CARD_RATIO, handHitSlots, layoutTable, seatBoard, tablePerspective, tableSeatOrder } from "./table-model";
+import { cardInsertion, moved } from "./card-order";
 
 const snapshot = previewSnapshot();
 const seat = snapshot.viewerSeatId;
@@ -99,6 +100,54 @@ describe("canonical match seats", () => {
       expect(first.y + second.y).toBeCloseTo(stage.height);
     }
   });
+
+  test("6-player Emperor places each Emperor on the center throne flanked by teammates", () => {
+    const emperorPlayers = [
+      { seatId: "t0-ltL", emperorPosition: 0, teamId: 0 },
+      { seatId: "t0-emp", emperorPosition: 1, teamId: 0 },
+      { seatId: "t0-ltR", emperorPosition: 2, teamId: 0 },
+      { seatId: "t1-ltL", emperorPosition: 3, teamId: 1 },
+      { seatId: "t1-emp", emperorPosition: 4, teamId: 1 },
+      { seatId: "t1-ltR", emperorPosition: 5, teamId: 1 },
+    ];
+    const ordered = tableSeatOrder(emperorPlayers);
+    const fromTeam0 = tablePerspective(ordered, "t0-emp").slots;
+    expect(fromTeam0.find((s) => s.seatId === "t0-emp")).toEqual({ seatId: "t0-emp", colOffset: 0, top: false });
+    expect(fromTeam0.find((s) => s.seatId === "t0-ltL")).toEqual({ seatId: "t0-ltL", colOffset: -1, top: false });
+    expect(fromTeam0.find((s) => s.seatId === "t0-ltR")).toEqual({ seatId: "t0-ltR", colOffset: 1, top: false });
+    expect(fromTeam0.find((s) => s.seatId === "t1-emp")).toEqual({ seatId: "t1-emp", colOffset: 0, top: true });
+    const fromTeam1 = tablePerspective(ordered, "t1-emp").slots;
+    expect(fromTeam1.find((s) => s.seatId === "t1-emp")).toEqual({ seatId: "t1-emp", colOffset: 0, top: false });
+    expect(fromTeam1.find((s) => s.seatId === "t1-ltL")).toEqual({ seatId: "t1-ltL", colOffset: -1, top: false });
+    expect(fromTeam1.find((s) => s.seatId === "t1-ltR")).toEqual({ seatId: "t1-ltR", colOffset: 1, top: false });
+    expect(fromTeam1.find((s) => s.seatId === "t0-emp")).toEqual({ seatId: "t0-emp", colOffset: 0, top: true });
+  });
+
+  test("4-player 2HG seats teammates side-by-side while Alternating Teams keeps diagonal seating", () => {
+    const twoHg = [
+      { seatId: "a0", teamId: 0 },
+      { seatId: "a1", teamId: 0 },
+      { seatId: "b0", teamId: 1 },
+      { seatId: "b1", teamId: 1 },
+    ];
+    const hgOrder = tableSeatOrder(twoHg);
+    const fromA = tablePerspective(hgOrder, "a0").slots;
+    expect(fromA.find((s) => s.seatId === "a0")?.top).toBe(false);
+    expect(fromA.find((s) => s.seatId === "a1")?.top).toBe(false);
+    expect(fromA.find((s) => s.seatId === "b0")?.top).toBe(true);
+    expect(fromA.find((s) => s.seatId === "b1")?.top).toBe(true);
+
+    const alternating = [
+      { seatId: "a0", teamId: 0, teamPosition: 0 },
+      { seatId: "b0", teamId: 1, teamPosition: 1 },
+      { seatId: "a1", teamId: 0, teamPosition: 2 },
+      { seatId: "b1", teamId: 1, teamPosition: 3 },
+    ];
+    const altOrder = tableSeatOrder(alternating);
+    const fromAlt = tablePerspective(altOrder, "a0").slots;
+    expect(fromAlt.find((s) => s.seatId === "a0")?.top).toBe(false);
+    expect(fromAlt.find((s) => s.seatId === "a1")?.top).toBe(true);
+  });
 });
 
 describe("local hand continuity", () => {
@@ -127,6 +176,38 @@ describe("local hand continuity", () => {
     layout.placements
       .filter((p) => p.zone === "hand" && p.seatId === seat)
       .map((p) => p.object?.handle);
+
+  test("dragging across the hand shifts neighbours before a local reorder and survives a pass", () => {
+    const layout = layoutTable(snapshot, view, stage);
+    const slots = layout.placements.filter((p) => p.zone === "hand" && p.seatId === seat);
+    const first = slots[0]!;
+    const target = slots[2]!;
+    expect(cardInsertion(slots, "other", target.x)).toBeNull();
+    expect(cardInsertion(slots, first.key, first.x)).toBeNull();
+    const preview = cardInsertion(slots, first.key, target.x)!;
+    expect(preview.positions.get(first.key)).toBe(target);
+    expect(preview.positions.get(slots[1]!.key)).toBe(first);
+    expect(preview.positions.has(slots[3]!.key)).toBe(false);
+    const order = layout.handOrder!;
+    const reordered = { ...order, faces: moved(order.faces, preview.from, preview.to) };
+    const fresh = viewer.hand.map((card, i) => ({ ...card, handle: "fresh-" + i }));
+    const next = layoutTable(withHand(fresh), view, stage, 0, undefined, reordered);
+    expect(next.handOrder).toBe(reordered);
+    expect(keys(next).slice(0, 3)).toEqual(["fresh-1", "fresh-2", "fresh-0"]);
+    expect(keys(layout)[0]).toBe(first.key);
+  });
+
+  test("wrapped trigger order uses both axes and keeps the original hit slots", () => {
+    const slots = ["a", "b", "c", "d"].map((key, i) => ({
+      key, x: (i % 2) * 100, y: Math.floor(i / 2) * 150,
+    }));
+    const preview = cardInsertion(slots, "d", 10, 20)!;
+    expect(preview.to).toBe(0);
+    expect(preview.positions.get("b")).toBe(slots[2]!);
+    expect(preview.positions.get("c")).toBe(slots[3]!);
+    expect(cardInsertion(slots, "d", 0, 130)?.to).toBe(2);
+    expect(slots.map(slot => slot.key)).toEqual(["a", "b", "c", "d"]);
+  });
 
   test("passing priority keeps slots but uses the newly issued action handles", () => {
     const initial = layoutTable(snapshot, view, stage);
@@ -631,6 +712,11 @@ describe("fixed mat geometry", () => {
       cards.slice(0, 2),
     );
     expect(placements.find((p) => p.key === "token-2")?.group).toBeUndefined();
+    const choosing = layoutTable(battlefield(cards), view, stage, 0, undefined, undefined, undefined,
+      card => card.handle).placements.filter(p => p.key.startsWith("token-"));
+    expect(choosing).toHaveLength(3);
+    expect(choosing.every(p => !p.group)).toBe(true);
+    expect(Math.abs(choosing[0]!.x - choosing[1]!.x)).toBeGreaterThanOrEqual(choosing[0]!.width);
     const combat = battlefield(cards);
     combat.turn = { ...combat.turn!, phase: "combat", step: "declare-blockers" };
     const row = layoutTable(combat, view, stage).placements.filter(p => p.key.startsWith("token-"));
@@ -836,6 +922,17 @@ describe("viewer fan", () => {
         playableNow,
       ).placements,
     );
+  });
+
+  test("a known foretold card with a current offer is available only in the owner's fan", () => {
+    const offered = { ...testSnapshot, castOffers: [{ source: "foretold", cost: "{X}{W}{W}" }] };
+    for (const dimensions of [stage, { ...stage, width: 390, height: 844 }]) {
+      const { placements } = layoutTable(offered, view, dimensions, 0, playableNow);
+      const found = placements.filter(p => p.inHandFan && p.object?.handle === "foretold");
+      expect(found).toHaveLength(1);
+      expect(found[0]?.zone).toBe("exile");
+      expect(placements.some(p => p.inHandFan && p.object?.handle === "face-down")).toBe(false);
+    }
   });
 
   test("a continuing exile permission keeps its slot between priority windows", () => {

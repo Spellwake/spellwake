@@ -335,6 +335,58 @@ impl NativeGameRuntime {
         Ok(Some(ControllerStepPreview::Active(Box::new(snapshot), cut)))
     }
 
+    /// Lightweight in-memory snapshot projection for a possessed AI controller with
+    /// ZERO Storage View upload and ZERO `publish_native_view_source` DB RPC.
+    ///
+    /// Used after an accepted AI move to compute the pass-delegation `StateSummary`
+    /// baseline without paying a redundant Storage round-trip.
+    pub(crate) fn controller_lightweight_snapshot(
+        &self,
+        repository: &NativeSourceRepository,
+        secrets: &ControllerSecretStore,
+        proof: &PossessedController,
+        request: &PlayerViewRequest,
+    ) -> Result<Option<PlayerSnapshot>, NativeSourceError> {
+        request.validate().map_err(|_| invalid())?;
+        let access = match repository.controller_access(
+            secrets,
+            proof,
+            request.game_id,
+            request.context_id,
+        )? {
+            NativeControllerAccessOutcome::Granted(access) => access,
+            NativeControllerAccessOutcome::Unavailable => return Ok(None),
+        };
+        let Some(recovered) = repository.recover_cached(
+            request.game_id,
+            &self.store,
+            &self.programs,
+            self.recovery.clone(),
+            &self.checkpoints,
+        )?
+        else {
+            return Ok(None);
+        };
+        if !access.matches_source(&recovered) {
+            return Ok(None);
+        }
+        let provenance = recovered.checkpoint().provenance().ok_or_else(invalid)?;
+        let display = NativeImmutableDisplay::new(&self.programs, provenance)
+            .map_err(|e| NativeSourceError(Failure::Initial(e)))?;
+        let binding = access.bind(&recovered)?;
+        let mut scope = NativeScope::new(recovered.checkpoint().state(), binding)
+            .map_err(|e| NativeSourceError(Failure::Bridge(e)))?;
+        let metadata = NativeProjectionMetadata {
+            through_event_sequence: recovered.source().last_event_sequence().clone(),
+            deadline_at: None,
+            disclosure: NativeDisclosure::LiveParticipant,
+        };
+        let snapshot = scope
+            .project_lightweight(&metadata, &display)
+            .map_err(|_| invalid())?;
+        Ok(Some(snapshot))
+    }
+
     /// Consume the acting-seat observation once. Possession and SQL authority
     /// are still checked both before issuance and before returning the view.
     pub(crate) fn controller_view_for_step(

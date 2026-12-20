@@ -57,6 +57,7 @@ import {
   type MessagingSource,
 } from "../../messaging/messaging-sources";
 import {
+  ChatAvatarTooltip,
   MessageConversation,
   MessageSystemDivider,
   type ConversationMessage,
@@ -596,6 +597,12 @@ function Room({
       scrollRef={chatScroll}
       ariaLabel={`Conversation with ${partner.name}`}
       loading={Boolean(thread && thread.state === "loading")}
+      currentUsername={
+        messaging?.status === "ready" ? messaging.currentUsername : null
+      }
+      onToggleReaction={
+        messaging?.status === "ready" ? messaging.toggleReaction : undefined
+      }
       messages={
         messaging?.status === "ready" && thread
           ? thread.events
@@ -607,6 +614,7 @@ function Room({
                   createdAt: event.sentAt,
                   senderKey: event.isMine ? "mine" : "partner",
                   isMine: event.isMine,
+                  reactions: event.reactions,
                 }),
               )
           : []
@@ -654,11 +662,13 @@ function Room({
         ) : undefined
       }
       renderAvatar={() => (
-        <Portrait
-          portrait={partner.portrait}
-          sealId={partner.sealId ?? undefined}
-          diameter={30}
-        />
+        <ChatAvatarTooltip label={partner.name}>
+          <Portrait
+            portrait={partner.portrait}
+            sealId={partner.sealId ?? undefined}
+            diameter={30}
+          />
+        </ChatAvatarTooltip>
       )}
       composer={
         messaging?.status === "ready"

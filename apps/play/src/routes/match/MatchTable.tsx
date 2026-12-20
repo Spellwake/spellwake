@@ -10,8 +10,8 @@ import {
 import { useAllowsControlMotion } from "@spellwake/ui";
 import type { CastOffer } from "../../match/cast-draft";
 import { LoyaltyBadge } from "../../components/CardIcon";
-import { CardCounters, StatPair } from "./CardCounters";
-import { battlefieldCounters, battlefieldStats } from "../../match/battlefield-stats";
+import { CardCounters, Designations, StatPair } from "./CardCounters";
+import { battlefieldCounters, battlefieldDesignations, battlefieldStats } from "../../match/battlefield-stats";
 import { inspectionAbilities } from "../../match/action-wiring";
 import type {
   PlayerObject,
@@ -50,6 +50,7 @@ import {
   type TableView,
 } from "../../match/table-model";
 import { castOriginAtRelease, type CastOrigin } from "../../match/stack-layout";
+import { cardInsertion, moved } from "../../match/card-order";
 import type { AppearanceSelection } from "@spellwake/application-contracts";
 import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
 import type { KingdomFace } from "./kingdoms-card";
@@ -137,6 +138,18 @@ function handHitClip(
   const start = slot.left - left + "px";
   const end = slot.right - left + "px";
   return `polygon(0 0,100% 0,100% ${split},${end} ${split},${end} 100%,${start} 100%,${start} ${split},0 ${split})`;
+}
+
+// Only the exposed edge of exile is clickable when the graveyard covers it.
+// Keep the full visual rectangle for arrows and zoom animations.
+function hitRect(rects: ReadonlyMap<string, ProjectedCardRect>, key: string) {
+  const rect = rects.get(key);
+  if (!rect || !key.endsWith(":exile")) return rect;
+  const cover = rects.get(key.slice(0, -6) + ":graveyard");
+  if (!cover || Math.abs(cover.centerY - rect.centerY) >= (rect.height + cover.height) / 2) return rect;
+  const left = rect.centerX < cover.centerX ? rect.left : Math.max(rect.left, cover.left + cover.width);
+  const right = rect.centerX < cover.centerX ? Math.min(cover.left, rect.left + rect.width) : rect.left + rect.width;
+  return right > left ? { ...rect, left, width: right - left } : rect;
 }
 
 function positionHitAnchor(
@@ -295,6 +308,7 @@ export function MatchTable({
   handTucked: tuckHand = false,
   presentingHand = false,
   targetingActive = false,
+  individualCards,
   cameraDisabled = false,
   quickCamera = false,
   onChangeView,
@@ -358,6 +372,7 @@ export function MatchTable({
   presentingHand?: boolean;
   /** Let target selection take priority over navigation on player and card controls. */
   targetingActive?: boolean;
+  individualCards?: ReadonlySet<string> | undefined;
   cameraDisabled?: boolean;
   quickCamera?: boolean;
   onChangeView?: ((view: TableView) => void) | undefined;
@@ -441,10 +456,8 @@ export function MatchTable({
   const [playmatsReady, setPlaymatsReady] = useState(prepared?.playmatsReady ?? false);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [draggedCard, setDraggedCard] = useState<LiveDraggedCard | null>(null);
-  const [carried, setCarried] = useState<PlayerObject | null>(null);
   const releaseHand = useCallback(() => {
     handDragRef.current = null;
-    setCarried(null);
     setDraggedCard(null);
     setHoveredKey(null);
   }, []);
@@ -565,7 +578,7 @@ export function MatchTable({
       for (const [key, node] of hitAnchorNodes.current) {
         const slot = ctx.handSlots.get(key);
         if (slot && ctx.hoveredKey !== key) continue;
-        const rect = next.get(key);
+        const rect = hitRect(next, key);
         if (!rect) continue;
         positionHitAnchor(
           node,
@@ -790,11 +803,12 @@ export function MatchTable({
             isPlayable,
             handOrder,
             seatPets,
-            (land) => {
-              const mark = marks?.get(land.handle);
-              return mark === "gold" || mark === "linked"
-                ? land.handle
-                : `${mark ?? ""}:${!!isOffered?.(land)}`;
+            (card) => {
+              const mark = marks?.get(card.handle);
+              // Keep the row stable as choices temporarily reach their limit.
+              if (individualCards?.has(card.handle) || mark === "gold" || mark === "linked")
+                return card.handle;
+              return `${mark ?? ""}:${!!isOffered?.(card)}`;
             },
           )
         : {
@@ -807,7 +821,7 @@ export function MatchTable({
             focusedSeatId: view.kind === "seat" ? view.seatId : null,
             tilted: view.kind === "seat",
           },
-    [snapshot, view, stage, clearBottom, handRightInset, handBottomInset, showRoleCard, isPlayable, handOrder, seatPets, marks, isOffered],
+    [snapshot, view, stage, clearBottom, handRightInset, handBottomInset, showRoleCard, isPlayable, handOrder, seatPets, marks, isOffered, individualCards],
   );
   useLayoutEffect(() => {
     if (layout.handOrder !== handOrder) setHandOrder(layout.handOrder);
@@ -869,6 +883,26 @@ export function MatchTable({
     [visiblePlacements, handTucked],
   );
   const handTop = Math.min(...Array.from(handSlots.values(), (slot) => slot.top));
+  // Only the complete, visible hand can be rearranged. Command, role and
+  // exile shortcuts keep their own slots, even when they share the fan.
+  const hand = useMemo(() => {
+    if (spectating || !layout.handOrder || hiddenHandHandle || presentingHand || pendingLand) return [];
+    const cards = visiblePlacements.filter((p) =>
+      p.zone === "hand" && !p.opponentFan && p.seatId === snapshot.viewerSeatId);
+    return cards.length === layout.handOrder.faces.length && cards.length > 1 ? cards : [];
+  }, [layout.handOrder, visiblePlacements, snapshot.viewerSeatId, hiddenHandHandle, presentingHand, pendingLand, spectating]);
+  const insertionAt = (key: string, x: number, y: number) =>
+    x >= 0 && x < stage.width && y >= handTop - 16 && y < stage.height
+      ? cardInsertion(hand, key, x)
+      : null;
+  const moveHand = (from: number, to: number) => {
+    const order = layout.handOrder;
+    if (order && from !== to && to >= 0 && to < hand.length)
+      setHandOrder({ ...order, faces: moved(order.faces, from, to) });
+  };
+  const handPreview = draggedCard && !draggedCard.overPlayZone
+    ? insertionAt(draggedCard.key, draggedCard.x, draggedCard.y)
+    : null;
   const seatDecks = useMemo(() => {
     const decks = new Map<string, NonNullable<LiveSceneCard["deck"]>>();
     for (const [seatId, appearance] of seatAppearances ?? []) {
@@ -938,11 +972,12 @@ export function MatchTable({
     const bounds = root.current?.getBoundingClientRect();
     return visiblePlacements.map((placement) => {
       const { kind, zone } = placement;
+      const slot = handPreview?.positions.get(placement.key) ?? placement;
       const object = visibleObject(placement);
       const inFan =
         !placement.opponentFan && (zone === "hand" || placement.inHandFan);
       const y =
-        placement.y + (handTucked && inFan ? placement.width * 0.24 : 0) +
+        slot.y + (handTucked && inFan ? placement.width * 0.24 : 0) +
         (attackers?.has(placement.key) && zone === "battlefield"
           ? Math.sign(stage.height / 2 - placement.y) * placement.width * .23 : 0);
       // Keep the original hand actor above the table while awaiting the
@@ -978,13 +1013,13 @@ export function MatchTable({
         faceDown: zone === "pile" && !placement.planar && !object && Boolean(placement.count),
         x: pending
           ? Math.max(stage.width * 0.2, Math.min(stage.width * 0.8, pendingLand.release?.x ?? stage.width / 2))
-          : placement.x,
+          : slot.x,
         y: pending
           ? Math.max(stage.height * 0.38, Math.min(stage.height * 0.65, pendingLand.release?.y ?? stage.height * 0.6))
           : y,
         width: pending ? Math.min(placement.width, stage.height * 0.16) : placement.width,
-        rotateDeg: pending ? 0 : placement.rotate,
-        order: placement.order,
+        rotateDeg: pending ? 0 : slot.rotate,
+        order: slot.order,
         count: placement.count,
         thickness: placement.thickness,
         rearRow: placement.rearRow,
@@ -1019,6 +1054,7 @@ export function MatchTable({
     });
   }, [
     visiblePlacements,
+    handPreview,
     role,
     pendingLand,
     stage,
@@ -1262,14 +1298,14 @@ export function MatchTable({
       return new DOMRect(bounds.left + card.left, bounds.top + card.top, card.width, card.height);
     };
     const inspectCard = (button: HTMLButtonElement) => {
-      if (!object || targetingActive) return;
+      if (!object) return;
       setHoveredKey(null);
       onCardInspect?.(object, sourceRect(button));
     };
     const slot = handSlots.get(placement.key);
     const rect = slot && hoveredKey !== placement.key
       ? undefined
-      : latestProjected.get(placement.key);
+      : hitRect(latestProjected, placement.key);
     const fallbackH = placement.width * CARD_RATIO;
     const left = slot
       ? Math.min(slot.left, rect?.left ?? Infinity)
@@ -1292,14 +1328,16 @@ export function MatchTable({
     const name = cardName(object);
     const owner = (seatNames.get(placement.seatId) ?? "").replace(/\s*·\s*Out$/, "");
     const mine = !spectating && placement.seatId === viewerSeat;
+    const handIndex = mine && zone === "hand" ? hand.indexOf(placement) : -1;
     const ownerPossessive = mine ? "Your" : owner ? `${owner}’s` : "";
     const ownerPossessiveLower = mine ? "your" : owner ? `${owner}’s` : "";
+    const cardCount = (n: number | undefined) => `${n} ${n === 1 ? "card" : "cards"}`;
     const label = placement.roleCard ? `${role?.name}, Kingdoms role. ${role?.oracleText}`
-      : placement.scheme === "departed" ? `Scheme discard, ${placement.count} cards`
-      : placement.scheme === "deck" ? `Scheme deck, ${placement.count} cards`
+      : placement.scheme === "departed" ? `Departed schemes, ${cardCount(placement.count)}`
+      : placement.scheme === "deck" ? `Scheme deck, ${cardCount(placement.count)}`
       : placement.scheme ? `${name}, ${placement.scheme} scheme`
       : placement.planar === "active" ? `${name}, active planar card. ${planechase?.deckSize} in planar deck`
-      : placement.planar === "departed" ? `Planar discard, ${placement.count} cards` : pile
+      : placement.planar === "departed" ? `Departed planes, ${cardCount(placement.count)}` : pile
       ? `${ownerPossessive ? ownerPossessive + " " : ""}${kind}`
       : zone === "exile"
         ? `${name}, ${mine ? "playable from exile" : "in exile"}`
@@ -1308,7 +1346,7 @@ export function MatchTable({
             ? `${name}, in ${ownerPossessiveLower ? `${ownerPossessiveLower} ` : ""}hand`
             : `${ownerPossessive ? `${ownerPossessive} ` : ""}hand card`
           : zone === "command"
-            ? `${ownerPossessive ? `${ownerPossessive} ` : ""}commander ${name}, in command zone`
+            ? `${ownerPossessive ? `${ownerPossessive} ` : ""}${object?.revealedCompanion ? "companion" : "commander"} ${name}${object?.revealedCompanion ? "" : ", in command zone"}`
             : `${!mine && owner ? `${owner}’s ` : ""}${name}${object?.tapped ? ", tapped" : ""}`;
     // Identical tokens share a fan. Draw the readout once on the leading copy.
     const permanent =
@@ -1321,11 +1359,14 @@ export function MatchTable({
       permanent &&
       battlefieldStats(permanent, reconstructedDescriptors?.get(permanent.handle));
     const counters = permanent && battlefieldCounters(permanent);
+    const designations = permanent ? battlefieldDesignations(permanent) : [];
     const leading = !placement.group || placement.group[0] === object || !!object?.attachedTo;
     const copies = leading && permanent && placement.group && !placement.landStack &&
       !placement.group.some(card => card.attachedTo) ? placement.group.length : null;
     const description = [
       stats?.description,
+      permanent?.faceDownOrder && `Face down #${permanent.faceDownOrder}`,
+      ...designations,
       copies && `${copies} copies`,
       counters?.description,
     ].filter(Boolean).join(", ");
@@ -1386,6 +1427,14 @@ export function MatchTable({
             ? marks.get(object.handle) === "gold" : undefined}
           aria-label={label}
           aria-description={description || undefined}
+          aria-keyshortcuts={handIndex >= 0 ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
+          onKeyDown={(event) => {
+            if (handIndex < 0 || !event.altKey || holding ||
+                (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+            event.preventDefault();
+            event.stopPropagation();
+            moveHand(handIndex, handIndex + (event.key === "ArrowLeft" ? -1 : 1));
+          }}
           disabled={inert}
           onPointerLeave={() => {
             setHoveredKey((current) =>
@@ -1396,7 +1445,7 @@ export function MatchTable({
             if (
               !inFan ||
               !object ||
-              !onCardPlay || !isPlayable?.(object) ||
+              (handIndex < 0 && (!onCardPlay || !isPlayable?.(object))) ||
               placement.seatId !== viewerSeat
             )
               return;
@@ -1466,6 +1515,9 @@ export function MatchTable({
                 onCardPlay(drag.object, castOriginAtRelease(
                   drag.active ? projectedRef.current.get(drag.key) : undefined, x, y,
                 ));
+              } else {
+                const drop = insertionAt(drag.key, x, y);
+                if (drop) moveHand(drop.from, drop.to);
               }
               return;
             }
@@ -1484,16 +1536,22 @@ export function MatchTable({
             );
           }}
           onContextMenu={(event) => {
-            if (targetingActive && onCancelTargeting) {
-              event.preventDefault();
-              event.stopPropagation();
-              onCancelTargeting();
-              return;
-            }
+            event.stopPropagation();
             if (placement.roleCard) {
               event.preventDefault();
               setHoveredKey(null);
               if (role) onInspectRole?.(sourceRect(event.currentTarget));
+              return;
+            }
+            if (placement.planar === "departed" || placement.scheme === "departed") {
+              event.preventDefault();
+              setHoveredKey(null);
+              onPile(placement.scheme ? "scheme" : "planar", placement.seatId);
+              return;
+            }
+            if (pile && !placement.planar && !placement.scheme) {
+              event.preventDefault();
+              onPile(kind, placement.seatId, kind === "library" ? sceneRef.current?.libraryBack(placement.seatId) : undefined);
               return;
             }
             if (placement.planar || placement.scheme || (object && !pile)) {
@@ -1539,21 +1597,6 @@ export function MatchTable({
               onActivatePermanent?.(object, sourceRect(event.currentTarget))
             ) return;
             if (
-              inFan && object && onCardPlay && isPlayable?.(object) &&
-              event.detail && event.nativeEvent instanceof PointerEvent &&
-              event.nativeEvent.pointerType === "mouse"
-            ) {
-              const bounds = root.current?.getBoundingClientRect();
-              if (!bounds) return;
-              setCarried(object);
-              setHoveredKey(null);
-              setDraggedCard({
-                key: placement.key, x: event.clientX - bounds.left, y: event.clientY - bounds.top,
-                overPlayZone: false, velocityX: 0,
-              });
-              return;
-            }
-            if (
               placement.group &&
               onGroup &&
               !targetingActive &&
@@ -1585,8 +1628,10 @@ export function MatchTable({
                 : counters?.value}
             </span>
           )}
-          {copies && <span className={s.copyCount} aria-hidden="true">×{copies}</span>}
+          {permanent?.faceDownOrder && <span className={s.copyCount} aria-hidden="true">#{permanent.faceDownOrder}</span>}
+          {copies && !permanent?.faceDownOrder && <span className={s.copyCount} aria-hidden="true">×{copies}</span>}
           {leading && counters && counters.marks.length > 0 && <CardCounters marks={counters.marks} />}
+          {leading && permanent && designations.length > 0 && <Designations card={permanent} />}
           {badgeText && <span className={s.badge} aria-hidden="true">{badgeText}</span>}
         </button>
         {placement.landStack && placement.group && (
@@ -1655,35 +1700,6 @@ export function MatchTable({
               top: Math.max(58, Math.min(stage.height - previewHeight - 66,
                 hoverRect.top + (hoverRect.height - previewHeight) / 2)),
             }),
-          }}
-        />
-      )}
-      {!freeLook && carried && (
-        <div
-          className={s.carryLayer}
-          onPointerMove={(event) => {
-            const bounds = event.currentTarget.getBoundingClientRect();
-            const x = event.clientX - bounds.left;
-            const y = event.clientY - bounds.top;
-            setDraggedCard((current) => current && ({
-              ...current, x, y, velocityX: x - current.x,
-              overPlayZone: y < playBoundary && !!isPlayable?.(carried),
-            }));
-          }}
-          onClick={(event) => {
-            const bounds = event.currentTarget.getBoundingClientRect();
-            const x = event.clientX - bounds.left;
-            const y = event.clientY - bounds.top;
-            releaseHand();
-            if (y < playBoundary && isPlayable?.(carried)) {
-              onCardPlay?.(carried, castOriginAtRelease(
-                draggedCard ? projectedRef.current.get(draggedCard.key) : undefined, x, y,
-              ));
-            }
-          }}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            releaseHand();
           }}
         />
       )}
@@ -1757,6 +1773,7 @@ export function MatchTable({
               <BoardSeatCrest
                 key={`seat-plate:${player.seatId}`}
                 player={player}
+                players={snapshot.players}
                 visibleObjects={snapshot.visibleObjects}
                 focusedSeatId={view.kind === "seat" ? view.seatId : snapshot.viewerSeatId}
                 seatNames={seatNames}

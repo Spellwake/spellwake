@@ -2930,15 +2930,73 @@ fn run_static_ir_lints(
     });
     if !card_has_object_cost {
         let mut dead_last_action_read = false;
+        let check_body = |body: &spellwake_engine::program::ExecutableBody| -> bool {
+            let Some(first) = body.instructions.first() else {
+                return false;
+            };
+            // Continuous grants (e.g. granting a trigger/replacement that reads
+            // damage/life event amounts) and compound loops/choices (whose nested
+            // sub-bodies execute a prior action before reading LastActionCount)
+            // do not read uninitialized top-level state at instruction[0].
+            if matches!(
+                first,
+                spellwake_engine::program::Instruction::ApplyContinuous(_)
+                    | spellwake_engine::program::Instruction::ForEachPlayerQuery { .. }
+                    | spellwake_engine::program::Instruction::PromptChoice(_)
+            ) {
+                return false;
+            }
+            let fd = format!("{first:?}");
+            fd.contains("LastActionMatchingCount(") || fd.contains("EventValue(LastActionCount)")
+        };
         for p in &all_programs {
-            for body in collect_bodies(p) {
-                if let Some(first) = body.instructions.first() {
-                    let fd = format!("{first:?}");
-                    if fd.contains("LastActionMatchingCount(")
-                        || fd.contains("EventValue(LastActionCount)")
+            let has_devour = p.entry_counter_abilities.iter().any(|rule| {
+                matches!(
+                    rule,
+                    spellwake_engine::program::EntryCounterAbility::Devour(_)
+                        | spellwake_engine::program::EntryCounterAbility::DevourFiltered { .. }
+                )
+            });
+            if let ProgramKind::Spell(sp) = &p.kind {
+                if check_body(&sp.body) {
+                    dead_last_action_read = true;
+                }
+                if let Some(m) = &sp.modes {
+                    if let Some(pre) = m.prefix.as_deref()
+                        && check_body(pre)
                     {
                         dead_last_action_read = true;
                     }
+                    for b in &m.additional {
+                        if check_body(b) {
+                            dead_last_action_read = true;
+                        }
+                    }
+                    if let Some(suf) = m.suffix.as_deref()
+                        && check_body(suf)
+                    {
+                        dead_last_action_read = true;
+                    }
+                }
+            }
+            for a in &p.activated {
+                if check_body(&a.body) {
+                    dead_last_action_read = true;
+                }
+            }
+            for t in &p.triggered {
+                // `initial_action_results` in the engine pre-populates
+                // `last_action_count` / `last_action_lki` for die rolls,
+                // action-amount triggers (discover/scry/life), damage triggers,
+                // and Devour ETB triggers before instruction[0] runs.
+                let ev_dbg = format!("{:?}", t.condition.event);
+                let trigger_populates_action_count = ev_dbg.contains("RolledDie")
+                    || ev_dbg.contains("Discovered")
+                    || ev_dbg.contains("Scry")
+                    || ev_dbg.contains("Damage")
+                    || (has_devour && ev_dbg.contains("EntersBattlefield"));
+                if !trigger_populates_action_count && check_body(&t.body) {
+                    dead_last_action_read = true;
                 }
             }
         }
@@ -2959,10 +3017,12 @@ fn run_static_ir_lints(
         for p in &all_programs {
             for body in collect_bodies(p) {
                 // Skip bodies whose target spec itself carries a kicker/gift widening (e.g.
-                // Bloodchief's Thirst, Tear Asunder, Dewdrop Cure) where both branch arms
-                // intentionally apply the same effect to the already-widened target slot.
+                // Bloodchief's Thirst, Tear Asunder, Dewdrop Cure, Wear Down, Blood Beckoning,
+                // Peerless Recycling, Divine Resilience) where both branch arms intentionally
+                // apply the same effect to the already-widened target slot or unpaid bounds.
                 let target_dbg = format!("{:?}", body.target);
-                if target_dbg.contains("kicker_widened_kind: Some(")
+                if body.unpaid_target_bounds.is_some()
+                    || target_dbg.contains("kicker_widened_kind: Some(")
                     || target_dbg.contains("kicker_widened_max: Some(")
                 {
                     continue;

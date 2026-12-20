@@ -124,12 +124,17 @@ fn bucket_label(bucket: CardBucket) -> &'static str {
     }
 }
 
-fn classify_raw_card(policy: &CataloguePolicy, raw: &RawCard) -> CardBucket {
+fn classify_raw_card(policy: &CataloguePolicy, raw: &RawCard) -> (CardBucket, bool) {
     let has_paper = raw
         .games
         .as_ref()
         .is_none_or(|games| games.iter().any(|g| g.eq_ignore_ascii_case("paper")));
-    policy.classify_printing_full(
+    let has_paper_legality = CataloguePolicy::has_paper_format_legality(
+        raw.legalities
+            .iter()
+            .map(|(fmt, status)| (fmt.as_str(), status.as_str())),
+    );
+    let direct = policy.classify_printing_full(
         raw.set.as_deref().unwrap_or(""),
         raw.set_name.as_deref().unwrap_or(""),
         raw.set_type.as_deref(),
@@ -138,7 +143,19 @@ fn classify_raw_card(policy: &CataloguePolicy, raw: &RawCard) -> CardBucket {
         &raw.layout,
         &raw.name,
         raw.type_line.as_deref(),
-    )
+    );
+    let bucket = policy.classify_oracle_representative(
+        raw.set.as_deref().unwrap_or(""),
+        raw.set_name.as_deref().unwrap_or(""),
+        raw.set_type.as_deref(),
+        raw.digital.unwrap_or(false),
+        has_paper,
+        &raw.layout,
+        &raw.name,
+        raw.type_line.as_deref(),
+        has_paper_legality,
+    );
+    (bucket, direct.is_engine_supported())
 }
 
 fn classify_subcategory(
@@ -249,14 +266,14 @@ fn run_v2_corpus_audit(
         ..PolicyAuditReport::default()
     };
 
-    let mut deduped: BTreeMap<String, (CardBucket, RawCard)> = BTreeMap::new();
+    let mut deduped: BTreeMap<String, (CardBucket, bool, RawCard)> = BTreeMap::new();
     let mut undeduped: Vec<(CardBucket, RawCard)> = Vec::new();
     let mut seq = 0usize;
 
     let mut ingest_raw = |raw: RawCard| {
         seq += 1;
         report.total_printings_scanned += 1;
-        let bucket = classify_raw_card(policy, &raw);
+        let (bucket, is_direct_paper) = classify_raw_card(policy, &raw);
         *report
             .printings_by_bucket
             .entry(bucket_label(bucket).to_owned())
@@ -264,14 +281,16 @@ fn run_v2_corpus_audit(
         if dedup_oracle {
             let key = canonical_card_key(&raw, seq);
             match deduped.get_mut(&key) {
-                Some((existing_bucket, existing_card)) => {
+                Some((existing_bucket, existing_direct, existing_card)) => {
                     // Prefer higher-priority bucket (Collectible > InGameOnly > Excluded).
-                    // Within the same bucket, prefer a printing with base-format legality
-                    // or non-memorabilia/non-playtest canonical set when available.
+                    // Within the same bucket, prefer a genuine paper printing over a digital/
+                    // excluded representative, then base-format legality, then non-reversible.
                     let new_rank = bucket_rank(bucket);
                     let old_rank = bucket_rank(*existing_bucket);
                     let replace = if new_rank != old_rank {
                         new_rank > old_rank
+                    } else if is_direct_paper != *existing_direct {
+                        is_direct_paper && !*existing_direct
                     } else {
                         let old_base = is_ordinary_base_format(&existing_card.legalities);
                         let new_base = is_ordinary_base_format(&raw.legalities);
@@ -284,11 +303,12 @@ fn run_v2_corpus_audit(
                     };
                     if replace {
                         *existing_bucket = bucket;
+                        *existing_direct = is_direct_paper;
                         *existing_card = raw;
                     }
                 }
                 None => {
-                    deduped.insert(key, (bucket, raw));
+                    deduped.insert(key, (bucket, is_direct_paper, raw));
                 }
             }
         } else {
@@ -356,7 +376,10 @@ fn run_v2_corpus_audit(
     }
 
     let records: Vec<(CardBucket, RawCard)> = if dedup_oracle {
-        deduped.into_values().collect()
+        deduped
+            .into_values()
+            .map(|(bucket, _, raw)| (bucket, raw))
+            .collect()
     } else {
         undeduped
     };

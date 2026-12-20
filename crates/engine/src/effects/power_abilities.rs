@@ -96,7 +96,7 @@ impl EffectWindow {
 
     /// Check whether `contributors` (a single permanent) can pay an active
     /// `StaticContinuousAbility::AlternativePowerCost` on `source` instead of normal crew/saddle.
-    pub(super) fn matching_alternative_power_cost(
+    pub fn matching_alternative_power_cost(
         &self,
         kind: PowerAbility,
         source: ObjectId,
@@ -142,6 +142,50 @@ impl EffectWindow {
         None
     }
 
+    /// Evaluate one contributor with the same restrictions and modifiers used
+    /// for payment. The caller checks timing, distinctness and the group total.
+    pub fn normal_power_contribution(
+        &self,
+        kind: PowerAbility,
+        source: ObjectId,
+        actor: SeatId,
+        member: ObjectId,
+        current: &EvaluatedCharacteristics,
+    ) -> Result<RulesInteger, EffectError> {
+        let view = current
+            .get(member)
+            .ok_or(EffectError::InvalidPowerContributors)?;
+        if member == source
+            || view.zone != ObjectZone::Battlefield
+            || view.controller != Some(actor)
+            || !view.is_creature()
+            || (kind == PowerAbility::Crew
+                && view
+                    .blocking_restrictions
+                    .contains(&crate::characteristics::BlockingRestriction::CannotCrewVehicles))
+            || !self
+                .window
+                .cards()
+                .get(member)
+                .is_some_and(|object| object.tapped() == Some(false))
+        {
+            return Err(EffectError::InvalidPowerContributors);
+        }
+        let stats = &view
+            .power_toughness
+            .as_ref()
+            .ok_or(EffectError::InconsistentProgram)?
+            .derived;
+        let (use_toughness, bonus, multiplier) =
+            self.power_ability_contribution(kind, source, member, current);
+        let base_stat = if use_toughness {
+            &stats.toughness
+        } else {
+            &stats.power
+        };
+        Ok(base_stat.times(&multiplier).plus(&bonus))
+    }
+
     pub(super) fn validate_normal_power_contributors(
         &self,
         cost: SourceCost,
@@ -161,39 +205,11 @@ impl EffectWindow {
         let mut seen = BTreeSet::new();
         let mut power = RulesInteger::from(0);
         for &member in contributors {
-            let view = current
-                .get(member)
-                .ok_or(EffectError::InvalidPowerContributors)?;
-            if member == source
-                || !seen.insert(member)
-                || view.zone != ObjectZone::Battlefield
-                || view.controller != Some(actor)
-                || !view.is_creature()
-                || (kind == PowerAbility::Crew
-                    && view
-                        .blocking_restrictions
-                        .contains(&crate::characteristics::BlockingRestriction::CannotCrewVehicles))
-                || !self
-                    .window
-                    .cards()
-                    .get(member)
-                    .is_some_and(|object| object.tapped() == Some(false))
-            {
+            if !seen.insert(member) {
                 return Err(EffectError::InvalidPowerContributors);
             }
-            let stats = &view
-                .power_toughness
-                .as_ref()
-                .ok_or(EffectError::InconsistentProgram)?
-                .derived;
-            let (use_toughness, bonus, multiplier) =
-                self.power_ability_contribution(kind, source, member, current);
-            let base_stat = if use_toughness {
-                &stats.toughness
-            } else {
-                &stats.power
-            };
-            power = power.plus(&base_stat.times(&multiplier).plus(&bonus));
+            power =
+                power.plus(&self.normal_power_contribution(kind, source, actor, member, current)?);
         }
         let required = RulesInteger::try_from(minimum.to_string())
             .map_err(|_| EffectError::InconsistentProgram)?;

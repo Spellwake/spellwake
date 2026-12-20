@@ -437,6 +437,77 @@ fn hand_count(game: &GameState, seat: SeatId) -> usize {
 }
 
 #[test]
+fn slaughter_the_strong_keeps_each_players_choices_until_everyone_has_chosen() {
+    let vocab = test_vocab();
+    let spell = compile_card(
+        &vocab,
+        "Slaughter the Strong",
+        "Sorcery",
+        Some("{1}{W}{W}"),
+        None,
+        "Each player chooses any number of creatures they control with total power 4 or less, then sacrifices all other creatures they control.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut cards = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Hand,
+        program: spell,
+    }];
+    for id in 2..=6 {
+        let owner = if id <= 4 { ALICE } else { BOB };
+        cards.push(SeedCard {
+            card: CardId(id),
+            owner,
+            destination: ObjectDestination::Battlefield { controller: owner },
+            program: bear.clone(),
+        });
+    }
+    let game = start_game(vocab, cards, &[(ALICE, ManaType::White, 3)]);
+    let cast = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let first = resolve_top(&cast);
+    assert_eq!(first.pending_decision().unwrap().chooser(), ALICE);
+    let choose = |ids: &[u64]| {
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(
+            ids.iter().map(|id| object(&first, *id).id()).collect(),
+        ))
+    };
+    let second = reply(&first, choose(&[2, 4]));
+    assert_eq!(second.pending_decision().unwrap().chooser(), BOB);
+    assert_eq!(object(&second, 3).zone(), ObjectZone::Battlefield);
+    for kept in [&[6][..], &[][..]] {
+        let result = reply(&second, choose(kept));
+        for id in 2..=6 {
+            let expected = if [2, 4].contains(&id) || kept.contains(&id) {
+                ObjectZone::Battlefield
+            } else {
+                ObjectZone::Graveyard(if id <= 4 { ALICE } else { BOB })
+            };
+            assert_eq!(object(&result, id).zone(), expected, "card {id}");
+        }
+    }
+}
+
+#[test]
 fn wave1_self_antecedent_activated_sacrifice_deals_damage() {
     let vocab = test_vocab();
     let aeolipile = compile_card(
@@ -26729,6 +26800,13 @@ fn wave_b10_mana_spend_conversion_and_non_mana_attack_tax_gameplay() {
             defender: BOB,
             defending_planeswalker: None,
         }]),
+    );
+    game_attack = reply(
+        &game_attack,
+        DecisionReply::PayAttackCost {
+            life_symbols: 0.into(),
+            mana: spellwake_engine::mana::ManaPayment::default(),
+        },
     );
     assert_eq!(
         object(&game_attack, 4).zone(),
@@ -71420,6 +71498,13 @@ fn wave_b35_hollow_warrior_combat_tap_extra_cost_live_gameplay() {
             defending_planeswalker: None,
         }]),
     );
+    g2 = reply(
+        &g2,
+        DecisionReply::PayAttackCost {
+            life_symbols: 0.into(),
+            mana: spellwake_engine::mana::ManaPayment::default(),
+        },
+    );
     assert_eq!(
         object(&g2, 2).tapped(),
         Some(true),
@@ -71479,6 +71564,13 @@ fn wave_b35_hollow_warrior_combat_tap_extra_cost_live_gameplay() {
             blocker: bob_hw,
             attacker: alice_hw,
         }]),
+    );
+    g2 = reply(
+        &g2,
+        DecisionReply::PayAttackCost {
+            life_symbols: 0.into(),
+            mana: spellwake_engine::mana::ManaPayment::default(),
+        },
     );
     assert_eq!(
         object(&g2, 4).tapped(),
@@ -118458,4 +118550,151 @@ fn wave_c57_megatron_destructive_force_excess_damage_overflow_and_convert_rider(
         object(&gc2, 1).transformed(),
         "Without excess damage, Megatron must NOT convert back to Megatron, Tyrant"
     );
+}
+
+#[test]
+fn kruphix_god_of_horizons_converts_step_and_mana_short_and_prompts_with_omnath_locus_of_all() {
+    let vocab = test_vocab();
+    let kruphix = compile_card(
+        &vocab,
+        "Kruphix, God of Horizons",
+        "Legendary Enchantment Creature \u{2014} God",
+        Some("{3}{G}{U}"),
+        Some(("4", "7")),
+        "Indestructible\nAs long as your devotion to green and blue is less than seven, Kruphix isn't a creature.\nYou have no maximum hand size.\nIf you would lose unspent mana, that mana becomes colorless instead.",
+    );
+    let mana_short = compile_card(
+        &vocab,
+        "Mana Short",
+        "Instant",
+        Some("{2}{U}"),
+        None,
+        "Tap all lands target player controls and that player loses all unspent mana.",
+    );
+    let omnath_locus_of_all = compile_card(
+        &vocab,
+        "Omnath, Locus of All",
+        "Legendary Creature \u{2014} Phyrexian Elemental",
+        Some("{W}{U}{B/P}{R}{G}"),
+        Some(("4", "4")),
+        "If you would lose unspent mana, that mana becomes black instead.\nAt the beginning of your precombat main phase, look at the top card of your library. You may reveal that card if it has three or more colored mana symbols in its mana cost. If you do, add three mana in any combination of its colors and put it into your hand. If you don't reveal it, put it into your hand.",
+    );
+
+    // 1. Kruphix alone: devotion is 2 (< 7) so not a creature; Mana Short converts unspent mana to
+    //    colorless instead of emptying it; step transition keeps it colorless.
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: kruphix.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: mana_short.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Blue, 1),
+            (BOB, ManaType::Blue, 3),
+        ],
+        2,
+    );
+    {
+        let eval = game.execution().evaluated_characteristics().unwrap();
+        let kruphix_view = eval.get(object(&game, 1).id()).unwrap();
+        assert!(
+            !kruphix_view.is_creature(),
+            "Kruphix with devotion 2 (< 7) must not be a creature"
+        );
+    }
+    // Alice passes priority to Bob; Bob casts Mana Short targeting Alice.
+    game = pass(&game);
+    let mana_short_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastPaid {
+            spell: mana_short_id,
+            target: TargetRef::Player(ALICE),
+            payment: ManaPayment {
+                from_lots: BTreeMap::new(),
+                spend: vec![ManaSpend {
+                    mana_type: ManaType::Blue,
+                    amount: 3.into(),
+                }],
+            },
+        },
+    )
+    .into_state();
+    // Resolve Mana Short.
+    game = pass(&game);
+    game = pass(&game);
+    assert_eq!(game.execution().mana(ALICE, ManaType::Green), 0.into());
+    assert_eq!(game.execution().mana(ALICE, ManaType::Blue), 0.into());
+    assert_eq!(
+        game.execution().mana(ALICE, ManaType::Colourless),
+        3.into(),
+        "Real Kruphix must convert Alice's 2G+1U to 3C when Mana Short resolves"
+    );
+
+    // Passing to Beginning of Combat preserves the 3C.
+    game = pass(&game);
+    game = pass(&game);
+    assert_eq!(game.turn().unwrap().position().step, Step::BeginningCombat);
+    assert_eq!(
+        game.execution().mana(ALICE, ManaType::Colourless),
+        3.into(),
+        "Kruphix must keep the 3C across step change"
+    );
+
+    // 2. Kruphix + Omnath, Locus of All together: CR 616.1 choice between black and colorless.
+    let mut both = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: kruphix,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: omnath_locus_of_all,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 2)],
+        2,
+    );
+    both = pass(&both);
+    both = pass(&both);
+    let dec = both
+        .pending_decision()
+        .expect("Kruphix + Omnath, Locus of All must prompt Alice at step end");
+    let RuleFrame::PromptChoice(frame) = dec.frame() else {
+        panic!("expected PromptChoice frame, got {:?}", dec.frame());
+    };
+    let spellwake_engine::toolbox::ResolvedPromptDomain::Options { labels, .. } = &frame.domain
+    else {
+        panic!("expected Options domain, got {:?}", frame.domain);
+    };
+    let black_idx = labels
+        .iter()
+        .position(|l| l.to_ascii_lowercase().contains("black"))
+        .expect("expected black option");
+    both = reply(
+        &both,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![black_idx as u8])),
+    );
+    assert_eq!(both.turn().unwrap().position().step, Step::BeginningCombat);
+    assert_eq!(both.execution().mana(ALICE, ManaType::Green), 0.into());
+    assert_eq!(both.execution().mana(ALICE, ManaType::Black), 2.into());
+    assert_eq!(both.execution().mana(ALICE, ManaType::Colourless), 0.into());
 }

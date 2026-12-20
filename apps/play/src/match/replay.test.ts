@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { previewSnapshot, previewResponses } from "./preview-table";
-import { viewingSnapshot } from "./replay-sources";
+import { viewingPriority, viewingSnapshot } from "./replay-sources";
 import { browsePile } from "./browsed-pile";
 import type { PlayerVisibleEvent } from "@spellwake/application-contracts";
 import {
@@ -126,6 +126,7 @@ test("viewing preserves the projected stack and cards without offering game acti
     ...frame,
     planechase: { canRoll: true, lastRoll: "chaos" as const, nextRollCost: 1, deckSize: 39 },
     landPlayOffers: ["land"],
+    actionOffers: [{ action: { kind: "discard-special-action" as const, source: "spell" } }],
     hasPriorityAction: true,
     turn: { ...frame.turn!, prioritySeatIds: [frame.viewerSeatId] },
   };
@@ -136,11 +137,25 @@ test("viewing preserves the projected stack and cards without offering game acti
   expect(watch.turn?.prioritySeatIds).toEqual([]);
   expect(watch.decisions).toEqual([]);
   expect(watch.castOffers).toEqual([]);
+  expect(watch.actionOffers).toEqual([]);
+  expect(source.actionOffers).toHaveLength(1);
   expect(watch.landPlayOffers).toEqual([]);
   expect(watch.hasPriorityAction).toBe(false);
   expect(watch.planechase).toEqual({ ...source.planechase, canRoll: false });
   expect(source.planechase.canRoll).toBe(true);
   expect(source.turn.prioritySeatIds).toEqual([frame.viewerSeatId]);
+});
+
+test("watchers see named pass holders only from the authorized frame", () => {
+  const frame = previewSnapshot(6);
+  const names = new Map([["a", "Ally"], ["b", "Teammate"]]);
+  const turn = { ...frame.turn!, prioritySeatIds: ["a", "b"] };
+  expect(viewingPriority({ ...frame, turn }, names)).toBe("Priority · Ally, Teammate");
+  expect(viewingPriority({ ...frame, turn: { ...turn, prioritySeatIds: ["b"] } }, names))
+    .toBe("Priority · Teammate");
+  expect(viewingPriority({ ...frame, turn }, new Map())).toBeNull();
+  expect(viewingPriority({ ...frame, turn: null }, names)).toBeNull();
+  expect(viewingPriority(viewingSnapshot({ ...frame, turn }), names)).toBeNull();
 });
 
 test("a spectator camera seat is not the viewer's own library", () => {

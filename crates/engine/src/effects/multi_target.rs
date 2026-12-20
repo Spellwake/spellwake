@@ -3374,6 +3374,10 @@ mod tests {
         };
         assert_eq!(frame.chooser, P0);
         let gy_sorcery = tr::object(paused.state(), 1);
+        assert_eq!(
+            paused.state().execution().immediate_cast_source(frame),
+            Some(gy_sorcery)
+        );
         let chosen = tr::submit(
             paused.state(),
             P0,
@@ -3386,6 +3390,10 @@ mod tests {
             chosen.state().execution().window().entries().len(),
             1,
             "immediately cast sorcery must sit on stack after outer spell resolves"
+        );
+        assert_eq!(
+            chosen.state().execution().immediate_cast_source(frame),
+            None
         );
         let resolved = tr::pass_pair(chosen.state());
         assert_eq!(

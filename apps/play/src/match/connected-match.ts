@@ -1,3 +1,4 @@
+import { plannedCommands, type PlannedMana } from "./mana-plan";
 import { customMatchPrint } from "./match-prints";
 import { useMatchPrints } from "./use-match-prints";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,6 +24,7 @@ import {
 } from "@spellwake/application-contracts";
 import { seatAppearanceMap, seatPetIds, useSeatBadges } from "./use-seat-presentation";
 import { useAccount } from "../auth/AccountProvider";
+import { parseRawReactions } from "../routes/messages/use-message-reactions";
 import { ownerBearer, useAccountSummary } from "../data/account";
 import { useDeckFormats } from "../data/deck-commands";
 import { friendlyFailMessage } from "../lib/friendly-errors";
@@ -56,10 +58,15 @@ import {
   seriesStanding,
   type SeriesStanding,
 } from "./match-series";
-import { matchPreferences, readPreferences } from "./table-panels";
+import {
+  formatGameResultStatus,
+  matchPreferences,
+  readPreferences,
+} from "./table-panels";
 import type {
   MatchActionCommand,
   MatchChatEntry,
+  MatchChatStatusEvent,
   MatchConnectionState,
   MatchSeries,
   MatchSource,
@@ -514,13 +521,28 @@ export function useConnectedMatch(
               AbortSignal.any([abort.signal, AbortSignal.timeout(HEARTBEAT_STALE_MS)]),
             );
             if (stopped || abort.signal.aborted) return;
+            let synced = false;
             if (rec.status === "success") {
               confirmActivity();
               if ("snapshot" in rec.data && rec.data.snapshot) {
                 receiveSnapshot(rec.data.snapshot);
+                synced = true;
               }
               if ("cursor" in rec.data && rec.data.cursor) {
                 cursorRef.current = rec.data.cursor;
+              }
+            }
+            if (!synced) {
+              const view = await services.api.gameView(
+                bearer,
+                target.gameId,
+                target.contextId,
+                AbortSignal.any([abort.signal, AbortSignal.timeout(HEARTBEAT_STALE_MS)]),
+              );
+              if (stopped || abort.signal.aborted) return;
+              if (view.status === "success") {
+                receiveSnapshot(view.data);
+                confirmActivity();
               }
             }
           }
@@ -658,6 +680,7 @@ export function useConnectedMatch(
     queryKey: ["match-meta", owner?.accountId, sessionMatch],
     enabled: !!owner && !!services && !!sessionMatch,
     staleTime: Infinity,
+    retry: 3,
     queryFn: async ({ signal }) => {
       if (!owner || !services || !sessionMatch) return null;
       const res = await services.api.matchDetail(
@@ -665,7 +688,9 @@ export function useConnectedMatch(
         sessionMatch,
         signal,
       );
-      if (res.status !== "success") return null;
+      if (res.status !== "success") {
+        throw new Error("Could not load match metadata.");
+      }
       const parsed = matchDetailSchema.safeParse(res.data);
       return parsed.success ? parsed.data.match : null;
     },
@@ -676,6 +701,7 @@ export function useConnectedMatch(
     queryKey: ["match-seats", owner?.accountId, sessionMatch],
     enabled: !!owner && !!services && !!sessionMatch,
     staleTime: 60_000,
+    retry: 3,
     queryFn: async ({ signal }) => {
       if (!owner || !services || !sessionMatch) return [];
       const res = await services.api.matchSeats(
@@ -685,7 +711,9 @@ export function useConnectedMatch(
         12,
         signal,
       );
-      if (res.status !== "success") return [];
+      if (res.status !== "success") {
+        throw new Error("Could not load match seats.");
+      }
       return Array.isArray(res.data["items"])
         ? (res.data["items"] as Array<Record<string, unknown>>)
         : [];
@@ -1017,25 +1045,42 @@ export function useConnectedMatch(
     }
   }, [owner, services, target, customRevisionIds]);
 
-  // Match chat polling when matchId is available.
+  // Match chat polling when matchId is available (includes peer disconnect/reconnect presence events).
   const chatQuery = useQuery({
     queryKey: ["match-chat", owner?.accountId, target?.matchId],
     enabled: !!owner && !!services && !!target?.matchId,
     // A last word after the game still arrives.
     refetchInterval: connectionState === "live" || finished ? 3000 : false,
-    queryFn: async ({ signal }): Promise<MatchChatEntry[]> => {
-      if (!owner || !services || !target?.matchId) return [];
+    queryFn: async ({
+      signal,
+    }): Promise<{
+      messages: MatchChatEntry[];
+      serverStatusEvents: MatchChatStatusEvent[];
+    }> => {
+      if (!owner || !services || !target?.matchId) {
+        return { messages: [], serverStatusEvents: [] };
+      }
       const res = await services.api.matchChat(
         await ownerBearer(services, owner),
         target.matchId,
         null,
         signal,
       );
-      if (res.status !== "success") return [];
+      if (res.status !== "success") {
+        return { messages: [], serverStatusEvents: [] };
+      }
+      const participantNames = new Map<string, string>();
+      if (Array.isArray(res.data["participants"])) {
+        for (const p of res.data["participants"] as Array<Record<string, unknown>>) {
+          if (typeof p["id"] === "string" && typeof p["username"] === "string") {
+            participantNames.set(p["id"], p["username"]);
+          }
+        }
+      }
       const rawItems = Array.isArray(res.data["items"])
         ? (res.data["items"] as Array<Record<string, unknown>>)
         : [];
-      return rawItems
+      const messages = rawItems
         .filter(
           (item) =>
             typeof item["id"] === "string" && typeof item["body"] === "string",
@@ -1058,11 +1103,141 @@ export function useConnectedMatch(
             body: item["body"] as string,
             sentAt: typeof item["sentAt"] === "string" ? item["sentAt"] : "",
             isMine,
+            reactions: parseRawReactions(item["reactions"]),
           };
         })
         .sort((a, b) => a.sentAt.localeCompare(b.sentAt));
+
+      const rawStatus = Array.isArray(res.data["statusEvents"])
+        ? (res.data["statusEvents"] as Array<Record<string, unknown>>)
+        : [];
+      const serverStatusEvents: MatchChatStatusEvent[] = [];
+      for (const evt of rawStatus) {
+        const id = typeof evt["id"] === "string" ? evt["id"] : "";
+        const kind = typeof evt["kind"] === "string" ? evt["kind"] : "";
+        const accountId =
+          typeof evt["accountId"] === "string" ? evt["accountId"] : "";
+        const seatId = typeof evt["seatId"] === "string" ? evt["seatId"] : "";
+        const occurredAt =
+          typeof evt["occurredAt"] === "string" ? evt["occurredAt"] : "";
+        if (!id || !occurredAt || accountId === owner.accountId) continue;
+        const name =
+          (seatId ? seatNames.get(seatId)?.trim() : undefined) ||
+          participantNames.get(accountId) ||
+          "Player";
+        if (kind === "disconnected") {
+          serverStatusEvents.push({
+            id: `presence:${id}`,
+            body: `${name} disconnected`,
+            occurredAt,
+          });
+        } else if (kind === "reconnected") {
+          serverStatusEvents.push({
+            id: `presence:${id}`,
+            body: `${name} reconnected`,
+            occurredAt,
+          });
+        }
+      }
+      return { messages, serverStatusEvents };
     },
   });
+
+  // Client-observed in-match lifecycle dividers (connection loss/recovery, seat eliminations, game end).
+  const [localStatusEvents, setLocalStatusEvents] = useState<MatchChatStatusEvent[]>([]);
+  const prevConnRef = useRef<MatchConnectionState | null>(null);
+  const knownEliminatedRef = useRef<Set<string> | null>(null);
+  const announcedResultKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setLocalStatusEvents([]);
+    prevConnRef.current = null;
+    knownEliminatedRef.current = null;
+    announcedResultKeyRef.current = null;
+  }, [target?.matchId, target?.gameId]);
+
+  useEffect(() => {
+    const prev = prevConnRef.current;
+    prevConnRef.current = connectionState;
+    if (!target?.gameId || prev === null || prev === connectionState) return;
+    if (prev === "live" && connectionState === "reconnecting") {
+      const occurredAt = new Date().toISOString();
+      setLocalStatusEvents((curr) => [
+        ...curr,
+        {
+          id: `conn:lost:${occurredAt}`,
+          body: "Connection lost, reconnecting…",
+          occurredAt,
+        },
+      ]);
+    } else if (prev === "reconnecting" && connectionState === "live") {
+      const occurredAt = new Date().toISOString();
+      setLocalStatusEvents((curr) => [
+        ...curr,
+        {
+          id: `conn:back:${occurredAt}`,
+          body: "Reconnected to table",
+          occurredAt,
+        },
+      ]);
+    }
+  }, [connectionState, target?.gameId]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    if (knownEliminatedRef.current === null) {
+      knownEliminatedRef.current = new Set(
+        snapshot.players.filter((p) => p.eliminated).map((p) => p.seatId),
+      );
+      return;
+    }
+    const newlyEliminated: MatchChatStatusEvent[] = [];
+    const occurredAt = new Date().toISOString();
+    for (const player of snapshot.players) {
+      if (player.eliminated && !knownEliminatedRef.current.has(player.seatId)) {
+        knownEliminatedRef.current.add(player.seatId);
+        const label =
+          player.seatId === snapshot.viewerSeatId
+            ? "You were eliminated"
+            : `${seatNames.get(player.seatId)?.trim() || "Player"} was eliminated`;
+        newlyEliminated.push({
+          id: `elim:${target?.gameId ?? "g"}:${player.seatId}`,
+          body: label,
+          occurredAt,
+        });
+      }
+    }
+    if (newlyEliminated.length > 0) {
+      setLocalStatusEvents((curr) => [...curr, ...newlyEliminated]);
+    }
+  }, [snapshot, seatNames, target?.gameId]);
+
+  const effectiveResult = target?.matchId && !standingQuery.data ? null : result;
+  useEffect(() => {
+    if (!effectiveResult || !snapshot || !target?.gameId) return;
+    const key = `${target.gameId}:${effectiveResult.outcome}:${effectiveResult.reason ?? ""}`;
+    if (announcedResultKeyRef.current === key) return;
+    announcedResultKeyRef.current = key;
+    const body = formatGameResultStatus(
+      effectiveResult,
+      snapshot.viewerSeatId,
+      seatNames,
+    );
+    if (!body) return;
+    const occurredAt = new Date().toISOString();
+    setLocalStatusEvents((curr) => [
+      ...curr,
+      { id: `result:${key}`, body, occurredAt },
+    ]);
+  }, [effectiveResult, snapshot, seatNames, target?.gameId]);
+
+  const combinedStatusEvents = useMemo(
+    () => [
+      ...(chatQuery.data?.serverStatusEvents ?? []),
+      ...localStatusEvents,
+    ],
+    [chatQuery.data?.serverStatusEvents, localStatusEvents],
+  );
 
   const sendChat = useCallback(
     async (body: string): Promise<boolean> => {
@@ -1119,7 +1294,7 @@ export function useConnectedMatch(
   );
 
   const sendAction = useCallback(
-    async (action: MatchActionCommand, onAccepted?: () => void) => {
+    async (action: MatchActionCommand, onAccepted?: () => void, mana?: readonly PlannedMana[]) => {
       if (!owner || !services || !target || !snapshot || commandPending || submitting.current ||
           connectionStateRef.current === "reconnecting" || connectionStateRef.current === "ended") return;
       submitting.current = true;
@@ -1185,9 +1360,30 @@ export function useConnectedMatch(
         };
         let finalAction: MatchActionCommand = action;
 
+        if (mana?.length && action.kind !== "concede") {
+          const commands = plannedCommands(current, mana, action, autoTap);
+          if (!commands) {
+            setCommandError("Add the selected mana or undo the taps before this action.");
+            return;
+          }
+          const result = commands.length === 1
+            ? await services.api.gameCommand(bearer, target.gameId, commands[0]!)
+            : await services.api.gameCastBatch(bearer, target.gameId, commands);
+          if (result.status === "success") {
+            onAccepted?.();
+            await refreshTable(result.data.basis, result.data.snapshot);
+          } else {
+            setCommandError("Could not confirm payment. Check the table and mana sources.");
+            await refreshTable();
+          }
+          return;
+        }
         const extra = current.actionOffers?.find(o => o.action === action);
         if (extra?.taps?.length) {
-          if (!autoTap || extra.taps.some(t => t.chosenColor)) {
+          // These special actions can spend floating mana, but cannot end a cast batch.
+          const manual = action.kind === "foretell" || action.kind === "suspend" ||
+            action.kind === "plot" || action.kind === "turn-face-up";
+          if (manual || !autoTap || extra.taps.some(t => t.chosenColor)) {
             setCommandError("Choose your mana sources before paying.");
             return;
           }
@@ -1220,7 +1416,8 @@ export function useConnectedMatch(
             action.kind === "cycle" ||
             action.kind === "transmute" ||
             action.kind === "ninjutsu") &&
-          action.payment === null
+          (action.payment === null ||
+            (action.kind === "cast-with-resources" && action.payment.useGrantedFlashback && !action.payment.fromLots))
         ) {
           const offer = paymentOffer(current, action);
           if (!offer && action.kind === "cast-with-resources" && current.castOffers !== undefined) {
@@ -1356,9 +1553,20 @@ export function useConnectedMatch(
           action: finalAction,
         });
         if (res.status === "fail") {
+          const isStaleDecision =
+            res.data &&
+            typeof res.data === "object" &&
+            (res.data as Record<string, unknown>)["decision"] === "stale";
           setCommandError(
-            friendlyFailMessage(res.data, "Couldn’t take that action."),
+            isStaleDecision
+              ? "That prompt expired — refreshing table…"
+              : friendlyFailMessage(res.data, "Couldn’t take that action."),
           );
+          if (isStaleDecision) {
+            setAcceptedView(null);
+            await refreshTable(undefined, undefined);
+            return;
+          }
         } else if (res.status === "error") {
           setCommandError("Spellwake couldn’t confirm that action.");
         } else {
@@ -1531,6 +1739,7 @@ export function useConnectedMatch(
     commandError,
     dismissCommandError: () => setCommandError(null),
     sendAction,
+    canPlanMana: true,
     searchChoices,
     ...(import.meta.env.DEV ? { developerCards } : {}),
     lastServerSyncAtMs,
@@ -1538,7 +1747,8 @@ export function useConnectedMatch(
     // A live snapshot with no turn represents pre-turn decisions (e.g. mulligan).
     chooseOpening: null,
     chat: {
-      messages: chatQuery.data ?? [],
+      messages: chatQuery.data?.messages ?? [],
+      statusEvents: combinedStatusEvents,
       send: target.matchId ? sendChat : null,
     },
     onLeave,

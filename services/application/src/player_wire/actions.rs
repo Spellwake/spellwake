@@ -1041,6 +1041,10 @@ pub enum PlayerChoice {
         modes: Vec<PlayerCastMode>,
     },
     MadnessCast {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        slot_targets: Vec<Vec<PlayerTarget>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        target_division: Vec<u16>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         adventure: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1091,6 +1095,10 @@ pub enum PlayerChoice {
         mana_abilities: Vec<PlayerCastManaActivation>,
     },
     CascadeCast {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        slot_targets: Vec<Vec<PlayerTarget>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        target_division: Vec<u16>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         adventure: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1107,6 +1115,10 @@ pub enum PlayerChoice {
         additional: Vec<PlayerAdditionalCost>,
     },
     ReboundCast {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        slot_targets: Vec<Vec<PlayerTarget>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        target_division: Vec<u16>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         adventure: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1123,6 +1135,10 @@ pub enum PlayerChoice {
         additional: Vec<PlayerAdditionalCost>,
     },
     SuspendCast {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        slot_targets: Vec<Vec<PlayerTarget>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        target_division: Vec<u16>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         adventure: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1378,6 +1394,14 @@ pub(super) fn counter_quantities(counters: &[PlayerCounterQuantity]) -> bool {
             .all(|entry| entry.count > 0 && entry.kind.is_valid())
 }
 
+fn valid_slot_targets(slots: &[Vec<PlayerTarget>], division: &[u16]) -> bool {
+    list(division)
+        && list(slots)
+        && slots
+            .iter()
+            .all(|slot| list(slot) && slot.iter().all(PlayerTarget::valid) && unique(slot.iter()))
+}
+
 impl PlayerChoice {
     pub(super) fn cast_face(&self) -> Option<PlayerCastFace> {
         match self {
@@ -1432,13 +1456,16 @@ impl PlayerChoice {
             }
             Self::MadnessCast {
                 target,
+                slot_targets,
+                target_division,
                 payment,
                 resources,
                 additional,
                 mana_abilities,
                 ..
             } => {
-                valid_cast_payment(target, payment, resources, additional)
+                valid_slot_targets(slot_targets, target_division)
+                    && valid_cast_payment(target, payment, resources, additional)
                     && list(mana_abilities)
                     && unique(
                         mana_abilities
@@ -1495,6 +1522,8 @@ impl PlayerChoice {
             }
             Self::CascadeCast {
                 target,
+                slot_targets,
+                target_division,
                 payment,
                 resources,
                 additional,
@@ -1502,6 +1531,8 @@ impl PlayerChoice {
             }
             | Self::ReboundCast {
                 target,
+                slot_targets,
+                target_division,
                 payment,
                 resources,
                 additional,
@@ -1509,11 +1540,16 @@ impl PlayerChoice {
             }
             | Self::SuspendCast {
                 target,
+                slot_targets,
+                target_division,
                 payment,
                 resources,
                 additional,
                 ..
-            } => valid_cast_payment(target, payment, resources, additional),
+            } => {
+                valid_slot_targets(slot_targets, target_division)
+                    && valid_cast_payment(target, payment, resources, additional)
+            }
             // The offered domain decides if an index can occur more than once.
             Self::TriggerModes { modes } => list(modes) && modes.iter().all(PlayerCastMode::valid),
             Self::TargetList {

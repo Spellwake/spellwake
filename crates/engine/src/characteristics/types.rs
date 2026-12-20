@@ -4270,6 +4270,8 @@ pub struct ObjectCharacteristics {
     pub saddled: bool,
     /// True while this physical permanent is face down.
     pub is_face_down: bool,
+    /// True while this battlefield permanent is phased out (CR 702.26b).
+    pub phased_out: bool,
     /// True if this permanent entered the battlefield during the current turn.
     pub entered_this_turn: bool,
     /// Color chosen as this permanent entered the battlefield, if any.
@@ -4891,7 +4893,8 @@ impl ObjectCharacteristics {
     pub(crate) fn active_battlefield_rules(
         &self,
     ) -> impl Iterator<Item = &StaticContinuousAbility> {
-        let on_field = self.zone == ObjectZone::Battlefield || self.is_active_command_conspiracy();
+        let on_field = (self.zone == ObjectZone::Battlefield && !self.phased_out)
+            || self.is_active_command_conspiracy();
         self.printed_text
             .continuous
             .iter()
@@ -4931,6 +4934,7 @@ impl ObjectCharacteristics {
         matches_rule: impl Fn(&StaticContinuousAbility) -> bool,
     ) -> bool {
         self.zone == ObjectZone::Battlefield
+            && !self.phased_out
             && self
                 .printed_text
                 .continuous
@@ -5321,6 +5325,7 @@ impl EvaluatedCharacteristics {
         self.get(object).is_some_and(ObjectCharacteristics::is_creature)
             && self.objects.values().any(|equipment| {
                 equipment.zone == ObjectZone::Battlefield
+                    && !equipment.phased_out
                     && equipment.abilities.all_attack_requirements().any(|req| {
                         req == crate::program::AttackRequirement::EquippedCannotAttackControllerOrBeSacrificed
                     })
@@ -5336,7 +5341,9 @@ impl EvaluatedCharacteristics {
     ) -> Vec<EffectInstanceKey> {
         self.objects
             .values()
-            .filter(|o| o.zone == ObjectZone::Battlefield && o.controller == Some(actor))
+            .filter(|o| {
+                o.zone == ObjectZone::Battlefield && !o.phased_out && o.controller == Some(actor)
+            })
             .flat_map(|source| {
                 source
                     .printed_text
@@ -5386,6 +5393,7 @@ impl EvaluatedCharacteristics {
             .values()
             .filter(move |permanent| {
                 permanent.zone == ObjectZone::Battlefield
+                    && !permanent.phased_out
                     && permanent.controller == Some(controller)
             })
             .flat_map(move |permanent| {
@@ -5451,6 +5459,7 @@ impl EvaluatedCharacteristics {
         self.objects.values().any(|permanent| {
             permanent.object != source
                 && permanent.zone == ObjectZone::Battlefield
+                && !permanent.phased_out
                 && permanent.controller == Some(controller)
                 && permanent.is_creature()
         })
@@ -5461,6 +5470,7 @@ impl EvaluatedCharacteristics {
             .values()
             .filter(|permanent| {
                 permanent.zone == ObjectZone::Battlefield
+                    && !permanent.phased_out
                     && permanent.controller == Some(controller)
                     && permanent.is_creature()
             })
@@ -5473,6 +5483,7 @@ impl EvaluatedCharacteristics {
                 .values()
                 .filter(|p| {
                     p.zone == ObjectZone::Battlefield
+                        && !p.phased_out
                         && p.attached_to == Some(crate::targets::TargetRef::Object(host))
                         && match p.attachment_kind {
                             Some(crate::attachment::AttachmentKind::Equipment) => {
@@ -5493,6 +5504,7 @@ impl EvaluatedCharacteristics {
                 .values()
                 .filter(|object| {
                     object.zone == ObjectZone::Battlefield
+                        && !object.phased_out
                         && object.attached_to == Some(crate::targets::TargetRef::Object(host))
                         && object.attachment_kind
                             == Some(crate::attachment::AttachmentKind::Equipment)

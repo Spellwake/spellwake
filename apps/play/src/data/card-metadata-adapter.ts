@@ -41,6 +41,25 @@ function parseColors(raw: unknown): CardColor[] | null {
 }
 
 export function parseManaCostSymbols(manaCost: string): string[] {
+  if (manaCost.includes("//")) {
+    const halves = manaCost
+      .split(/\s*\/\/\s*/)
+      .map((half) =>
+        Array.from(
+          half.matchAll(/\{([^}]+)\}/g),
+          (match) => match[1]?.trim() ?? "",
+        ).filter(Boolean),
+      )
+      .filter((syms) => syms.length > 0);
+    if (halves.length > 1) {
+      const out: string[] = [];
+      halves.forEach((syms, idx) => {
+        if (idx > 0) out.push("//");
+        out.push(...syms);
+      });
+      return out;
+    }
+  }
   return Array.from(
     manaCost.matchAll(/\{([^}]+)\}/g),
     (match) => match[1]?.trim() ?? "",
@@ -50,6 +69,7 @@ export function parseManaCostSymbols(manaCost: string): string[] {
 export function manaValueFromSymbols(symbols: readonly string[]): number {
   let total = 0;
   for (const sym of symbols) {
+    if (sym === "//") continue;
     if (/^\d+$/.test(sym)) {
       total += Number(sym);
     } else if (sym === "X" || sym === "Y" || sym === "Z") {
@@ -68,6 +88,7 @@ export function manaValueFromSymbols(symbols: readonly string[]): number {
 export function colorsFromSymbols(symbols: readonly string[]): CardColor[] {
   const out: CardColor[] = [];
   for (const sym of symbols) {
+    if (sym === "//") continue;
     for (const part of sym.toUpperCase().split("/")) {
       if (COLOR_SET.has(part) && !out.includes(part as CardColor)) {
         out.push(part as CardColor);

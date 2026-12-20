@@ -9,21 +9,25 @@ import {
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { controlMotion } from "@spellwake/ui/motion";
-import { ManaCost, OriginalCardFace } from "@spellwake/ui";
-import { DecisionStage, DecisionWorkspace, type StageChoice } from "./DecisionStage";
-import { Stepper } from "./DecisionCard";
-import { manaSymbolUrl } from "../../data/builder-catalogue";
+import { OriginalCardFace } from "@spellwake/ui";
+import type { PlayerDecision } from "@spellwake/application-contracts";
+import { useResolutionCast } from "./use-resolution-cast";
+import { reachableTarget } from "./use-table-choice";
+import { decisionMana } from "../../match/decision-mana";
+import { anchorOf, CastAllocation, CastAmount, CastPrice, CastOptions, castMarks } from "./CastSteps";
+import { DecisionStage, RulesText, type StageChoice } from "./DecisionStage";
+import * as hud from "./match-hud.css";
 import {
   adjustShare,
-  backCast,
   beginCast,
   canAddShare,
   canConfirmModes,
   canConfirmShares,
-  canGoBack,
   canShareMinus,
   canSharePlus,
+  castAction,
   castSteps,
+  castDivision,
   castTargetKey,
   castTargets,
   chooseCastCostOption,
@@ -35,11 +39,13 @@ import {
   chooseCastX,
   confirmCastModes,
   confirmShares,
-  costSymbols,
   effectiveCastVariant,
+  kickerChoices,
+  kickerId,
   modeCount,
   offerFor,
   payCast,
+  paymentSegments,
   reconcileCast,
   sharedOut,
   toggleShare,
@@ -62,19 +68,21 @@ import {
 import { TargetArrows } from "./TargetArrows";
 import type { CardMark, CombatUi, SeatMark } from "./combat";
 import type { DamagePill } from "./damage";
-import * as page from "./match.css";
 import {
+  STACK_CARD as FACE,
   pendingInView,
   remainingPaymentSources,
   submittedSpell,
   type CastOrigin,
   type PendingSpell,
 } from "../../match/stack-layout";
-import { usePilePlace, useStackPlace } from "./stack";
-import { currentObject, paymentPreviewSources } from "../../match/automatic-payment";
+import { useStackColumn } from "./stack";
+import { manaSymbols } from "../../match/seat-counters";
+import { currentObject, manaLotChoices, paymentOffer, paymentPreviewSources } from "../../match/automatic-payment";
 import * as s from "./match-table.css";
 
 export interface Casting {
+  panel?: ReactElement;
   /** The draft's marks and actions, while one waits for the player. */
   ui: CombatUi | null;
   /** Hand cards the game offers to cast, rimmed as playable. */
@@ -106,15 +114,12 @@ export interface Casting {
     | {
         kind: "target";
         text: string;
-        /** Amounts stand above the cards, so the words keep clear of them. */
-        raised?: boolean;
       }
     | { kind: "payment"; cost: string }
     | null;
   /** A modal or kicker spell waiting for its options. */
   modeChoice: ModeChoiceView | null;
-  /** An X-cost spell waiting for its chosen value of X. */
-  xChoice: CastXChoiceView | null;
+  controls: ReactElement | null;
   /** A divided spell's amounts, one beside each chosen target. */
   pills: readonly DamagePill[];
   /** A divided spell's shares are being sent after its cast. */
@@ -122,8 +127,14 @@ export interface Casting {
 }
 
 /** Any spell's card face for center-stage casting, with optional printed mode/slot regions. */
+function routedFace(face: CastFace | null, choice?: CastOffer["costOptions"], id?: string): CastFace | null {
+  const route = id && choice?.find(option => option.id === id);
+  return face && route && (route.face || route.adventure) ? { ...face, tag: route.label } : face;
+}
+
 export interface CastFace {
   name: string;
+  tag?: string;
   src?: string | undefined;
   rulesText?: string | undefined;
   printed?: PrintedModes | null | undefined;
@@ -136,18 +147,15 @@ export interface ModeChoiceView {
   selected: readonly string[];
   focusId: string | undefined;
   onChoose: (mode: string) => void;
+  onRemove?: ((mode: string) => void) | undefined;
   next: { enabled: boolean; onActivate: () => void } | null;
-  onCancel: () => void;
-}
-export interface CastXChoiceView {
-  face: CastFace | null;
-  choices: readonly { x: number; cost: string }[];
-  initialX: number;
-  onConfirm: (x: number) => void;
+  onBack?: () => void;
   onCancel: () => void;
 }
 export interface CastSourceView {
   source: string;
+  /** Keep the same mounted face while a mana command rotates opaque handles. */
+  submittedFrom?: string;
   face: CastFace;
   highlights: readonly {
     id: string;
@@ -158,31 +166,8 @@ export interface CastSourceView {
   links: readonly { id: string; region: PrintedModeRegion; to: string }[];
 }
 
-/** A screen too short to keep words clear of the amounts over the table: a phone on its side. */
-const SHORT = "(max-height: 480px)";
-function useShortScreen(): boolean {
-  const [short, setShort] = useState(
-    () => typeof window !== "undefined" && window.matchMedia(SHORT).matches,
-  );
-  useEffect(() => {
-    const query = window.matchMedia(SHORT);
-    const update = () => setShort(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  return short;
-}
-
 const NONE: ReadonlySet<string> = new Set();
 const NO_PILLS: readonly DamagePill[] = [];
-const anchorOf = (target: CastTarget): string =>
-  target.kind === "seat"
-    ? `seat:${target.seatId}`
-    : target.kind === "stack"
-      ? `stack:${target.handle}`
-      : `card:${target.handle}`;
-
 /** The printed region a step's target belongs to, where the face is known. */
 function regionOf(
   offer: CastOffer,
@@ -215,17 +200,27 @@ export function useCasting(
   describe: (target: CastTarget) => string,
   /** True when a higher-priority modal (settings, inspect, pile browser, etc.) owns Escape. */
   escapeBlocked = false,
+  decision?: PlayerDecision,
+  interrupted = false,
 ): Casting {
   const { castOffers, sendAction, commandPending, commandError, snapshot } =
     source;
+  const resolution = useResolutionCast(decision, source, castFace, describe, commandPending || interrupted);
   const offers = free ? (castOffers ?? []) : [];
   const offered = offers.map((entry) => entry.source).join("|");
   const lastMode = useRef<string | undefined>(undefined);
   const [draft, setDraft] = useState<CastDraft | null>(null);
+  // Private edits belong to one authoritative revision. No undo sends a command.
+  const edits = useRef<{ revision: string; values: CastDraft[] }>({ revision: "", values: [] });
+  const revision = snapshot.throughEventSequence;
+  const previous = edits.current.revision === revision ? edits.current.values.at(-1) : null;
   // While a cast is with the game: what to put back if it is refused.
   const [sent, setSent] = useState<{
+    action: Extract<CastStep, { kind: "submit" }>["action"];
     origin: CastDraft | null;
     spell: PendingSpell | null;
+    face: CastFace | null;
+    cost: string;
     view: ReadyMatch["snapshot"];
     settled: boolean;
   } | null>(null);
@@ -281,8 +276,27 @@ export function useCasting(
     if (owed && free && !sent && !commandPending) setOwed(null);
   }, [owed, free, sent, commandPending]);
 
+  const payer = snapshot.players.find(seat => seat.seatId === snapshot.viewerSeatId);
   const apply = (step: CastStep, origin: CastDraft | null): boolean => {
     if (step.kind === "ignored") return false;
+    if (step.kind === "submit" && payer?.manaLots?.length) {
+      const price = paymentOffer(snapshot, step.action);
+      // A fully floated payment can bind the exact current lot IDs. A sequence
+      // of new mana activations would need a fresh payment offer.
+      if (price?.payment && !price.paySources?.length && "payment" in step.action) {
+        const lots = manaLotChoices(payer, price.payment, step.draft.fromLots);
+        if (lots.length && origin?.stage !== "payment") {
+          return apply({ kind: "draft", draft: { ...step.draft, stage: "payment" } }, origin);
+        }
+        if (origin?.fromLots && Object.keys(origin.fromLots).length) {
+          if (Object.keys(origin.fromLots).some(id => !lots.some(lot => String(lot.id) === id)))
+            return false;
+          step = { ...step, action: { ...step.action, payment: { ...price.payment, fromLots: origin.fromLots } } };
+        }
+      }
+    }
+    if (!origin || edits.current.revision !== revision) edits.current = { revision, values: [] };
+    if (origin && step.kind === "draft") edits.current.values.push(origin);
     setDraft(step.draft);
     if (step.kind === "submit") {
       const object = snapshot.visibleObjects.find(
@@ -299,7 +313,11 @@ export function useCasting(
               !origin,
             )
           : null;
-      setSent({ origin, spell, view: snapshot, settled: false });
+      setSent({
+        action: step.action, origin, spell, view: snapshot, settled: false,
+        face: routedFace(castFace(step.draft.source), offeredSpell?.costOptions, step.draft.costOptionId),
+        cost: offeredSpell ? effectiveCastVariant(offeredSpell, step.draft).cost : "",
+      });
       setOwed(step.division ?? null);
       void sendAction(step.action).finally(() =>
         setSent((current) => current && { ...current, settled: true }),
@@ -308,9 +326,9 @@ export function useCasting(
     return true;
   };
 
-  const short = useShortScreen();
   const sending = sent !== null;
   const offer = draft ? offerFor(castOffers ?? [], draft.source) : undefined;
+  const division = castDivision(offer, draft);
   const targets = sending ? [] : castTargets(offers, draft);
   const dividing = draft?.stage === "divide" && !sending;
   const press = (target: CastTarget): boolean => {
@@ -321,6 +339,7 @@ export function useCasting(
   };
 
   let ui: CombatUi | null = null;
+  let controls: ReactElement | null = null;
   const pending = useMemo(() => {
     const spell = sent?.spell;
     const handle = spell?.entry.sourceObject;
@@ -352,7 +371,13 @@ export function useCasting(
     : undefined;
   const choosingCostOption = draft?.stage === "cost-option" && !sending;
   const choosingX = draft?.stage === "choose-x" && !sending;
-  const choosingDialog = choosingMode || choosingKicker || choosingCostOption || choosingX;
+  const alternatives = choosingKicker && offer ? kickerChoices(offer) : null;
+  const kickerStatus = draft?.kicker?.secondIndex !== undefined ? "Both kickers" : "Kicked";
+  const resourceTargets = resourceChoice?.candidates?.map(handle => ({ kind: "object" as const, handle }));
+  const onTable = choosingCostOption && resourceTargets?.length &&
+    resourceTargets.every(target => reachableTarget(source, target));
+  const payments = choosingCostOption && !resourceChoice ? paymentSegments(offer?.costOptions) : undefined;
+  const choosingDialog = choosingMode || (choosingCostOption && !onTable && !payments) || !!alternatives;
   const shown = draft && offer && !sending && !choosingDialog;
   const draftRef = useRef<CastDraft | null>(draft);
   draftRef.current = draft;
@@ -363,20 +388,33 @@ export function useCasting(
 
   const cancelDraft = useCallback(() => {
     if (sendingRef.current) return;
+    edits.current.values = [];
     setDraft(null);
     setOwed(null);
   }, []);
 
-  // The mode/kicker/X dialog handles Escape itself, including returning from a peek.
+  const back = resolution?.ui ? resolution.cancel : undefined;
+  useEffect(() => {
+    if (escapeBlocked || !back) return;
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      back();
+    };
+    window.addEventListener("keydown", cancel, true);
+    return () => window.removeEventListener("keydown", cancel, true);
+  }, [escapeBlocked, back]);
+
+  // Dialogs handle Escape themselves, including returning from a peek.
+  const dialogRef = useRef(choosingDialog);
+  dialogRef.current = choosingDialog;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" && event.code !== "Escape") return;
       if (
         !draftRef.current ||
-        draftRef.current.stage === "mode" ||
-        draftRef.current.stage === "kicker" ||
-        draftRef.current.stage === "cost-option" ||
-        draftRef.current.stage === "choose-x" ||
+        dialogRef.current ||
         sendingRef.current ||
         escapeBlockedRef.current
       ) {
@@ -391,18 +429,18 @@ export function useCasting(
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [cancelDraft]);
 
-  const face = draft ? castFace(draft.source) : null;
+  const face = draft ? routedFace(castFace(draft.source), offer?.costOptions, draft.costOptionId) : null;
   const steps = draft && offer ? castSteps(offer, draft.modes, draft) : [];
   const variant = offer ? effectiveCastVariant(offer, draft) : null;
   const step = draft?.stage === "target" ? steps[draft.step] : undefined;
   // Legal recipients remain selectable when an existing share can donate.
   // Only draw the cursor guide while there are points left to assign.
   const needsMoreShares = Boolean(
-    dividing && offer?.divide && sharedOut(draft) < offer.divide.total,
+    dividing && division && sharedOut(draft) < division.total,
   );
   const addable =
-    dividing && offer?.divide
-      ? offer.divide.targets.filter((target) =>
+    dividing && division
+      ? division.targets.filter((target) =>
           canAddShare(offers, draft, target),
         )
       : [];
@@ -413,7 +451,7 @@ export function useCasting(
     const seatMarks = new Map<string, SeatMark>();
     for (const handle of remainingPaymentSources(
       sent && pending.entry.sourceObject
-        ? paymentPreviewSources(sent.view, snapshot, pending.entry.sourceObject, pending.paySources)
+        ? paymentPreviewSources(sent.view, snapshot, pending.entry.sourceObject, pending.paySources, sent.action)
         : [],
       snapshot.visibleObjects,
     )) {
@@ -423,99 +461,185 @@ export function useCasting(
       if (target.kind === "object") marks.set(target.handle, "linked");
       if (target.kind === "seat") seatMarks.set(target.seatId, "marked");
     }
+    if (sent) {
+      const x = pending.entry.chosenX;
+      controls = (
+        <div className={hud.castControl} aria-busy="true">
+          <span>{x !== undefined ? "X = " + x : draft?.kicker ? kickerStatus : "Cost"}</span>
+          <CastPrice cost={sent.cost} />
+        </div>
+      );
+    }
     ui = {
       marks,
       seatMarks,
       lines: [],
       onCard: () => false,
       onSeat: () => false,
-      primary: { label: "Cast", pending: true, onActivate: () => {} },
+      primary: { label: "Casting…", pending: true, disabled: true, onActivate: () => {} },
       secondary: null,
       status: null,
     };
   }
   if (draft && shown) {
-    const marks = new Map<string, CardMark>([[draft.source, "gold"]]);
-    const seatMarks = new Map<string, SeatMark>();
     const paying = draft.stage === "payment";
-    // Keep a linked card lit even if the next slot can target it again.
-    draft.targets.forEach((target, index) => {
-      if (!target || (!paying && index > draft.step)) return;
-      if (target.kind === "object") marks.set(target.handle, "linked");
-      if (target.kind === "seat") seatMarks.set(target.seatId, "marked");
-    });
-    for (const { target } of draft.shares) {
-      if (target.kind === "object") marks.set(target.handle, "linked");
+    const marksForTargets = draft.targets.flatMap((target, index) =>
+      target && (paying || index <= draft.step) ? [target] : []);
+    const shares = draft.shares.map(share => share.target);
+    const { marks, seatMarks } = castMarks(
+      draft.source, [...marksForTargets, ...shares], [...targets, ...addable, ...shares],
+      remainingPaymentSources(variant?.paySources ?? offer.paySources, snapshot.visibleObjects),
+    );
+    const back = previous ? {
+      label: "Undo",
+      onActivate: () => {
+        if (sendingRef.current || edits.current.revision !== revision) return;
+        const prior = edits.current.values.pop();
+        if (prior) setDraft(reconcileCast(offers, prior));
+      },
+    } : { label: "Cancel", onActivate: cancelDraft };
+
+    const edit = (next: CastDraft) => apply({ kind: "draft", draft: next }, draft);
+    let nextStep: CastStep | undefined;
+    if (payments) {
+      const selected = draft.costOptionId ?? payments[0]!.id;
+      controls = payments.length === 1
+        ? <div className={hud.castControl}><span>Pay</span><CastPrice cost={payments[0]!.cost} /></div>
+        : <CastOptions
+            label="Payment"
+            value={selected}
+            options={payments.map(({ id, cost }) => {
+              const [mana, life] = cost.split(" + ");
+              const label = cost.replace(/\{(.)\}/g, (_, symbol: string) =>
+                (decisionMana(symbol)?.label ?? symbol + " generic mana") + " ").trim();
+              return {
+                value: id, label,
+                chipContent: mana?.startsWith("{") ? (
+                  <span className={hud.paymentChoice}>
+                    <span><RulesText text={mana} /></span>
+                    {life && <span>+ {life}</span>}
+                  </span>
+                ) : cost,
+              };
+            })}
+            onValueChange={id => edit({ ...draft, costOptionId: id })}
+          />;
+      nextStep = chooseCastCostOption(offers, draft, selected);
+    } else if (onTable && resourceChoice && resourceTargets) {
+      const selected = draft.selectedResources ?? [];
+      const count = resourceChoice.resources.length;
+      for (const { handle } of resourceTargets) {
+        if (selected.includes(handle)) marks.set(handle, "linked");
+        else if (selected.length < count) marks.set(handle, "teal");
+      }
+      controls = (
+        <div className={hud.castControl}>
+          <span>{selected.length} / {count}</span>
+          <CastPrice cost={resourceChoice.cost} />
+        </div>
+      );
+      nextStep = confirmCastResources(offers, draft);
+    } else if (choosingX && offer.xChoices?.length) {
+      const choices = offer.xChoices;
+      const index = choices.findIndex(choice => choice.x === draft.chosenX);
+      const active = choices[index];
+      if (active) {
+        controls = <CastAmount label="X" value={active.x} cost={active.cost}
+          less={index > 0} more={index + 1 < choices.length}
+          onStep={by => {
+            const choice = choices[index + by];
+            if (choice) edit({ ...draft, chosenX: choice.x });
+          }} />;
+        nextStep = chooseCastX(offers, draft, active.x);
+      }
+    } else if (choosingKicker && offer.kickerOptions?.length) {
+      const options = offer.kickerOptions;
+      const index = options.findIndex(k => draft.kicker && kickerId(k) === kickerId(draft.kicker));
+      const active = options[index];
+      const select = (i: number) => {
+        const k = options[i];
+        edit({ ...draft, kicker: k ? { index: k.index, times: k.times } : null });
+      };
+      const cost = active?.cost ?? offer.cost;
+      controls = options.length === 1
+        ? <button className={hud.castControl} type="button" aria-pressed={!!active}
+            onClick={() => select(active ? -1 : 0)}>
+            <span>{active ? "Kicked" : "Kicker"}</span><CastPrice cost={cost} />
+          </button>
+        : <CastAmount label="Kicker" value={active?.times ?? 0} cost={cost}
+            less={index >= 0} more={index + 1 < options.length} onStep={by => select(index + by)} />;
+      nextStep = chooseCastKicker(offers, draft, draft.kicker ?? null);
     }
-    for (const target of [
-      ...targets,
-      ...addable,
-      ...draft.shares.map((share) => share.target),
-    ]) {
-      if (target.kind === "object" && !marks.has(target.handle))
-        marks.set(target.handle, "teal");
-      if (target.kind === "seat") seatMarks.set(target.seatId, "target");
+    const price = paying && payer?.manaLots?.length ? paymentOffer(snapshot, castAction(offer, draft)) : null;
+    const lots = !price?.paySources?.length ? manaLotChoices(payer, price?.payment, draft.fromLots) : [];
+    if (lots.length) {
+      controls = (
+        <div className={hud.lotControls}>
+          <div className={hud.castControl}><span>Pay</span><CastPrice cost={variant?.cost ?? offer.cost} /></div>
+          {lots.map(lot => (
+            <CastAmount key={lot.id} label={lot.effect.replaceAll("-", " ")} value={lot.value}
+              cost={"{" + manaSymbols[lot.color].symbol + "}"} less={lot.less} more={lot.more}
+              onStep={by => {
+                if (by === 1 ? !lot.more : !lot.less) return;
+                const fromLots = { ...draft.fromLots };
+                if (lot.value + by > 0) fromLots[lot.id] = String(lot.value + by);
+                else delete fromLots[lot.id];
+                edit({ ...draft, fromLots });
+              }} />
+          ))}
+        </div>
+      );
     }
-    // The sources an automatic payment would use are shown, not tapped.
-    for (const handle of remainingPaymentSources(
-      variant?.paySources ?? offer.paySources,
-      snapshot.visibleObjects,
-    )) {
-      if (!marks.has(handle)) marks.set(handle, "gold");
+    if (draft.stage === "divide" && division) {
+      controls = (
+        <CastAllocation assigned={sharedOut(draft)} total={division.total} cost={variant?.cost ?? offer.cost} />
+      );
     }
-    const cancel = {
-      label: "Cancel",
-      onActivate: cancelDraft,
-    };
+    const paymentChosen = draft.costOptionId && paymentSegments(offer.costOptions);
+    if (!controls && !paying && (draft.chosenX !== undefined || draft.kicker || paymentChosen)) {
+      controls = (
+        <div className={hud.castControl}>
+          <span>{draft.chosenX !== undefined ? "X = " + draft.chosenX : paymentChosen ? "Pay" : kickerStatus}</span>
+          <CastPrice cost={variant?.cost ?? offer.cost} />
+        </div>
+      );
+    }
     ui = {
       marks,
       seatMarks,
       lines: [],
-      onCard: (object) => press({ kind: "object", handle: object.handle }),
+      onCard: (object) => onTable
+        ? apply(chooseCastResource(offers, draft, object.handle), draft)
+        : press({ kind: "object", handle: object.handle }),
       // A highlighted seat is the same legal target as its battlefield portrait.
       onSeat: (seatId) =>
         seatMarks.get(seatId) === "target" && press({ kind: "seat", seatId }),
-      ...(paying
+      primary: nextStep
         ? {
-            layout: "payment" as const,
-            primary: {
-              label: "Auto Pay",
-              onActivate: () => apply(payCast(offers, draft), draft),
-            },
-            secondary: cancel,
+            label: nextStep.kind === "submit" ? "Cast" : "Continue",
+            disabled: nextStep.kind === "ignored",
+            onActivate: () => apply(nextStep, draft),
           }
-        : draft.stage === "divide"
-          ? canConfirmShares(offers, draft)
-            ? {
-                primary: {
-                  label: "Confirm",
-                  onActivate: () => apply(confirmShares(offers, draft), draft),
-                },
-                secondary: null,
-              }
-            : {
-                primary: cancel,
-                secondary: null,
-              }
-          : {
-              primary: cancel,
-              secondary: canGoBack(draft)
-                ? {
-                    label: "Back",
-                    onActivate: () => apply(backCast(draft), draft),
-                  }
-                : null,
-            }),
-      // A short screen has no clear place over the table for a divided
-      // amount's words, so they stand with the actions instead.
-      status:
-        short && draft.stage === "divide" && offer.divide
-          ? `${offer.divide.ask} · ${sharedOut(draft)}/${offer.divide.total}`
-          : null,
+        : paying
+          ? { label: lots.length ? "Pay" : "Auto Pay", onActivate: () => apply(payCast(offers, draft), draft) }
+          : draft.stage === "divide" && canConfirmShares(offers, draft)
+            ? { label: "Confirm", onActivate: () => apply(confirmShares(offers, draft), draft) }
+            : { label: "Cancel", cancelOnly: true, onActivate: cancelDraft },
+      secondary: back,
+      status: onTable ? resourceChoice?.label ?? null : null,
     };
   }
 
   const sourceFace = useMemo((): CastSourceView | null => {
+    if (pending?.entry.sourceObject && sent?.spell?.entry.sourceObject) {
+      return {
+        source: pending.entry.sourceObject,
+        submittedFrom: sent.spell.entry.sourceObject,
+        face: sent.face ?? { name: "Spell" },
+        highlights: [],
+        links: [],
+      };
+    }
     if (!draft || !offer || !shown) return null;
     const resolvedFace: CastFace = face ?? { name: "Spell" };
     const paying = draft.stage === "payment";
@@ -529,7 +653,7 @@ export function useCasting(
       const target = draft.targets[index];
       const done = paying || index < draft.step;
       const current = !paying && index === draft.step;
-      if (entry.of?.kind === "mode") stepOf.set(entry.of.mode, index);
+      if (entry.of?.kind === "mode" && stepOf.get(entry.of.mode) !== draft.step) stepOf.set(entry.of.mode, index);
       if (entry.of?.kind === "slot" && (done || current))
         highlights.push({
           id: `slot:${index}`,
@@ -557,6 +681,8 @@ export function useCasting(
     return { source: draft.source, face: resolvedFace, highlights, links };
     // The draft and offer carry everything the face shows.
   }, [
+    pending,
+    sent,
     draft,
     offer,
     shown,
@@ -567,7 +693,7 @@ export function useCasting(
   ]);
 
   const pills = useMemo((): readonly DamagePill[] => {
-    if (!draft || !shown || draft.stage !== "divide" || !offer?.divide)
+    if (!draft || !shown || draft.stage !== "divide" || !division)
       return NO_PILLS;
     return draft.shares.map((share) => {
       const change = (by: -1 | 1) => () =>
@@ -638,15 +764,14 @@ export function useCasting(
     ),
     sourceFace,
     prompt:
-      !draft || !shown
+      !draft || !shown || choosingX || choosingKicker || choosingCostOption
         ? null
         : draft.stage === "payment"
           ? { kind: "payment", cost: variant?.cost ?? offer.cost }
-          : draft.stage === "divide" && offer.divide
+          : draft.stage === "divide" && division
             ? {
                 kind: "target",
-                text: `${offer.divide.ask} · ${sharedOut(draft)}/${offer.divide.total}`,
-                raised: true,
+                text: `${division.ask} · ${sharedOut(draft)}/${division.total}`,
               }
             : {
                 kind: "target",
@@ -656,16 +781,34 @@ export function useCasting(
                     : (step?.ask ?? "Choose a target"),
               },
     modeChoice:
-      choosingMode && draft && offer?.modes
+      alternatives && draft
+        ? {
+            title: "Choose kickers",
+            face,
+            modes: alternatives,
+            count: 1,
+            selected: draft.kicker ? [kickerId(draft.kicker)] : ["normal"],
+            focusId: undefined,
+            onChoose: id => {
+              const choice = alternatives.find(option => option.id === id);
+              if (choice) apply(chooseCastKicker(offers, draft, choice.selection), draft);
+            },
+            next: null,
+            onCancel: cancelDraft,
+          }
+        : choosingMode && draft && offer?.modes
         ? {
             face,
-            modes: offer.modes.map(({ mode, label, unavailableReason }) => ({
+            modes: offer.modes.map(({ mode, label, unavailableReason, allowRepeat }) => ({
               id: String(mode),
               label,
               unavailableReason,
               disabled: modeCount(offer) > 1 &&
-                draft.modes.length >= modeCount(offer) && !draft.modes.includes(mode),
+                draft.modes.length >= modeCount(offer) && (!!allowRepeat || !draft.modes.includes(mode)),
             })),
+            onRemove: offer.modes.some(m => m.allowRepeat)
+              ? (mode) => apply(chooseCastMode(offers, draft, Number(mode), true), draft)
+              : undefined,
             count: modeCount(offer),
             selected: draft.modes.map(String),
             focusId: lastMode.current,
@@ -681,46 +824,7 @@ export function useCasting(
               : null,
             onCancel: cancelDraft,
           }
-        : choosingKicker && draft && offer?.kickerOptions
-          ? {
-              title: "Cast with Kicker?",
-              face,
-              modes: [
-                {
-                  id: "normal",
-                  label: "Cast normally",
-                  cost: offer.cost || undefined,
-                },
-                ...offer.kickerOptions.map((opt) => ({
-                  id: `${opt.index}:${opt.times}`,
-                  label:
-                    opt.times === 1
-                      ? "Cast kicked"
-                      : `Cast kicked ×${opt.times}`,
-                  cost: opt.cost || undefined,
-                })),
-              ],
-              count: 1,
-              selected: [],
-              focusId: undefined,
-              onChoose: (id) => {
-                if (id === "normal") {
-                  apply(chooseCastKicker(offers, draft, null), draft);
-                  return;
-                }
-                const [idxStr, timesStr] = id.split(":");
-                apply(
-                  chooseCastKicker(offers, draft, {
-                    index: Number(idxStr),
-                    times: Number(timesStr),
-                  }),
-                  draft,
-                );
-              },
-              next: null,
-              onCancel: cancelDraft,
-            }
-          : choosingCostOption && draft && resourceChoice?.candidates
+          : choosingCostOption && !onTable && draft && resourceChoice?.candidates
             ? {
                 title: resourceChoice.label,
                 face,
@@ -733,13 +837,23 @@ export function useCasting(
                 selected: [...(draft.selectedResources ?? [])],
                 focusId: undefined,
                 onChoose: (id) => apply(chooseCastResource(offers, draft, id), draft),
+                onBack: () => {
+                  if (sendingRef.current || edits.current.revision !== revision) return;
+                  const history = edits.current.values;
+                  const index = history.findLastIndex(item =>
+                    item.stage === "cost-option" && !item.selectedResources);
+                  if (index < 0) return cancelDraft();
+                  const prior = history[index]!;
+                  history.length = index;
+                  setDraft(reconcileCast(offers, prior));
+                },
                 next: {
                   enabled: draft.selectedResources?.length === resourceChoice.resources.length,
                   onActivate: () => apply(confirmCastResources(offers, draft), draft),
                 },
                 onCancel: cancelDraft,
               }
-          : choosingCostOption && draft && offer?.costOptions?.length
+          : choosingCostOption && !onTable && !payments && draft && offer?.costOptions?.length
             ? {
                 title: "Choose how to cast",
                 face,
@@ -758,20 +872,10 @@ export function useCasting(
                 onCancel: cancelDraft,
               }
             : null,
-    xChoice:
-      choosingX && draft && offer?.xChoices?.length
-        ? {
-            face,
-            choices: offer.xChoices.map(({ x, cost }) => ({ x, cost })),
-            initialX:
-              draft.chosenX ??
-              offer.xChoices[offer.xChoices.length - 1]!.x,
-            onConfirm: (x) => apply(chooseCastX(offers, draft, x), draft),
-            onCancel: cancelDraft,
-          }
-        : null,
+    controls,
     pills,
     dividing: owed !== null,
+    ...(!sent && !owed && resolution),
   };
 }
 
@@ -791,75 +895,13 @@ export function ModeChoice({
       selected={choice.selected}
       focusId={choice.focusId}
       onChoose={choice.onChoose}
+      onRemove={choice.onRemove}
+      onBack={choice.onBack}
       onCancel={choice.onCancel}
       next={choice.next}
     />
   );
 }
-
-export function CastXChoice({
-  choice,
-}: {
-  choice: CastXChoiceView | null;
-}): ReactElement | null {
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  useEffect(() => {
-    if (!choice) return;
-    const idx = choice.choices.findIndex((entry) => entry.x === choice.initialX);
-    setSelectedIndex(idx >= 0 ? idx : Math.max(0, choice.choices.length - 1));
-  }, [choice]);
-  if (!choice || choice.choices.length === 0) return null;
-  const active = choice.choices[Math.min(selectedIndex, choice.choices.length - 1)]!;
-  return (
-    <DecisionWorkspace
-      label="Choose X"
-      title={`Cast for X = ${active.x}`}
-      face={choice.face}
-      enabled
-      confirmLabel={`Cast (X = ${active.x})`}
-      onCancel={choice.onCancel}
-      onConfirm={() => choice.onConfirm(active.x)}
-    >
-      <Stepper
-        label="Value of X"
-        value={active.x}
-        least={choice.choices[0]!.x}
-        most={choice.choices[choice.choices.length - 1]!.x}
-        canAdd={selectedIndex + 1 < choice.choices.length}
-        disabled={false}
-        onStep={(delta) => {
-          setSelectedIndex((current) =>
-            Math.max(0, Math.min(choice.choices.length - 1, current + delta)),
-          );
-        }}
-      />
-      {active.cost && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            padding: "4px 2px 0",
-          }}
-        >
-          <span>Total cost</span>
-          <ManaCost
-            label=""
-            size="payment"
-            symbols={costSymbols(active.cost).map((symbol) => ({
-              name: symbolName(symbol),
-              src: manaSymbolUrl(symbol),
-            }))}
-          />
-        </div>
-      )}
-    </DecisionWorkspace>
-  );
-}
-
-/** The face beside the table, in the pile's own design pixels. */
-const FACE = { width: 230, height: (230 * 680) / 488 };
 
 /**
  * The spell being cast on its complete face, gliding smoothly from where it
@@ -868,6 +910,7 @@ const FACE = { width: 230, height: (230 * 680) / 488 };
  */
 export function CastSource({
   view,
+  activating,
   stackCount,
   fastMode = false,
   showCursorArrow = false,
@@ -877,6 +920,7 @@ export function CastSource({
   clearBottom = 0,
 }: {
   view: CastSourceView | null;
+  activating: boolean;
   /** Number of stack items beside the spell being drafted. */
   stackCount: number;
   fastMode?: boolean;
@@ -894,14 +938,7 @@ export function CastSource({
   const prefersReduced = useReducedMotion();
   const reduced = prefersReduced || fastMode;
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
-  const alone = usePilePlace(
-    root,
-    1,
-    clearBottom,
-    FACE,
-    stackCount > 0 ? "left-upper" : "left",
-  );
-  const pile = useStackPlace(root, Math.max(stackCount, 1), clearBottom, true);
+  const place = useStackColumn(root, stackCount, clearBottom, !!view)?.cast;
   const allAnchorNames = useMemo(() => {
     const set = new Set<string>();
     for (const link of view?.links ?? []) {
@@ -919,7 +956,7 @@ export function CastSource({
   const { rects, width, height } = useAnchors(
     root,
     allAnchorNames,
-    `${String(follow)}:${alone?.x}:${alone?.y}:${alone?.scale}:${stackCount}:${pile?.x}:${pile?.scale}`,
+    `${String(follow)}:${place?.x}:${place?.y}:${place?.scale}:${stackCount}`,
   );
 
   useEffect(() => {
@@ -948,16 +985,6 @@ export function CastSource({
     return () => window.removeEventListener("pointermove", onMove);
   }, [view, showCursorArrow]);
 
-  let place = alone;
-  if (alone && pile && stackCount > 0 && !alone.apart) {
-    const edge = pile.x - 16;
-    const scale = Math.min(alone.scale, Math.max(0.3, (edge - 8) / FACE.width));
-    place = {
-      scale,
-      x: Math.max(8, edge - FACE.width * scale),
-      y: alone.y + (alone.scale - scale) * FACE.height,
-    };
-  }
   // An empty anchor list has no measured width. The first target and a
   // payment with no targets still need a visible source and cursor arrow.
   const shown = view && place ? { view, place } : null;
@@ -1016,10 +1043,12 @@ export function CastSource({
       <AnimatePresence>
         {shown && (
           <motion.div
-            key={shown.view.source}
+            key={shown.view.submittedFrom ?? shown.view.source}
             className={s.sourceFace}
+            data-stack-tag={shown.view.face.tag}
             data-cast-source={shown.view.face.name}
             data-cast-handle={shown.view.source}
+            data-submitted={shown.view.submittedFrom ? "" : undefined}
             onUpdate={({ x, y }) => {
               if (reduced || typeof x !== "number" || typeof y !== "number") return;
               setMoving({ source: shown.view.source, x: x + faceW / 2, y: y + faceH / 2 });
@@ -1044,7 +1073,7 @@ export function CastSource({
             }}
             exit={{
               opacity: 0,
-              transition: { duration: reduced ? 0 : controlMotion.feedback },
+              transition: { duration: reduced || shown.view.submittedFrom ? 0 : controlMotion.feedback },
             }}
             transition={
               reduced
@@ -1057,6 +1086,7 @@ export function CastSource({
                   }
             }
           >
+            <div className={hud.cardCaption}>{activating ? "Activating" : "Casting"}</div>
             {shown.view.face.src ? (
               <OriginalCardFace
                 image={{
@@ -1082,71 +1112,6 @@ export function CastSource({
         )}
       </AnimatePresence>
     </div>
-  );
-}
-
-const SYMBOL_NAMES: Record<string, string> = {
-  W: "white",
-  U: "blue",
-  B: "black",
-  R: "red",
-  G: "green",
-  C: "colourless",
-};
-const symbolName = (symbol: string): string =>
-  SYMBOL_NAMES[symbol]
-    ? `one ${SYMBOL_NAMES[symbol]} mana`
-    : /^\d+$/.test(symbol)
-      ? `${symbol} generic mana`
-      : `${symbol} mana`;
-
-/**
- * What the draft waits for, over the table: the target asked for and which
- * of several it is, how much of a divided amount is given out, or Pay with
- * the cost. It names the step only; the cards and portraits carry the choices.
- */
-export function CastPrompt({
-  prompt,
-}: {
-  prompt: Casting["prompt"];
-}): ReactElement {
-  const reduced = useReducedMotion();
-  // Ordinary targets use the hovering spell and cursor. Division additionally
-  // needs its running total, shown beside the actions on short screens.
-  const short = useShortScreen();
-  if (!short && prompt?.kind === "target" && prompt.raised)
-    return (
-      <div className={`${page.damageHeader} ${s.divisionReadout}`} data-cast-prompt="target">
-        <div className={page.damageReadout} role="status">{prompt.text}</div>
-      </div>
-    );
-  const paymentPrompt = prompt?.kind === "payment" ? prompt : null;
-  return (
-    <AnimatePresence mode="wait">
-      {paymentPrompt && (
-        <motion.div
-          key="payment"
-          className={s.castPrompt}
-          data-cast-prompt="payment"
-          initial={reduced ? false : { opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0 }}
-          transition={{
-            duration: reduced ? 0 : 0.22,
-            ease: [0.22, 1, 0.36, 1],
-          }}
-        >
-          <ManaCost
-            label="Pay"
-            size="payment"
-            symbols={costSymbols(paymentPrompt.cost).map((symbol) => ({
-              name: symbolName(symbol),
-              src: manaSymbolUrl(symbol),
-            }))}
-          />
-        </motion.div>
-      )}
-    </AnimatePresence>
   );
 }
 

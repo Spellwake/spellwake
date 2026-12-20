@@ -134,6 +134,7 @@ impl ManaProvenance {
     }
     pub(crate) fn clear_player(&mut self, player: SeatId) {
         self.lots.retain(|_, lot| lot.metadata.player != player);
+        self.source_traits.retain(|(p, _), _| *p != player);
         self.half_mana.retain(|(p, _), _| *p != player);
         self.infinite_colorless.remove(&player);
     }
@@ -150,9 +151,14 @@ impl ManaProvenance {
 
 impl EffectWindow {
     pub(super) fn expire_step_mana(&mut self, retained: &BTreeSet<(SeatId, ManaType)>) {
-        let converted = self
+        let converted: BTreeMap<SeatId, ManaType> = self
             .evaluated_characteristics()
-            .map(|evaluated| self.converted_unspent_mana_types(&evaluated))
+            .map(|evaluated| {
+                self.converted_unspent_mana_options(&evaluated)
+                    .into_iter()
+                    .filter_map(|(seat, opts)| opts.first().copied().map(|mt| (seat, mt)))
+                    .collect()
+            })
             .unwrap_or_default();
         self.expire_step_mana_with_conversion(retained, &converted);
     }
@@ -162,16 +168,43 @@ impl EffectWindow {
         retained: &BTreeSet<(SeatId, ManaType)>,
         converted: &BTreeMap<SeatId, ManaType>,
     ) {
+        self.expire_mana_for_seats(None, retained, converted, true);
+    }
+
+    /// Apply a `ConvertUnspentMana` replacement effect for a single seat whose mana pool would be
+    /// emptied by an effect (e.g. Mana Short / Drain Power vs Kruphix or Omnath, Locus of All).
+    /// Step-end retention effects ("as steps and phases end") do not prevent explicit mana-loss
+    /// effects, so all unspent mana for `seat` converts to `target`.
+    pub(super) fn convert_unspent_mana_for_seat(&mut self, seat: SeatId, target: ManaType) {
+        let seats = BTreeSet::from([seat]);
+        let retained = BTreeSet::new();
+        let converted = BTreeMap::from([(seat, target)]);
+        self.expire_mana_for_seats(Some(&seats), &retained, &converted, false);
+    }
+
+    pub(super) fn expire_mana_for_seats(
+        &mut self,
+        seats: Option<&BTreeSet<SeatId>>,
+        retained: &BTreeSet<(SeatId, ManaType)>,
+        converted: &BTreeMap<SeatId, ManaType>,
+        respect_lot_retention: bool,
+    ) {
+        let in_scope = |player: SeatId| seats.is_none_or(|scope| scope.contains(&player));
         let mut retained_units: BTreeMap<(SeatId, ManaType), RulesInteger> = BTreeMap::new();
         self.floating_mana.lots.retain(|_, lot| {
+            if !in_scope(lot.metadata.player) {
+                return true;
+            }
             let key = (lot.metadata.player, lot.metadata.mana_type);
             if retained.contains(&key) {
                 return true;
             }
-            if matches!(
-                lot.metadata.effect,
-                ManaSpendEffect::RetainUntilCleanup | ManaSpendEffect::RetainUntilEndOfCombat
-            ) {
+            if respect_lot_retention
+                && matches!(
+                    lot.metadata.effect,
+                    ManaSpendEffect::RetainUntilCleanup | ManaSpendEffect::RetainUntilEndOfCombat
+                )
+            {
                 let total = retained_units
                     .entry(key)
                     .or_insert_with(|| RulesInteger::from(0));
@@ -186,27 +219,47 @@ impl EffectWindow {
         });
         let mut converted_additions: BTreeMap<(SeatId, ManaType), RulesInteger> = BTreeMap::new();
         let mut converted_keys: BTreeMap<(SeatId, ManaType), ManaType> = BTreeMap::new();
+        let mut kept_by_key: BTreeMap<(SeatId, ManaType), RulesInteger> = BTreeMap::new();
+        let mut converted_from_key: BTreeMap<(SeatId, ManaType), (ManaType, RulesInteger)> =
+            BTreeMap::new();
         self.mana.retain(|&key, amount| {
-            if retained.contains(&key) {
+            let (player, kind) = key;
+            if !in_scope(player) {
                 return true;
             }
-            let (player, kind) = key;
+            if retained.contains(&key) {
+                if amount.is_positive() {
+                    kept_by_key.insert(key, amount.clone());
+                    return true;
+                }
+                return false;
+            }
             let keep_lots = retained_units.get(&key);
             if let Some(&target) = converted.get(&player) {
                 if kind == target {
-                    return amount.is_positive();
+                    if amount.is_positive() {
+                        kept_by_key.insert(key, amount.clone());
+                        return true;
+                    }
+                    return false;
                 }
                 if let Some(count) = keep_lots {
-                    let excess = amount.minus(count);
+                    let keep = count.clone().min(amount.clone());
+                    let excess = amount.minus(&keep);
                     if excess.is_positive() {
                         let entry = converted_additions
                             .entry((player, target))
                             .or_insert_with(|| RulesInteger::from(0));
                         *entry = entry.plus(&excess);
                         converted_keys.insert(key, target);
+                        converted_from_key.insert(key, (target, excess));
                     }
-                    *amount = count.clone();
-                    return amount.is_positive();
+                    *amount = keep.clone();
+                    if keep.is_positive() {
+                        kept_by_key.insert(key, keep);
+                        return true;
+                    }
+                    return false;
                 }
                 if amount.is_positive() {
                     let entry = converted_additions
@@ -214,12 +267,18 @@ impl EffectWindow {
                         .or_insert_with(|| RulesInteger::from(0));
                     *entry = entry.plus(amount);
                     converted_keys.insert(key, target);
+                    converted_from_key.insert(key, (target, amount.clone()));
                 }
                 return false;
             }
             if let Some(count) = keep_lots {
-                *amount = count.clone();
-                return true;
+                let keep = count.clone().min(amount.clone());
+                *amount = keep.clone();
+                if keep.is_positive() {
+                    kept_by_key.insert(key, keep);
+                    return true;
+                }
+                return false;
             }
             false
         });
@@ -232,70 +291,97 @@ impl EffectWindow {
                 *entry = entry.plus(&added);
             }
         }
-        if converted.is_empty() {
-            self.restricted_mana
-                .retain(|(player, kind, _), _| retained.contains(&(*player, *kind)));
-            self.floating_mana
-                .half_mana
-                .retain(|(player, kind), _| retained.contains(&(*player, *kind)));
-            self.floating_mana
-                .infinite_colorless
-                .retain(|player| retained.contains(&(*player, ManaType::Colourless)));
-        } else {
-            let old_restricted = std::mem::take(&mut self.restricted_mana);
-            for ((player, kind, restriction), amount) in old_restricted {
-                if !amount.is_positive() {
-                    continue;
+        // Migrate / retain restricted mana strictly within the surviving kept and converted mana
+        // budgets so lot-retained restricted mana keeps its restriction and never exceeds pool
+        // counts for either the original color or the conversion target.
+        let mut rem_converted = converted_from_key;
+        let mut rem_kept = kept_by_key;
+        let old_restricted = std::mem::take(&mut self.restricted_mana);
+        for ((player, kind, restriction), amount) in old_restricted {
+            if !amount.is_positive() {
+                continue;
+            }
+            if !in_scope(player) {
+                let entry = self
+                    .restricted_mana
+                    .entry((player, kind, restriction))
+                    .or_insert_with(|| RulesInteger::from(0));
+                *entry = entry.plus(&amount);
+                continue;
+            }
+            let mut remaining = amount;
+            if let Some((target, avail)) = rem_converted.get_mut(&(player, kind))
+                && avail.is_positive()
+            {
+                let move_amt = remaining.clone().min(avail.clone());
+                if move_amt.is_positive() {
+                    *avail = avail.minus(&move_amt);
+                    remaining = remaining.minus(&move_amt);
+                    let entry = self
+                        .restricted_mana
+                        .entry((player, *target, restriction.clone()))
+                        .or_insert_with(|| RulesInteger::from(0));
+                    *entry = entry.plus(&move_amt);
                 }
-                if retained.contains(&(player, kind)) {
+            }
+            if remaining.is_positive()
+                && let Some(avail) = rem_kept.get_mut(&(player, kind))
+                && avail.is_positive()
+            {
+                let keep_amt = remaining.min(avail.clone());
+                if keep_amt.is_positive() {
+                    *avail = avail.minus(&keep_amt);
                     let entry = self
                         .restricted_mana
                         .entry((player, kind, restriction))
                         .or_insert_with(|| RulesInteger::from(0));
-                    *entry = entry.plus(&amount);
-                } else if let Some(&target) = converted.get(&player) {
-                    let entry = self
-                        .restricted_mana
-                        .entry((player, target, restriction))
-                        .or_insert_with(|| RulesInteger::from(0));
-                    *entry = entry.plus(&amount);
-                }
-            }
-            let old_half = std::mem::take(&mut self.floating_mana.half_mana);
-            for ((player, kind), amount) in old_half {
-                if !amount.is_positive() {
-                    continue;
-                }
-                let dest_kind = if retained.contains(&(player, kind)) {
-                    Some(kind)
-                } else {
-                    converted.get(&player).copied()
-                };
-                if let Some(target) = dest_kind {
-                    let cur = self
-                        .floating_mana
-                        .half_mana
-                        .get(&(player, target))
-                        .cloned()
-                        .unwrap_or_else(|| RulesInteger::from(0));
-                    let (whole, rem) = cur.plus(&amount).div_rem_euclid_two();
-                    if whole.is_positive() {
-                        let mana_entry = self
-                            .mana
-                            .entry((player, target))
-                            .or_insert_with(|| RulesInteger::from(0));
-                        *mana_entry = mana_entry.plus(&whole);
-                    }
-                    if rem {
-                        self.floating_mana
-                            .half_mana
-                            .insert((player, target), RulesInteger::from(1));
-                    } else {
-                        self.floating_mana.half_mana.remove(&(player, target));
-                    }
+                    *entry = entry.plus(&keep_amt);
                 }
             }
         }
+        let old_half = std::mem::take(&mut self.floating_mana.half_mana);
+        for ((player, kind), amount) in old_half {
+            if !amount.is_positive() {
+                continue;
+            }
+            if !in_scope(player) {
+                self.floating_mana.half_mana.insert((player, kind), amount);
+                continue;
+            }
+            let dest_kind = if retained.contains(&(player, kind)) {
+                Some(kind)
+            } else {
+                converted.get(&player).copied()
+            };
+            if let Some(target) = dest_kind {
+                let cur = self
+                    .floating_mana
+                    .half_mana
+                    .get(&(player, target))
+                    .cloned()
+                    .unwrap_or_else(|| RulesInteger::from(0));
+                let (whole, rem) = cur.plus(&amount).div_rem_euclid_two();
+                if whole.is_positive() {
+                    let mana_entry = self
+                        .mana
+                        .entry((player, target))
+                        .or_insert_with(|| RulesInteger::from(0));
+                    *mana_entry = mana_entry.plus(&whole);
+                }
+                if rem {
+                    self.floating_mana
+                        .half_mana
+                        .insert((player, target), RulesInteger::from(1));
+                } else {
+                    self.floating_mana.half_mana.remove(&(player, target));
+                }
+            }
+        }
+        self.floating_mana.infinite_colorless.retain(|player| {
+            !in_scope(*player)
+                || retained.contains(&(*player, ManaType::Colourless))
+                || converted.get(player) == Some(&ManaType::Colourless)
+        });
         if !converted_keys.is_empty() {
             let old_traits = std::mem::take(&mut self.floating_mana.source_traits);
             for (key, counts) in old_traits {

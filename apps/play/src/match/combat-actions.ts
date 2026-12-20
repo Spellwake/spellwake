@@ -3,6 +3,23 @@ export interface MatchAction {
   onActivate: () => void;
   disabled?: boolean;
   pending?: boolean;
+  cancelOnly?: boolean;
+}
+
+/** The back shortcut follows the round button, but must never submit a skip. */
+export function railActions({
+  primary, secondary, skip,
+}: {
+  primary?: MatchAction | null | undefined;
+  secondary?: MatchAction | null | undefined;
+  skip?: MatchAction | null | undefined;
+}) {
+  const back = skip ? null : secondary ?? (primary?.cancelOnly ? primary : null);
+  return {
+    action: primary?.cancelOnly ? null : primary,
+    side: skip ?? back,
+    undo: back && !back.disabled && !back.pending ? back.onActivate : null,
+  };
 }
 
 /** Count creatures, even when one blocker has several links. */
@@ -13,7 +30,7 @@ export function combatActions({
   busy,
   canDeclare,
   onAll,
-  onClear,
+  onUndo,
   onDeclare,
   onSkip,
 }: {
@@ -23,7 +40,7 @@ export function combatActions({
   busy: boolean;
   canDeclare: boolean;
   onAll?: (() => void) | null;
-  onClear: () => void;
+  onUndo: () => void;
   onDeclare: () => void;
   onSkip: (() => void) | null;
 }): {
@@ -34,9 +51,10 @@ export function combatActions({
   const attacking = kind === "attackers";
   const noun = attacking ? "Attacker" : "Blocker";
   const cancel = {
-    label: attacking ? "Cancel" : "Cancel Blocks",
+    cancelOnly: true,
+    label: "Undo",
     disabled: busy,
-    onActivate: onClear,
+    onActivate: onUndo,
   };
   const declare = {
     label: count
@@ -48,11 +66,10 @@ export function combatActions({
     pending: busy,
     onActivate: onDeclare,
   };
-  // The round button submits zero attackers for this step, even after a
-  // selection. It must never arm turn-wide yielding or bypass a requirement.
+  // Never let a tentative selection turn Back into an empty submission.
   if (attacking) {
     const skip =
-      !choosing && onSkip
+      !choosing && !count && onSkip
         ? { label: "Skip attacking", disabled: busy, onActivate: onSkip }
         : null;
     const primary = choosing
@@ -60,7 +77,7 @@ export function combatActions({
       : !count && onAll
         ? { label: "All Attack", disabled: busy, onActivate: onAll }
         : declare;
-    return { primary, secondary: null, skip };
+    return { primary, secondary: !choosing && count ? cancel : null, skip };
   }
   if (count) return { primary: declare, secondary: cancel };
   // A click while aiming must never submit an empty declaration.

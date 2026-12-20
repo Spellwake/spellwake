@@ -123,6 +123,7 @@ export const phase = style({
   },
 });
 globalStyle(`${phase} ${meta}`, { marginTop: 3 });
+globalStyle(`${phase} > div`, { minWidth: 0, maxWidth: "min(160px, 42vw)" });
 globalStyle(`${heading} svg, ${phase} svg`, {
   color: t.ink.gold,
   flexShrink: 0,

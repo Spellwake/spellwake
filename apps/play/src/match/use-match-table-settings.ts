@@ -33,13 +33,15 @@ export function useMatchTableSettings({ seed, seatCount }: RoomResolveOptions, e
       const result = await fetchRoomCatalog(base, signal, match);
       if (result.status === "fail" && !signal.aborted) {
         console.error("Unable to load the room catalog", result.reason);
+        throw new Error(result.reason || "Room catalog unavailable");
       }
       return result;
     },
     staleTime: (query) =>
       query.state.data?.status === "success" ? (match ? 10_000 : Infinity) : 0,
     refetchOnWindowFocus: Boolean(match),
-    retry: false,
+    retry: 3,
+    retryDelay: (attempt) => Math.min(4_000, 600 * 2 ** attempt),
   });
   const catalog = query.data?.status === "success" ? query.data.data : null;
   const choice = match ? catalog?.matchRoom : "auto";

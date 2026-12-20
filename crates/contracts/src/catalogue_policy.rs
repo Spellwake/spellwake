@@ -124,7 +124,48 @@ pub fn audit_card_key<'a>(
     }
 }
 
+/// Scryfall-native tabletop paper format legality keys used to recognize paper-legal
+/// Oracle cards even when Scryfall's single representative printing in `oracle-cards`
+/// is a digital-only MTGO remaster (`vma`, `tpr`, `me1`..`me4`) or an excluded
+/// promotional/memorabilia reprint (e.g. `ovnt`, `olgc`, `ptg`). Digital-only formats
+/// (`alchemy`, `historic`, `timeless`, `brawl`, `standardbrawl`, `gladiator`) are
+/// intentionally omitted.
+pub const PAPER_FORMAT_LEGALITY_KEYS: &[&str] = &[
+    "standard",
+    "pioneer",
+    "modern",
+    "legacy",
+    "vintage",
+    "pauper",
+    "commander",
+    "duel",
+    "oldschool",
+    "premodern",
+    "predh",
+    "penny",
+    "oathbreaker",
+    "paupercommander",
+    "tlr",
+];
+
 impl CataloguePolicy {
+    /// True if a raw Scryfall `legalities` map reports `legal`, `restricted`, or `banned`
+    /// in at least one tabletop paper format.
+    #[must_use]
+    pub fn has_paper_format_legality<'a, I>(legalities: I) -> bool
+    where
+        I: IntoIterator<Item = (&'a str, &'a str)>,
+    {
+        legalities.into_iter().any(|(format, status)| {
+            PAPER_FORMAT_LEGALITY_KEYS
+                .iter()
+                .any(|key| key.eq_ignore_ascii_case(format))
+                && (status.eq_ignore_ascii_case("legal")
+                    || status.eq_ignore_ascii_case("restricted")
+                    || status.eq_ignore_ascii_case("banned"))
+        })
+    }
+
     /// Returns the embedded canonical catalogue policy (`catalogue-policy.v1.json`).
     #[must_use]
     pub fn canonical() -> &'static Self {
@@ -304,6 +345,56 @@ impl CataloguePolicy {
             return CardBucket::Excluded;
         }
         self.classify_printing(set_code, set_name, set_type, digital, has_paper, layout)
+    }
+
+    /// Classifies an Oracle-level representative record (such as a row from Scryfall's
+    /// `oracle-cards` bulk export, where Scryfall emits one representative printing per
+    /// `oracle_id`—usually the newest).
+    ///
+    /// Classic paper-legal cards (Power Nine, ABUR Dual Lands, `Lotus Petal`, `Mox Diamond`,
+    /// etc.) often have a digital-only MTGO remaster (`vma`, `tpr`, `me1`..`me4`) or an
+    /// excluded promotional/memorabilia set (`ovnt`, `olgc`, `ptg`, etc.) as their single
+    /// representative printing. When `has_paper_legality` is true and the record is neither
+    /// an Alchemy set nor an excluded layout/non-gameplay insert, the Oracle identity stays
+    /// in [`CardBucket::Collectible`] (or [`CardBucket::InGameOnly`] for in-game-only
+    /// layouts) rather than being accidentally dropped.
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn classify_oracle_representative(
+        &self,
+        set_code: &str,
+        set_name: &str,
+        set_type: Option<&str>,
+        digital: bool,
+        has_paper: bool,
+        layout: &str,
+        name: &str,
+        type_line: Option<&str>,
+        has_paper_legality: bool,
+    ) -> CardBucket {
+        if self.is_excluded_non_gameplay_insert(set_code, name, type_line) {
+            return CardBucket::Excluded;
+        }
+        if contains_ci(&self.excluded.layouts, layout.trim()) {
+            return CardBucket::Excluded;
+        }
+        let is_alchemy_set = set_type.is_some_and(|st| st.trim().eq_ignore_ascii_case("alchemy"));
+        if is_alchemy_set {
+            return CardBucket::Excluded;
+        }
+        let direct =
+            self.classify_printing(set_code, set_name, set_type, digital, has_paper, layout);
+        if direct != CardBucket::Excluded {
+            return direct;
+        }
+        if has_paper_legality {
+            return if self.is_in_game_only_layout(layout) {
+                CardBucket::InGameOnly
+            } else {
+                CardBucket::Collectible
+            };
+        }
+        CardBucket::Excluded
     }
 }
 
@@ -539,5 +630,164 @@ mod tests {
         assert!(p.is_square_corner_set("ced"));
         assert!(p.is_square_corner_set("cei"));
         assert!(!p.is_square_corner_set("leb"));
+    }
+
+    #[test]
+    fn oracle_representative_preserves_paper_cards_with_digital_or_excluded_newest_printing() {
+        let p = CataloguePolicy::canonical();
+
+        // Power Nine (`Black Lotus` in Vintage Masters `vma`: digital-only MTGO reprint)
+        let lotus_paper = CataloguePolicy::has_paper_format_legality([
+            ("vintage", "restricted"),
+            ("commander", "banned"),
+            ("legacy", "banned"),
+        ]);
+        assert!(lotus_paper);
+        assert_eq!(
+            p.classify_oracle_representative(
+                "vma",
+                "Vintage Masters",
+                Some("masters"),
+                true,
+                false,
+                "normal",
+                "Black Lotus",
+                Some("Artifact"),
+                lotus_paper,
+            ),
+            CardBucket::Collectible
+        );
+
+        // ABUR Dual Land (`Volcanic Island` in `vma`)
+        let dual_paper = CataloguePolicy::has_paper_format_legality([
+            ("legacy", "legal"),
+            ("vintage", "legal"),
+            ("commander", "legal"),
+        ]);
+        assert_eq!(
+            p.classify_oracle_representative(
+                "vma",
+                "Vintage Masters",
+                Some("masters"),
+                true,
+                false,
+                "normal",
+                "Volcanic Island",
+                Some("Land — Island Mountain"),
+                dual_paper,
+            ),
+            CardBucket::Collectible
+        );
+
+        // Paper-legal card whose newest Scryfall representative printing is an excluded
+        // memorabilia/trophy set (`ovnt`)
+        assert_eq!(
+            p.classify_oracle_representative(
+                "ovnt",
+                "Vintage Championship",
+                Some("memorabilia"),
+                false,
+                true,
+                "normal",
+                "Ancestral Recall",
+                Some("Instant"),
+                lotus_paper,
+            ),
+            CardBucket::Collectible
+        );
+
+        // Banned-everywhere paper card (`Shahrazad` in digital/excluded set) stays Collectible
+        let banned_paper = CataloguePolicy::has_paper_format_legality([
+            ("vintage", "banned"),
+            ("legacy", "banned"),
+            ("commander", "banned"),
+        ]);
+        assert!(banned_paper);
+        assert_eq!(
+            p.classify_oracle_representative(
+                "vma",
+                "Vintage Masters",
+                Some("masters"),
+                true,
+                false,
+                "normal",
+                "Shahrazad",
+                Some("Sorcery"),
+                banned_paper,
+            ),
+            CardBucket::Collectible
+        );
+
+        // True Alchemy set stays Excluded (Zero-Alchemy invariant)
+        let arena_only = CataloguePolicy::has_paper_format_legality([
+            ("alchemy", "legal"),
+            ("historic", "legal"),
+            ("timeless", "legal"),
+            ("brawl", "legal"),
+            ("gladiator", "legal"),
+            ("vintage", "not_legal"),
+        ]);
+        assert!(!arena_only);
+        assert_eq!(
+            p.classify_oracle_representative(
+                "ymkm",
+                "Alchemy: Murders at Karlov Manor",
+                Some("alchemy"),
+                true,
+                false,
+                "normal",
+                "A-Example",
+                Some("Creature — Detective"),
+                arena_only,
+            ),
+            CardBucket::Excluded
+        );
+        // Even if someone mistakenly passed has_paper_legality=true for an alchemy set_type
+        assert_eq!(
+            p.classify_oracle_representative(
+                "ymkm",
+                "Alchemy: Murders at Karlov Manor",
+                Some("alchemy"),
+                true,
+                false,
+                "normal",
+                "A-Example",
+                Some("Creature — Detective"),
+                true,
+            ),
+            CardBucket::Excluded
+        );
+
+        // True digital-only non-Alchemy card (e.g. `j21` Jumpstart: Historic Horizons) stays Excluded
+        assert_eq!(
+            p.classify_oracle_representative(
+                "j21",
+                "Jumpstart: Historic Horizons",
+                Some("draft_innovation"),
+                true,
+                false,
+                "normal",
+                "Davriel, Soul Broker",
+                Some("Legendary Planeswalker — Davriel"),
+                arena_only,
+            ),
+            CardBucket::Excluded
+        );
+
+        // Art series & Vanguard stay Excluded even if legalities were present
+        assert_eq!(
+            p.classify_oracle_representative(
+                "amh2",
+                "Modern Horizons 2 Art Series",
+                Some("memorabilia"),
+                false,
+                true,
+                "art_series",
+                "Ragavan // Ragavan",
+                Some("Card // Card"),
+                true,
+            ),
+            CardBucket::Excluded
+        );
     }
 }

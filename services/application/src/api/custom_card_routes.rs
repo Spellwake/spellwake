@@ -6,9 +6,10 @@ use crate::{
     ai_runtime::{VisionImportError, merge_set_rules_plugin},
     custom_cards::{
         CreateCustomCardRequest, CustomCardDeckUsageItem, PatchCustomCardRequest,
-        PutBakedFaceRequest, SaveCustomCardRevisionRequest, SavedCustomCardResponse,
-        StandardizeRequest, VisionImportRequest, validate_and_decode_baked_face_bytes,
-        validate_card_presentation, validate_set_rules_plugin,
+        PlaytestCustomCardRequest, PlaytestCustomCardResponse, PutBakedFaceRequest,
+        SaveCustomCardRevisionRequest, SavedCustomCardResponse, StandardizeRequest,
+        VisionImportRequest, validate_and_decode_baked_face_bytes, validate_card_presentation,
+        validate_set_rules_plugin,
     },
 };
 use base64::Engine as _;
@@ -914,6 +915,326 @@ pub(super) async fn save_revision(
                 Ok(ApiResponse::Fail { data }) => map_custom_card_fail(data),
                 _ => unavailable(),
             }
+        })
+        .await
+}
+
+/// `POST /v1/custom-cards/playtest`: launch a non-patron private 1v1 mid-game playtest
+/// match against a Basic Bot with the custom card in the player's starting hand.
+pub(super) async fn playtest(State(state): State<ApiState>, request: Request) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    if !is_json_content_type(request.headers()) {
+        return fail(StatusCode::BAD_REQUEST, "body", "json_required");
+    }
+    let bytes = match to_bytes(request.into_body(), MAX_COMPILE_BODY_BYTES).await {
+        Ok(b) => b,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid_or_too_large"),
+    };
+    let input: PlaytestCustomCardRequest = match parse_object(&bytes) {
+        Ok(v) => v,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid"),
+    };
+    if input.request_id.is_nil() || input.custom_card_revision_id.is_nil() {
+        return fail(StatusCode::BAD_REQUEST, "request", "invalid");
+    }
+    if let Some(ref plugin) = input.set_plugin
+        && let Err(reason) = validate_set_rules_plugin(plugin)
+    {
+        return fail(StatusCode::BAD_REQUEST, "setPlugin", reason);
+    }
+
+    state
+        .blocking(move |config| {
+            let client = match config.actor() {
+                Ok(c) => c,
+                Err(e) => return actor_error(e),
+            };
+            let actor = match client.resolve(&token) {
+                Ok(a) => a,
+                Err(e) => return actor_error(e),
+            };
+            if actor.account().is_none() {
+                return fail(StatusCode::CONFLICT, "account", "unavailable");
+            }
+            let (Some(runtime), Some(manifest), Some(owner)) = (
+                config.native_views.as_ref(),
+                config.admission.as_ref(),
+                config.native_host_owner.as_ref(),
+            ) else {
+                return unavailable();
+            };
+
+            // Owner-scoped read enforced by Postgres RLS on `app.custom_card_revision`.
+            #[derive(Deserialize)]
+            struct StoredRevisionRow {
+                layout: String,
+                rarity: String,
+                rules_sha256: String,
+                faces_rules_json: Vec<CustomCardFaceRules>,
+                stage2_playable: bool,
+            }
+            let rev_rows = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/custom_card_revision?id=eq.{}&select=layout,rarity,rules_sha256,faces_rules_json,stage2_playable&limit=1",
+                    input.custom_card_revision_id
+                ),
+            ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            let Some(rev_val) = rev_rows.as_array().and_then(|arr| arr.first()).cloned() else {
+                return fail(StatusCode::NOT_FOUND, "card", "unavailable");
+            };
+            let Ok(rev) = serde_json::from_value::<StoredRevisionRow>(rev_val) else {
+                return unavailable();
+            };
+            if !rev.stage2_playable {
+                return fail(StatusCode::CONFLICT, "card", "not_playable");
+            }
+            if !crate::native_game::is_playtestable_custom_layout(&rev.layout) {
+                return fail(StatusCode::CONFLICT, "card", "layout_not_playtestable");
+            }
+
+            let compiled = match config.custom_compiler.compile(CustomCardCompileInput {
+                layout: rev.layout.clone(),
+                rarity: rev.rarity.clone(),
+                faces: rev.faces_rules_json.clone(),
+                set_plugin: input.set_plugin.clone(),
+            }) {
+                Ok(c) => c,
+                Err(_) => return unavailable(),
+            };
+            if !compiled.report.stage2_playable || compiled.report.rules_sha256 != rev.rules_sha256 {
+                return fail(StatusCode::CONFLICT, "card", "not_playable");
+            }
+
+            let Some(profile_id) = manifest.single_match_profile_for_table(
+                "vintage",
+                crate::decks::PlayMode::Open,
+                1,
+                2,
+                None,
+            ) else {
+                return unavailable();
+            };
+
+            let Ok(deck_plan) = crate::native_game::build_playtest_deck_plan(
+                runtime.admission_programs(),
+                manifest,
+            ) else {
+                return unavailable();
+            };
+
+            let backend = match config.backend("spellwake-custom-card-playtest") {
+                Ok(b) => b,
+                Err(_) => return unavailable(),
+            };
+
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct PlaytestRoomCreated {
+                #[serde(deserialize_with = "crate::identifiers::uuid")]
+                room_id: Uuid,
+                #[allow(dead_code)]
+                revision: crate::amount::Amount,
+            }
+            let created: Result<ApiResponse<PlaytestRoomCreated>, _> = backend.rpc(
+                "create_custom_card_playtest_room_command",
+                &json!({
+                    "p_subject": actor.subject(),
+                    "p_session": actor.session(),
+                    "p_request": input.request_id,
+                    "p_custom_card_revision_id": input.custom_card_revision_id,
+                    "p_profile_id": profile_id,
+                    "p_human_entries": deck_plan.human_official,
+                    "p_bot_entries": deck_plan.bot_official,
+                }),
+            );
+            let room_id = match created {
+                Ok(ApiResponse::Success { data }) => data.room_id,
+                Ok(ApiResponse::Fail { data }) => return map_custom_card_fail(data),
+                _ => return unavailable(),
+            };
+
+            #[derive(Deserialize)]
+            #[serde(tag = "phase", rename_all = "snake_case")]
+            enum PlaytestRoomState {
+                Preparing,
+                Ready {
+                    #[serde(rename = "roomId", deserialize_with = "crate::identifiers::uuid")]
+                    room_id: Uuid,
+                    revision: crate::amount::Amount,
+                },
+                Reserved {
+                    #[serde(rename = "matchId", deserialize_with = "crate::identifiers::uuid")]
+                    match_id: Uuid,
+                    #[serde(rename = "gameId", deserialize_with = "crate::identifiers::uuid")]
+                    game_id: Uuid,
+                },
+                Active {
+                    #[serde(rename = "matchId", deserialize_with = "crate::identifiers::uuid")]
+                    match_id: Uuid,
+                    #[serde(rename = "gameId", deserialize_with = "crate::identifiers::uuid")]
+                    game_id: Uuid,
+                },
+            }
+
+            let mut woke = false;
+            let mut room_state = PlaytestRoomState::Preparing;
+            for attempt in 0..16 {
+                let polled: Result<ApiResponse<PlaytestRoomState>, _> = backend.rpc(
+                    "read_custom_playtest_room_state",
+                    &json!({ "p_room": room_id }),
+                );
+                room_state = match polled {
+                    Ok(ApiResponse::Success { data }) => data,
+                    Ok(ApiResponse::Fail { data }) => return map_custom_card_fail(data),
+                    _ => return unavailable(),
+                };
+                if !matches!(room_state, PlaytestRoomState::Preparing) {
+                    break;
+                }
+                if !woke {
+                    woke = config.wake_ai_runtime();
+                }
+                if !woke || attempt == 15 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
+
+            let (match_id, game_id) = match room_state {
+                PlaytestRoomState::Preparing => {
+                    return fail(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "bot",
+                        "Basic Bot is warming up. Try again in a moment.",
+                    );
+                }
+                PlaytestRoomState::Active { match_id, game_id } => {
+                    let repo = crate::native_game::NativeSourceRepository::new(backend.clone());
+                    let Some(context_id) = repo
+                        .read(game_id)
+                        .ok()
+                        .flatten()
+                        .map(|src| src.context_ids().0)
+                    else {
+                        return unavailable();
+                    };
+                    return success(PlaytestCustomCardResponse {
+                        match_id,
+                        game_id,
+                        context_id,
+                        room_id,
+                    });
+                }
+                PlaytestRoomState::Reserved { match_id, game_id } => (match_id, game_id),
+                PlaytestRoomState::Ready {
+                    room_id: ready_room,
+                    revision,
+                } => {
+                    let prep_repo =
+                        crate::native_game::preparation_source::NativePreparationRepository::new(
+                            backend.clone(),
+                        );
+                    let release = manifest.release_id();
+                    let legality = manifest.legality_revision_id();
+                    let Ok(Some(observation)) =
+                        prep_repo.room(ready_room, &revision, release, legality)
+                    else {
+                        return unavailable();
+                    };
+                    let Ok(Some((qualification, inputs))) = manifest
+                        .prepare_event_start_with_custom_plugin(
+                            &prep_repo,
+                            runtime.admission_programs(),
+                            &observation,
+                            input.set_plugin.as_ref(),
+                        )
+                    else {
+                        return fail(StatusCode::CONFLICT, "card", "not_playable");
+                    };
+                    #[derive(Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct Reservation {
+                        #[serde(deserialize_with = "crate::identifiers::uuid")]
+                        resource_id: Uuid,
+                        #[serde(deserialize_with = "crate::identifiers::uuid")]
+                        game_id: Uuid,
+                    }
+                    let started: Result<ApiResponse<Reservation>, _> = backend.rpc(
+                        "start_room_match",
+                        &json!({
+                            "p_room": ready_room,
+                            "p_expected": revision.to_string(),
+                            "p_release": release,
+                            "p_legality": legality,
+                            "p_qualification": qualification,
+                            "p_inputs": inputs,
+                            "p_request": Uuid::new_v4(),
+                        }),
+                    );
+                    match started {
+                        Ok(ApiResponse::Success { data }) => (data.resource_id, data.game_id),
+                        Ok(ApiResponse::Fail { data }) => return map_custom_card_fail(data),
+                        _ => return unavailable(),
+                    }
+                }
+            };
+
+            // Wake AI runner to deliver the match-scoped grant, then open directly into
+            // mid-game Turn 5 Precombat Main Phase with the custom card in hand.
+            let _ = config.wake_ai_runtime();
+            let mut context_id = None;
+            for attempt in 0..20 {
+                match crate::native_game::open_custom_playtest_game_with_runtime(
+                    backend.clone(),
+                    runtime,
+                    manifest,
+                    owner,
+                    game_id,
+                    input.set_plugin.as_ref(),
+                ) {
+                    Ok(
+                        crate::native_game::OpenGameOutcome::Opened { context_id: ctx }
+                        | crate::native_game::OpenGameOutcome::AlreadyActive { context_id: ctx },
+                    ) => {
+                        context_id = Some(ctx);
+                        break;
+                    }
+                    Ok(crate::native_game::OpenGameOutcome::PendingStarter) => {
+                        if attempt == 0 || attempt == 5 {
+                            let _ = config.wake_ai_runtime();
+                        }
+                        std::thread::sleep(Duration::from_millis(125));
+                    }
+                    Err(err) => {
+                        tracing::warn!(%game_id, %match_id, ?err, "custom card playtest opening failed");
+                        return unavailable();
+                    }
+                }
+            }
+            let Some(context_id) = context_id else {
+                return fail(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "bot",
+                    "Basic Bot is warming up. Try again in a moment.",
+                );
+            };
+            let _ = config.wake_ai_runtime();
+            success(PlaytestCustomCardResponse {
+                match_id,
+                game_id,
+                context_id,
+                room_id,
+            })
         })
         .await
 }

@@ -957,6 +957,7 @@ impl EffectWindow {
                 self.temporary_rules[idx].consumed = true;
             }
             self.damage.remove(&object);
+            self.damage_by_source.remove(&object);
             return Ok(true);
         }
         Ok(false)
@@ -7118,6 +7119,7 @@ impl EffectWindow {
                             let mut cleared = 0usize;
                             for id in targets {
                                 let had_dmg = self.damage.remove(&id).is_some();
+                                self.damage_by_source.remove(&id);
                                 let had_dt = self.deathtouch_damage.remove(&id);
                                 if had_dmg || had_dt {
                                     cleared += 1;

@@ -297,6 +297,12 @@ impl SelectedRoot {
                     super::NativeInitialZone::Library => "main",
                     super::NativeInitialZone::Command => "commander",
                     super::NativeInitialZone::OutsideTheGame => "companion",
+                    super::NativeInitialZone::Hand
+                    | super::NativeInitialZone::Battlefield
+                    | super::NativeInitialZone::Graveyard
+                    | super::NativeInitialZone::Exile => {
+                        return Err(NativeInitialError::ForeignSource);
+                    }
                 };
                 if section != expected {
                     return Err(NativeInitialError::ForeignSource);

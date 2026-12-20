@@ -28,7 +28,7 @@ fn main() -> Result<(), &'static str> {
         .build_ai_runtime()
         .map_err(|_| "application AI runtime configuration is invalid")?;
     let config = if let Some(ref svc) = ai_runtime {
-        config.with_ai_wake(svc.wake_handle())
+        config.with_ai_runtime(std::sync::Arc::clone(svc))
     } else {
         config
     };

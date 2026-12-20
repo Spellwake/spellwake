@@ -1,5 +1,5 @@
 import { Clock, Snowflake, type LucideIcon } from "lucide-react";
-import { Droplet, Fire, Ghost, Seedling, type IconComponent } from "@spellwake/ui/icons";
+import { Droplet, Fire, Ghost, Ring, Seedling, Swords, type IconComponent } from "@spellwake/ui/icons";
 import { cardIcons, counterIcons, keywordIcons } from "@spellwake/card-renderer/card-icons";
 import { CardIcon, LoyaltyBadge } from "../../components/CardIcon";
 import type { PlayerObject } from "@spellwake/application-contracts";
@@ -8,6 +8,16 @@ import * as detail from "./card-overlays.css";
 import * as s from "./match-table.css";
 
 type Counter = ReturnType<typeof battlefieldCounters>["marks"][number];
+
+export function Designations({ card }: { card: PlayerObject }) {
+  return (
+    <span className={s.designations} aria-hidden="true">
+      {card.ringBearer && <Ring size="1em" />}
+      {card.goaded && <Swords size="1em" />}
+      {card.spaceSector !== undefined && ["α", "β", "γ"][card.spaceSector]}
+    </span>
+  );
+}
 
 // Presentation hints only. The snapshot owns the names, counts and effects.
 const symbols = new Map([...keywordIcons, ...counterIcons].map(name => [name.replaceAll("-", " "), name]));
@@ -122,14 +132,16 @@ export function cardDetails(
   object: PlayerObject,
   onBattlefield: boolean,
   bakedPt?: { bakedPower: string | null; bakedToughness: string | null } | null,
+  facts: readonly string[] = [],
 ) {
   const stats = onBattlefield ? battlefieldStats(object, bakedPt) : null;
   const { value, valueName, marks } = battlefieldCounters(object);
   const showValue = valueName && (onBattlefield || object.counters.some(c => c.name === valueName));
-  if (!stats && !showValue && !marks.length) return null;
+  if (!stats && !showValue && !marks.length && !facts.length) return null;
 
   return (
     <section className={detail.cardDetails} aria-label="Card details">
+      {facts.length > 0 && <div className={detail.inspectFacts}>{facts.join(" · ")}</div>}
       {stats && (
         <div className={detail.reading}>
           Power / toughness

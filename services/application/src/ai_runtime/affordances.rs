@@ -114,12 +114,87 @@ pub fn probe_priority_affordances(
     PriorityAffordances::from(probe_legal_surface(scope, snapshot))
 }
 
+/// Order untapped mana sources to prefer tapping lands whose colors are NOT needed
+/// by other instant-speed or flash spells currently in the viewer's hand, while
+/// keeping mana creatures last.
+pub fn order_mana_sources_preserving_instants(
+    snapshot: &PlayerSnapshot,
+    mana_sources: &[ManaSourceInfo],
+    casting_source: &PlayerHandle,
+) -> Vec<ManaSourceInfo> {
+    let mut held_instant_colors: BTreeSet<ManaColor> = BTreeSet::new();
+    let viewer = snapshot.viewer_seat_id;
+    let hand_zones: BTreeSet<&str> = snapshot
+        .zones
+        .iter()
+        .filter(|z| {
+            z.zone_type() == crate::player_wire::PlayerZoneKind::Hand
+                && z.owner_seat_id() == Some(viewer)
+        })
+        .map(|z| z.handle().as_str())
+        .collect();
+    for obj in &snapshot.visible_objects {
+        if &obj.handle == casting_source || !hand_zones.contains(obj.zone.as_str()) {
+            continue;
+        }
+        let is_instant_speed = obj.public_properties.as_ref().is_some_and(|p| {
+            p.card_types
+                .contains(&crate::player_wire::PlayerCardType::Instant)
+                || p.keywords
+                    .contains(&crate::player_wire::PlayerKeyword::Flash)
+        });
+        if !is_instant_speed {
+            continue;
+        }
+        let cost = object_mana_cost(&obj.identity);
+        for (&color, &amt) in &cost.colored {
+            if amt > 0 {
+                held_instant_colors.insert(color);
+            }
+        }
+        for pip in &cost.hybrid {
+            match pip {
+                HybridPip::TwoColors(c1, c2) | HybridPip::HybridPhyrexian(c1, c2) => {
+                    held_instant_colors.insert(*c1);
+                    held_instant_colors.insert(*c2);
+                }
+                HybridPip::TwoGenericOrColor(c) | HybridPip::Phyrexian(c) => {
+                    held_instant_colors.insert(*c);
+                }
+            }
+        }
+    }
+
+    let mut ordered = mana_sources.to_vec();
+    if held_instant_colors.is_empty() {
+        return ordered;
+    }
+
+    ordered.sort_by_key(|src| {
+        let (produces_held, flexibility) = match &src.production {
+            ManaProduction::Fixed(bundle) => {
+                let hits = bundle.keys().any(|c| held_instant_colors.contains(c));
+                (hits, bundle.len())
+            }
+            ManaProduction::ChooseColor { colors, .. } => {
+                let hits = colors.iter().any(|c| held_instant_colors.contains(c));
+                (hits, colors.len().max(2))
+            }
+        };
+        // Tap non-creature, non-held-color, single-color sources FIRST;
+        // preserve held-instant colors, multi-color lands, and mana creatures LAST.
+        (src.is_creature, produces_held, flexibility)
+    });
+    ordered
+}
+
 /// Automatically tap lands/mana sources and populate `PlayerPayment` when the AI emits
 /// a `CastUntargeted` / `CastTargeted` (or a `CastBatch` missing `payment`) without
 /// having pre-tapped enough mana into `mana_pool`.
 ///
 /// Uses the authoritative `PriorityAffordances::castable_spells` (which already includes
-/// commander tax, cost reductions, hybrid/Phyrexian, etc.) when available, and gracefully
+/// commander tax, cost reductions, hybrid/Phyrexian, etc.) when available, prefers
+/// preserving colored mana needed for instant-speed spells held in hand, and gracefully
 /// handles `ChooseColor` lands (duals, Snarls, Command Tower, Exotic Orchard, Birds) by
 /// tapping the color-choice source first and returning the intended `ManaColor` so the
 /// driver can resolve the `ManaColor` decision deterministically without an extra LLM call
@@ -151,8 +226,60 @@ pub fn auto_tap_plan_with_affordances(
     let Some(source_handle) = source_handle else {
         return (AiActionPlan::Single(cmd), None);
     };
+    let ordered_sources =
+        order_mana_sources_preserving_instants(snapshot, &affordances.mana_sources, &source_handle);
 
-    // First prefer the engine-verified `CastableSpell` tap & payment plan (accounts for
+    // If holding instant-speed spells in hand, try a color-preserving tap plan first
+    // when the printed cost matches the verified castable cost (same total mana spent).
+    if existing_empty_payment
+        && let Some(obj) = snapshot
+            .visible_objects
+            .iter()
+            .find(|o| o.handle == source_handle)
+    {
+        let cost = object_mana_cost(&obj.identity);
+        let verified_total = affordances
+            .castable_spells
+            .iter()
+            .find(|s| s.source == source_handle)
+            .and_then(|s| s.payment.as_ref())
+            .map(|p| {
+                p.spend
+                    .iter()
+                    .filter_map(|sp| String::from(sp.amount.clone()).parse::<u32>().ok())
+                    .sum::<u32>()
+            });
+        let printed_matches_verified = verified_total.is_none_or(|t| t == cost.total());
+        if printed_matches_verified
+            && (cost.total() > 0 || !cost.hybrid.is_empty())
+            && let Some(mana_plan) = solve_mana_plan(&cost, snapshot, &ordered_sources)
+            && !mana_plan.requires_color_choice
+        {
+            match &mut cmd.action {
+                PlayerAction::CastUntargeted { payment: p, .. }
+                | PlayerAction::CastTargeted { payment: p, .. } => {
+                    *p = Some(mana_plan.payment.clone());
+                }
+                _ => {}
+            }
+            let taps = mana_plan.tap_actions();
+            if taps.is_empty() {
+                return (AiActionPlan::Single(cmd), None);
+            }
+            let mut cmds = Vec::with_capacity(taps.len() + 1);
+            for tap in taps {
+                cmds.push(PlayerCommand {
+                    request_id: Uuid::new_v4(),
+                    basis: basis.clone(),
+                    action: tap,
+                });
+            }
+            cmds.push(*cmd);
+            return (AiActionPlan::CastBatch(cmds), None);
+        }
+    }
+
+    // Next prefer the engine-verified `CastableSpell` tap & payment plan (accounts for
     // commander tax, cost increases/reductions, hybrid/Phyrexian, etc.).
     if existing_empty_payment
         && let Some(spell) = affordances
@@ -209,7 +336,7 @@ pub fn auto_tap_plan_with_affordances(
     {
         let cost = object_mana_cost(&obj.identity);
         if (cost.total() > 0 || !cost.hybrid.is_empty())
-            && let Some(mana_plan) = solve_mana_plan(&cost, snapshot, &affordances.mana_sources)
+            && let Some(mana_plan) = solve_mana_plan(&cost, snapshot, &ordered_sources)
             && mana_plan.requires_color_choice
             && let Some(color_tap) = mana_plan.taps.iter().find(|t| t.chosen_color.is_some())
         {
@@ -229,12 +356,7 @@ pub fn auto_tap_plan_with_affordances(
     }
 
     (
-        auto_tap_plan(
-            AiActionPlan::Single(cmd),
-            snapshot,
-            &affordances.mana_sources,
-            basis,
-        ),
+        auto_tap_plan(AiActionPlan::Single(cmd), snapshot, &ordered_sources, basis),
         None,
     )
 }
@@ -1417,10 +1539,14 @@ mod tests {
             revision: NativeRevision::from(1_u64),
         };
         let opt1 = PlayerOption {
+            option_object: None,
+            copy_choice: None,
             handle: h(1101),
             label: "Card A".into(),
         };
         let opt2 = PlayerOption {
+            option_object: None,
+            copy_choice: None,
             handle: h(1102),
             label: "Card B".into(),
         };
@@ -1435,6 +1561,7 @@ mod tests {
                 PlayerDomain::SplitCast {
                     left: None,
                     right: Box::new(PlayerDomain::CascadeCast {
+                        target_slots: None,
                         allows_x: false,
                         spell: h(1101),
                         target_required: false,
@@ -1448,6 +1575,7 @@ mod tests {
                 PlayerDomain::AdventureCast {
                     normal: None,
                     adventure: Box::new(PlayerDomain::ReboundCast {
+                        target_slots: None,
                         allows_x: false,
                         spell: h(1101),
                         target_required: false,
@@ -1498,6 +1626,7 @@ mod tests {
                 "madness-cast",
                 DecisionKind::OptionalEffect,
                 PlayerDomain::MadnessCast {
+                    target_slots: None,
                     allows_x: false,
                     x_mana_symbols: None,
                     spell: h(1101),
@@ -1532,6 +1661,7 @@ mod tests {
                 "cascade-cast",
                 DecisionKind::OptionalEffect,
                 PlayerDomain::CascadeCast {
+                    target_slots: None,
                     allows_x: false,
                     spell: h(1101),
                     target_required: false,
@@ -1542,6 +1672,7 @@ mod tests {
                 "rebound-cast",
                 DecisionKind::OptionalEffect,
                 PlayerDomain::ReboundCast {
+                    target_slots: None,
                     allows_x: false,
                     spell: h(1101),
                     target_required: false,
@@ -1552,6 +1683,7 @@ mod tests {
                 "suspended-cast",
                 DecisionKind::OptionalEffect,
                 PlayerDomain::SuspendedCast {
+                    target_slots: None,
                     allows_x: false,
                     spell: h(1101),
                     target_required: false,
@@ -1563,6 +1695,7 @@ mod tests {
                 DecisionKind::LibrarySearch,
                 PlayerDomain::LibrarySearch {
                     shared_land_type: false,
+                    restriction: None,
                     forest_and_plains: false,
                     mode: PlayerSearchMode::Single,
                     maximum: None,
@@ -1578,6 +1711,7 @@ mod tests {
                 DecisionKind::LibrarySearch,
                 PlayerDomain::LibrarySearch {
                     shared_land_type: false,
+                    restriction: None,
                     forest_and_plains: false,
                     mode: PlayerSearchMode::HandGraveyard,
                     maximum: None,
@@ -1593,6 +1727,7 @@ mod tests {
                 DecisionKind::LibrarySearch,
                 PlayerDomain::LibrarySearch {
                     shared_land_type: false,
+                    restriction: None,
                     forest_and_plains: false,
                     mode: PlayerSearchMode::BattlefieldOrHand,
                     maximum: None,
@@ -1652,6 +1787,7 @@ mod tests {
                     minimum: ri("2"),
                     maximum: ri("5"),
                     mana_split: None,
+                    piles: None,
                 },
             ),
             (
@@ -1752,6 +1888,8 @@ mod tests {
                 PlayerDomain::AttackCost {
                     generic: rc("2"),
                     white_phyrexian: rc("0"),
+                    life: None,
+                    extra_costs: vec![],
                     activations: vec![],
                 },
             ),
@@ -1843,6 +1981,7 @@ mod tests {
                     category: PlayerPromptCategory::Generic,
                     prompt: PlayerPromptDomain::Objects {
                         candidates: vec![h(1101), h(1102)],
+                        rules: Vec::new(),
                         minimum: rc("1"),
                         maximum: rc("2"),
                         hidden: false,
@@ -2029,6 +2168,8 @@ mod tests {
         ];
 
         let seat_view = |seat_id: Uuid| PlayerSeatView {
+            shared_team_life: false,
+            other_commander_damage: vec![],
             phased_out: vec![],
             emblems: vec![],
             monarch: false,
@@ -2059,6 +2200,7 @@ mod tests {
             let decision = PlayerDecision {
                 decision: h(1199),
                 subject_label: None,
+                casting_source: None,
                 basis: basis.clone(),
                 responding_seat_ids: vec![viewer],
                 visibility: DecisionVisibility::RespondingSeat,

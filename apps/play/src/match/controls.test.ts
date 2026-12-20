@@ -137,6 +137,7 @@ describe("match controls schema & persistence", () => {
     const afterSingleReset = resetMatchControl(rebound.config, "undo_mana");
     expect(afterSingleReset.bindings.undo_mana.keyboard).toEqual({
       code: "KeyZ",
+      ctrl: true,
     });
   });
 

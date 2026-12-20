@@ -12,7 +12,7 @@ impl EffectWindow {
         actor: SeatId,
         target: Option<TargetRef>,
     ) -> Option<ManaCost> {
-        let evaluated = self.evaluated_characteristics().ok()?;
+        let evaluated = self.evaluated_characteristics_shared().ok()?;
         let current = evaluated.get(source)?;
         let selected = current
             .printed_text
@@ -220,7 +220,7 @@ impl EffectWindow {
             .cards()
             .get(source)
             .ok_or(EffectError::UnknownObject)?;
-        let evaluated = self.evaluated_characteristics()?;
+        let evaluated = self.evaluated_characteristics_shared()?;
         let current = evaluated
             .get(source)
             .ok_or(EffectError::InconsistentProgram)?;
@@ -4383,7 +4383,7 @@ impl EffectWindow {
                     }
                     let (picked, rest) = sel_cursor.split_at(n);
                     sel_cursor = rest;
-                    let eval_now = next.evaluated_characteristics()?;
+                    let eval_now = next.evaluated_characteristics_shared()?;
                     for &id in picked {
                         let card = next
                             .window
@@ -4540,7 +4540,7 @@ impl EffectWindow {
                     if change.is_positive() {
                         // CR 122.6 / 614.16: Counter-placement replacement effects (e.g. Vizier of
                         // Remedies, Hardened Scales) apply to counters placed as activation costs.
-                        let cost_eval = next.evaluated_characteristics()?;
+                        let cost_eval = next.evaluated_characteristics_shared()?;
                         let tba_amt = next.apply_tba_counter_modifiers(
                             &cost_eval,
                             source,
@@ -4644,7 +4644,7 @@ impl EffectWindow {
                 }
                 _ => {
                     let effective_change = if change.is_positive() {
-                        let cost_eval = next.evaluated_characteristics()?;
+                        let cost_eval = next.evaluated_characteristics_shared()?;
                         let tba_amt = next.apply_tba_counter_modifiers(
                             &cost_eval,
                             source,

@@ -7,7 +7,7 @@ export interface RadioOption<Value extends string = string> {
   value: Value;
   label: string;
   decoration?: ReactNode;
-  /** Optional rich face for a chip. The label still names the native input. */
+  /** Optional rich face for a chip or segment. The label still names the native input. */
   chipContent?: ReactNode;
   /** Decorative leading icon in a segmented control. */
   icon?: ReactNode;
@@ -87,7 +87,7 @@ export function RadioGroup<const Value extends string>({
               )}
               <span aria-hidden="true" className={s.segmentContent}>
                 {option.icon}
-                <span data-segment-label="">{option.label}</span>
+                <span data-segment-label="">{option.chipContent ?? option.label}</span>
               </span>
             </>
           ) : chips ? (

@@ -46,18 +46,27 @@ import {
 } from "@spellwake/ui";
 import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import {
+  ChatAvatarTooltip,
   MessageConversation,
   type ConversationMessage,
 } from "../messages/MessageThread";
+import { useMessageReactions } from "../messages/use-message-reactions";
 import { TableSeatAvatar } from "../events/TableAvatar";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
-import type { MatchChatEntry, ReadyMatch } from "../../match/match-sources";
+import type {
+  MatchChatEntry,
+  MatchChatStatusEvent,
+  ReadyMatch,
+} from "../../match/match-sources";
 import {
+  buildTableChatTimeline,
   CHAT_LIMIT,
   devSceneOptionsAtom,
   isDeveloperToolsEnabled,
   matchPreferences,
+  parseAiChatAuthor,
   readPreferences,
+  resolveTableChatSender,
   settleDraft,
   type DevSceneOptions,
   type MatchPreferences,
@@ -81,7 +90,9 @@ export function TableChat({
   fastMode = false,
   matchId = null,
   humanOpponents = [],
+  seatNames,
   messages,
+  statusEvents = [],
   send,
   watching,
   draft,
@@ -93,7 +104,9 @@ export function TableChat({
   fastMode?: boolean;
   matchId?: string | null;
   humanOpponents?: ReadonlyArray<{ accountId: string; username: string }> | undefined;
+  seatNames?: ReadonlyMap<string, string> | undefined;
   messages: readonly MatchChatEntry[];
+  statusEvents?: readonly MatchChatStatusEvent[] | undefined;
   /** Null where this table cannot send. */
   send: ((body: string) => Promise<boolean>) | null;
   /** A player who conceded reads the chat and cannot write. */
@@ -114,15 +127,36 @@ export function TableChat({
     surface: "table_chat" | "game_seat";
   } | null>(null);
   const newest = messages.at(-1);
+  const reactionsController = useMessageReactions("conversation", {
+    contextKey: matchId ?? null,
+  });
+  const serverReactionsById = new Map(
+    messages.map((m) => [m.id, m.reactions]),
+  );
+
+  const senderMetaById = new Map<
+    string,
+    { aiTier: "normal" | "advanced" | null; tooltipLabel: string }
+  >();
+  for (const m of messages) {
+    if (!m.senderId) continue;
+    const resolved = resolveTableChatSender(m.senderId, m.senderName, seatNames);
+    senderMetaById.set(m.senderId, {
+      aiTier: resolved.aiTier,
+      tooltipLabel: resolved.tooltipLabel,
+    });
+  }
 
   const chatSenderIds = new Set(
-    messages.filter((m) => !m.isMine && Boolean(m.senderId)).map((m) => m.senderId),
+    messages
+      .filter((m) => !m.isMine && Boolean(m.senderId) && !parseAiChatAuthor(m.senderName))
+      .map((m) => m.senderId),
   );
   const reportableSenders = Array.from(
     (() => {
       const acc = new Map<string, string>();
       for (const m of messages) {
-        if (!m.isMine && m.senderId && !acc.has(m.senderId)) {
+        if (!m.isMine && m.senderId && !parseAiChatAuthor(m.senderName) && !acc.has(m.senderId)) {
           acc.set(m.senderId, m.senderName || "Player");
         }
       }
@@ -223,19 +257,44 @@ export function TableChat({
             ariaLabel="Table messages"
             tabIndex={0}
             showSenderNames
+            currentUsername={reactionsController.currentUsername}
+            onToggleReaction={
+              !watching && reactionsController.canReact
+                ? (messageId, emoji) => {
+                    void reactionsController.toggleReaction(
+                      messageId,
+                      emoji,
+                      serverReactionsById.get(messageId),
+                    );
+                  }
+                : undefined
+            }
             onScroll={(event) => {
               const node = event.currentTarget;
               atEnd.current =
                 node.scrollHeight - node.scrollTop - node.clientHeight < AT_END;
               if (atEnd.current && newest) onSeen(newest.id);
             }}
-            messages={messages.map((message): ConversationMessage => ({
-              id: message.id,
-              body: message.body,
-              createdAt: message.sentAt,
-              senderKey: message.senderId,
-              senderName: message.senderName,
-              isMine: message.isMine,
+            messages={buildTableChatTimeline(
+              messages,
+              statusEvents,
+              seatNames,
+            ).map((entry): ConversationMessage => ({
+              id: entry.id,
+              kind: entry.kind,
+              body: entry.body,
+              createdAt: entry.createdAt,
+              senderKey: entry.senderKey,
+              ...(entry.senderName ? { senderName: entry.senderName } : {}),
+              isMine: entry.isMine,
+              ...(entry.kind === "message"
+                ? {
+                    reactions: reactionsController.resolveReactions(
+                      entry.id,
+                      entry.reactions,
+                    ),
+                  }
+                : {}),
             }))}
             empty={
               <div className={inbox.empty}>
@@ -249,13 +308,23 @@ export function TableChat({
                 />
               </div>
             }
-            renderAvatar={(msg) => (
-              <TableSeatAvatar
-                accountId={msg.senderKey || null}
-                isBot={false}
-                diameter={30}
-              />
-            )}
+            renderAvatar={(msg) => {
+              const meta = msg.senderKey
+                ? senderMetaById.get(msg.senderKey)
+                : undefined;
+              const botTier = meta?.aiTier ?? null;
+              const label = meta?.tooltipLabel ?? msg.senderName ?? "Player";
+              return (
+                <ChatAvatarTooltip label={label}>
+                  <TableSeatAvatar
+                    accountId={botTier ? null : msg.senderKey || null}
+                    isBot={botTier !== null}
+                    aiTier={botTier}
+                    diameter={30}
+                  />
+                </ChatAvatarTooltip>
+              );
+            }}
             composer={
               watching || !send
                 ? null

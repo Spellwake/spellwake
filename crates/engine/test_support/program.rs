@@ -11714,6 +11714,11 @@ pub fn body(value: &ExecutableBody) -> Value {
                 TargetZone::BattlefieldOrAnyGraveyard => {
                     json!({"tag":"BattlefieldOrAnyGraveyard","filter":permanent_group_wire(filter)})
                 }
+                TargetZone::OwnGraveyardOrExile {
+                    owned_flashback_only,
+                } => {
+                    json!({"tag":"OwnGraveyardOrExile","filter":permanent_group_wire(filter),"owned_flashback_only":owned_flashback_only})
+                }
                 TargetZone::Ante => {
                     json!({"tag":"Ante","filter":permanent_group_wire(filter)})
                 }

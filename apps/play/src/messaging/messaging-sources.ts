@@ -1,3 +1,8 @@
+import type {
+  MessageReactionEmoji,
+  MessageReactionSummary,
+  PresenceStatus,
+} from "@spellwake/application-contracts";
 import type { Portrait } from "../account/account-sources";
 import type { Outcome } from "../decks/deck-sources";
 
@@ -17,6 +22,8 @@ export type MessagingPerson = {
   canContact: boolean;
   isDeleted: boolean;
   unread: number;
+  /** Live presence for unblocked mutual friends only; null/omitted for everyone else. */
+  presence?: PresenceStatus | null;
   /** The latest line, for the Requests list, or null. */
   preview: string | null;
 };
@@ -28,6 +35,7 @@ export type ThreadEvent =
       isMine: boolean;
       body: string;
       sentAt: string;
+      reactions?: readonly MessageReactionSummary[] | undefined;
     }
   | {
       kind: "trade";
@@ -94,6 +102,7 @@ export type MessagingSource =
         setQuery: (query: string) => void;
         state: "idle" | "searching" | "ready" | "failed";
         results: readonly MessagingPerson[];
+        retry?: () => void;
       };
       /** The open person's draft, kept per person. */
       draft: string;
@@ -106,6 +115,12 @@ export type MessagingSource =
       respond:
         | ((eventId: string, answer: "accept" | "decline") => Promise<Outcome>)
         | null;
+      /** Signed-in username used to format "You" in reaction tooltips. */
+      currentUsername?: string | null | undefined;
+      /** Toggles one curated emoji reaction on a direct message. */
+      toggleReaction?:
+        | ((messageId: string, emoji: MessageReactionEmoji) => void)
+        | undefined;
     };
 
 /** Production messages are limited to 4000 Unicode scalar values. */

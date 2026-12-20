@@ -47,6 +47,7 @@ function CounterIcon({
 
 export interface BoardSeatCrestProps {
   player: PlayerSnapshot["players"][number] | undefined;
+  players?: PlayerSnapshot["players"];
   visibleObjects?: readonly PlayerSnapshot["visibleObjects"][number][];
   focusedSeatId?: string | undefined;
   seatNames?: ReadonlyMap<string, string> | undefined;
@@ -69,6 +70,7 @@ export interface BoardSeatCrestProps {
  */
 export function BoardSeatCrest({
   player,
+  players,
   visibleObjects,
   focusedSeatId,
   seatNames,
@@ -81,7 +83,7 @@ export function BoardSeatCrest({
   onClick,
 }: BoardSeatCrestProps): ReactElement {
   const { commanderDamage, counters, mana } = player
-    ? collectSeatResources(player, visibleObjects, focusedSeatId, seatNames)
+    ? collectSeatResources(player, visibleObjects, focusedSeatId, seatNames, players)
     : { commanderDamage: [], counters: [], mana: [] };
   const hasRightResources = commanderDamage.length > 0 || counters.length > 0;
   const animate = useAllowsControlMotion();

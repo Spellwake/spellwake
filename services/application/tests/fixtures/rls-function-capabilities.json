@@ -555,6 +555,13 @@
     ]
   },
   {
+    "name": "create_custom_card_playtest_room_command",
+    "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_custom_card_revision_id uuid, p_profile_id uuid, p_human_entries jsonb, p_bot_entries jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "create_deck_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_name text, p_mode text, p_format uuid",
     "roles": [
@@ -1758,6 +1765,13 @@
     ]
   },
   {
+    "name": "read_custom_playtest_room_state",
+    "arguments": "p_room uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_deck_bracket_badge",
     "arguments": "p_deck_revision uuid",
     "roles": [
@@ -1846,6 +1860,13 @@
     "arguments": "p_days integer",
     "roles": [
       "service_role"
+    ]
+  },
+  {
+    "name": "read_event_chat_reactions",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
     ]
   },
   {
@@ -3160,6 +3181,13 @@
     ]
   },
   {
+    "name": "report_my_presence",
+    "arguments": "p_status text",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "request_account_deletion_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_status_key_hash text",
     "roles": [
@@ -3421,6 +3449,13 @@
     ]
   },
   {
+    "name": "send_native_ai_game_message",
+    "arguments": "p_match uuid, p_seat uuid, p_request uuid, p_body text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "set_ai_slot_deck_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_slot uuid, p_expected numeric, p_revision uuid",
     "roles": [
@@ -3658,6 +3693,13 @@
     "arguments": "p_tier_id uuid",
     "roles": [
       "service_role"
+    ]
+  },
+  {
+    "name": "toggle_message_reaction",
+    "arguments": "p_scope text, p_message_id uuid, p_emoji text",
+    "roles": [
+      "authenticated"
     ]
   },
   {

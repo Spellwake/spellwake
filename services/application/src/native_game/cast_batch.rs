@@ -1,4 +1,4 @@
-//! Bounded atomic preparation of explicit own mana activations followed by one cast.
+//! Bounded atomic preparation of explicit own mana activations followed by one cast or activation.
 //! No candidate is installed or persisted here; the acceptance owner retains all records.
 use super::*;
 use crate::player_wire::PlayerAction;
@@ -111,7 +111,7 @@ impl PreparedNativeCastBatch {
 }
 impl NativeScope<'_> {
     /// Stage zero to `MAX_CAST_BATCH_TAPS` (32) explicitly selected mana activations, then
-    /// exactly one cast or activation.
+    /// exactly one cast or activation. A mana-only batch commits a private tap plan.
     /// All inputs must carry this original public basis and distinct request IDs. Only
     /// references already issued in this participant scope can be carried forward.
     /// Each step validates those references on its actual intermediate source and uses
@@ -139,7 +139,8 @@ impl NativeScope<'_> {
             let valid = if step + 1 == originals.len() {
                 matches!(
                     original.action,
-                    PlayerAction::CastUntargeted { .. }
+                    PlayerAction::ActivateMana { .. }
+                        | PlayerAction::CastUntargeted { .. }
                         | PlayerAction::CastTargeted { .. }
                         | PlayerAction::CastWithResources { .. }
                         | PlayerAction::CastFaceDown { .. }

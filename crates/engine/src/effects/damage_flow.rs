@@ -2945,6 +2945,7 @@ impl EffectWindow {
             .collect();
         for object in healed_creatures {
             self.damage.remove(&object);
+            self.damage_by_source.remove(&object);
             self.damage_half.remove(&object);
             self.damage_pi.remove(&object);
             self.deathtouch_damage.remove(&object);
@@ -2957,6 +2958,44 @@ impl EffectWindow {
                 .cloned()
                 .unwrap_or_else(|| 0.into());
             self.damage.insert(object, previous.plus(amount));
+        }
+        for fact in &applied {
+            if !fact.amount.is_positive() {
+                continue;
+            }
+            let target_id = match fact.target {
+                DamageRecipient::Creature(id)
+                | DamageRecipient::Planeswalker(id)
+                | DamageRecipient::Battle(id) => Some(id),
+                DamageRecipient::Player(_) => None,
+            };
+            let Some(target_id) = target_id else {
+                continue;
+            };
+            if marks.contains_key(&target_id) {
+                let per_src = self
+                    .damage_by_source
+                    .entry(target_id)
+                    .or_default()
+                    .entry(fact.source.id())
+                    .or_insert_with(|| 0.into());
+                *per_src = per_src.plus(&fact.amount);
+            }
+            if let crate::damage::DamageSourceId::Object(src_id) = fact.source.id()
+                && before.view().evaluated.get(src_id).is_some_and(|src_view| {
+                    src_view.has_battlefield_rule(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::DamageRule {
+                                rule: crate::characteristics::StaticDamageRule::DamagedCreaturesCannotBeRegenerated,
+                                ..
+                            }
+                        )
+                    })
+                })
+            {
+                self.damaged_cant_regenerate_this_turn.insert(target_id);
+            }
         }
         for recipient in std::mem::take(&mut self.pending_batch_half_remainders) {
             let dealt_any = applied

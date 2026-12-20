@@ -437,7 +437,7 @@ describe("spellwake ai-worker (ai-worker-v2)", () => {
       // Required-decision boundary using Responses API `output[]` with leading reasoning item
       return new Response(
         JSON.stringify({
-          model: "gpt-6.2-astra",
+          model: "gpt-6.3-astra",
           output: [
             {
               type: "reasoning",
@@ -563,12 +563,12 @@ describe("spellwake ai-worker (ai-worker-v2)", () => {
       action: { kind: "choose-mode", choice: "mode-1" },
     });
     expect(requiredJson.scheduling).toBeUndefined();
-    expect(requiredJson.telemetry?.model).toBe("gpt-6.2-astra");
-    expect(requiredJson.telemetry?.effort).toBe("xhigh");
+    expect(requiredJson.telemetry?.model).toBe("gpt-6.3-astra");
+    expect(requiredJson.telemetry?.effort).toBe("high");
     expect(requiredJson.telemetry?.cachedInputTokens).toBe(2900);
 
-    expect(capturedCalls[1]?.body.model).toBe("gpt-6.2-astra");
-    expect(capturedCalls[1]?.body.reasoning).toEqual({ effort: "xhigh" });
+    expect(capturedCalls[1]?.body.model).toBe("gpt-6.3-astra");
+    expect(capturedCalls[1]?.body.reasoning).toEqual({ effort: "high" });
     expect(capturedCalls[1]?.body.prompt_cache_key).toBe(
       `custom-cache:${GAME_ID}:${SEAT_ID}`,
     );
@@ -1184,7 +1184,7 @@ describe("ChatGPT OAuth mode (SPELLWAKE_AI_CHATGPT_AUTH_JSON)", () => {
       if (llmCallCount === 1) {
         return new Response(
           JSON.stringify({
-            model: "gpt-6.2-astra",
+            model: "gpt-6.3-astra",
             usage: { input_tokens: 120, output_tokens: 45 },
             output_text: JSON.stringify({
               mode: "code",
@@ -1207,7 +1207,7 @@ describe("ChatGPT OAuth mode (SPELLWAKE_AI_CHATGPT_AUTH_JSON)", () => {
 
       return new Response(
         JSON.stringify({
-          model: "gpt-6.2-astra",
+          model: "gpt-6.3-astra",
           usage: { input_tokens: 260, output_tokens: 30 },
           output_text: JSON.stringify({
             mode: "decision",
@@ -1325,7 +1325,7 @@ describe("ChatGPT OAuth mode (SPELLWAKE_AI_CHATGPT_AUTH_JSON)", () => {
     const mockFetch = (async () =>
       new Response(
         JSON.stringify({
-          model: "gpt-6.2-astra",
+          model: "gpt-6.3-astra",
           output_text: JSON.stringify({
             mode: "code",
             code: `
@@ -1568,5 +1568,136 @@ describe("ChatGPT OAuth mode (SPELLWAKE_AI_CHATGPT_AUTH_JSON)", () => {
     // Distinct code snippets at basis.revision=0 MUST produce distinct isolate keys
     expect(seenIsolateKeys.length).toBe(2);
     expect(seenIsolateKeys[0]).not.toBe(seenIsolateKeys[1]);
+  });
+
+  test("Dynamic Worker Code Mode SDK provides calcCombat, getManaOpen, getDeckRemaining, and routes Gemini models", async () => {
+    const executingLoader: WorkerLoader = {
+      get(_id, getCode) {
+        const code = getCode() as WorkerLoaderCode;
+        return {
+          getEntrypoint() {
+            return {
+              async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+                const req = input instanceof Request ? input : new Request(input, init);
+                const sdkSrc = (code.modules["spellwake-sdk.js"] ?? "").replace(
+                  /^export\s+/m,
+                  "",
+                );
+                const entrySrc = (code.modules["entry.js"] ?? "")
+                  .replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/spellwake-sdk\.js["'];\s*/m, "")
+                  .replace(/export\s+default\s+/m, "return ");
+                const mod = new Function(`${sdkSrc}\n${entrySrc}`)() as {
+                  fetch: (r: Request, e: Record<string, unknown>) => Promise<Response>;
+                };
+                return mod.fetch(req, code.env ?? {});
+              },
+            };
+          },
+        };
+      },
+    };
+
+    const capturedUrls: string[] = [];
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      capturedUrls.push(url);
+      if (typeof init?.body === "string") {
+        capturedBodies.push(JSON.parse(init.body) as Record<string, unknown>);
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      mode: "code",
+                      code: `
+                        const combat = spellwake.calcCombat([
+                          { attacker: "b1", blockers: ["e1"] },
+                          { attacker: "b2", blockers: ["e2"] },
+                        ]);
+                        const mana = spellwake.getManaOpen();
+                        const deck = spellwake.getDeckRemaining();
+                        if (combat.damageToDefender !== 4) throw new Error("expected 4 trample/deathtouch damage, got " + combat.damageToDefender);
+                        if (!combat.deadBlockers.includes("e1")) throw new Error("expected e1 to die to deathtouch");
+                        if (combat.illegalBlocks.length !== 1) throw new Error("expected flying illegal block warning");
+                        if (mana.opponents.opp.untapped_lands !== 2) throw new Error("missing opp mana open");
+                        if (deck["Lightning Bolt"] !== 3) throw new Error("missing deck remaining");
+                        return {
+                          finalDecision: {
+                            action: { kind: "pass" },
+                            delegate_pass: true,
+                            wake: ["opponent_cast", "opponent_end_step"],
+                            max_skips: 8,
+                          },
+                        };
+                      `,
+                      decisionJson: null,
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 420,
+            candidatesTokenCount: 95,
+            cachedContentTokenCount: 200,
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+    const env: Env = {
+      LOADER: executingLoader,
+      GEMINI_API_KEY: "test-gemini-key",
+    };
+
+    const res = await worker.fetch(
+      makeDecideHttpRequest(
+        makeDecisionRequest({
+          modelOverride: "gemini-4-neon",
+          effortOverride: "high",
+          prompt: {
+            system: "Compact MTG guide",
+            user: "STATE:{}",
+            compactState: {
+              boundary: "priority",
+              mana_available: { red: 2 },
+              opp_mana_open: { opp: { untapped_lands: 2, total: 2 } },
+              own_library_remaining: { "Lightning Bolt": 3, Mountain: 14 },
+              your_board: [
+                { id: "b1", card: "Glissa", pt: "5/5", kw: ["deathtouch", "trample", "first strike"] },
+                { id: "b2", card: "Wind Drake", pt: "2/2", kw: ["flying"] },
+              ],
+              opp_board: [
+                { id: "e1", card: "Baloth", pt: "4/5", kw: [] },
+                { id: "e2", card: "Bear", pt: "2/2", kw: [] },
+              ],
+            },
+          },
+        }),
+      ),
+      env,
+    );
+
+    expect(res.status).toBe(200);
+    const body = aiWorkerDecisionResponseSchema.parse(await res.json());
+    expect(body.plan.action).toEqual({ kind: "pass" });
+    expect(body.scheduling?.wake).toEqual(["opponent_cast", "opponent_end_step"]);
+    expect(body.telemetry?.model).toBe("gemini-4-neon");
+    expect(body.telemetry?.effort).toBe("high");
+    expect(body.telemetry?.codeModeUsed).toBe(true);
+    expect(body.telemetry?.codeExecutions).toBe(1);
+    expect(capturedUrls[0]).toContain("/models/gemini-4-neon:generateContent");
+    const genCfg = capturedBodies[0]?.generationConfig as {
+      thinkingConfig?: { thinkingLevel?: string };
+    };
+    expect(genCfg?.thinkingConfig?.thinkingLevel).toBe("HIGH");
   });
 });

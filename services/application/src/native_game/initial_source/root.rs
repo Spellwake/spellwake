@@ -18,10 +18,39 @@ use std::collections::BTreeMap;
 const COMMANDER_ROOT: &str = "native-initial-commander-v3";
 const CONSTRUCTED_CUSTOM_ROOT: &str = "native-initial-v4";
 const COMMANDER_CUSTOM_ROOT: &str = "native-initial-commander-v4";
+const PLAYTEST_CUSTOM_ROOT: &str = "native-initial-playtest-v1";
 const MAX_ROOT_BYTES: usize = 1_048_576;
 const MAX_ENTROPY_WORDS: usize = 65_536;
 
 type SeatSelectionIndices = Vec<Vec<(bool, usize)>>;
+/// Mid-game turn/step boundary for custom card playtest roots.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeScheduledStart {
+    pub turn: u32,
+    pub step: NativeScheduledStep,
+}
+/// Supported starting step for mid-game playtest roots.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NativeScheduledStep {
+    PrecombatMain,
+}
+/// Mid-game permanent counter & battle protector seed for `native-initial-playtest-v1`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeScheduledPermanentSeed {
+    pub seat_index: usize,
+    pub card_index: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loyalty: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defense: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plus_one_counters: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battle_protector_seat_id: Option<Uuid>,
+}
 /// One original prepared zone, never an arbitrary saved continuation.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -32,6 +61,14 @@ pub enum NativeInitialZone {
     Command,
     /// Sideboard / wishboard card seeded outside the game (CR 400.11).
     OutsideTheGame,
+    /// Mid-game playtest hand card (`native-initial-playtest-v1` only).
+    Hand,
+    /// Mid-game playtest battlefield permanent controlled by owner (`native-initial-playtest-v1` only).
+    Battlefield,
+    /// Mid-game playtest graveyard card (`native-initial-playtest-v1` only).
+    Graveyard,
+    /// Mid-game playtest face-up exiled card (`native-initial-playtest-v1` only).
+    Exile,
 }
 impl TryFrom<String> for NativeInitialZone {
     type Error = NativeInitialError;
@@ -40,6 +77,10 @@ impl TryFrom<String> for NativeInitialZone {
             "library" => Ok(Self::Library),
             "command" => Ok(Self::Command),
             "outside-the-game" => Ok(Self::OutsideTheGame),
+            "hand" => Ok(Self::Hand),
+            "battlefield" => Ok(Self::Battlefield),
+            "graveyard" => Ok(Self::Graveyard),
+            "exile" => Ok(Self::Exile),
             _ => Err(NativeInitialError::Invalid),
         }
     }
@@ -50,6 +91,10 @@ impl From<NativeInitialZone> for String {
             NativeInitialZone::Library => "library",
             NativeInitialZone::Command => "command",
             NativeInitialZone::OutsideTheGame => "outside-the-game",
+            NativeInitialZone::Hand => "hand",
+            NativeInitialZone::Battlefield => "battlefield",
+            NativeInitialZone::Graveyard => "graveyard",
+            NativeInitialZone::Exile => "exile",
         }
         .into()
     }
@@ -171,6 +216,8 @@ struct Root {
     match_custom_card_rules_snapshot: Vec<FrozenCustomCardRules>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     table_variant: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    command_zone_format: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     planechase_enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -181,6 +228,14 @@ struct Root {
     designated_emperors: Vec<Uuid>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     playing_for_ante: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scheduled_start: Option<NativeScheduledStart>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::provider_json::objects"
+    )]
+    scheduled_permanents: Vec<NativeScheduledPermanentSeed>,
 }
 fn selected_object<'de, D: serde::Deserializer<'de>>(
     d: D,
@@ -211,19 +266,54 @@ impl Root {
             COMMANDER_ROOT | COMMANDER_CUSTOM_ROOT
         )
     }
+    fn command_zone_rules(&self) -> Option<spellwake_engine::game::CommandZoneRules> {
+        if self.is_commander() {
+            Some(spellwake_engine::game::CommandZoneRules::commander())
+        } else {
+            self.command_zone_format
+                .as_deref()
+                .and_then(spellwake_engine::game::CommandZoneRules::for_format_key)
+        }
+    }
     fn validate(&self, source: &NativeProgramSource) -> Result<(), NativeInitialError> {
         let roster = self.roster();
         let has_custom_snapshot = !self.match_custom_card_rules_snapshot.is_empty();
+        let is_playtest = self.version == PLAYTEST_CUSTOM_ROOT;
+        let has_midgame_zone = self.participants.iter().any(|p| {
+            p.cards.iter().any(|c| {
+                matches!(
+                    c.zone,
+                    NativeInitialZone::Hand
+                        | NativeInitialZone::Battlefield
+                        | NativeInitialZone::Graveyard
+                        | NativeInitialZone::Exile
+                )
+            })
+        });
+        let has_scheduled_permanents = !self.scheduled_permanents.is_empty();
         if !matches!(
             (
                 self.version.as_str(),
                 self.selected.is_some(),
-                has_custom_snapshot
+                has_custom_snapshot,
+                self.scheduled_start.is_some()
             ),
-            ("native-initial-v1", false, false)
-                | ("native-initial-v2" | COMMANDER_ROOT, true, false)
-                | (CONSTRUCTED_CUSTOM_ROOT | COMMANDER_CUSTOM_ROOT, true, true)
-        ) || !valid_ids(self.ids())
+            ("native-initial-v1", false, false, false)
+                | ("native-initial-v2" | COMMANDER_ROOT, true, false, false)
+                | (
+                    CONSTRUCTED_CUSTOM_ROOT | COMMANDER_CUSTOM_ROOT,
+                    true,
+                    true,
+                    false
+                )
+                | (PLAYTEST_CUSTOM_ROOT, true, true, true)
+        ) || (!is_playtest && (has_midgame_zone || has_scheduled_permanents))
+            || (is_playtest
+                && (roster.len() != 2
+                    || self
+                        .scheduled_start
+                        .is_none_or(|s| s.turn == 0 || s.turn > 50)))
+            || !valid_ids(self.ids())
             || !valid_roster(&roster)
             || !roster.contains(&self.first_player_seat_id)
             || self.entropy.is_empty()
@@ -235,6 +325,9 @@ impl Root {
             return Err(NativeInitialError::Invalid);
         }
         if self.is_commander() && !(2..=6).contains(&roster.len()) {
+            return Err(NativeInitialError::Invalid);
+        }
+        if self.command_zone_format.is_some() && self.command_zone_rules().is_none() {
             return Err(NativeInitialError::Invalid);
         }
         let variant = self
@@ -301,17 +394,28 @@ impl Root {
                                 custom_commander_ci.extend(ci.iter().copied())
                             }
                             NativeInitialZone::Library => custom_library_ci.push(ci),
-                            NativeInitialZone::OutsideTheGame => {}
+                            NativeInitialZone::OutsideTheGame
+                            | NativeInitialZone::Hand
+                            | NativeInitialZone::Battlefield
+                            | NativeInitialZone::Graveyard
+                            | NativeInitialZone::Exile => {}
                         }
                         continue;
                     }
                     match card.zone {
                         NativeInitialZone::Library => library.push(card.oracle_id.clone()),
                         NativeInitialZone::Command => commanders.push(card.oracle_id.clone()),
-                        NativeInitialZone::OutsideTheGame => {}
+                        NativeInitialZone::OutsideTheGame
+                        | NativeInitialZone::Hand
+                        | NativeInitialZone::Battlefield
+                        | NativeInitialZone::Graveyard
+                        | NativeInitialZone::Exile => {}
                     }
                 }
-                if custom_commander_ci.is_empty() && custom_library_ci.is_empty() {
+                if self.is_commander()
+                    && custom_commander_ci.is_empty()
+                    && custom_library_ci.is_empty()
+                {
                     let deck = prepare_deck(
                         inventory,
                         &source.names,
@@ -388,6 +492,7 @@ impl Root {
             )?))
         };
         let mut physical = BTreeMap::new();
+        let mut slot_card_ids: BTreeMap<(usize, usize), CardId> = BTreeMap::new();
         let mut cards: Vec<SeedCard> = Vec::new();
         let mut roster = Vec::new();
         let mut life = Vec::new();
@@ -412,6 +517,12 @@ impl Root {
                     NativeInitialZone::Library => ObjectDestination::LibraryBottom,
                     NativeInitialZone::Command => ObjectDestination::Command,
                     NativeInitialZone::OutsideTheGame => ObjectDestination::OutsideTheGame,
+                    NativeInitialZone::Hand => ObjectDestination::Hand,
+                    NativeInitialZone::Battlefield => ObjectDestination::Battlefield {
+                        controller: native_seat,
+                    },
+                    NativeInitialZone::Graveyard => ObjectDestination::Graveyard,
+                    NativeInitialZone::Exile => ObjectDestination::Exile,
                 };
                 let seeded = if let Some(custom_seed) = overlay.as_deref().and_then(|ov| {
                     ov.seed(&card.oracle_id, CardId(next_card), native_seat, destination)
@@ -426,6 +537,7 @@ impl Root {
                     )?
                 };
                 cards.push(seeded);
+                slot_card_ids.insert((index, card_index), CardId(next_card));
                 if let Some(indices) = &indices {
                     let (is_custom, entry_idx) = indices[index][card_index];
                     physical.insert(CardId(next_card), (index, is_custom, entry_idx));
@@ -525,13 +637,18 @@ impl Root {
         } else {
             None
         };
+        let initial_battlefield_order = cards
+            .iter()
+            .filter(|card| matches!(card.destination, ObjectDestination::Battlefield { .. }))
+            .map(|card| card.card)
+            .collect();
         let mut setup = OpeningSetup {
             seed: GameSeed {
                 seats: native_seats,
                 active: active.ok_or(NativeInitialError::Invalid)?,
                 combat_rules: CombatRules::UnrestrictedFreeForAll,
                 cards,
-                initial_battlefield_order: vec![],
+                initial_battlefield_order,
                 initial_world_cohorts: vec![],
                 mana: vec![],
                 life,
@@ -548,7 +665,14 @@ impl Root {
             entropy: EntropyTape::new(entropy.collect()),
         };
         if table_variant == TableVariant::Archenemy {
-            let count = if self.is_commander() { 10 } else { 20 };
+            let count = if self
+                .command_zone_rules()
+                .is_some_and(|rules| rules.starting_life >= 30)
+            {
+                10
+            } else {
+                20
+            };
             install_scheme_deck(source, &mut setup, next_card, count)?;
             next_card = next_card
                 .checked_add(count)
@@ -559,10 +683,97 @@ impl Root {
         }
         let game = GameId(self.game_id.as_u128());
         let context = source.context(self.release_id, self.profile_id)?;
-        let mut candidate = if self.is_commander() {
+        let mut candidate = if let Some(scheduled) = self.scheduled_start {
+            let start = spellwake_engine::turn::TurnStart {
+                number: u64::from(scheduled.turn),
+                step: match scheduled.step {
+                    NativeScheduledStep::PrecombatMain => {
+                        spellwake_engine::turn::Step::PrecombatMain
+                    }
+                },
+            };
+            let seat_ids = setup.seed.seats.clone();
+            let playtest_entropy = setup.entropy;
+            let permanent_seeds = self
+                .scheduled_permanents
+                .iter()
+                .map(|perm| {
+                    let card_id = slot_card_ids
+                        .get(&(perm.seat_index, perm.card_index))
+                        .copied()
+                        .ok_or(NativeInitialError::Invalid)?;
+                    let protector = perm
+                        .battle_protector_seat_id
+                        .map(|seat_uuid| {
+                            roster
+                                .iter()
+                                .find(|b| b.seat_id == seat_uuid)
+                                .map(|b| b.native_seat)
+                                .ok_or(NativeInitialError::Invalid)
+                        })
+                        .transpose()?;
+                    Ok((
+                        card_id,
+                        perm.loyalty,
+                        perm.defense,
+                        perm.plus_one_counters,
+                        protector,
+                    ))
+                })
+                .collect::<Result<Vec<_>, NativeInitialError>>()?;
+            GameState::initialize_scheduled_with_setup(game, context, setup.seed, start, |state| {
+                state.seed_entropy(playtest_entropy);
+                for (card_id, loyalty, defense, plus_one, protector) in permanent_seeds {
+                    let obj = state
+                        .execution()
+                        .window()
+                        .cards()
+                        .iter()
+                        .find(|o| o.card_id() == Some(card_id))
+                        .map(|o| o.id())
+                        .ok_or(spellwake_engine::game::GameError::Effect(
+                            spellwake_engine::effects::EffectError::InvalidSetup,
+                        ))?;
+                    if let Some(n) = loyalty
+                        && n > 0
+                    {
+                        state.seed_permanent_counter(
+                            obj,
+                            spellwake_engine::effects::CounterKind::Loyalty,
+                            i64::from(n).into(),
+                        )?;
+                    }
+                    if let Some(n) = defense
+                        && n > 0
+                    {
+                        state.seed_permanent_counter(
+                            obj,
+                            spellwake_engine::effects::CounterKind::Defense,
+                            i64::from(n).into(),
+                        )?;
+                    }
+                    if let Some(n) = plus_one
+                        && n > 0
+                    {
+                        state.seed_permanent_counter(
+                            obj,
+                            spellwake_engine::effects::CounterKind::PlusOne,
+                            i64::from(n).into(),
+                        )?;
+                    }
+                    if let Some(prot) = protector {
+                        state.seed_battle_protector(obj, prot)?;
+                    }
+                }
+                for seat in seat_ids {
+                    state.seed_turn_start_control(seat)?;
+                }
+                Ok(())
+            })
+        } else if let Some(rules) = self.command_zone_rules() {
             let identities = self.commander_identities(source, overlay.as_deref(), &roster)?;
-            GameState::initialize_commander_opening_with_identities(
-                game, context, setup, identities,
+            GameState::initialize_command_zone_opening_with_identities(
+                game, context, setup, identities, rules,
             )
         } else {
             GameState::initialize_opening(game, context, setup)
@@ -807,17 +1018,21 @@ pub fn prepare_initial(
         selected: None,
         match_custom_card_rules_snapshot: Vec::new(),
         table_variant: None,
+        command_zone_format: None,
         planechase_enabled: false,
         range_of_influence: None,
         seat_teams: BTreeMap::new(),
         designated_emperors: Vec::new(),
         playing_for_ante: spec.playing_for_ante,
+        scheduled_start: None,
+        scheduled_permanents: Vec::new(),
     };
     prepare_root(root, source)
 }
 
 fn collect_frozen_custom_cards(
     reservation: &NativeReservedGameSource,
+    set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
 ) -> Vec<FrozenCustomCardRules> {
     let mut by_rev = BTreeMap::new();
     for seat in &reservation.metadata().seats {
@@ -833,6 +1048,7 @@ fn collect_frozen_custom_cards(
                     rarity: ce.rarity.clone(),
                     faces_rules: ce.faces_rules.clone(),
                     compiler_revision: ce.compiler_revision.clone(),
+                    set_plugin: set_plugin.cloned(),
                 });
         }
     }
@@ -851,8 +1067,26 @@ pub fn prepare_selected_initial(
     spec: NativeInitialSpec,
     selection: Vec<NativeInitialSelection>,
 ) -> Result<PreparedNativeOpening, NativeInitialError> {
+    prepare_selected_initial_with_command_zone(
+        context_id,
+        source,
+        reservation,
+        spec,
+        selection,
+        None,
+    )
+}
+
+pub(super) fn prepare_selected_initial_with_command_zone(
+    context_id: Uuid,
+    source: &NativeProgramSource,
+    reservation: &NativeReservedGameSource,
+    spec: NativeInitialSpec,
+    selection: Vec<NativeInitialSelection>,
+    command_zone_format: Option<String>,
+) -> Result<PreparedNativeOpening, NativeInitialError> {
     let r = reservation.metadata();
-    let frozen_custom = collect_frozen_custom_cards(reservation);
+    let frozen_custom = collect_frozen_custom_cards(reservation, None);
     let version = if frozen_custom.is_empty() {
         "native-initial-v2"
     } else {
@@ -873,6 +1107,7 @@ pub fn prepare_selected_initial(
         table_variant: (TableVariant::from_profile_key(&r.profile.key)
             != TableVariant::StandardFfa)
             .then(|| r.profile.key.clone()),
+        command_zone_format,
         planechase_enabled: r.planechase_enabled,
         range_of_influence: r.range_of_influence,
         seat_teams: map_reserved_seat_teams(&r.seats, &r.profile.key),
@@ -883,6 +1118,55 @@ pub fn prepare_selected_initial(
             .map(|seat| seat.seat_id)
             .collect(),
         playing_for_ante: spec.playing_for_ante || r.playing_for_ante,
+        scheduled_start: None,
+        scheduled_permanents: Vec::new(),
+    };
+    prepare_root(root, source)
+}
+
+/// Construct a mid-game custom card playtest initial root entering directly at
+/// Precombat Main Phase with cards already seeded across battlefield, hand, graveyard,
+/// exile, and shuffled library.
+///
+/// # Errors
+/// Rejects invalid reservation, custom card compilation failure, or native engine setup errors.
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_playtest_initial(
+    context_id: Uuid,
+    source: &NativeProgramSource,
+    reservation: &NativeReservedGameSource,
+    spec: NativeInitialSpec,
+    selection: Vec<NativeInitialSelection>,
+    scheduled_start: NativeScheduledStart,
+    scheduled_permanents: Vec<NativeScheduledPermanentSeed>,
+    set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
+) -> Result<PreparedNativeOpening, NativeInitialError> {
+    let r = reservation.metadata();
+    let frozen_custom = collect_frozen_custom_cards(reservation, set_plugin);
+    if frozen_custom.is_empty() {
+        return Err(NativeInitialError::Invalid);
+    }
+    let root = Root {
+        version: PLAYTEST_CUSTOM_ROOT.into(),
+        game_id: r.game_id,
+        context_id,
+        release_id: r.release.id,
+        profile_id: r.profile.id,
+        program_source_id: source.identity().clone(),
+        first_player_seat_id: spec.first_player_seat_id,
+        participants: spec.participants,
+        entropy: spec.entropy,
+        selected: Some(SelectedRoot::from_reserved(reservation, selection)?),
+        match_custom_card_rules_snapshot: frozen_custom,
+        table_variant: None,
+        command_zone_format: None,
+        planechase_enabled: false,
+        range_of_influence: None,
+        seat_teams: BTreeMap::new(),
+        designated_emperors: Vec::new(),
+        playing_for_ante: false,
+        scheduled_start: Some(scheduled_start),
+        scheduled_permanents,
     };
     prepare_root(root, source)
 }
@@ -1070,11 +1354,11 @@ pub fn prepare_reserved_commander_opening(
             }));
             entry_ids.extend(std::iter::repeat_n(entry.entry_id, quantity));
         }
-        let commander_starting_life: i64 = match TableVariant::from_profile_key(&r.profile.key) {
-            TableVariant::TwoHeadedGiant | TableVariant::Archenemy => 60,
-            TableVariant::ThreeHeadedGiant => 90,
-            _ => 40,
-        };
+        let commander_starting_life: i64 =
+            spellwake_engine::game::CommandZoneRules::variant_starting_life(
+                40,
+                TableVariant::from_profile_key(&r.profile.key),
+            );
         participants.push(NativeInitialParticipant {
             seat_id: seat.seat_id,
             life: commander_starting_life.into(),
@@ -1085,7 +1369,7 @@ pub fn prepare_reserved_commander_opening(
             entry_ids,
         });
     }
-    let frozen_custom = collect_frozen_custom_cards(reservation);
+    let frozen_custom = collect_frozen_custom_cards(reservation, None);
     let version = if frozen_custom.is_empty() {
         COMMANDER_ROOT
     } else {
@@ -1107,6 +1391,7 @@ pub fn prepare_reserved_commander_opening(
             table_variant: (TableVariant::from_profile_key(&r.profile.key)
                 != TableVariant::StandardFfa)
                 .then(|| r.profile.key.clone()),
+            command_zone_format: None,
             planechase_enabled: r.planechase_enabled,
             range_of_influence: r.range_of_influence,
             seat_teams: map_reserved_seat_teams(&r.seats, &r.profile.key),
@@ -1117,6 +1402,8 @@ pub fn prepare_reserved_commander_opening(
                 .map(|seat| seat.seat_id)
                 .collect(),
             playing_for_ante: r.playing_for_ante,
+            scheduled_start: None,
+            scheduled_permanents: Vec::new(),
         },
         source,
     )

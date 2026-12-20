@@ -467,6 +467,28 @@ pub struct QuickTestRequest {
     pub ai_plays_custom_card: bool,
 }
 
+/// Request body for `POST /v1/custom-cards/playtest`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlaytestCustomCardRequest {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pub request_id: Uuid,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pub custom_card_revision_id: Uuid,
+    #[serde(default)]
+    pub set_plugin: Option<SetRulesPlugin>,
+}
+
+/// Response body returned by `POST /v1/custom-cards/playtest`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaytestCustomCardResponse {
+    pub match_id: Uuid,
+    pub game_id: Uuid,
+    pub context_id: Uuid,
+    pub room_id: Uuid,
+}
+
 /// Normalized visual frame accents, flavor texts, and collector note validated before persistence.
 pub struct ValidatedCardPresentation {
     pub compile_input: CustomCardCompileInput,

@@ -145,6 +145,7 @@ impl EffectWindow {
         labels: Vec<String>,
     ) -> Result<RulesTransition<Self, Option<OptionIndexFrame>>, EffectError> {
         let frame = OptionIndexFrame {
+            option_objects: Vec::new(),
             revision: self.revision,
             chooser: actor,
             count: u8::try_from(labels.len()).map_err(|_| EffectError::InconsistentProgram)?,

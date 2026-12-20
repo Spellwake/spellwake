@@ -4,6 +4,16 @@ export const pile = style({
   position: "relative",
   isolation: "isolate",
   outline: "none",
+  selectors: {
+    "&[data-scrollable]": {
+      overflowY: "auto",
+      overflowX: "hidden",
+      overscrollBehavior: "contain",
+      scrollbarWidth: "thin",
+      touchAction: "pan-y",
+      overflowAnchor: "none",
+    },
+  },
 });
 export const card = style({
   position: "absolute",
@@ -56,7 +66,10 @@ export const connection = style({
   zIndex: 2147483647,
   filter: "drop-shadow(0 1px 0 rgb(25 29 22 / 58%))",
 });
-globalStyle(`${card}[data-ability]`, { bottom: "auto", minHeight: "100%" });
+globalStyle(`${card}[data-ability]`, { bottom: "auto", minHeight: "249px" });
+globalStyle(`${pile}[data-scrollable] ${card}:is([data-offered], [aria-selected="true"])`, {
+  outlineOffset: -2,
+});
 globalStyle(`${card}[data-ability] ${surface}`, { height: "auto" });
 globalStyle(`${card}[data-ability] ${caster}`, { bottom: -12, right: -5 });
 

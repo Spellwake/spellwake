@@ -71,18 +71,33 @@ pub(super) fn initial_waiter(
     source: &GameState,
     binding: &NativeBinding,
 ) -> Result<Uuid, NativeBridgeError> {
-    if source.basis().revision != 0
-        || !matches!(source.execution().window().phase(), WindowPhase::Opening)
-        || !source
-            .pending_decision()
-            .is_some_and(|decision| matches!(decision.frame(), RuleFrame::Opening(_)))
-    {
+    if source.basis().revision != 0 {
         return Err(NativeBridgeError::Unsupported);
     }
-    match waiting(source, binding)? {
-        Waiting::Decision(seat) => Ok(seat),
-        _ => Err(NativeBridgeError::Unsupported),
+    if matches!(source.execution().window().phase(), WindowPhase::Opening) {
+        if !source
+            .pending_decision()
+            .is_some_and(|decision| matches!(decision.frame(), RuleFrame::Opening(_)))
+        {
+            return Err(NativeBridgeError::Unsupported);
+        }
+        return match waiting(source, binding)? {
+            Waiting::Decision(seat) => Ok(seat),
+            _ => Err(NativeBridgeError::Unsupported),
+        };
     }
+    if source.turn().is_some()
+        && matches!(
+            source.execution().window().phase(),
+            WindowPhase::Priority(PriorityPhase::Ready { .. })
+        )
+    {
+        return match waiting(source, binding)? {
+            Waiting::Priority(seat) => Ok(seat),
+            _ => Err(NativeBridgeError::Unsupported),
+        };
+    }
+    Err(NativeBridgeError::Unsupported)
 }
 impl NativeCheckpoint {
     /// Derive the exact original opening decision observation without a native input.

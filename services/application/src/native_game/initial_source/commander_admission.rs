@@ -105,6 +105,9 @@ impl CommanderRelease {
     pub(crate) const ARCHENEMY: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2204);
     pub(crate) const EMPEROR: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2203);
     pub(crate) const KINGDOMS: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2205);
+    pub(crate) const THREE_HEADED_GIANT: Uuid =
+        Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2208);
+    pub(crate) const FFA_SIX: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2209);
 
     pub(crate) fn event_profile(&self, key: Option<&str>, seats: Option<u64>) -> Option<Uuid> {
         match (key, seats) {
@@ -113,8 +116,17 @@ impl CommanderRelease {
             (Some("archenemy"), Some(4)) => Some(Self::ARCHENEMY),
             (Some("teams"), Some(2..=6)) => Some(Self::TEAMS),
             (Some("alternating_teams"), Some(2..=6)) => Some(Self::ALTERNATING),
-            (Some("emperor" | "kingdoms" | "archenemy" | "teams" | "alternating_teams"), _) => None,
-            (Some("two_headed_giant"), _) => Some(Self::two_headed_giant_profile_id()),
+            (Some("two_headed_giant"), Some(4) | None) => Some(Self::two_headed_giant_profile_id()),
+            (Some("three_headed_giant"), Some(6) | None) => Some(Self::THREE_HEADED_GIANT),
+            (Some("free_for_all"), Some(5 | 6)) => Some(Self::FFA_SIX),
+            (
+                Some(
+                    "emperor" | "kingdoms" | "archenemy" | "teams" | "alternating_teams"
+                    | "two_headed_giant" | "three_headed_giant",
+                ),
+                _,
+            ) => None,
+            (Some("free_for_all"), Some(seats)) if !(2..=6).contains(&seats) => None,
             _ => Some(self.profile_id),
         }
     }
@@ -135,6 +147,8 @@ impl CommanderRelease {
                 return profile.minimum_seats == crate::amount::Amount::from(4u64)
                     && profile.seat_capacity == crate::amount::Amount::from(4u64);
             }
+            (Self::THREE_HEADED_GIANT, "three_headed_giant", "commander-3hg-v1") => 6u64,
+            (Self::FFA_SIX, "free_for_all", "commander-ffa-6p-v1") => 2u64,
             (Self::TEAMS, "teams", "commander-teams-v1")
             | (Self::ALTERNATING, "alternating_teams", "commander-alternating-teams-v1") => 2u64,
             (Self::EMPEROR, "emperor", "commander-emperor-v1") => 6u64,
@@ -654,7 +668,15 @@ pub(super) fn valid_event_lineup<'a>(
                 && counts.values().sum::<usize>() <= 6
                 && (key == "teams" || counts.values().all(|v| Some(v) == counts.values().next()))
         }
-        "emperor" => {
+        "two_headed_giant" => {
+            let mut counts = BTreeMap::new();
+            for team in teams {
+                let Some(team) = team else { return false };
+                *counts.entry(team).or_insert(0) += 1;
+            }
+            counts.len() == 2 && counts.values().all(|&count| count == 2)
+        }
+        "three_headed_giant" | "emperor" => {
             let mut counts = BTreeMap::new();
             for team in teams {
                 let Some(team) = team else { return false };
@@ -696,6 +718,7 @@ mod variant_tests {
             pin: None,
         };
         for (key, count, expected) in [
+            ("duel_1v1", 2, Some(release.profile_id)),
             ("archenemy", 3, None),
             ("archenemy", 4, Some(CommanderRelease::ARCHENEMY)),
             ("archenemy", 5, None),
@@ -705,12 +728,51 @@ mod variant_tests {
             ("kingdoms", 5, Some(CommanderRelease::KINGDOMS)),
             ("kingdoms", 6, Some(CommanderRelease::KINGDOMS)),
             ("kingdoms", 7, None),
+            (
+                "two_headed_giant",
+                4,
+                Some(CommanderRelease::two_headed_giant_profile_id()),
+            ),
+            ("two_headed_giant", 6, None),
+            (
+                "three_headed_giant",
+                6,
+                Some(CommanderRelease::THREE_HEADED_GIANT),
+            ),
+            ("three_headed_giant", 4, None),
+            ("free_for_all", 3, Some(release.profile_id)),
             ("free_for_all", 4, Some(release.profile_id)),
+            ("free_for_all", 5, Some(CommanderRelease::FFA_SIX)),
+            ("free_for_all", 6, Some(CommanderRelease::FFA_SIX)),
+            ("teams", 3, Some(CommanderRelease::TEAMS)),
+            ("teams", 6, Some(CommanderRelease::TEAMS)),
+            ("alternating_teams", 4, Some(CommanderRelease::ALTERNATING)),
+            ("alternating_teams", 6, Some(CommanderRelease::ALTERNATING)),
         ] {
-            assert_eq!(release.event_profile(Some(key), Some(count)), expected);
+            assert_eq!(
+                release.event_profile(Some(key), Some(count)),
+                expected,
+                "{key} ({count} seats)"
+            );
         }
         let a = Some("team_a");
         let b = Some("team_b");
+        assert!(valid_event_lineup(
+            "two_headed_giant",
+            [a, b, a, b].into_iter()
+        ));
+        assert!(!valid_event_lineup(
+            "two_headed_giant",
+            [a, a, a, b].into_iter()
+        ));
+        assert!(valid_event_lineup(
+            "three_headed_giant",
+            [a, b, a, b, a, b].into_iter()
+        ));
+        assert!(!valid_event_lineup(
+            "three_headed_giant",
+            [a, a, a, a, b, b].into_iter()
+        ));
         assert!(valid_event_lineup(
             "emperor",
             [a, b, a, b, a, b].into_iter()

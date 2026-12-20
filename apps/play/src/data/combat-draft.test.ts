@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { playerSnapshotSchema } from "@spellwake/application-contracts";
-import { combatActions } from "../match/combat-actions";
+import { combatActions, railActions } from "../match/combat-actions";
 import {
   attackTarget,
   attackTargets,
@@ -419,10 +419,29 @@ describe("combat actions", () => {
     canDeclare: false,
     choosing: false,
     onSkip: () => {},
-    onClear: () => {},
+    onUndo: () => {},
     onDeclare: () => {},
     onAll: () => {},
   };
+
+  test("undo shares the cancel button during aim and after assigning blocks", () => {
+    for (const draft of [{ choosing: true }, { count: 1 }]) {
+      const ui = combatActions({ ...actions, ...draft, kind: "blockers" });
+      const rail = railActions(ui);
+      expect(rail.side?.onActivate).toBe(actions.onUndo);
+      expect(rail.undo).toBe(rail.side!.onActivate);
+      expect(rail.action === null).toBe(!!draft.choosing);
+      expect(railActions(combatActions({ ...actions, ...draft, kind: "blockers", busy: true })).undo).toBeNull();
+    }
+  });
+
+  test("undo never submits a skip or steps through a pending action", () => {
+    const skip = { label: "Decline", onActivate: actions.onSkip };
+    const secondary = { label: "Undo", onActivate: actions.onUndo };
+    expect(railActions({ skip, secondary }).side).toBe(skip);
+    expect(railActions({ skip, secondary }).undo).toBeNull();
+    expect(railActions({ secondary: { ...secondary, pending: true } }).undo).toBeNull();
+  });
 
   test("All Attack only drafts and the round button skips only if legal", () => {
     const initial = combatActions({ ...actions, kind: "attackers" });
@@ -443,11 +462,11 @@ describe("combat actions", () => {
   });
 
   for (const kind of ["attackers", "blockers"] as const) {
-    test(`${kind} cancel only clears the draft and never submits an empty declaration`, () => {
-      const cancel = kind === "attackers" ? "Cancel" : "Cancel Blocks";
+    test(`${kind} undo changes only the draft and never submits an empty declaration`, () => {
+      const cancel = "Undo";
       const aiming = combatActions({ ...actions, kind, choosing: true });
       expect(aiming.primary.label).toBe(cancel);
-      expect(aiming.primary.onActivate).toBe(actions.onClear);
+      expect(aiming.primary.onActivate).toBe(actions.onUndo);
       expect(aiming.secondary).toBeNull();
       expect(aiming.skip).toBeFalsy();
       const selected = combatActions({
@@ -461,14 +480,14 @@ describe("combat actions", () => {
       );
       expect(selected.primary.onActivate).toBe(actions.onDeclare);
       if (kind === "attackers") {
-        expect(selected.secondary).toBeNull();
-        expect(selected.skip?.onActivate).toBe(actions.onSkip);
+        expect(selected.skip).toBeNull();
+        expect(railActions(selected).undo).toBe(actions.onUndo);
         const pending = combatActions({ ...actions, kind, count: 2, choosing: true });
         expect(pending.skip).toBeNull();
-        expect(pending.primary.onActivate).toBe(actions.onClear);
+        expect(pending.primary.onActivate).toBe(actions.onUndo);
       } else {
         expect(selected.secondary?.label).toBe(cancel);
-        expect(selected.secondary?.onActivate).toBe(actions.onClear);
+        expect(selected.secondary?.onActivate).toBe(actions.onUndo);
       }
       const busy = combatActions({
         ...actions,
@@ -478,7 +497,7 @@ describe("combat actions", () => {
         busy: true,
       });
       expect(busy.primary.disabled).toBe(true);
-      expect((kind === "attackers" ? busy.skip : busy.secondary)?.disabled).toBe(true);
+      expect(busy.secondary?.disabled).toBe(true);
     });
   }
 
@@ -497,7 +516,7 @@ describe("combat actions", () => {
     });
     expect(counted.primary.label).toBe("1 Blocker");
     expect(counted.primary.disabled).toBe(true);
-    expect(counted.secondary?.onActivate).toBe(actions.onClear);
+    expect(counted.secondary?.onActivate).toBe(actions.onUndo);
   });
 });
 

@@ -1,3 +1,4 @@
+import type { PlayerObject } from "@spellwake/application-contracts";
 import { scryfallImage } from "../data/scryfall-images";
 
 /** Canonical Scryfall reminder-token printings (matching `token-prints.json`) for face-down permanents. */
@@ -9,9 +10,15 @@ const FACE_DOWN_SCRYFALL_IDS: Readonly<Record<string, string>> = {
 
 const FACE_DOWN_LABELS: Readonly<Record<string, string>> = {
   manifest: "Manifest",
+  cloak: "Cloak",
+  forest: "Forest",
   morph: "Morph",
   disguise: "Disguise",
-};
+} satisfies Record<NonNullable<PlayerObject["faceDown"]>, string>;
+
+export function hasFaceDownReminder(faceDown: string): boolean {
+  return Object.hasOwn(FACE_DOWN_SCRYFALL_IDS, faceDown);
+}
 
 export function faceDownScryfallUrl(
   faceDown: string | null | undefined,

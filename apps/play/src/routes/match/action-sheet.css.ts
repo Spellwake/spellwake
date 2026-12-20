@@ -1,11 +1,5 @@
 import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
-import {
-  glassEdge,
-  navigationGlass,
-  TOUCH_TARGET,
-} from "../../components/shell/glass.css";
-
 /* Action sheet */
 
 export const sheetSubtitle = style({
@@ -140,70 +134,4 @@ export const inspectActionRow = style({
   gap: t.space.sm,
   maxWidth: "min(520PX, 92vw)",
   overflowWrap: "anywhere",
-});
-
-export const inspectActionButton = style({
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  maxWidth: "100%",
-  minHeight: TOUCH_TARGET,
-  gap: t.space.xs,
-  padding: `${t.space.sm} ${t.space.md}`,
-  borderRadius: t.preference.adjustRadius,
-  border: `${t.preference.thin} solid ${glassEdge}`,
-  ...navigationGlass,
-  color: t.ink.primary,
-  fontFamily: t.font.face,
-  fontSize: t.type.lg,
-  fontWeight: 500,
-  cursor: "pointer",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: t.ink.gold,
-      background: t.color.emphasis,
-      color: t.ink.goldBright,
-    },
-    "&:disabled": {
-      opacity: 0.45,
-      cursor: "default",
-    },
-    "&:focus-visible": {
-      outline: `${t.ring.line} solid ${t.color.focus}`,
-      outlineOffset: t.ring.offset,
-    },
-  },
-});
-
-export const inspectPrimaryActionButton = style({
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  minWidth: "min(148PX, 80vw)",
-  minHeight: TOUCH_TARGET,
-  gap: t.space.xs,
-  padding: `${t.space.sm} ${t.space.md}`,
-  borderRadius: t.preference.adjustRadius,
-  border: `${t.preference.thin} solid ${t.ink.gold}`,
-  background: t.color.primaryFill,
-  color: t.ink.inverse,
-  fontFamily: t.font.face,
-  fontSize: t.type.lg,
-  fontWeight: 600,
-  cursor: "pointer",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      background: t.ink.ivoryHover,
-    },
-    "&:disabled": {
-      opacity: 0.45,
-      cursor: "default",
-    },
-    "&:focus-visible": {
-      outline: `${t.ring.line} solid ${t.color.focus}`,
-      outlineOffset: t.ring.offset,
-    },
-  },
 });

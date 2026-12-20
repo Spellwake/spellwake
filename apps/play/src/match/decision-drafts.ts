@@ -1,10 +1,13 @@
 import {
   playerTargetKey,
+  validTargetSlots,
   type PlayerChoice,
   type PlayerDomain,
   type PlayerPayment,
   type PlayerTarget,
 } from "@spellwake/application-contracts";
+import { moved } from "./card-order";
+export { moved };
 
 /**
  * Answers a player builds up before sending: an order, a set of targets,
@@ -24,20 +27,6 @@ type CounterKind = Domain<"counter-removal">["available"][number]["kind"];
 
 const has = (targets: readonly PlayerTarget[], target: PlayerTarget): boolean =>
   targets.some((other) => playerTargetKey(other) === playerTargetKey(target));
-
-/** A list with one item moved to another place. Out-of-range moves change nothing. */
-export function moved<Item>(
-  items: readonly Item[],
-  from: number,
-  to: number,
-): Item[] {
-  const next = [...items];
-  if (from < 0 || from >= next.length || to < 0 || to >= next.length)
-    return next;
-  const [item] = next.splice(from, 1);
-  if (item !== undefined) next.splice(to, 0, item);
-  return next;
-}
 
 /** A chosen set of targets with one added or taken away, never past the most allowed. */
 export function toggledTarget(
@@ -322,6 +311,9 @@ export type PromptSubDomain<Kind extends PromptDomain["kind"]> = Extract<
 
 const PROMPT_CATEGORY_LABELS: Record<PromptCategory, string | null> = {
   generic: null,
+  "life-redistribution": "Redistribute life",
+  "source-chosen-permanent": "Choose a permanent",
+  guess: "Guess",
   modal: "Modal Choice",
   "villainous-choice": "Villainous Choice",
   dilemma: "Dilemma",
@@ -872,6 +864,24 @@ export function initialLibrarySearchDraft(
   };
 }
 
+/** The indices refer to the complete eligible list, regardless of filtering
+ * or reordering in the picker. The engine supplies comparison groups. */
+export function searchGroupAllowed(domain: Domain<"library-search">, handles: readonly string[]): boolean {
+  const rule = domain.restriction;
+  if (!rule || handles.length < 2) return true;
+  if (rule.groups.length !== domain.eligible.length) return false;
+  const seen = new Set<number>();
+  for (const handle of handles) {
+    const row = rule.groups[domain.eligible.findIndex(option => option.handle === handle)];
+    if (!row || (!row.length && rule.kind === "different-powers")) return false;
+    for (const id of row) {
+      if (seen.has(id)) return false;
+      seen.add(id);
+    }
+  }
+  return true;
+}
+
 export function librarySearchToggle(
   domain: Domain<"library-search">,
   draft: LibrarySearchDraft,
@@ -889,7 +899,8 @@ export function librarySearchToggle(
     if (max === 1 && domain.mode !== "divide-pile") return { ...draft, selected: [handle] };
     return draft;
   }
-  return { ...draft, selected: [...draft.selected, handle] };
+  const selected = [...draft.selected, handle];
+  return searchGroupAllowed(domain, selected) ? { ...draft, selected } : draft;
 }
 
 export function librarySearchSetHandGraveyard(
@@ -929,12 +940,13 @@ export function librarySearchReady(
     );
     return (
       chosen.length === expected &&
+      searchGroupAllowed(domain, chosen) &&
       (chosen.length === 0 || draft.hand !== null) &&
       new Set(chosen).size === chosen.length
     );
   }
   const max = librarySearchMax(domain);
-  if (draft.selected.length > max) return false;
+  if (draft.selected.length > max || !searchGroupAllowed(domain, draft.selected)) return false;
   if (domain.required && draft.selected.length === 0) return false;
   if (new Set(draft.selected).size !== draft.selected.length ||
       draft.selected.some((handle) => !domain.eligible.some((option) => option.handle === handle))) return false;
@@ -1063,17 +1075,19 @@ export type CastFaceDomain = Extract<
   }
 >;
 
-export type CastDraft = {
+export type ResolutionCastDraft = {
   target: PlayerTarget | null;
   chosenX: string;
   useAlternative: boolean;
   fixedTargets: (PlayerTarget | null)[];
   permanentTargets: PlayerTarget[];
+  slotTargets: PlayerTarget[][];
+  targetDivision: number[];
   modes: ModesDraft;
   hybridChoices: ("first" | "second" | "third")[];
 };
 
-export function initialCastDraft(face: CastFaceDomain): CastDraft {
+export function initialCastDraft(face: CastFaceDomain): ResolutionCastDraft {
   return {
     target: null,
     chosenX: "0",
@@ -1083,6 +1097,8 @@ export function initialCastDraft(face: CastFaceDomain): CastDraft {
         ? face.fixedTargets.map((slot) => (slot.length === 1 ? slot[0]! : null))
         : [],
     permanentTargets: [],
+    slotTargets: face.targetSlots?.map(() => []) ?? [],
+    targetDivision: [],
     modes: [],
     hybridChoices:
       face.kind === "impulse-cast" && face.hybridSymbols
@@ -1093,7 +1109,7 @@ export function initialCastDraft(face: CastFaceDomain): CastDraft {
 
 export function castFacePrice(
   face: CastFaceDomain,
-  draft: Pick<CastDraft, "chosenX" | "hybridChoices" | "useAlternative">,
+  draft: Pick<ResolutionCastDraft, "chosenX" | "hybridChoices" | "useAlternative">,
 ) {
   if (face.kind !== "madness-cast" && face.kind !== "impulse-cast") return null;
   const price =
@@ -1124,7 +1140,7 @@ export function castFacePayment(
   face: CastFaceDomain,
   pool: readonly { color: string; amount: number }[],
   useAlternative: boolean,
-  draft?: Pick<CastDraft, "chosenX" | "hybridChoices">,
+  draft?: Pick<ResolutionCastDraft, "chosenX" | "hybridChoices">,
 ): PlayerPayment | null {
   const price = castFacePrice(face, { ...(draft ?? initialCastDraft(face)), useAlternative });
   if (!price) return null;
@@ -1155,13 +1171,20 @@ export function castFacePayment(
   };
 }
 
+function validDivision(shares: number[], count: number, total?: number) {
+  if (total === undefined || !count) return !shares.length;
+  return shares.length === count && shares.every(n => Number.isSafeInteger(n) && n > 0) &&
+    shares.reduce((sum, n) => sum + n, 0) === total;
+}
+
 export function castFaceReady(
   face: CastFaceDomain,
-  draft: CastDraft,
+  draft: ResolutionCastDraft,
 ): boolean {
   if (face.allowsX && parseRulesCount(draft.chosenX) === null) return false;
+  if (face.kind === "impulse-cast" && draft.useAlternative && face.alternativeTargetless) return true;
+  if (face.targetSlots) return validTargetSlots(face.targetSlots, draft.slotTargets, draft.targetDivision);
   if (face.kind === "impulse-cast") {
-    if (draft.useAlternative && face.alternativeTargetless) return true;
     if (face.fixedTargets) {
       return (
         draft.fixedTargets.length === face.fixedTargets.length &&
@@ -1173,6 +1196,9 @@ export function castFaceReady(
     }
     if (face.permanentTargets) {
       return (
+        validDivision(draft.targetDivision, draft.permanentTargets.length, face.permanentTargets.divisionTotal) &&
+        (face.permanentTargets.divisionTotal === undefined || draft.permanentTargets.length > 0) &&
+        new Set(draft.permanentTargets.map(playerTargetKey)).size === draft.permanentTargets.length &&
         draft.permanentTargets.length >= face.permanentTargets.minimum &&
         draft.permanentTargets.length <= face.permanentTargets.maximum &&
         draft.permanentTargets.every((t) =>
@@ -1197,7 +1223,8 @@ export function castFaceReady(
         if (!offered) return false;
         const [least, most] =
           offered.multiple ?? (offered.targetRequired ? [1, 1] : [0, 0]);
-        return entry.targets.length >= least && entry.targets.length <= most;
+        return entry.targets.length >= least && entry.targets.length <= most &&
+          entry.targets.every(target => has(offered.targets, target));
       });
     }
   }
@@ -1209,7 +1236,7 @@ export function castFaceReady(
 
 export function castFaceReply(
   face: CastFaceDomain,
-  draft: CastDraft,
+  draft: ResolutionCastDraft,
   pool: readonly { color: string; amount: number }[],
   variant?: { face?: "split-left" | "split-right"; adventure?: boolean },
   sources: readonly {
@@ -1250,6 +1277,8 @@ export function castFaceReply(
       draft.hybridChoices.length === face.hybridSymbols.length
         ? { hybridChoices: [...draft.hybridChoices] }
         : {}),
+      ...(!targetlessAlt && face.targetSlots ? { slotTargets: draft.slotTargets } : {}),
+      ...(!targetlessAlt && draft.targetDivision.length ? { targetDivision: draft.targetDivision } : {}),
       ...(!targetlessAlt && face.fixedTargets
         ? {
             fixedTargets: draft.fixedTargets.filter(
@@ -1278,6 +1307,7 @@ export function castFaceReply(
         : {}),
       target:
         targetlessAlt ||
+        face.targetSlots ||
         face.fixedTargets ||
         face.permanentTargets ||
         face.modes
@@ -1290,11 +1320,16 @@ export function castFaceReply(
     return base;
   }
 
+  const slotFields = face.targetSlots ? {
+    slotTargets: draft.slotTargets,
+    ...(draft.targetDivision.length ? { targetDivision: draft.targetDivision } : {}),
+  } : {};
   if (face.kind === "madness-cast") {
     return {
       kind: "madness-cast",
       ...activations,
       ...variantFields,
+      ...slotFields,
       ...(chosenX !== undefined ? { chosenX } : {}),
       target: face.targetRequired ? draft.target : null,
       payment,
@@ -1305,6 +1340,7 @@ export function castFaceReply(
   return {
     kind,
     ...variantFields,
+    ...slotFields,
     ...(chosenX !== undefined ? { chosenX } : {}),
     target: face.targetRequired ? draft.target : null,
     payment: null,

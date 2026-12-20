@@ -34,7 +34,11 @@ export const LOCAL_POSTGRES_PORT = 55432;
 export const LOCAL_MAIL_URL = "http://127.0.0.1:55434";
 
 /** Local Application API, Vite frontend, and landing page defaults. */
-export const LOCAL_API_BIND = "127.0.0.1:58080";
+const configuredLocalApiPort = process.env["SPELLWAKE_LOCAL_API_PORT"]?.trim();
+export const LOCAL_API_BIND =
+  configuredLocalApiPort && /^\d+$/.test(configuredLocalApiPort)
+    ? `127.0.0.1:${configuredLocalApiPort}`
+    : "127.0.0.1:58080";
 export const LOCAL_API_URL = `http://${LOCAL_API_BIND}`;
 export const LOCAL_WEB_URL = "http://127.0.0.1:6204";
 export const LOCAL_SITE_URL = "http://127.0.0.1:6236";
@@ -1359,6 +1363,27 @@ async function main(): Promise<number> {
         LOCAL_SUPABASE_URL,
         keysResult.data.secretKey,
       );
+      const enableCheckout = Bun.spawn(
+        [
+          "docker",
+          "exec",
+          "-i",
+          "supabase_db_spellwake-application-local",
+          "psql",
+          "-X",
+          "-q",
+          "-U",
+          "postgres",
+          "-d",
+          "postgres",
+          "-c",
+          "UPDATE app.cosmetic_checkout SET provider = 'stripe' WHERE provider = 'off';",
+        ],
+        { stdout: "ignore", stderr: "pipe" },
+      );
+      if ((await enableCheckout.exited) !== 0) {
+        console.warn("[api] Could not enable local cosmetic_checkout provider.");
+      }
       console.log("[api] Stripe test mode enabled.");
     }
     for (const note of apiEnv.notes) {

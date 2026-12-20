@@ -6,6 +6,7 @@ import type {
   CustomCardFrameAccent,
   CustomCardFrameStyle,
   CustomCardLayout,
+  CustomCardPlaytestResponse,
   CustomCardRarity,
   CustomCardSaveArtItem,
   SetRulesPlugin,
@@ -62,6 +63,13 @@ export interface CustomCardsStudioSource {
     fileName: string;
   }) => Promise<
     { ok: true; data: VisionImportResult } | { ok: false; message: string }
+  >;
+  playtestCard: (input: {
+    customCardRevisionId: string;
+    setPlugin?: SetRulesPlugin;
+  }) => Promise<
+    | { ok: true; data: CustomCardPlaytestResponse }
+    | { ok: false; message: string }
   >;
 }
 
