@@ -462,6 +462,23 @@ pub(super) async fn detail(
             // Page from the newest end, then deliver the window in reading order.
             if let Some(rows) = messages.as_array_mut() {
                 rows.reverse();
+                if !rows.is_empty()
+                    && let Ok(ApiResponse::Success { data }) = client.authenticated_rpc(
+                        &token,
+                        "read_event_chat_reactions",
+                        &json!({ "p_event_id": event_id }),
+                    )
+                    && let Some(by_message) = data.get("byMessage").and_then(Value::as_object)
+                {
+                    for row in rows.iter_mut() {
+                        if let Some(obj) = row.as_object_mut()
+                            && let Some(msg_id) = obj.get("id").and_then(Value::as_str)
+                            && let Some(reactions) = by_message.get(msg_id)
+                        {
+                            obj.insert("reactions".to_owned(), reactions.clone());
+                        }
+                    }
+                }
             }
             let match_rows = match client.authenticated_table_get(
                 &token,

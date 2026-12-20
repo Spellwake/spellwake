@@ -597,6 +597,12 @@ function Room({
       scrollRef={chatScroll}
       ariaLabel={`Conversation with ${partner.name}`}
       loading={Boolean(thread && thread.state === "loading")}
+      currentUsername={
+        messaging?.status === "ready" ? messaging.currentUsername : null
+      }
+      onToggleReaction={
+        messaging?.status === "ready" ? messaging.toggleReaction : undefined
+      }
       messages={
         messaging?.status === "ready" && thread
           ? thread.events
@@ -608,6 +614,7 @@ function Room({
                   createdAt: event.sentAt,
                   senderKey: event.isMine ? "mine" : "partner",
                   isMine: event.isMine,
+                  reactions: event.reactions,
                 }),
               )
           : []

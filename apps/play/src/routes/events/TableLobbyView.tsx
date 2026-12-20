@@ -86,6 +86,7 @@ import {
   MessageConversation,
   type ConversationMessage,
 } from "../messages/MessageThread";
+import { useMessageReactions } from "../messages/use-message-reactions";
 import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import { CoinPayoutRowsView, medalForRank } from "./PrizeBreakdown";
@@ -622,6 +623,13 @@ export function TableLobbyView({
   const retrying = table.state === "running" && launching && !table.activeMatchId;
   const cancelTable = isHost && !retrying;
   const isSpectatorViewer = !selfParticipant && !cancelTable;
+  const reactionsController = useMessageReactions("event", {
+    contextKey: table.id,
+  });
+  const serverReactionsById = useMemo(
+    () => new Map(messages.map((m) => [m.id, m.reactions])),
+    [messages],
+  );
   const locked =
     Boolean(busyAction) ||
     isCountingDown ||
@@ -1705,6 +1713,18 @@ export function TableLobbyView({
                 scrollRef={chatScrollRef}
                 ariaLabel={roomLabel + " chat"}
                 showSenderNames
+                currentUsername={reactionsController.currentUsername}
+                onToggleReaction={
+                  !isSpectatorViewer && reactionsController.canReact
+                    ? (messageId, emoji) => {
+                        void reactionsController.toggleReaction(
+                          messageId,
+                          emoji,
+                          serverReactionsById.get(messageId),
+                        );
+                      }
+                    : undefined
+                }
                 messages={messages.map((msg): ConversationMessage => {
                   const senderName =
                     (msg.senderAccountId
@@ -1720,6 +1740,14 @@ export function TableLobbyView({
                     isMine: Boolean(
                       selfAccountId && msg.senderAccountId === selfAccountId,
                     ),
+                    ...(msg.kind !== "system"
+                      ? {
+                          reactions: reactionsController.resolveReactions(
+                            msg.id,
+                            msg.reactions,
+                          ),
+                        }
+                      : {}),
                   };
                 })}
                 empty={

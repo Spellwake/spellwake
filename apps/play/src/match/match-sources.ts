@@ -1,5 +1,6 @@
 import type {
   DeveloperCard,
+  MessageReactionSummary,
   PlayerCommand,
   PlayerChoicePage,
   PlayerChoiceQuery,
@@ -29,6 +30,7 @@ export type MatchChatEntry = {
   body: string;
   sentAt: string;
   isMine: boolean;
+  reactions?: readonly MessageReactionSummary[];
 };
 
 export type MatchChatStatusEvent = {

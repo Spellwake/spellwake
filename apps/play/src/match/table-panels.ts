@@ -6,6 +6,7 @@ import {
   type CameraAngleMode,
   type GraphicsQuality,
 } from "@spellwake/game-scene/graphics";
+import type { MessageReactionSummary } from "@spellwake/application-contracts";
 import type {
   GameResult,
   MatchChatEntry,
@@ -205,6 +206,7 @@ export type TableChatTimelineItem = {
   senderKey: string;
   senderName?: string;
   isMine: boolean;
+  reactions?: readonly MessageReactionSummary[];
 };
 
 /**
@@ -238,6 +240,9 @@ export function buildTableChatTimeline(
         senderKey: message.senderId,
         senderName: resolved.displayName,
         isMine: message.isMine,
+        ...(message.reactions && message.reactions.length > 0
+          ? { reactions: message.reactions }
+          : {}),
       },
       ms: Number.isNaN(parsed) ? 0 : parsed,
       order: order++,

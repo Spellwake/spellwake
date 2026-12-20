@@ -50,6 +50,7 @@ import {
   MessageConversation,
   type ConversationMessage,
 } from "../messages/MessageThread";
+import { useMessageReactions } from "../messages/use-message-reactions";
 import { TableSeatAvatar } from "../events/TableAvatar";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import type {
@@ -126,6 +127,12 @@ export function TableChat({
     surface: "table_chat" | "game_seat";
   } | null>(null);
   const newest = messages.at(-1);
+  const reactionsController = useMessageReactions("conversation", {
+    contextKey: matchId ?? null,
+  });
+  const serverReactionsById = new Map(
+    messages.map((m) => [m.id, m.reactions]),
+  );
 
   const senderMetaById = new Map<
     string,
@@ -250,6 +257,18 @@ export function TableChat({
             ariaLabel="Table messages"
             tabIndex={0}
             showSenderNames
+            currentUsername={reactionsController.currentUsername}
+            onToggleReaction={
+              !watching && reactionsController.canReact
+                ? (messageId, emoji) => {
+                    void reactionsController.toggleReaction(
+                      messageId,
+                      emoji,
+                      serverReactionsById.get(messageId),
+                    );
+                  }
+                : undefined
+            }
             onScroll={(event) => {
               const node = event.currentTarget;
               atEnd.current =
@@ -268,6 +287,14 @@ export function TableChat({
               senderKey: entry.senderKey,
               ...(entry.senderName ? { senderName: entry.senderName } : {}),
               isMine: entry.isMine,
+              ...(entry.kind === "message"
+                ? {
+                    reactions: reactionsController.resolveReactions(
+                      entry.id,
+                      entry.reactions,
+                    ),
+                  }
+                : {}),
             }))}
             empty={
               <div className={inbox.empty}>

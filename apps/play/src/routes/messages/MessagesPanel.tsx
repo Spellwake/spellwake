@@ -1285,6 +1285,8 @@ function Thread({
                     groupedWithNext={sameNext}
                     showAvatar={!sameNext}
                     respond={source.respond}
+                    currentUsername={source.currentUsername}
+                    toggleReaction={source.toggleReaction}
                     onTrade={onTrade}
                     onJoin={onJoin}
                     inLiveSession={inLiveSession}
@@ -1373,6 +1375,8 @@ const Event = memo(function Event({
   groupedWithNext,
   showAvatar,
   respond,
+  currentUsername,
+  toggleReaction,
   onTrade,
   onJoin,
   inLiveSession,
@@ -1383,6 +1387,10 @@ const Event = memo(function Event({
   groupedWithNext: boolean;
   showAvatar: boolean;
   respond: Extract<MessagingSource, { status: "ready" }>["respond"];
+  currentUsername?: string | null | undefined;
+  toggleReaction?:
+    | Extract<MessagingSource, { status: "ready" }>["toggleReaction"]
+    | undefined;
   onTrade: (personId: string) => void;
   onJoin: (target?: { roomId?: string; eventId?: string }) => void;
   inLiveSession: boolean;
@@ -1395,6 +1403,13 @@ const Event = memo(function Event({
         isMine={event.isMine}
         groupPos={groupPos}
         groupedWithNext={groupedWithNext}
+        reactions={event.reactions}
+        currentUsername={currentUsername}
+        onToggleReaction={
+          toggleReaction && !person.isBlocked
+            ? (emoji) => toggleReaction(event.id, emoji)
+            : undefined
+        }
         avatar={
           !event.isMine && showAvatar ? (
             <ChatAvatarTooltip label={person.name}>

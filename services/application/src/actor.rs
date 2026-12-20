@@ -881,6 +881,26 @@ impl ActorClient {
             |page: &crate::social::DirectMessagePage| page.validate(conversation, before, limit),
         )
     }
+    pub(crate) fn toggle_message_reaction(
+        &self,
+        bearer: &str,
+        scope: crate::social::MessageReactionScope,
+        message_id: Uuid,
+        emoji: &str,
+    ) -> Result<ApiResponse<crate::social::ToggleMessageReactionResult>, ActorError> {
+        if message_id.is_nil() || !crate::social::MESSAGE_REACTION_EMOJIS.contains(&emoji) {
+            return Err(ActorError::Configuration);
+        }
+        self.scoped_projection(
+            bearer,
+            "toggle_message_reaction",
+            &json!({"p_scope": scope.as_str(), "p_message_id": message_id, "p_emoji": emoji}),
+            Some("message"),
+            |result: &crate::social::ToggleMessageReactionResult| {
+                result.validate(scope, message_id)
+            },
+        )
+    }
     pub(crate) fn sets(
         &self,
         bearer: &str,

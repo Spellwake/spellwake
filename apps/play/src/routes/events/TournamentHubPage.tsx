@@ -23,7 +23,10 @@ import {
   Pencil,
   Trophy,
 } from "@spellwake/ui/icons";
-import type { EventTournamentStructure } from "@spellwake/application-contracts";
+import type {
+  EventTournamentStructure,
+  MessageReactionSummary,
+} from "@spellwake/application-contracts";
 import { useAccount } from "../../auth/AccountProvider";
 import { usePageTitle } from "../../atoms/page-title";
 import { ownerBearer, useDeckLibrary } from "../../data/account";
@@ -35,6 +38,7 @@ import {
   ChatAvatarTooltip,
   MessageConversation,
 } from "../messages/MessageThread";
+import { useMessageReactions } from "../messages/use-message-reactions";
 import type { HubStandingRow } from "./event-types";
 import { TournamentDeckDialog } from "./TournamentDeckDialog";
 import { activeEventPath, matchPath } from "./event-paths";
@@ -74,6 +78,7 @@ type ChatItem = {
   isMine: boolean;
   createdAt: string;
   body: string;
+  reactions?: readonly MessageReactionSummary[] | undefined;
 };
 
 const STRUCTURE_LABELS: Record<HubStructure, string> = {
@@ -392,6 +397,7 @@ export function TournamentHubPage(): ReactElement {
         ),
         createdAt: parsed.createdAt,
         body: parsed.body,
+        reactions: parsed.reactions,
       };
     });
   }, [
@@ -401,6 +407,17 @@ export function TournamentHubPage(): ReactElement {
     liveTable?.hostUsername,
     session?.accountId,
   ]);
+
+  const reactionsController = useMessageReactions("event", {
+    contextKey: eventId ?? null,
+    onReconciled: () => {
+      void eventDetailQuery.refetch();
+    },
+  });
+  const serverReactionsById = useMemo(
+    () => new Map(chatMessages.map((m) => [m.id, m.reactions])),
+    [chatMessages],
+  );
 
   useEffect(() => {
     if (board !== "chat") return;
@@ -754,6 +771,18 @@ export function TournamentHubPage(): ReactElement {
             <MessageConversation
               scrollRef={chatScrollRef}
               ariaLabel="Event chat"
+              currentUsername={reactionsController.currentUsername}
+              onToggleReaction={
+                reactionsController.canReact
+                  ? (messageId, emoji) => {
+                      void reactionsController.toggleReaction(
+                        messageId,
+                        emoji,
+                        serverReactionsById.get(messageId),
+                      );
+                    }
+                  : undefined
+              }
               messages={chatMessages.map((msg) => ({
                 id: msg.id,
                 body: msg.body,
@@ -761,6 +790,10 @@ export function TournamentHubPage(): ReactElement {
                 senderKey: msg.accountId ?? msg.sender,
                 senderName: msg.sender,
                 isMine: msg.isMine,
+                reactions: reactionsController.resolveReactions(
+                  msg.id,
+                  msg.reactions,
+                ),
               }))}
               empty={
                 <StageEmpty>

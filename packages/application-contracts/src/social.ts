@@ -131,12 +131,62 @@ export function messagePositionBefore(
   return a !== null && b !== null && (a < b || (a === b && left.id < right.id));
 }
 
+export const MESSAGE_REACTION_EMOJIS = [
+  "👍",
+  "❤️",
+  "😂",
+  "😮",
+  "🔥",
+  "💀",
+] as const;
+export const messageReactionEmojiSchema = z.enum(MESSAGE_REACTION_EMOJIS);
+export type MessageReactionEmoji = z.infer<typeof messageReactionEmojiSchema>;
+
+export const messageReactionScopeSchema = z.enum(["conversation", "event"]);
+export type MessageReactionScope = z.infer<typeof messageReactionScopeSchema>;
+
+const reactionRank = (emoji: MessageReactionEmoji): number =>
+  MESSAGE_REACTION_EMOJIS.indexOf(emoji);
+
+export const messageReactionSummarySchema = z
+  .strictObject({
+    emoji: messageReactionEmojiSchema,
+    count: z.number().int().min(1),
+    reactedByMe: z.boolean(),
+    reactors: z.array(z.string().min(1).max(64)).max(20).default([]),
+  })
+  .refine((entry) => entry.count >= entry.reactors.length);
+export type MessageReactionSummary = z.infer<
+  typeof messageReactionSummarySchema
+>;
+
+export const messageReactionListSchema = z
+  .array(messageReactionSummarySchema)
+  .max(MESSAGE_REACTION_EMOJIS.length)
+  .refine((items) =>
+    items.every(
+      (item, index) =>
+        index === 0 ||
+        reactionRank(items[index - 1]!.emoji) < reactionRank(item.emoji),
+    ),
+  );
+
+export const toggleMessageReactionResultSchema = z.strictObject({
+  scope: messageReactionScopeSchema,
+  messageId: identifierSchema,
+  reactions: messageReactionListSchema,
+});
+export type ToggleMessageReactionResult = z.infer<
+  typeof toggleMessageReactionResultSchema
+>;
+
 export const directMessageSchema = z.strictObject({
   id: identifierSchema,
   senderId: identifierSchema,
   author: z.union([usernameSchema, z.literal("Deleted player")]),
   body: socialMessageBodySchema,
   sentAt: messageInstantSchema,
+  reactions: messageReactionListSchema.optional(),
 });
 export const directMessagePageSchema = z
   .strictObject({
