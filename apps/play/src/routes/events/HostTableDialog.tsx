@@ -195,6 +195,11 @@ function isMultiplayerConstructedFormat(name: string | undefined): boolean {
   return /\b(commander|oathbreaker|predh)\b/i.test(name);
 }
 
+function isStrict1v1ConstructedFormat(name: string | undefined): boolean {
+  if (!name) return false;
+  return /\b(duel\s+commander|tiny\s+leaders)\b/i.test(name);
+}
+
 function isCommanderBracketFormat(name: string | undefined): boolean {
   return name ? isCommanderFormatLabel(name) : false;
 }
@@ -595,6 +600,16 @@ export function HostTableDialog({
   const isMultiplayerFormat =
     topMode === "constructed" &&
     isMultiplayerConstructedFormat(selectedFormat?.name);
+  const isStrict1v1Format =
+    topMode === "constructed" &&
+    isStrict1v1ConstructedFormat(selectedFormat?.name);
+  const availableProfiles = useMemo(
+    () =>
+      isStrict1v1Format
+        ? selectableProfiles.filter((p) => p.key === "duel_1v1")
+        : selectableProfiles,
+    [isStrict1v1Format, selectableProfiles],
+  );
   const isCommander =
     topMode === "constructed" &&
     isCommanderBracketFormat(selectedFormat?.name);
@@ -728,9 +743,18 @@ export function HostTableDialog({
     setPackTray((prev) => prev.filter((e) => e.id !== entryId));
   }
 
-  // Follow the format or cube's default game mode until the host picks one.
+  // Follow the format or cube's default game mode until the host picks one,
+  // and clamp strictly 1v1 formats (Duel Commander, Tiny Leaders Reborn) to 1v1.
   useEffect(() => {
-    if (hasCustomProfile || selectableProfiles.length === 0) return;
+    if (availableProfiles.length === 0) return;
+    if (isStrict1v1Format) {
+      const duel = availableProfiles.find((p) => p.key === "duel_1v1");
+      if (duel && duel.id !== profileId) {
+        setProfileId(duel.id);
+      }
+      return;
+    }
+    if (hasCustomProfile) return;
     const prefersFfa =
       (topMode === "constructed" && isMultiplayerFormat) ||
       (topMode === "limited" &&
@@ -738,17 +762,18 @@ export function HostTableDialog({
         Boolean(selectedCube?.isCommanderCube));
     const preferredKey = prefersFfa ? "free_for_all" : "duel_1v1";
     const match =
-      selectableProfiles.find((p) => p.key === preferredKey) ?? defaultProfile;
+      availableProfiles.find((p) => p.key === preferredKey) ?? defaultProfile;
     if (match && match.id !== profileId) {
       setProfileId(match.id);
     }
   }, [
+    availableProfiles,
     defaultProfile,
     hasCustomProfile,
     isMultiplayerFormat,
+    isStrict1v1Format,
     limitedType,
     profileId,
-    selectableProfiles,
     selectedCube?.isCommanderCube,
     topMode,
   ]);
@@ -808,13 +833,13 @@ export function HostTableDialog({
   );
   const profileOptions = useMemo<SelectOption[]>(
     () =>
-      selectableProfiles
+      availableProfiles
         .map((p) => ({
           value: p.id,
           label: profileLabel(p.key),
         }))
         .sort((a, b) => a.label.localeCompare(b.label)),
-    [selectableProfiles],
+    [availableProfiles],
   );
   const formatOptions = useMemo<SelectOption[]>(
     () =>

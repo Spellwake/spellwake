@@ -832,7 +832,6 @@ export function TableLobbyView({
     !table.planechaseEnabled &&
     table.rangeOfInfluence === null &&
     !table.hostIsSpectator;
-  const compact = sideTab !== null;
   const waitingForDraft = isSystemFlight && !isConstructed;
   const visibilityContent = (
     <>
@@ -1210,14 +1209,14 @@ export function TableLobbyView({
         blind={blind}
         assigned={assigned}
         teamMode={isTeamMode}
-        compact={compact}
         locked={locked}
         selectingDeck={selectingDeck}
         allowLoanRetry={table.state === "running" && launching && !busyAction}
         canAdd={
           showBots &&
           (!table.hostIsSpectator ||
-            formatName === "Crucible" ||
+            formatName === "Commander" ||
+            (formatName === "Crucible" && table.targetSeats === 2) ||
             openSeats > 1 ||
             participants.some((seat) => seat.controllerKind !== "ai")) &&
           (!blind || table.allReady !== undefined)
@@ -2178,11 +2177,11 @@ export function TableLobbyView({
         onClose={() => {
           if (busyAction !== "lend") setLendTarget(null);
         }}
-        title={lendTarget ? `Lend deck to ${lendTarget.username}` : "Lend deck"}
+        title={lendTarget ? `Lend decks to ${lendTarget.username}` : "Lend decks"}
         actions={
           <>
             <ActionButton
-              treatment="compact-form"
+              treatment="form"
               disabled={busyAction === "lend"}
               onClick={() => setLendTarget(null)}
             >

@@ -55,7 +55,7 @@ impl Table<'_> {
     fn reference(&self, key: &str, seats: Vec<Seat<'_>>) -> Result<String, NativeInitialError> {
         let p = self.profile;
         let r = self.release;
-        if !super::admission_manifest::is_1v1_constructed_format(key)
+        if !super::admission_manifest::is_constructed_manifest_format(key)
             && !super::admission_manifest::is_limited_manifest_format(key)
         {
             return Err(NativeInitialError::ForeignSource);
@@ -102,7 +102,15 @@ impl NativeProgramSource {
         let t = room.terms();
         let count =
             Amount::from(u64::try_from(t.slots.len()).map_err(|_| NativeInitialError::Invalid)?);
-        if count < t.profile.minimum_seats {
+        if count < t.profile.minimum_seats || count > t.profile.seat_capacity {
+            return Err(NativeInitialError::ForeignSource);
+        }
+        if !super::commander_admission::valid_event_lineup(
+            &t.profile.key,
+            t.slots
+                .iter()
+                .map(|slot| slot.team_ref.as_ref().map(|r| r.as_str())),
+        ) {
             return Err(NativeInitialError::ForeignSource);
         }
         let team_based = spellwake_engine::variants::TableVariant::from_profile_key(&t.profile.key)

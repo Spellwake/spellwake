@@ -1363,6 +1363,27 @@ async function main(): Promise<number> {
         LOCAL_SUPABASE_URL,
         keysResult.data.secretKey,
       );
+      const enableCheckout = Bun.spawn(
+        [
+          "docker",
+          "exec",
+          "-i",
+          "supabase_db_spellwake-application-local",
+          "psql",
+          "-X",
+          "-q",
+          "-U",
+          "postgres",
+          "-d",
+          "postgres",
+          "-c",
+          "UPDATE app.cosmetic_checkout SET provider = 'stripe' WHERE provider = 'off';",
+        ],
+        { stdout: "ignore", stderr: "pipe" },
+      );
+      if ((await enableCheckout.exited) !== 0) {
+        console.warn("[api] Could not enable local cosmetic_checkout provider.");
+      }
       console.log("[api] Stripe test mode enabled.");
     }
     for (const note of apiEnv.notes) {

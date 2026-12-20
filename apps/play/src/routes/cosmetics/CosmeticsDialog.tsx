@@ -496,7 +496,7 @@ export function CosmeticsDialog({
       return <span className={s.stageStatusPill}>{selected.badge}</span>;
     }
     if (selected && !selected.isOwned) {
-      return <span className={s.stageStatusPill}>Not yet unlocked</span>;
+      return <span className={s.stageStatusPill}>Unavailable</span>;
     }
     return null;
   })();

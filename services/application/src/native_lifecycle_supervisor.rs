@@ -99,6 +99,8 @@ struct PendingEventPairingItem {
     is_ranked: bool,
     #[serde(default)]
     has_ai: bool,
+    #[serde(default)]
+    profile_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -441,7 +443,7 @@ impl NativeLifecycleSupervisor {
             let profile_arg: Option<Uuid> = if is_ranked_scheduled {
                 None
             } else {
-                Some(manifest.profile_id)
+                manifest.event_profile(item.profile_key.as_deref(), None)
             };
             let provision: ApiResponse<TournamentPairingRoom> = match backend.rpc(
                 "provision_event_pairing_room",
@@ -561,11 +563,12 @@ impl NativeLifecycleSupervisor {
             && play_mode == PlayMode::Collection
             && item.is_ranked
             && !item.has_ai;
-        let Some((profile_id, structure)) = manifest.select_profile_for_event(
+        let Some((profile_id, structure)) = manifest.select_profile_for_event_with_variant(
             &item.format_key,
             play_mode,
             competitive,
             item.has_ai,
+            item.profile_key.as_deref(),
         ) else {
             tracing::debug!(
                 event_id = %item.event_id,

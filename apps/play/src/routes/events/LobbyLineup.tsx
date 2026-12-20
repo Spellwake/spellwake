@@ -38,7 +38,6 @@ type Props = {
   blind: boolean;
   assigned: boolean;
   teamMode: boolean;
-  compact: boolean;
   locked: boolean;
   allowLoanRetry: boolean;
   selectingDeck: boolean;
@@ -68,7 +67,6 @@ export function LobbyLineup({
   blind,
   assigned,
   teamMode,
-  compact,
   locked,
   allowLoanRetry,
   selectingDeck,
@@ -111,15 +109,7 @@ export function LobbyLineup({
   const [query, setQuery] = useState("");
   const large = table.targetSeats > 8 && !assigned;
   const dense = large || group.seats.length > 6;
-  const diameter = large
-    ? compact
-      ? 127
-      : 132
-    : dense
-      ? compact
-        ? 145
-        : 176
-      : 187;
+  const diameter = large ? 132 : dense ? 176 : 187;
   const jump = (index: number, found?: string) => {
     select({ assigned, page: index, ...(found ? { found } : {}) });
     setPicker(false);
@@ -445,7 +435,6 @@ export function LobbyLineup({
         data-large={large}
         data-assigned={assigned}
         data-small={table.targetSeats <= 4}
-        data-compact={compact}
         aria-label={assigned ? "Draft pods" : "Table seats"}
       >
         {pages.length > 1 && (

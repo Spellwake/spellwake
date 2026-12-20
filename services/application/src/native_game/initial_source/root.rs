@@ -216,6 +216,8 @@ struct Root {
     match_custom_card_rules_snapshot: Vec<FrozenCustomCardRules>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     table_variant: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    command_zone_format: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     planechase_enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -263,6 +265,15 @@ impl Root {
             self.version.as_str(),
             COMMANDER_ROOT | COMMANDER_CUSTOM_ROOT
         )
+    }
+    fn command_zone_rules(&self) -> Option<spellwake_engine::game::CommandZoneRules> {
+        if self.is_commander() {
+            Some(spellwake_engine::game::CommandZoneRules::commander())
+        } else {
+            self.command_zone_format
+                .as_deref()
+                .and_then(spellwake_engine::game::CommandZoneRules::for_format_key)
+        }
     }
     fn validate(&self, source: &NativeProgramSource) -> Result<(), NativeInitialError> {
         let roster = self.roster();
@@ -314,6 +325,9 @@ impl Root {
             return Err(NativeInitialError::Invalid);
         }
         if self.is_commander() && !(2..=6).contains(&roster.len()) {
+            return Err(NativeInitialError::Invalid);
+        }
+        if self.command_zone_format.is_some() && self.command_zone_rules().is_none() {
             return Err(NativeInitialError::Invalid);
         }
         let variant = self
@@ -398,7 +412,10 @@ impl Root {
                         | NativeInitialZone::Exile => {}
                     }
                 }
-                if custom_commander_ci.is_empty() && custom_library_ci.is_empty() {
+                if self.is_commander()
+                    && custom_commander_ci.is_empty()
+                    && custom_library_ci.is_empty()
+                {
                     let deck = prepare_deck(
                         inventory,
                         &source.names,
@@ -648,7 +665,14 @@ impl Root {
             entropy: EntropyTape::new(entropy.collect()),
         };
         if table_variant == TableVariant::Archenemy {
-            let count = if self.is_commander() { 10 } else { 20 };
+            let count = if self
+                .command_zone_rules()
+                .is_some_and(|rules| rules.starting_life >= 30)
+            {
+                10
+            } else {
+                20
+            };
             install_scheme_deck(source, &mut setup, next_card, count)?;
             next_card = next_card
                 .checked_add(count)
@@ -746,10 +770,10 @@ impl Root {
                 }
                 Ok(())
             })
-        } else if self.is_commander() {
+        } else if let Some(rules) = self.command_zone_rules() {
             let identities = self.commander_identities(source, overlay.as_deref(), &roster)?;
-            GameState::initialize_commander_opening_with_identities(
-                game, context, setup, identities,
+            GameState::initialize_command_zone_opening_with_identities(
+                game, context, setup, identities, rules,
             )
         } else {
             GameState::initialize_opening(game, context, setup)
@@ -994,6 +1018,7 @@ pub fn prepare_initial(
         selected: None,
         match_custom_card_rules_snapshot: Vec::new(),
         table_variant: None,
+        command_zone_format: None,
         planechase_enabled: false,
         range_of_influence: None,
         seat_teams: BTreeMap::new(),
@@ -1042,6 +1067,24 @@ pub fn prepare_selected_initial(
     spec: NativeInitialSpec,
     selection: Vec<NativeInitialSelection>,
 ) -> Result<PreparedNativeOpening, NativeInitialError> {
+    prepare_selected_initial_with_command_zone(
+        context_id,
+        source,
+        reservation,
+        spec,
+        selection,
+        None,
+    )
+}
+
+pub(super) fn prepare_selected_initial_with_command_zone(
+    context_id: Uuid,
+    source: &NativeProgramSource,
+    reservation: &NativeReservedGameSource,
+    spec: NativeInitialSpec,
+    selection: Vec<NativeInitialSelection>,
+    command_zone_format: Option<String>,
+) -> Result<PreparedNativeOpening, NativeInitialError> {
     let r = reservation.metadata();
     let frozen_custom = collect_frozen_custom_cards(reservation, None);
     let version = if frozen_custom.is_empty() {
@@ -1064,6 +1107,7 @@ pub fn prepare_selected_initial(
         table_variant: (TableVariant::from_profile_key(&r.profile.key)
             != TableVariant::StandardFfa)
             .then(|| r.profile.key.clone()),
+        command_zone_format,
         planechase_enabled: r.planechase_enabled,
         range_of_influence: r.range_of_influence,
         seat_teams: map_reserved_seat_teams(&r.seats, &r.profile.key),
@@ -1115,6 +1159,7 @@ pub fn prepare_playtest_initial(
         selected: Some(SelectedRoot::from_reserved(reservation, selection)?),
         match_custom_card_rules_snapshot: frozen_custom,
         table_variant: None,
+        command_zone_format: None,
         planechase_enabled: false,
         range_of_influence: None,
         seat_teams: BTreeMap::new(),
@@ -1309,11 +1354,11 @@ pub fn prepare_reserved_commander_opening(
             }));
             entry_ids.extend(std::iter::repeat_n(entry.entry_id, quantity));
         }
-        let commander_starting_life: i64 = match TableVariant::from_profile_key(&r.profile.key) {
-            TableVariant::TwoHeadedGiant | TableVariant::Archenemy => 60,
-            TableVariant::ThreeHeadedGiant => 90,
-            _ => 40,
-        };
+        let commander_starting_life: i64 =
+            spellwake_engine::game::CommandZoneRules::variant_starting_life(
+                40,
+                TableVariant::from_profile_key(&r.profile.key),
+            );
         participants.push(NativeInitialParticipant {
             seat_id: seat.seat_id,
             life: commander_starting_life.into(),
@@ -1346,6 +1391,7 @@ pub fn prepare_reserved_commander_opening(
             table_variant: (TableVariant::from_profile_key(&r.profile.key)
                 != TableVariant::StandardFfa)
                 .then(|| r.profile.key.clone()),
+            command_zone_format: None,
             planechase_enabled: r.planechase_enabled,
             range_of_influence: r.range_of_influence,
             seat_teams: map_reserved_seat_teams(&r.seats, &r.profile.key),
