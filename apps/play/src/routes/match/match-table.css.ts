@@ -140,6 +140,9 @@ export const powerToughness = style([cardInk, {
   gap: "0.1em",
   fontSize: "min(30cqi, 35cqb, clamp(11PX, 17cqi, 20PX))",
 }]);
+globalStyle(`${powerToughness} [data-card-icon="loyalty"]`, {
+  fontSize: "min(13PX, max(9PX, 11cqi))",
+});
 export const statPair = style({ whiteSpace: "nowrap" });
 globalStyle(`${statPair} [data-tone="buffed"]`, {
   color: t.status.liveInk,
@@ -180,6 +183,20 @@ const readout = {
 
 // At extreme zoom-out even the summary would cover the stats.
 const miniature = "(inline-size < 19PX) or (block-size < 27PX)";
+export const designations = style({
+  ...readout,
+  position: "absolute",
+  left: "2%",
+  bottom: "23%",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.2em",
+  padding: "0.16em 0.3em",
+  color: gold,
+  pointerEvents: "none",
+  fontSize: "min(17cqi, 18cqb, 16PX)",
+  "@container": { [miniature]: { display: "none" } },
+});
 export const counterRow = style({
   position: "absolute",
   left: "50%",
@@ -284,10 +301,6 @@ export const hoverFace = style({
   position: "absolute", zIndex: 620, pointerEvents: "none",
   borderRadius: "5% / 3.6%", boxShadow: t.shadow.modal,
   "@media": { "(hover: none)": { selectors: { "&:not([data-table-preview])": { display: "none" } } } },
-});
-
-export const carryLayer = style({
-  position: "absolute", inset: 0, zIndex: 750, cursor: "grabbing", touchAction: "none",
 });
 
 export const seatCrest = style({
@@ -574,19 +587,12 @@ globalStyle(`${damageList}[data-spell] > div`, {
   },
 });
 
-export const divisionReadout = style({
-  selectors: {
-    ':root[data-shell="compact"][data-orientation="portrait"] &&': {
-      left: "5vw",
-      transform: "none",
-      maxWidth: "49vw",
-    },
-  },
-});
-
 /** The spell pile, to the right of the table and facing the camera (CP-01 to CP-10). */
 export const pileHost = style({
   position: "absolute",
+  // Shared layer with the outgoing arrow. The pile paints next, covering the
+  // arrow at its origin, including any value tab attached to the card.
+  zIndex: 4,
   left: 0,
   top: 0,
   transformOrigin: "0 0",
@@ -618,44 +624,6 @@ export const seatTarget = style({
     },
   },
 });
-
-/** What a cast waits for, named over the table (BC-02, BC-04). */
-export const castPrompt = style({
-  position: "absolute",
-  left: 0,
-  right: 0,
-  top: "24%",
-  display: "flex",
-  justifyContent: "center",
-  pointerEvents: "none",
-  color: ivory,
-  font: `26PX/1.2 ${shellTokens.serif}`,
-  letterSpacing: "0.02em",
-  textShadow: "0 1PX 6PX #000c",
-  whiteSpace: "nowrap",
-  selectors: {
-    // Upright on a phone the pending spell stands at the upper right, so the
-    // prompt sits beneath it.
-    ':root[data-shell="compact"][data-orientation="portrait"] &': {
-      top: "46%",
-      fontSize: "22PX",
-    },
-    // A divided amount's pills stand above the cards there, so its words
-    // sit higher, between the spell and the pills.
-    ':root[data-shell="compact"][data-orientation="portrait"] &[data-raised]': {
-      top: "37%",
-    },
-  },
-  "@media": {
-    // On a phone held sideways the pills leave no clear place over the
-    // table: the words stand with the actions instead.
-    "(max-height: 480px)": {
-      selectors: { "&[data-raised]": { display: "none" } },
-    },
-  },
-});
-globalStyle(`${castPrompt} p`, { margin: 0 });
-
 
 /**
  * The spell being cast on its own face, beside the table, and the lines from

@@ -30,7 +30,7 @@ function enter(selectors: string[], frames: string, duration: number, delay = 0)
 
 enter(['[data-frame="hud-players"]'], rise, 300);
 enter(['[data-frame="hud-leading"]', '[data-frame="hud-trailing"]'], nudge, 240, 45);
-enter([hud.phaseTrack, hud.bottomHudStatus, page.zonePill, fan.returnSeatWrap], nudge, 180);
+enter([hud.bottomHudDock, hud.bottomHudStatus, page.zonePill, fan.returnSeatWrap], nudge, 180);
 enter([hud.primaryActionBtn, hud.skipBtn, hud.waitActionLabel], rise, 220);
 enter([hud.stackPreview, table.hoverFace, table.pill, table.damageList], fade, 120);
 enter([permanent.wheel, page.decisionCard, page.damageHeader], nudge, 180);

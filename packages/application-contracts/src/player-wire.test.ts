@@ -445,6 +445,39 @@ test("current keyword properties admit combined abilities and reject duplicates 
   expect(keywords.safeParse(["unknown-keyword"]).success).toBe(false);
 });
 
+test("choosing a revealed pile preserves membership, empty piles and one-based replies", () => {
+  const viewer = "00000000-0000-4000-8000-000000000001";
+  const opponent = "00000000-0000-4000-8000-000000000002";
+  const roster = [viewer, opponent];
+  const basis = { gameId: viewer, contextId: opponent, epoch: "0", revision: "4" };
+  const input = {
+    basis,
+    decision: "take",
+    respondingSeatIds: [viewer],
+    visibility: "responding-seat",
+    kind: "number",
+    deadlineAt: null,
+    domain: { kind: "number", minimum: "1", maximum: "2", piles: [["a", "b"], []] },
+  };
+  const offer = playerDecisionSchema.parse(input);
+  expect(validPlayerDecision(offer, basis, viewer, roster)).toBe(true);
+  expect(validPlayerDecision(offer, basis, opponent, roster)).toBe(false);
+  expect(playerDecisionReferences(offer, new Set(["a", "b"]), new Set(), roster)).toBe(true);
+  expect(playerDecisionReferences(offer, new Set(["a"]), new Set(), roster)).toBe(false);
+  for (const change of [{ piles: [["a"], ["a"]] }, { piles: [["a"]] }, { maximum: "3" }]) {
+    expect(playerDecisionSchema.safeParse({
+      ...input, domain: { ...input.domain, ...change },
+    }).success).toBe(false);
+  }
+  for (const value of ["0", "1", "2", "3"]) {
+    const command = playerCommandSchema.parse({
+      requestId: viewer, basis,
+      action: { kind: "choose", decision: "take", response: { kind: "number", value } },
+    });
+    expect(validPlayerChoice(offer, command, viewer, roster)).toBe(value === "1" || value === "2");
+  }
+});
+
 test("library search permits one offered card or a failed find, privately", () => {
   const [viewer, opponent] = [
     "00000000-0000-4000-8000-000000000001",
@@ -1045,6 +1078,18 @@ test("wire parity covers discard-special-action, prompt text/artist/categories, 
     abilityBindings: [],
   };
   expect(validPlayerSnapshot(snapshot, facts)).toBe(true);
+  const withCommanderHistory = (damage: object) => ({
+    ...snapshot,
+    players: snapshot.players.map(player => player.seatId === viewer
+      ? { ...player, otherCommanderDamage: [damage] }
+      : player),
+  });
+  const hit = { seatId: opponent, amount: "5" };
+  expect(validPlayerSnapshot(playerSnapshotSchema.parse(withCommanderHistory(hit)), facts)).toBe(true);
+  expect(playerSnapshotSchema.safeParse(withCommanderHistory({ ...hit, handle: "hidden" })).success).toBe(false);
+  expect(validPlayerSnapshot(playerSnapshotSchema.parse(withCommanderHistory({
+    ...hit, seatId: "00000000-0000-4000-8000-000000000099",
+  })), facts)).toBe(false);
   const archenemy = {
     sharedLife: true,
     seatId: viewer, deckSize: 9, current: "Roots of All Evil",

@@ -19,6 +19,9 @@ describe("priority-shortcuts", () => {
       metaKey: false,
       repeat: false,
     };
+    expect(resolvePriorityShortcut({ ...base, key: "z", code: "KeyZ", ctrlKey: true }))
+      .toEqual({ kind: "undo_mana" });
+    expect(resolvePriorityShortcut({ ...base, key: "z", code: "KeyZ" })).toBeNull();
     expect(resolvePriorityShortcut({ ...base, key: " ", code: "Space" })).toEqual({
       kind: "pass_or_resolve",
     });

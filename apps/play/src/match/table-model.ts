@@ -258,6 +258,9 @@ function stackKey(card: PlayerObject): string | null {
     card.damageMarked,
     card.counters,
     card.saddled,
+    card.ringBearer,
+    card.goaded,
+    card.spaceSector,
     card.timesMutated,
     card.abilities.map(({ kind, label, oracleText, input, manaColor, exhausted, activation, powerUpCost }) =>
       [kind, label, oracleText, input, manaColor, exhausted, !!activation, powerUpCost]),
@@ -269,7 +272,7 @@ function groupRow(
   cards: readonly PlayerObject[],
   attachments: ReadonlyMap<string, PlayerObject[]>,
   fighting: boolean,
-  landState?: (object: PlayerObject) => string,
+  groupState?: (object: PlayerObject) => string,
 ): BoardGroup[] {
   const groups: BoardGroup[] = [];
   const matching = new Map<string, BoardGroup>();
@@ -282,7 +285,7 @@ function groupRow(
     const separate = types(card).includes("creature") && (fighting || types(card).includes("land"));
     const land = types(card).includes("land");
     const face = separate ? null : stackKey(card);
-    const key = face && land && landState ? face + landState(card) : face;
+    const key = face && groupState ? face + groupState(card) : face;
     const prior = key && matching.get(key);
     if (prior && (land || prior.cards.length < 4)) {
       prior.cards.push(card);
@@ -332,7 +335,7 @@ function placeBoard(
   placed: Placement[],
   fighting: boolean,
   hasPet: boolean,
-  landState?: (object: PlayerObject) => string,
+  groupState?: (object: PlayerObject) => string,
 ): void {
   const unit = mat.height / MAT_HEIGHT;
   const sign = far ? -1 : 1;
@@ -362,7 +365,7 @@ function placeBoard(
 
   const rows = boardRows(board);
   function measure(cards: readonly PlayerObject[], gap: number) {
-    const groups = groupRow(cards, rows.attached, fighting, landState).map(group => {
+    const groups = groupRow(cards, rows.attached, fighting, groupState).map(group => {
       const lands = cards === rows.lands && !group.attached;
       const visible = lands ? Math.min(3, group.cards.length) : group.cards.length;
       const spread = Math.min(group.attached ? 0.62 : lands ? 0.42 : 0.315,
@@ -533,13 +536,16 @@ export function publicFace(card: PlayerObject): boolean {
 function sideCards(
   board: SeatBoard,
   includeExile: (card: PlayerObject) => boolean,
+  privateOffers: ReadonlySet<string> = noOffers,
 ) {
   return [
     ...board.command
       .filter(publicFace)
       .map((object) => ({ object, zone: "command" as const })),
     ...board.exile
-      .filter((card) => publicFace(card) && includeExile(card))
+      .filter((card) => publicFace(card) ? includeExile(card) :
+        card.identity.kind === "known" && card.ownerSeatId === board.seatId &&
+        privateOffers.has(card.handle))
       .map((object) => ({ object, zone: "exile" as const })),
   ];
 }
@@ -665,6 +671,15 @@ function maxHandWidth(stage: Stage): number {
     stage.width * (stage.width < 760 ? 0.183 : 0.116),
   );
 }
+function dockedHandWidth(stage: Stage): number {
+  return Math.min(maxHandWidth(stage), stage.height * 0.115);
+}
+
+/** Upright phones show the whole fan above the controls, including its rotated tips. */
+export function dockedHandHeight(stage: Stage): number {
+  return dockedHandWidth(stage) * (CARD_RATIO + 0.23);
+}
+
 export function handShownHeight(stage: Stage): number {
   return maxHandWidth(stage) * HAND_REVEAL;
 }
@@ -677,6 +692,7 @@ function placeHand(
   stage: Stage,
   placed: Placement[],
   dock: number,
+  privateOffers: ReadonlySet<string>,
   isPlayable?: (object: PlayerObject) => boolean,
 ): number {
   // Keep ongoing exile permissions in place across priority changes. The
@@ -686,6 +702,7 @@ function placeHand(
     (object) =>
       Boolean(isPlayable?.(object)) ||
       isPlayableFromZone(object, "exile", board.seatId, noOffers, true),
+    privateOffers,
   );
   if (stage.showRoleCard) {
     // Keep partners together and never mix a role into the real hand or exile.
@@ -707,8 +724,7 @@ function placeHand(
   const left = fan.left + 0.71;
   const margin = Math.min(available * 0.05, Math.max(10, available * 0.017));
   const width = Math.min(
-    maxHandWidth(stage),
-    dock ? stage.height * 0.115 : Infinity,
+    dock ? dockedHandWidth(stage) : maxHandWidth(stage),
     (available - 2 * margin) / (left + right),
     compact ? Infinity : (stage.width * 0.485) / left,
   );
@@ -758,16 +774,17 @@ function placeSchemeDeck(
   const game = snapshot.archenemy;
   if (!game || !snapshot.turn) return;
   const command = snapshot.zones.find(z => z.zoneType === "command");
-  const byName = new Map<string, PlayerObject>();
+  const schemes: { name: string; object: PlayerObject }[] = [];
   for (const card of snapshot.visibleObjects) {
     if (card.zone === command?.handle && publicFace(card) && card.identity.kind === "known" &&
         /^(?:Ongoing )?Scheme\b/i.test(card.identity.characteristics.typeLine)) {
-      byName.set(card.identity.characteristics.name, card);
+      schemes.push({ name: card.identity.characteristics.name, object: card });
     }
   }
   // A single main phase can reveal multiple schemes. Only face-up
   // command objects are projected, including every pending scheme.
-  const alongside = [...byName.keys()].filter(name => name !== game.current);
+  const current = schemes.find(scheme => scheme.name === game.current)?.object;
+  const alongside = schemes.filter(scheme => scheme.object !== current);
   const unit = stage.height / 32;
   const wide = focusX !== undefined && stage.width >= stage.height * 1.2;
   const width = unit * Math.min(2.22, (wide ? 9 : 6) / (1.65 + alongside.length * 1.08));
@@ -781,15 +798,13 @@ function placeSchemeDeck(
     ...base, kind: "exile", key: "scheme:departed", scheme: "departed", object: null,
     x: x - width * .57, count: game.departed.length, order: placements.length,
   });
-  const current = game.current ? byName.get(game.current) : undefined;
   placements.push({
     ...base, key: "scheme:top", scheme: current ? "current" : "deck",
     object: current ?? null, x, count: game.deckSize, order: placements.length,
   });
-  alongside.forEach((name, index) => {
-    const object = byName.get(name);
-    if (object) placements.push({
-      ...base, key: "scheme:" + name, scheme: game.ongoing.includes(name) ? "ongoing" : "current", object,
+  alongside.forEach(({ name, object }, index) => {
+    placements.push({
+      ...base, key: "scheme:" + object.handle, scheme: game.ongoing.includes(name) ? "ongoing" : "current", object,
       x: x + (index + 1) * pitch, count: 1, order: placements.length,
     });
   });
@@ -1096,7 +1111,7 @@ export function layoutTable(
   isPlayable?: (object: PlayerObject) => boolean,
   previousHand?: HandOrder,
   seatPets?: ReadonlyMap<string, string>,
-  landState?: (object: PlayerObject) => string,
+  groupState?: (object: PlayerObject) => string,
 ): TableLayout {
   const seats = tableSeatOrder(snapshot.players);
   const { playmats, roomReversed } = tableMats(seats, snapshot.viewerSeatId, stage);
@@ -1125,7 +1140,7 @@ export function layoutTable(
     const { seatId } = mat;
     const top = mat.y < stage.height / 2;
     const board = boards.get(seatId)!;
-    placeBoard(board, mat, top, placements, snapshot.turn?.phase === "combat", !!seatPets?.get(seatId), landState);
+    placeBoard(board, mat, top, placements, snapshot.turn?.phase === "combat", !!seatPets?.get(seatId), groupState);
     if (!mat.isViewer) placeOpponentHand(board, mat, top, placements);
   }
 
@@ -1138,7 +1153,8 @@ export function layoutTable(
     ? arrangeHand(viewer, snapshot.basis.gameId, previousHand)
     : undefined;
   const shown = viewer
-    ? placeHand(viewer, stage, placements, clearBottom, isPlayable)
+    ? placeHand(viewer, stage, placements, clearBottom,
+        new Set(snapshot.castOffers?.map(offer => offer.source)), isPlayable)
     : 0;
   return {
     placements,

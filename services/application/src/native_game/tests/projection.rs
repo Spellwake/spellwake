@@ -1285,14 +1285,8 @@ fn assert_display_trace(snapshot: &PlayerSnapshot, view: &NativeScope<'_>, displ
                     PileChoice::Divide(ids)
                     | PileChoice::BottomOrder(ids)
                     | PileChoice::GraveyardOrder(ids) => ids,
-                    PileChoice::Take { first, second } => {
-                        for &id in first.iter().chain(second.iter()) {
-                            let obj = source.execution().window().cards().get(id).unwrap();
-                            let prog = source.execution().copiable_program(id).unwrap();
-                            expected.push(DisplayCall::Object(obj.clone(), prog.clone()));
-                        }
-                        &[]
-                    }
+                    // Already projected once as visible library objects.
+                    PileChoice::Take { .. } => &[],
                 };
                 for &id in ids {
                     let obj = source.execution().window().cards().get(id).unwrap();
@@ -2160,12 +2154,14 @@ fn check_triggered_exile_cast(rebound: bool) {
         let decision = &snap.decisions[0];
         let (spell, target_required, targets) = match &decision.domain {
             PlayerDomain::SuspendedCast {
+                target_slots: _,
                 allows_x: _,
                 spell,
                 target_required,
                 targets,
             } if !rebound => (spell, target_required, targets),
             PlayerDomain::ReboundCast {
+                target_slots: _,
                 allows_x: _,
                 spell,
                 target_required,
@@ -2185,6 +2181,8 @@ fn check_triggered_exile_cast(rebound: bool) {
             decision: decision.decision.clone(),
             response: if rebound {
                 PlayerChoice::ReboundCast {
+                    slot_targets: vec![],
+                    target_division: vec![],
                     face: None,
                     adventure: false,
                     chosen_x: None,
@@ -2195,6 +2193,8 @@ fn check_triggered_exile_cast(rebound: bool) {
                 }
             } else {
                 PlayerChoice::SuspendCast {
+                    slot_targets: vec![],
+                    target_division: vec![],
                     face: None,
                     adventure: false,
                     chosen_x: None,
@@ -2508,6 +2508,27 @@ fn live_priority_holder_projects_authoritative_cast_offers_and_validates_invaria
     assert!(offers[0].source == spell_handle);
     assert_eq!(offers[0].cost, "{R}");
     assert!(offers[0].taps.len() == 1 && offers[0].taps[0].source == land_handle);
+    let tap = &offers[0].taps[0];
+    let mana = snap_a
+        .visible_objects
+        .iter()
+        .find(|object| object.handle == tap.source)
+        .unwrap()
+        .abilities
+        .iter()
+        .find(|ability| ability.handle == tap.ability)
+        .unwrap();
+    assert_eq!(mana.can_activate, Some(true));
+    assert_eq!(serde_json::to_value(mana).unwrap()["canActivate"], true);
+    let mut inconsistent = snap_a.clone();
+    let mana = inconsistent
+        .visible_objects
+        .iter_mut()
+        .flat_map(|object| &mut object.abilities)
+        .find(|ability| ability.handle == tap.ability)
+        .unwrap();
+    mana.can_activate = Some(false);
+    assert!(inconsistent.validate(&facts_a).is_err());
     assert!(offers[0].pay_sources == vec![land_handle]);
     let mut bad_tap = snap_a.clone();
     bad_tap.cast_offers.as_mut().unwrap()[0].taps[0].ability = spell_handle.clone();
@@ -2528,6 +2549,13 @@ fn live_priority_holder_projects_authoritative_cast_offers_and_validates_invaria
         .unwrap();
     assert!(snap_b.cast_offers.is_none());
     assert!(snap_b.land_play_offers.is_none());
+    assert!(
+        snap_b
+            .visible_objects
+            .iter()
+            .flat_map(|object| &object.abilities)
+            .all(|ability| ability.can_activate.is_none())
+    );
 
     let mut bad_land = snap_a.clone();
     bad_land.land_play_offers = Some(vec![

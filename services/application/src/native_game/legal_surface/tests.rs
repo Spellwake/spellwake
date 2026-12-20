@@ -298,6 +298,8 @@ fn empty_snapshot_with_pool(pool: BTreeMap<ManaColor, u32>) -> PlayerSnapshot {
         basis,
         viewer_seat_id: viewer,
         players: vec![PlayerSeatView {
+            shared_team_life: false,
+            other_commander_damage: vec![],
             phased_out: vec![],
             emblems: vec![],
             monarch: false,
@@ -507,6 +509,17 @@ fn mana_solver_handles_hybrid_phyrexian_snow_and_x_costs() {
 }
 
 #[test]
+fn x_offers_follow_available_mana_including_repeated_x() {
+    let snap = empty_snapshot_with_pool(BTreeMap::from([(ManaColor::Red, 73)]));
+    for (cost, max) in [("{X}{R}", 72), ("{X}{X}{R}", 36), ("{X}{73}", 0)] {
+        assert_eq!(
+            max_affordable_x(&ParsedManaCost::parse(cost), &snap, &[]),
+            max
+        );
+    }
+}
+
+#[test]
 fn mana_solver_and_auto_tap_support_spells_costing_more_than_8_mana() {
     let mut sources = Vec::new();
     for i in 0..12 {
@@ -529,6 +542,9 @@ fn mana_solver_and_auto_tap_support_spells_costing_more_than_8_mana() {
     // Verify `auto_tap_plan` produces a 13-command CastBatch (12 taps + 1 cast) cleanly!
     let spell_handle = handle("big_spell");
     snap.visible_objects.push(crate::player_wire::PlayerObject {
+        ring_bearer: false,
+        goaded: false,
+        space_sector: None,
         revealed_companion: false,
         times_mutated: None,
         protector_seat_id: None,
@@ -1033,6 +1049,9 @@ fn cycling_and_foretell_and_suspend_set_has_any_legal_non_pass() {
         .expect("project foretell");
     let surf_ft = proj_ft.legal_surface().expect("legal_surface");
     assert!(surf_ft.has_any_legal_non_pass);
+    assert!(proj_ft.snapshot().action_offers.iter().any(|offer| {
+        matches!(offer.action, PlayerAction::Foretell { .. }) && offer.taps.len() == 2
+    }));
     assert!(
         surf_ft
             .special_actions
@@ -1073,12 +1092,108 @@ fn cycling_and_foretell_and_suspend_set_has_any_legal_non_pass() {
         .expect("project suspend");
     let surf_sus = proj_sus.legal_surface().expect("legal_surface");
     assert!(surf_sus.has_any_legal_non_pass);
+    assert!(proj_sus.snapshot().action_offers.iter().any(|offer| {
+        matches!(offer.action, PlayerAction::Suspend { .. }) && offer.taps.len() == 1
+    }));
     assert!(
         surf_sus
             .special_actions
             .iter()
             .any(|a| matches!(a, PlayerAction::Suspend { .. }))
     );
+}
+
+#[test]
+fn fixed_division_quotes_only_legal_recipients_and_the_total() {
+    let body = ExecutableBody::new(
+        BodyTarget::SINGLE_ANY_TARGET,
+        vec![Instruction::DealDamage(Box::new(
+            spellwake_engine::toolbox::DealDamageSpec::divided(
+                spellwake_engine::program::ValueExpr::literal(2),
+                Some(2),
+            ),
+        ))],
+    );
+    let spell = named(Program::instant(ManaCost::free(), body), "Divide");
+    let state = main_phase_state(vec![seed_card(1, SEAT_A, ObjectDestination::Hand, spell)]);
+    let display = TestDisplay::new(&state).with_card("Divide", "{0}", "Divide two damage.");
+    let mut scope = scope_for(&state, viewer_a());
+    let projected = scope
+        .project_with_facts(&live_metadata(&state), &display)
+        .expect("project");
+    let offer = &projected
+        .snapshot()
+        .cast_offers
+        .as_ref()
+        .expect("cast offers")[0];
+    let slot = &offer.slots.as_ref().expect("recipients")[0];
+    let division = slot.division.as_ref().expect("division");
+    assert_eq!((division.total, division.maximum), (2, 2));
+    assert_eq!(slot.targets.len(), 2);
+    assert!(
+        slot.targets
+            .iter()
+            .all(|t| matches!(t, PlayerTarget::Seat { .. }))
+    );
+}
+
+#[test]
+fn fixed_two_mode_spell_is_quoted_with_complete_legal_choices() {
+    for allow_repeat in [false, true] {
+        check_mode_quote(allow_repeat);
+    }
+}
+
+fn check_mode_quote(allow_repeat: bool) {
+    use spellwake_engine::program::{ModalUniqueness, ProgramKind, SpellModes};
+
+    let mut spell = named(
+        Program::instant(ManaCost::free(), gain_life_body()),
+        "Two choices",
+    );
+    let ProgramKind::Spell(definition) = &mut spell.kind else {
+        panic!("expected a spell")
+    };
+    definition.modes = Some(SpellModes {
+        minimum: 2,
+        maximum: 2,
+        additional: vec![gain_life_body(), gain_life_body()],
+        allow_repeat,
+        distinct_targets: false,
+        uniqueness: ModalUniqueness::None,
+        mode_costs: Vec::new(),
+        escalate_mana: None,
+        up_to_x: false,
+        random: false,
+        kicked_count: None,
+        dynamic_count: None,
+        prefix: None,
+        suffix: None,
+        conditional_maximum: None,
+        escalate_extra_costs: Vec::new(),
+        pawprint_budget: None,
+        mode_pawprint_costs: Vec::new(),
+    });
+    let state = main_phase_state(vec![seed_card(1, SEAT_A, ObjectDestination::Hand, spell)]);
+    let display = TestDisplay::new(&state).with_card(
+        "Two choices",
+        "{0}",
+        "Choose two —\n• First\n• Second\n• Third",
+    );
+    let mut scope = scope_for(&state, viewer_a());
+    let projected = scope
+        .project_with_facts(&live_metadata(&state), &display)
+        .expect("project");
+    let offer = &projected
+        .snapshot()
+        .cast_offers
+        .as_ref()
+        .expect("cast offers")[0];
+    assert_eq!(offer.choose, Some(2));
+    let modes = offer.modes.as_ref().expect("modes");
+    assert_eq!(modes.len(), 3);
+    assert!(modes.iter().all(|mode| mode.allow_repeat == allow_repeat));
+    assert!(modes.iter().all(|mode| mode.unavailable_reason.is_none()));
 }
 
 #[test]
@@ -1124,6 +1239,15 @@ fn choose_color_any_color_land_proves_spell_castable_in_both_surface_and_cast_of
         .expect("project");
     let surface = projected.legal_surface().expect("legal_surface");
     assert!(surface.has_any_legal_non_pass);
+    let source = &surface.mana_sources[0];
+    assert!(projected.snapshot().visible_objects.iter().any(|object| {
+        object.handle == source.source
+            && object.abilities.iter().any(|ability| {
+                ability.handle == source.ability
+                    && ability.can_activate == Some(true)
+                    && ability.mana_color.is_none()
+            })
+    }));
     assert_eq!(surface.castable_spells.len(), 1);
     assert_eq!(projected.snapshot().cast_offers.as_ref().unwrap().len(), 1);
     assert_eq!(projected.snapshot().has_priority_action, Some(true));

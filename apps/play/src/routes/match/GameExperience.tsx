@@ -20,6 +20,8 @@ import type { useTableCameraHotkeys } from "../../match/camera-hotkeys";
 import type { ReadyMatch } from "../../match/match-sources";
 import type { TableView } from "../../match/table-model";
 import { resolveObjectZoneType } from "../../match/action-wiring";
+import { visiblePrint } from "../../match/match-prints";
+import { stackDetails, stackFaceHandle, stackIdentity } from "../../match/stack-layout";
 import {
   useReconstructedCardFaces,
   type ReconstructedBattlefieldState,
@@ -28,6 +30,10 @@ import { CardInspectOverlay } from "./CardInspectOverlay";
 import { FoldedStackBrowser } from "./FoldedStackBrowser";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
+import { resolveDeckSleeve } from "../../cosmetics/sleeve-catalog";
+import { usePaintedSleeveDataUrl } from "../../cosmetics/use-painted-sleeve";
+import { MAGIC_CARD_BACK_URL } from "../../cosmetics/card-backs";
+import { faceDownScryfallUrl } from "../../match/face-down-art";
 import { MatchSeatBar, type MatchSeatBarProps } from "./MatchSeatBar";
 import { MatchStack, useStackReading } from "./stack";
 import { CombatLines } from "./combat";
@@ -90,11 +96,15 @@ export function useGameView(snapshot: PlayerSnapshot, beforePile?: () => void) {
     snapshot.players.some((p) => p.seatId === view.seatId)
       ? view
       : { kind: "seat", seatId: snapshot.viewerSeatId });
-  const [inspection, setInspection] = useState<({ handle: string; role?: never } | { role: true; handle?: never }) & {
+  const [inspection, setInspection] = useState<(
+    | { handle: string; role?: never; stack?: never }
+    | { role: true; handle?: never; stack?: never }
+    | { stack: string; handle?: never; role?: never }
+  ) & {
     rect?: DOMRect | undefined;
   } | null>(null);
   const [pile, setPile] = useState<BrowsedPile | null>(null);
-  // A group or stack belongs to a single frame. Zone browsers follow later revisions.
+  // A group belongs to a single frame. Zone browsers follow later revisions.
   useEffect(() => {
     setPile((current) => (current && "cards" in current ? null : current));
   }, [snapshot.throughEventSequence]);
@@ -132,16 +142,18 @@ type FrameProps = ComponentProps<typeof ImmersiveFrame>;
 /** Only the playing route supplies game commands. Observation never fabricates a player source. */
 type PlayBindings = {
   previewDisabled: boolean;
-  combat: Pick<ComponentProps<typeof CombatLines>, "lines" | "badges">;
+  onPileTarget?: ((object: PlayerObject, rect?: DOMRect) => boolean) | undefined;
+  combat: Pick<ComponentProps<typeof CombatLines>, "lines">;
   stack: Pick<
     ComponentProps<typeof MatchStack>,
     | "pending"
     | "targets"
     | "castOrigin"
     | "activationPayment"
+    | "copyTarget"
     | "locked"
     | "suspended"
-    | "aside"
+    | "casting"
   >;
   table: Pick<
     TableProps,
@@ -155,6 +167,7 @@ type PlayBindings = {
     | "presentingHand"
     | "handTucked"
     | "targetingActive"
+    | "individualCards"
     | "hiddenHandHandle"
     | "pendingLand"
     | "targetableSeats"
@@ -261,6 +274,39 @@ export function GameExperience({
     );
   }, []);
   const reading = useStackReading(snapshot);
+  const stackEntry = inspection?.stack
+    ? snapshot.stack.find((entry) => entry.handle === inspection.stack)
+    : undefined;
+  useEffect(() => {
+    if (inspection?.stack && !stackEntry) view.setInspection(null);
+  }, [inspection, stackEntry, view.setInspection]);
+  const stackFace = stackEntry && stackFaceHandle(snapshot.stack, stackEntry);
+  const inspectObject = stackEntry
+    ? snapshot.visibleObjects.find((object) => object.handle === stackFace) ?? null
+    : inspected;
+  const concealed = inspectObject?.identity.kind === "concealed" ? inspectObject : null;
+  const appearance = concealed && seatAppearances?.get(concealed.ownerSeatId);
+  const reminder = faceDownScryfallUrl(concealed?.faceDown);
+  const reverse = usePaintedSleeveDataUrl(appearance ? resolveDeckSleeve(appearance) : null,
+    !!concealed && !reminder, 512);
+  const stackCard = useMemo(() => {
+    if (!stackEntry) return undefined;
+    const objects = new Map(snapshot.visibleObjects.map((object) => [object.handle, object]));
+    const name = (handle: string) => {
+      const object = objects.get(handle);
+      return object?.identity.kind === "known" ? object.identity.characteristics.name : undefined;
+    };
+    const lines = stackDetails(stackEntry, name, (target) => {
+      if (target.kind === "seat") return seatNames.get(target.seatId);
+      if (target.kind === "object") return name(target.handle) ?? "Card";
+      return stackIdentity(snapshot.stack, target.handle, objects);
+    }, stackFace ? objects.get(stackFace) : undefined);
+    return {
+      entry: stackEntry,
+      controller: seatNames.get(stackEntry.controllerSeatId),
+      lines,
+    };
+  }, [snapshot, stackEntry, stackFace, seatNames]);
   const tableSnapshot = play?.tableSnapshot ?? snapshot;
   const battlefieldObjects = useMemo(
     () =>
@@ -307,7 +353,8 @@ export function GameExperience({
           !hidePlayers && (
             <>
               <MatchSeatBar
-                snapshot={snapshot}
+                onOpenPile={view.openPile}
+                snapshot={tableSnapshot}
                 seatNames={seatNames}
                 seatBadges={seatBadges}
                 spectating={!!spectating}
@@ -374,28 +421,13 @@ export function GameExperience({
           // Pass the un-reconstructed `faceOf` so stack ability trigger cards crop
           // the original Scryfall artwork instead of nesting a reconstructed card frame.
           faceOf={faceOf}
+          isMultiFace={object => {
+            const print = visiblePrint(prints, object);
+            return print?.layout === "split" || print?.layout === "adventure" || print?.layout === "aftermath";
+          }}
           selectedId={reading.selectedId}
           onSelect={reading.select}
-          onInspectStack={() => {
-            const objects = new Map(
-              snapshot.visibleObjects.map((o) => [o.handle, o]),
-            );
-            const cards = [...snapshot.stack].reverse().map((entry) => {
-              const controller = seatNames.get(entry.controllerSeatId);
-              return {
-                id: entry.handle,
-                object: entry.sourceObject
-                  ? (objects.get(entry.sourceObject) ?? null)
-                  : null,
-                faceUp: true,
-                fallbackTitle: entry.oracleText ?? entry.label,
-                fallbackSubtitle: controller
-                  ? controller + " \u00b7 Stack"
-                  : "Stack",
-              };
-            });
-            if (cards.length) openPile({ title: "Stack", cards });
-          }}
+          onInspect={(stack, rect) => view.setInspection({ stack, rect })}
           fastMode={preferences.spikeFastMode}
           follow={follow}
           clearBottom={inset}
@@ -404,17 +436,20 @@ export function GameExperience({
         {children}
       </ImmersiveFrame>
       <CardInspectOverlay
-        object={inspected}
+        object={inspectObject}
+        seatNames={seatNames}
+        stackCard={stackCard}
         roleCard={inspection?.role ? play?.table.kingdomFace : undefined}
         onBattlefield={!!inspected && resolveObjectZoneType(snapshot, inspected) === "battlefield"}
         sourceRect={inspection?.rect}
         prints={prints}
         fromPile={Boolean(pileView)}
-        artUrl={inspected ? effectiveFaceOf(inspected) : undefined}
+        artUrl={concealed ? reminder ?? reverse ?? MAGIC_CARD_BACK_URL
+          : inspectObject ? effectiveFaceOf(inspectObject) : undefined}
         reconstructedDescriptor={
           inspected ? reconstructed.activeDescriptors.get(inspected.handle) : undefined
         }
-        {...(play?.inspect ?? {
+        {...(!stackCard && play?.inspect ? play.inspect : {
           hasPriority: false,
           commandPending: false,
           onActivateAbility: () => undefined,
@@ -439,7 +474,11 @@ export function GameExperience({
         }
         libraryBack={pile && "zone" in pile ? pile.back : undefined}
         reducedMotion={preferences.spikeFastMode}
-        onSelectCard={handleCardInspect}
+        onInspectCard={handleCardInspect}
+        onSelectCard={(object, rect) => {
+          if (play?.onPileTarget?.(object, rect)) view.setPile(null);
+          else handleCardInspect(object, rect);
+        }}
         onClose={() => view.setPile(null)}
       />
     </>

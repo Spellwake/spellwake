@@ -1,3 +1,4 @@
+import { plannedCommands, type PlannedMana } from "./mana-plan";
 import { customMatchPrint } from "./match-prints";
 import { useMatchPrints } from "./use-match-prints";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1293,7 +1294,7 @@ export function useConnectedMatch(
   );
 
   const sendAction = useCallback(
-    async (action: MatchActionCommand, onAccepted?: () => void) => {
+    async (action: MatchActionCommand, onAccepted?: () => void, mana?: readonly PlannedMana[]) => {
       if (!owner || !services || !target || !snapshot || commandPending || submitting.current ||
           connectionStateRef.current === "reconnecting" || connectionStateRef.current === "ended") return;
       submitting.current = true;
@@ -1359,9 +1360,30 @@ export function useConnectedMatch(
         };
         let finalAction: MatchActionCommand = action;
 
+        if (mana?.length && action.kind !== "concede") {
+          const commands = plannedCommands(current, mana, action, autoTap);
+          if (!commands) {
+            setCommandError("Add the selected mana or undo the taps before this action.");
+            return;
+          }
+          const result = commands.length === 1
+            ? await services.api.gameCommand(bearer, target.gameId, commands[0]!)
+            : await services.api.gameCastBatch(bearer, target.gameId, commands);
+          if (result.status === "success") {
+            onAccepted?.();
+            await refreshTable(result.data.basis, result.data.snapshot);
+          } else {
+            setCommandError("Could not confirm payment. Check the table and mana sources.");
+            await refreshTable();
+          }
+          return;
+        }
         const extra = current.actionOffers?.find(o => o.action === action);
         if (extra?.taps?.length) {
-          if (!autoTap || extra.taps.some(t => t.chosenColor)) {
+          // These special actions can spend floating mana, but cannot end a cast batch.
+          const manual = action.kind === "foretell" || action.kind === "suspend" ||
+            action.kind === "plot" || action.kind === "turn-face-up";
+          if (manual || !autoTap || extra.taps.some(t => t.chosenColor)) {
             setCommandError("Choose your mana sources before paying.");
             return;
           }
@@ -1394,7 +1416,8 @@ export function useConnectedMatch(
             action.kind === "cycle" ||
             action.kind === "transmute" ||
             action.kind === "ninjutsu") &&
-          action.payment === null
+          (action.payment === null ||
+            (action.kind === "cast-with-resources" && action.payment.useGrantedFlashback && !action.payment.fromLots))
         ) {
           const offer = paymentOffer(current, action);
           if (!offer && action.kind === "cast-with-resources" && current.castOffers !== undefined) {
@@ -1716,6 +1739,7 @@ export function useConnectedMatch(
     commandError,
     dismissCommandError: () => setCommandError(null),
     sendAction,
+    canPlanMana: true,
     searchChoices,
     ...(import.meta.env.DEV ? { developerCards } : {}),
     lastServerSyncAtMs,

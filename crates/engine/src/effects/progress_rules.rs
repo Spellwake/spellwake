@@ -1593,6 +1593,7 @@ impl EffectWindow {
                 .and_then(|c| c.chosen_option_index.take());
             let Some(idx) = chosen else {
                 let frame = EffectDecision::OptionIndex(OptionIndexFrame {
+                    option_objects: Vec::new(),
                     revision: self.revision,
                     origin: OptionOrigin::Resolution {
                         entry: entry.id(),
@@ -5194,6 +5195,7 @@ impl EffectWindow {
                         })
                         .collect();
                     let frame = EffectDecision::OptionIndex(OptionIndexFrame {
+                        option_objects: Vec::new(),
                         revision: self.revision,
                         origin: OptionOrigin::Resolution {
                             entry: entry.id(),

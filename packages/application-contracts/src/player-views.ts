@@ -23,9 +23,12 @@ import {
   playerCastFaceSchema,
   offeredActionSchema,
   playerManaColorSchema,
+  playerManaLotEffectSchema,
   playerManaSpendSchema,
+  playerStaticManaKeywordSchema,
   playerPaymentSchema,
   playerRestrictedManaSpendSchema,
+  restrictedManaKey,
   playerTargetSchema,
   playerObjectTargetSchema,
   playerSeatTargetSchema,
@@ -100,6 +103,7 @@ export const playerAbilityKindSchema = z.enum([
   "continuous",
 ]);
 export const playerCastModeOfferSchema = z.strictObject({
+  allowRepeat: z.boolean().optional(),
   mode: z.number().int().min(0).max(31),
   label: playerDisplayTextSchema(512),
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).nullable(),
@@ -114,6 +118,7 @@ const playerManaTapSchema = z.strictObject({
 export const playerCastKickerOfferSchema = z.strictObject({
   hybridChoices: z.array(z.enum(["first", "second", "third"])).max(PLAYER_ITEMS).optional(),
   index: z.number().int().min(0).max(65535),
+  secondIndex: z.number().int().min(1).max(65535).optional(),
   times: z.number().int().min(1).max(255),
   label: playerDisplayTextSchema(128),
   cost: playerDisplayTextSchema(256).default(""),
@@ -125,7 +130,7 @@ export const playerCastKickerOfferSchema = z.strictObject({
     .optional(),
   payment: playerPaymentSchema.optional(),
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
-});
+}).refine(k => k.secondIndex === undefined || (k.times === 1 && k.index < k.secondIndex));
 export const playerCastXOfferSchema = z.strictObject({
   hybridChoices: z.array(z.enum(["first", "second", "third"])).max(PLAYER_ITEMS).optional(),
   x: z.number().int().min(0).max(1_000_000),
@@ -140,6 +145,10 @@ export const playerCastXOfferSchema = z.strictObject({
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
 });
 export const playerCastSlotOfferSchema = z.strictObject({
+  division: z.strictObject({
+    total: z.number().int().positive().max(65535),
+    maximum: z.number().int().positive().max(65535),
+  }).refine(({ total, maximum }) => maximum <= total).optional(),
   tuples: z.array(z.array(playerTargetSchema).min(1).max(8)).max(PLAYER_ITEMS).optional(),
   ask: playerDisplayTextSchema(128).refine((v) => v.length > 0),
   targets: z.array(playerTargetSchema).min(1).max(PLAYER_ITEMS),
@@ -174,8 +183,9 @@ export const playerCastOfferSchema = z.strictObject({
   useSlotTargets: z.boolean().optional(),
   modes: z.array(playerCastModeOfferSchema).max(16).optional(),
   choose: z.number().int().min(1).max(8).optional(),
-  kickerOptions: z.array(playerCastKickerOfferSchema).max(16).optional(),
-  xChoices: z.array(playerCastXOfferSchema).max(32).optional(),
+  kickerOptions: z.array(playerCastKickerOfferSchema).min(1).max(PLAYER_ITEMS)
+    .refine(rows => uniquePlayerValues(rows, k => JSON.stringify([k.index, k.secondIndex, k.times]))).optional(),
+  xChoices: z.array(playerCastXOfferSchema).max(PLAYER_ITEMS).optional(),
   costOptions: z.array(playerCastCostOptionSchema).min(1).max(PLAYER_ITEMS).optional(),
   resources: z.array(playerCastResourceSchema).max(PLAYER_ITEMS).optional(),
   cost: playerDisplayTextSchema(256).default(""),
@@ -193,6 +203,10 @@ export type PlayerCastKickerOffer = z.infer<typeof playerCastKickerOfferSchema>;
 export type PlayerCastXOffer = z.infer<typeof playerCastXOfferSchema>;
 export type PlayerCastOffer = z.infer<typeof playerCastOfferSchema>;
 const abilityOracleText = playerDisplayTextSchema(8192).refine((v) => v.length > 0).optional();
+export const playerCounterSchema = z.strictObject({
+  name: playerDisplayTextSchema(128).refine((v) => v.length > 0),
+  count: rulesCountSchema,
+});
 export const playerAbilityViewSchema = z.strictObject({
   oracleText: abilityOracleText,
   input: z.strictObject({
@@ -203,6 +217,16 @@ export const playerAbilityViewSchema = z.strictObject({
     needsTarget: z.boolean(),
     multipleTargets: z.boolean(),
     selectedCost: z.boolean(),
+  }).optional(),
+  canActivate: z.boolean().optional(),
+  powerCost: z.strictObject({
+    minimum: rulesCountSchema,
+    contributors: z.array(z.strictObject({
+      source: playerHandleSchema,
+      power: rulesIntegerSchema.nullable(),
+      alternative: playerCounterSchema.nullable(),
+    }).refine(row => row.power !== null || row.alternative !== null))
+      .max(PLAYER_ITEMS).refine(rows => uniquePlayerValues(rows, row => row.source)),
   }).optional(),
   activation: playerCastOfferSchema.optional(),
   manaColor: playerManaColorSchema.optional(),
@@ -221,67 +245,8 @@ export const playerAbilityViewSchema = z.strictObject({
   label: playerDisplayTextSchema(1024).refine((v) => v.length > 0),
 });
 export const playerKeywordSchema = z.enum([
-  "haste",
-  "partner",
-  "choose-a-background",
-  "doctors-companion",
-  "bargain",
-  "banding",
-  "bands-with-other-legendary-creatures",
-  "bands-with-other-creatures-named-wolves-of-the-hunt",
-  "vigilance",
-  "flying",
-  "reach",
-  "daybound",
-  "nightbound",
-  "phasing",
-  "defender",
-  "menace",
-  "shadow",
-  "horsemanship",
-  "fear",
-  "intimidate",
-  "skulk",
-  "plainswalk",
-  "islandwalk",
-  "swampwalk",
-  "mountainwalk",
-  "forestwalk",
-  "desertwalk",
-  "nonbasic-landwalk",
-  "legendary-landwalk",
-  "snow-landwalk",
-  "snow-forestwalk",
-  "snow-swampwalk",
-  "artifact-landwalk",
-  "trample",
-  "deathtouch",
-  "convoke",
-  "improvise",
-  "protection-from-white",
-  "protection-from-blue",
-  "protection-from-black",
-  "protection-from-red",
-  "protection-from-green",
-  "protection-from-multicolored",
-  "retrace",
-  "jump-start",
-  "rebound",
-  "delve",
-  "lifelink",
-  "indestructible",
-  "first-strike",
-  "double-strike",
-  "shroud",
-  "hexproof",
-  "flash",
-  "split-second",
-  "changeling",
-  "devoid",
-  "start-your-engines",
+  ...playerStaticManaKeywordSchema.options,
   "exalted",
-  "wither",
-  "infect",
   "poisonous",
   "toxic",
   "echo",
@@ -293,7 +258,6 @@ export const playerKeywordSchema = z.enum([
   "backup",
   "extort",
   "increment",
-  "decayed",
   "mobilize",
   "power-up",
   "ingest",
@@ -317,13 +281,10 @@ export const playerKeywordSchema = z.enum([
   "flanking",
   "frenzy",
   "rampage",
-  "damage-cannot-be-prevented",
   "protection-from-creature-subtype",
-  "flashback",
   "escape",
   "foretell",
   "hexproof-from",
-  "umbra-armor",
   "myriad",
   "undaunted",
   "sunburst",
@@ -352,10 +313,6 @@ export const playerStepSchema = z.enum([
   "end",
   "cleanup",
 ]);
-export const playerCounterSchema = z.strictObject({
-  name: playerDisplayTextSchema(128).refine((v) => v.length > 0),
-  count: rulesCountSchema,
-});
 const counters = z
   .array(playerCounterSchema)
   .max(PLAYER_ITEMS)
@@ -479,10 +436,17 @@ export const playerVisibleSubjectSchema = z.union([
   playerObjectTargetSchema,
   playerSeatTargetSchema,
 ]);
+const commanderDamageSchema = z.strictObject({
+  seatId: identifierSchema,
+  amount: rulesCountSchema.refine((v) => BigInt(v) > 0n),
+});
 export const playerObjectSchema = z.strictObject({
+  ringBearer: z.boolean().optional(),
+  goaded: z.boolean().optional(),
+  spaceSector: z.number().int().min(0).max(2).optional(),
   commander: z.strictObject({
     commandZoneCasts: rulesCountSchema,
-    combatDamage: z.array(z.strictObject({seatId:identifierSchema, amount:rulesCountSchema.refine((v)=>BigInt(v)>0n)})).max(PLAYER_ITEMS).refine((rows)=>uniquePlayerValues(rows,row=>row.seatId)),
+    combatDamage: z.array(commanderDamageSchema).max(PLAYER_ITEMS).refine((rows)=>uniquePlayerValues(rows,row=>row.seatId)),
   }).optional(),
   handle: playerHandleSchema,
   zone: playerHandleSchema,
@@ -513,7 +477,7 @@ export const playerObjectSchema = z.strictObject({
   adventureFace: playerCharacteristicsSchema.optional(),
   splitFaces:z.tuple([playerCharacteristicsSchema,playerCharacteristicsSchema]).optional(),
   transformFace: z.strictObject({backFaceUp:z.boolean(), opposite:playerCharacteristicsSchema}).optional(),
-  faceDown: z.enum(["morph","disguise","manifest","forest"]).optional(),
+  faceDown: z.enum(["morph","disguise","manifest","cloak","forest"]).optional(),
   exiledFaceDown: z.boolean().optional(),
   faceDownOrder: rulesCountSchema.refine((n) => BigInt(n) > 0n).optional(),
   faceUpOptions: z.array(z.strictObject({
@@ -548,17 +512,14 @@ export const playerZoneSchema = z.discriminatedUnion("visibility", [
   }),
 ]);
 export const playerManaLotSchema = z.strictObject({
-  id: z.number().int().nonnegative(),
+  id: z.number().int().positive(),
   color: playerManaColorSchema,
-  effect: z.enum([
-    "commander-entry-counters",
-    "shared-commander-type-scry",
-    "retain-until-cleanup",
-    "retain-until-end-of-combat",
-  ]),
-  amount: rulesCountSchema,
+  effect: playerManaLotEffectSchema,
+  amount: rulesCountSchema.refine((value) => value !== "0"),
 });
 export const playerSeatViewSchema = z.strictObject({
+  sharedTeamLife: z.boolean().optional(),
+  otherCommanderDamage: z.array(commanderDamageSchema).max(PLAYER_ITEMS).optional(),
   phasedOut: z.array(z.strictObject({names:z.array(playerDisplayTextSchema(256).refine(name=>name.length>0)).max(PLAYER_ITEMS),
     faceDown:z.boolean(),tapped:z.boolean(),phaseInSeatId:identifierSchema,loyalty:rulesCountSchema.nullable()}).refine(p=>!p.faceDown || p.names.length===0)).max(PLAYER_ITEMS).optional(),
   emblems: z.array(z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("prevent-all-but-one") }), z.strictObject({ kind: z.literal("loyalty-any-turn") }), z.strictObject({ kind: z.literal("return-fallen-artifacts") }), z.strictObject({ kind: z.literal("unlimited-hand-with-graveyard-return") }), z.strictObject({ kind: z.literal("sacrifice-creature-gain-life-draw") }), z.strictObject({
@@ -602,7 +563,7 @@ export const playerSeatViewSchema = z.strictObject({
   handCount: rulesCountSchema,
   libraryCount: rulesCountSchema,
   eliminated: z.boolean(),
-}).refine((seat) => uniquePlayerValues(seat.restrictedMana ?? [], (item) => `${item.color}:${item.restriction}:${item.creatureType ?? ""}:${item.minManaValue ?? ""}:${item.predicate ? JSON.stringify(item.predicate) : ""}`)
+}).refine((seat) => uniquePlayerValues(seat.restrictedMana ?? [], restrictedManaKey)
   && (seat.restrictedMana ?? []).every((item) => BigInt(item.amount) <= BigInt(seat.manaPool.find((pool) => pool.color === item.color)?.amount ?? "0"))
   && seat.manaPool.every((pool) => (seat.restrictedMana ?? []).filter((item) => item.color === pool.color).reduce((sum, item) => sum + BigInt(item.amount), 0n) <= BigInt(pool.amount)));
 export const playerTurnSchema = z.strictObject({
@@ -631,6 +592,7 @@ export const playerStackEntrySchema = z.strictObject({
   unavailableTargets: rulesCountSchema,
   chosenX: rulesCountSchema.optional(),
   modes: z.array(z.number().int().min(0).max(255)).max(255).optional(),
+  copyOf: playerHandleSchema.optional(),
   visibleContributors: z.array(playerHandleSchema).max(PLAYER_ITEMS).optional(),
 });
 export const playerCombatSchema = z.strictObject({
@@ -795,6 +757,33 @@ export function validPlayerTurn(
     )
   );
 }
+function validProjectedMana(seat: PlayerSnapshot["players"][number], facts: PlayerProjectionFacts): boolean {
+  const lots = seat.manaLots ?? [];
+  if (!uniquePlayerValues(lots, (lot) => String(lot.id)) ||
+      lots.some((lot) => !seat.manaPool.some((entry) => entry.color === lot.color)) ||
+      seat.manaPool.some((entry) => lots.filter((lot) => lot.color === entry.color)
+        .reduce((sum, lot) => sum + BigInt(lot.amount), 0n) > BigInt(entry.amount))) return false;
+  const validType = (label?: string) => label === undefined || facts.creatureTypeMembers.includes(label);
+  return (seat.restrictedMana ?? []).every(({ creatureType, predicate }) => {
+    const rider = predicate?.spendRider;
+    if (!validType(creatureType) ||
+        predicate?.spellClauses?.some((clause) => !validType(clause.creatureType)) ||
+        predicate?.abilityClauses?.some((clause) => !validType(clause.sourceCreatureType)) ||
+        rider?.spellClauses?.some((clause) => !validType(clause.creatureType))) return false;
+    if (rider?.kind.kind !== "grant-keyword") return true;
+    const keyword = rider.kind.keyword;
+    if (keyword.kind === "protection-from-subtype") return validType(keyword.subtype);
+    if (keyword.kind === "hexproof-from" && keyword.quality.kind === "subtype")
+      return validType(keyword.quality.subtype);
+    if (keyword.kind === "protection-from") {
+      const quality = keyword.quality;
+      if (quality.kind === "player") return facts.roster.includes(quality.seatId);
+      if (quality.kind === "clause" && quality.clause.subtype?.kind === "creature")
+        return validType(quality.clause.subtype.subtype);
+    }
+    return true;
+  });
+}
 /** Validate parsed projected records against independently supplied accepted-state facts. */
 export function validPlayerSnapshot(
   v: PlayerSnapshot,
@@ -810,11 +799,13 @@ export function validPlayerSnapshot(
     !f.roster.every((x) => identifierSchema.safeParse(x).success) ||
     !f.roster.includes(f.viewer) ||
     v.players.filter((player) => player.monarch).length > 1 ||
+    !v.players.every((player) => validProjectedMana(player, f)) ||
     v.players.some((player) => player.kingdomsRevealed
       ? !player.kingdomsRole
       : player.kingdomsRole && player.seatId !== f.viewer) ||
     v.players.length !== f.roster.length ||
-    !v.players.every((x, i) => x.seatId === f.roster[i])
+    !v.players.every((x, i) => x.seatId === f.roster[i] &&
+      (x.otherCommanderDamage ?? []).every(hit => f.roster.includes(hit.seatId)))
   )
     return false;
   if (
@@ -891,6 +882,7 @@ export function validPlayerSnapshot(
       !zoneObjects(zone).includes(object.handle) ||
       (zone.ownerSeatId !== null && zone.ownerSeatId !== object.ownerSeatId) ||
       !f.roster.includes(object.ownerSeatId) ||
+      (zone.zoneType !== "battlefield" && (object.ringBearer || object.goaded || object.spaceSector !== undefined)) ||
       (object.commander !== undefined && !object.commander.combatDamage.every((hit)=>f.roster.includes(hit.seatId))) ||
       (object.protectorSeatId !== undefined && (!f.roster.includes(object.protectorSeatId) || zone.zoneType !== "battlefield" || !object.publicProperties?.cardTypes.includes("battle"))) ||
       (object.controllerSeatId !== null &&
@@ -941,6 +933,7 @@ export function validPlayerSnapshot(
   for (const entry of v.stack)
     if (
       !f.roster.includes(entry.controllerSeatId) ||
+      (entry.copyOf !== undefined && (entry.copyOf === entry.handle || !stack.has(entry.copyOf))) ||
       (entry.visibleContributors?.some((v) => !objects.has(v)) ?? false) ||
       new Set(entry.visibleContributors).size !== (entry.visibleContributors?.length ?? 0) ||
       (entry.sourceObject !== null && !objects.has(entry.sourceObject)) ||
@@ -975,7 +968,12 @@ export function validPlayerSnapshot(
           obj.abilities.some((ability) => ability.handle === tap.ability && ability.kind === "mana"))));
   for (const obj of v.visibleObjects) {
     for (const ability of obj.abilities) {
+      if (ability.canActivate === false && (ability.activation || ability.manaColor)) return false;
+      if (ability.canActivate && (ability.exhausted || ability.kind === "triggered" || ability.kind === "continuous")) return false;
       if (ability.manaColor && ability.kind !== "mana") return false;
+      if (ability.powerCost && (!ability.canActivate ||
+        !["crew", "saddle", "station"].includes(ability.kind) ||
+        ability.powerCost.contributors.some(row => !objects.has(row.source)))) return false;
       const offer = ability.activation;
       if (offer && (offer.source !== obj.handle || offer.cost !== "" ||
         (offer.taps?.length ?? 0) !== (offer.paySources?.length ?? 0) || !validTaps(offer) ||
@@ -987,6 +985,7 @@ export function validPlayerSnapshot(
     const source = "card" in action ? action.card : action.source;
     if (!objects.has(source) || !validTaps({ source, cost: "", taps, paySources: taps?.map(t => t.source) }) ||
         !uniquePlayerValues(taps ?? [], t => t.source)) return false;
+    if (action.kind === "turn-face-up" && action.selectedObjects?.some(handle => !objects.has(handle))) return false;
     if (action.kind === "augment" && !objects.has(action.host)) return false;
     if (action.kind === "activate-modal-ability" &&
         (!v.visibleObjects.some(o => o.handle === source && o.abilities.some(a => a.handle === action.ability)) ||

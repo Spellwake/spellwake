@@ -31,7 +31,7 @@ import {
   installBugDiagnostics,
   recordBugRoute,
 } from "../../lib/bug-diagnostics";
-import { GlobalUtilities } from "./GlobalUtilityCluster";
+import { GlobalUtilities } from "./global-utilities";
 import { AppHeader } from "./AppHeader";
 import { ActiveSessionBar } from "./ActiveSessionBar";
 import { AccountRestrictionsNotice } from "../../routes/moderation/AccountRestrictionsDialog";

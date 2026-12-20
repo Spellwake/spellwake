@@ -7,10 +7,8 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import {
-  GlobalUtilities,
-  GlobalUtilityCluster,
-} from "../../components/shell/GlobalUtilityCluster";
+import { GlobalUtilities } from "../../components/shell/global-utilities";
+import { GlobalUtilityCluster } from "../../components/shell/GlobalUtilityCluster";
 import { lobbyDeck } from "../../match/table-intro";
 import { usePageTitle } from "../../atoms/page-title";
 import { publicLineup } from "../../match/table-lineup";

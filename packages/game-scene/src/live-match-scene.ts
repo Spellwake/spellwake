@@ -2783,7 +2783,10 @@ export function mountLiveMatchScene(
           halfDepth: SLEEVE_WIDTH * pose.scale / 2,
         });
         marker.quaternion.copy(cardTargetQuaternion("pile", false, card.rotateDeg));
-        marker.scale.set(SLEEVE_WIDTH * pose.scale, SLEEVE_HEIGHT * pose.scale, 1);
+        // The shader insets its lip by 4.3% on each edge. Match the short
+        // edge of a landscape deck while keeping the recess on the mat.
+        const landscape = Math.abs(card.rotateDeg % 180) === 90;
+        marker.scale.set(SLEEVE_WIDTH * pose.scale * (landscape ? 1 / 0.914 : 1), SLEEVE_HEIGHT * pose.scale, 1);
         continue;
       }
       activeKeys.add(card.key);

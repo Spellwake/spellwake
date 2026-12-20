@@ -1643,7 +1643,7 @@ impl EffectWindow {
         mut self,
         staged_attacks: Vec<crate::combat::StagedTeamAttack>,
         start_index: usize,
-        mut staged_payments: Vec<crate::combat::StagedCombatTaxPayment>,
+        staged_payments: Vec<crate::combat::StagedCombatTaxPayment>,
         before_all: Arc<EffectWindow>,
         tap_triggers: BTreeSet<crate::occurrence::TriggerInstanceId>,
         turn: &TurnScheduler,
@@ -1664,21 +1664,6 @@ impl EffectWindow {
                 cost.add(&self.attacker_declaration_cost(attack.attacker, target, &evaluated)?);
             }
             if cost == crate::combat::AttackCost::default() {
-                continue;
-            }
-            let only_extra_costs = !cost.generic.is_positive()
-                && !cost.white_phyrexian.is_positive()
-                && !cost.life.is_positive()
-                && !cost.extra_costs.is_empty();
-            if only_extra_costs {
-                staged_payments.push(crate::combat::StagedCombatTaxPayment {
-                    player: stage.player,
-                    cost,
-                    life_symbols: 0.into(),
-                    mana: crate::mana::ManaPayment::default(),
-                    spend: Vec::new(),
-                    declared_objects: stage.selected.iter().map(|a| a.attacker).collect(),
-                });
                 continue;
             }
             let mut offered = self.build_attacker_decision(stage.player, &evaluated)?;
@@ -1718,7 +1703,7 @@ impl EffectWindow {
         mut self,
         team_blocks: Vec<crate::combat::StagedTeamBlock>,
         start_index: usize,
-        mut staged_payments: Vec<crate::combat::StagedCombatTaxPayment>,
+        staged_payments: Vec<crate::combat::StagedCombatTaxPayment>,
         remaining_actors: Vec<SeatId>,
         other_staged_blocks: Vec<crate::combat::StagedTeamBlock>,
         mut records: Vec<CombatDeclarationRecord>,
@@ -1734,21 +1719,6 @@ impl EffectWindow {
             }
             let block_cost = self.blocker_declaration_cost(&stage.selected, &evaluated)?;
             if block_cost == crate::combat::AttackCost::default() {
-                continue;
-            }
-            let only_extra_costs = !block_cost.generic.is_positive()
-                && !block_cost.white_phyrexian.is_positive()
-                && !block_cost.life.is_positive()
-                && !block_cost.extra_costs.is_empty();
-            if only_extra_costs {
-                staged_payments.push(crate::combat::StagedCombatTaxPayment {
-                    player: stage.player,
-                    cost: block_cost,
-                    life_symbols: 0.into(),
-                    mana: crate::mana::ManaPayment::default(),
-                    spend: Vec::new(),
-                    declared_objects: stage.selected.iter().map(|b| b.blocker).collect(),
-                });
                 continue;
             }
             let mut offered =

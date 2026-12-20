@@ -1,11 +1,12 @@
 import { isKnownManaSymbolToken } from "@spellwake/card-renderer/mana-symbols";
+import type { PlayerDomain } from "@spellwake/application-contracts";
 import { manaSymbols } from "./seat-counters";
 
 const symbols = Object.values(manaSymbols);
 
 /** Use printed cost notation for the mana portion and words for life.
  * Keep unusually large taxes bounded even if the prompt cannot be paid. */
-export function attackCostLabel(generic: number, white: number, life: number) {
+export function attackCostLabel(generic: number, white: number, life: number | bigint) {
   const token = `{${generic}}`;
   const genericCost = generic === 0
     ? ""
@@ -17,6 +18,45 @@ export function attackCostLabel(generic: number, white: number, life: number) {
   if (life > 0) parts.push(`${life} life`);
   const cost = parts.length === 3 ? `${parts[0]}, ${parts[1]}, and ${parts[2]}` : parts.join(" and ");
   return `Pay ${cost || "{0}"}`;
+}
+
+type CombatCost = Extract<PlayerDomain, { kind: "attack-cost" }>;
+
+export function combatPaymentLabel(domain: CombatCost, paid: number): string {
+  const generic = Number(domain.generic);
+  const white = Number(domain.whitePhyrexian) - paid;
+  const life = BigInt(domain.life ?? "0") + BigInt(paid) * 2n;
+  const labels = generic || white || life ? [attackCostLabel(generic, white, life)] : [];
+  for (const { kind, count } of domain.extraCosts ?? []) {
+    const permanents = count === 1 ? "a permanent" : `${count} permanents`;
+    labels.push(kind === "tap" ? `Tap ${permanents}`
+      : kind === "sacrifice" ? `Sacrifice ${permanents}`
+        : `Return ${permanents} to hand`);
+  }
+  return labels.join(" · ");
+}
+
+/** Undoing a source must also undo later activations that spent its mana.
+ * Keeping an activation keeps all of its dependencies. */
+export function toggleReversal(domain: CombatCost, selected: number[], id: number): number[] | null {
+  const issued = domain.activations ?? [];
+  if (!issued[id]?.reversible) return null;
+  const next = new Set(selected);
+  if (next.has(id)) {
+    next.delete(id);
+    for (let i = issued.length - 1; i >= 0; i--) {
+      if (!next.has(i)) for (const dependency of issued[i]!.dependsOn) next.delete(dependency);
+    }
+  } else {
+    next.add(id);
+    for (const activation of issued) {
+      if (activation.dependsOn.some((dependency) => next.has(dependency))) {
+        if (!activation.reversible) return null;
+        next.add(activation.id);
+      }
+    }
+  }
+  return [...next].sort((a, b) => a - b);
 }
 
 /** Look up a server color or its printed symbol in canonical WUBRG order. */

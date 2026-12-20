@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   type ReactNode,
   type KeyboardEvent,
@@ -24,6 +25,9 @@ export type StackEntry = {
   id: string;
   controller: string;
   portrait: ReactNode;
+  /** The value declared for this object, including an explicit zero. */
+  chosenX?: string;
+  tag?: string | undefined;
   target?: StackTarget;
 } & (
   | { kind: "spell"; image: CardImage }
@@ -34,27 +38,32 @@ export interface CompactSpellStackProps {
   items: readonly StackEntry[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  /** Items the host offers as targets now. Pressing one still reports through onSelect. */
+  /** Navigation is separate from activation so scrolling never chooses a target. */
+  onActivate?: (id: string, rect: DOMRect) => void;
+  onInspect?: (id: string, rect: DOMRect) => void;
   offeredIds?: readonly string[];
   /** Expose title bars vertically instead of fanning cards sideways. */
   titleStep?: number;
+  visibleTitles?: number;
   /** Optional custom renderer for stack ability cards (e.g., composited 1062x1482 frame). */
   renderAbility?: (item: Extract<StackEntry, { kind: "ability" }>) => ReactNode;
 }
 const width = 178,
   height = 249;
-const title = (item: StackEntry) =>
-  item.kind === "spell" ? item.image.name : item.name;
+const stackTag = (item: StackEntry) =>
+  item.tag ?? (item.chosenX !== undefined ? `X = ${item.chosenX}` : undefined);
+const title = (item: StackEntry) => {
+  const name = item.kind === "spell" ? item.image.name : item.name;
+  const tag = stackTag(item);
+  return tag ? `${name}, ${tag}` : name;
+};
 
 function pose(
   depth: number,
   count: number,
   reading: boolean,
   raised: boolean,
-  titleStep?: number,
 ) {
-  if (titleStep !== undefined)
-    return { x: 0, y: -titleStep * Math.min(depth, 5), rotate: 0, scaleY: 1 };
   if (raised && depth === 0) return { x: 4, y: 13, rotate: 0, scaleY: 0.89 };
   // Keep the remaining peeks spread across the same footprint while the reader sits in front.
   const spacing = raised
@@ -86,13 +95,16 @@ function facePoint(
   };
 }
 
-/** Selection raises a reading copy within the pile. Only the host changes the canonical item list. */
+/** A vertical pile keeps every title in its original slot, including during targeting. */
 export function CompactSpellStack({
   items,
   selectedId,
   onSelect,
+  onActivate,
+  onInspect,
   offeredIds,
   titleStep,
+  visibleTitles = 5,
   renderAbility,
 }: CompactSpellStackProps) {
   const root = useRef<HTMLDivElement>(null),
@@ -100,7 +112,9 @@ export function CompactSpellStack({
     optPrefix = useId();
   const animate = useAllowsControlMotion();
   const selected = items.find((entry) => entry.id === selectedId);
-  const paint = selected
+  const vertical = titleStep !== undefined;
+  const scrollable = vertical && items.length > visibleTitles + 1;
+  const paint = !vertical && selected
     ? [...items.filter((entry) => entry !== selected), selected]
     : items;
   const raised = Boolean(
@@ -110,23 +124,45 @@ export function CompactSpellStack({
     paint.map((entry, i) => [
       entry.id,
       {
-        position: pose(
+        position: vertical ? { x: 0, y: 0, rotate: 0, scaleY: 1 } : pose(
           paint.length - 1 - i,
           paint.length,
           // Offered as targets, the older card shows as much of itself as
           // it does beside a card being read, so it can be pressed.
           Boolean(selected) || Boolean(offeredIds?.length),
           raised,
-          titleStep,
         ),
         z: i + 1,
       },
     ]),
   );
   const selectedIndex = selected ? items.indexOf(selected) : -1;
+  const front = items.at(-1);
+  const current = selected ?? front;
+  useLayoutEffect(() => {
+    const list = root.current;
+    if (!list || !scrollable) return;
+    if (selectedIndex < 0) {
+      list.scrollTop = list.scrollHeight;
+      return;
+    }
+    const y = selectedIndex * titleStep;
+    const bottom = y + (selectedIndex === items.length - 1 ? height : titleStep);
+    if (y < list.scrollTop) list.scrollTop = y;
+    else if (bottom > list.scrollTop + list.clientHeight)
+      list.scrollTop = bottom - list.clientHeight;
+  }, [front?.id, scrollable, selectedIndex, items.length, titleStep]);
+  function activate(item: StackEntry, node: HTMLElement, inspect = false) {
+    root.current?.focus({ preventScroll: true });
+    const action = inspect ? onInspect : onActivate;
+    if (action) action(item.id, node.getBoundingClientRect());
+    else onSelect(selected === item ? null : item.id);
+  }
   function step(direction: number) {
     if (!items.length) return;
-    const index =
+    const index = vertical
+      ? Math.max(0, Math.min(items.length - 1, (selectedIndex < 0 ? items.length - 1 : selectedIndex) + direction))
+      :
       selectedIndex < 0
         ? direction < 0
           ? items.length - 1
@@ -148,11 +184,11 @@ export function CompactSpellStack({
   const present = items.length > 0;
   useEffect(() => {
     const element = root.current;
-    if (!element) return;
+    if (!element || vertical) return;
     const wheel = (e: WheelEvent) => handleWheel.current(e);
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
-  }, [present]);
+  }, [present, vertical]);
   useEffect(() => {
     if (!selected) return;
     const clear = (e: PointerEvent) => {
@@ -172,6 +208,10 @@ export function CompactSpellStack({
   function keydown(event: KeyboardEvent) {
     if (!items.length) return;
     switch (event.key) {
+      case "PageUp":
+      case "PageDown":
+        step(event.key === "PageUp" ? -visibleTitles : visibleTitles);
+        break;
       case "ArrowLeft":
       case "ArrowUp":
         step(-1);
@@ -187,9 +227,11 @@ export function CompactSpellStack({
         onSelect(items[items.length - 1]!.id);
         break;
       case "Enter":
-      case " ":
-        onSelect(selected ? null : items[items.length - 1]!.id);
+      case " ": {
+        const node = current && document.getElementById(`${optPrefix}-${current.id}`);
+        if (current && node && !event.repeat) activate(current, node);
         break;
+      }
       case "Escape":
         onSelect(null);
         break;
@@ -197,6 +239,7 @@ export function CompactSpellStack({
         return;
     }
     event.preventDefault();
+    event.stopPropagation();
   }
   if (!present) return null;
   const target = selected?.target;
@@ -235,10 +278,20 @@ export function CompactSpellStack({
       aria-label="Inspect stack"
       tabIndex={0}
       className={s.pile}
-      style={{ width, height }}
+      data-scrollable={scrollable || undefined}
+      style={{ width, height: height + Math.min(items.length - 1, visibleTitles) * (titleStep ?? 0) }}
       aria-activedescendant={
-        selected ? `${optPrefix}-${selected.id}` : undefined
+        current ? `${optPrefix}-${current.id}` : undefined
       }
+      onContextMenu={(event) => {
+        if (!onInspect || !current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const option = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-item]") : null;
+        const item = items.find((entry) => entry.id === option?.dataset.item) ?? current;
+        const node = option ?? document.getElementById(`${optPrefix}-${item.id}`);
+        if (node) activate(item, node, true);
+      }}
       onKeyDown={keydown}
     >
       {items.map((item, i) => {
@@ -258,12 +311,14 @@ export function CompactSpellStack({
             data-ability={item.kind === "ability" || undefined}
             aria-posinset={i + 1}
             aria-setsize={items.length}
-            aria-label={`${title(item)}, ${item.controller}${active && targetName ? ", targeting " + targetName : ""}`}
+            aria-label={`${title(item)}, ${item.controller}${active && targetName ? ", targeting " + targetName : ""}${offeredIds?.includes(item.id) ? ", available target" : ""}`}
             data-front={i === items.length - 1 || undefined}
             data-item={item.id}
+            data-chosen-x={item.chosenX}
+            data-stack-tag={stackTag(item)}
             data-offered={offeredIds?.includes(item.id) || undefined}
             className={s.card}
-            style={{ zIndex: z }}
+            style={{ zIndex: z, ...(vertical && { top: titleStep * i, bottom: "auto", height }) }}
             initial={
               animate
                 ? {
@@ -280,10 +335,7 @@ export function CompactSpellStack({
               duration: animate ? controlMotion.settle : 0,
               ease: controlMotion.ease,
             }}
-            onClick={() => {
-              root.current?.focus({ preventScroll: true });
-              onSelect(active ? null : item.id);
-            }}
+            onClick={(event) => activate(item, event.currentTarget)}
           >
             <div className={s.surface} aria-hidden>
               {item.kind === "spell" ? (

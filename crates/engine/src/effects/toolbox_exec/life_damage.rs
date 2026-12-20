@@ -3700,6 +3700,7 @@ impl EffectWindow {
                                     .collect();
                                 let frame = crate::effects::EffectDecision::OptionIndex(
                                     crate::effects::OptionIndexFrame {
+                                        option_objects: Vec::new(),
                                         revision: self.revision,
                                         origin: crate::effects::OptionOrigin::Resolution {
                                             entry: entry.id(),

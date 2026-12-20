@@ -1929,6 +1929,16 @@ impl NativeScope<'_> {
         Ok([first, second])
     }
 
+    fn native_slot_targets(
+        &self,
+        slots: &[Vec<PlayerTarget>],
+    ) -> Result<Vec<Vec<TargetRef>>, NativeBridgeError> {
+        slots
+            .iter()
+            .map(|slot| slot.iter().map(|target| self.target(target)).collect())
+            .collect()
+    }
+
     fn target(&self, target: &PlayerTarget) -> Result<TargetRef, NativeBridgeError> {
         match target {
             PlayerTarget::Object { handle } => Ok(TargetRef::Object(self.object(handle)?)),
@@ -2237,14 +2247,7 @@ impl NativeScope<'_> {
                             .iter()
                             .map(|target| self.target(target))
                             .collect::<Result<_, _>>()?;
-                        result.slot_targets = slot_targets
-                            .iter()
-                            .map(|slot| {
-                                slot.iter()
-                                    .map(|target| self.target(target))
-                                    .collect::<Result<Vec<_>, _>>()
-                            })
-                            .collect::<Result<Vec<_>, _>>()?;
+                        result.slot_targets = self.native_slot_targets(slot_targets)?;
                         result.target_division = target_division.clone();
                         result.chosen_x = chosen_x.as_ref().map(|x| x.as_rules_integer().clone());
                         result.modes = modes
@@ -2273,6 +2276,8 @@ impl NativeScope<'_> {
                 RuleFrame::OptionalEffect(frame),
                 PlayerChoice::MadnessCast {
                     face,
+                    slot_targets,
+                    target_division,
                     adventure,
                     chosen_x,
                     target,
@@ -2337,6 +2342,8 @@ impl NativeScope<'_> {
                     payment: {
                         let mut price =
                             self.cast_payment(false, payment.as_ref(), resources, additional)?;
+                        price.slot_targets = self.native_slot_targets(slot_targets)?;
+                        price.target_division = target_division.clone();
                         price.adventure = *adventure;
                         apply_cast_face(&mut price, *face);
                         price.chosen_x = chosen_x.as_ref().map(|x| x.as_rules_integer().clone());
@@ -2348,6 +2355,8 @@ impl NativeScope<'_> {
                 RuleFrame::OptionalEffect(frame),
                 PlayerChoice::CascadeCast {
                     face,
+                    slot_targets,
+                    target_division,
                     adventure,
                     chosen_x,
                     target,
@@ -2364,6 +2373,8 @@ impl NativeScope<'_> {
                     payment: {
                         let mut price =
                             self.cast_payment(false, payment.as_ref(), resources, additional)?;
+                        price.slot_targets = self.native_slot_targets(slot_targets)?;
+                        price.target_division = target_division.clone();
                         price.adventure = *adventure;
                         apply_cast_face(&mut price, *face);
                         price.chosen_x = chosen_x.as_ref().map(|x| x.as_rules_integer().clone());
@@ -2375,6 +2386,8 @@ impl NativeScope<'_> {
                 RuleFrame::OptionalEffect(frame),
                 PlayerChoice::ReboundCast {
                     face,
+                    slot_targets,
+                    target_division,
                     adventure,
                     chosen_x,
                     target,
@@ -2391,6 +2404,8 @@ impl NativeScope<'_> {
                     payment: {
                         let mut price =
                             self.cast_payment(false, payment.as_ref(), resources, additional)?;
+                        price.slot_targets = self.native_slot_targets(slot_targets)?;
+                        price.target_division = target_division.clone();
                         price.adventure = *adventure;
                         apply_cast_face(&mut price, *face);
                         price.chosen_x = chosen_x.as_ref().map(|x| x.as_rules_integer().clone());
@@ -2402,6 +2417,8 @@ impl NativeScope<'_> {
                 RuleFrame::OptionalEffect(frame),
                 PlayerChoice::SuspendCast {
                     face,
+                    slot_targets,
+                    target_division,
                     adventure,
                     chosen_x,
                     target,
@@ -2414,6 +2431,8 @@ impl NativeScope<'_> {
                 payment: {
                     let mut price =
                         self.cast_payment(false, payment.as_ref(), resources, additional)?;
+                    price.slot_targets = self.native_slot_targets(slot_targets)?;
+                    price.target_division = target_division.clone();
                     price.adventure = *adventure;
                     apply_cast_face(&mut price, *face);
                     price.chosen_x = chosen_x.as_ref().map(|x| x.as_rules_integer().clone());
@@ -2713,14 +2732,18 @@ impl NativeScope<'_> {
                 }
             }
             (
-                RuleFrame::Combat(CombatDecision::Attackers(frame)),
+                RuleFrame::Combat(CombatDecision::Attackers(_) | CombatDecision::Blockers(_)),
                 PlayerChoice::RedeclareReversingMana { activations },
-            ) if frame.payment().is_some() => DecisionReply::RedeclareReversingMana(
-                activations
-                    .iter()
-                    .map(|id| spellwake_engine::game::AttackManaId(*id))
-                    .collect(),
-            ),
+            ) if matches!(frame, RuleFrame::Combat(CombatDecision::Attackers(f)) if f.payment().is_some())
+                || matches!(frame, RuleFrame::Combat(CombatDecision::Blockers(f)) if f.payment().is_some()) =>
+            {
+                DecisionReply::RedeclareReversingMana(
+                    activations
+                        .iter()
+                        .map(|id| spellwake_engine::game::AttackManaId(*id))
+                        .collect(),
+                )
+            }
             (
                 RuleFrame::Combat(CombatDecision::Attackers(_) | CombatDecision::Blockers(_)),
                 PlayerChoice::RedeclareKeepingMana {},

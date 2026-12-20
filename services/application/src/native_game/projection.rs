@@ -65,6 +65,39 @@ mod decisions;
 mod values;
 use values::*;
 
+fn projected_player_counters<'a>(
+    counters: impl IntoIterator<
+        Item = (
+            spellwake_engine::effects::CounterKind,
+            &'a spellwake_contracts::RulesInteger,
+        ),
+    >,
+) -> Result<Vec<PlayerCounter>, NativeProjectionError> {
+    use spellwake_engine::effects::CounterKind;
+
+    counters
+        .into_iter()
+        // Poison has its own field on the seat.
+        .filter(|(kind, _)| *kind != CounterKind::Poison)
+        .map(|(kind, amount)| {
+            let label = kind.oracle_label();
+            // A custom key can spell a built-in name. Wire names must be unique.
+            let name = if matches!(kind, CounterKind::Custom(_))
+                && CounterKind::from_oracle_label(&label)
+                    .is_some_and(CounterKind::is_player_counter)
+            {
+                format!("Custom ({label})")
+            } else {
+                label.into_owned()
+            };
+            Ok(PlayerCounter {
+                name,
+                count: quantity(amount)?,
+            })
+        })
+        .collect()
+}
+
 /// Trusted current-state disclosure, never a client-supplied authorization flag.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum NativeDisclosure {
@@ -659,18 +692,39 @@ fn populate_cast_offers(
         return Ok(());
     }
     let surface = legal_surface::probe_legal_surface(scope, &projected.snapshot);
+    let activatable: BTreeSet<_> = surface
+        .activatable_abilities
+        .iter()
+        .map(|(source, ability)| (source, ability))
+        .collect();
     for object in &mut projected.snapshot.visible_objects {
         for ability in &mut object.abilities {
+            let mana = surface
+                .mana_sources
+                .iter()
+                .find(|source| source.source == object.handle && source.ability == ability.handle);
+            // Choosing a color and other nonstandard actions need no fixed mana color
+            // or standard payment offer to be legal.
+            let offered =
+                mana.is_some() || activatable.contains(&(&object.handle, &ability.handle));
+            // Search for combinations of targets and cost objects is bounded.
+            // A missed combination must not hide the manual picker.
+            let partial = ability
+                .input
+                .as_ref()
+                .is_some_and(|input| input.multiple_targets || input.selected_cost);
+            ability.can_activate = (offered || !partial).then_some(offered);
+            ability.power_cost = surface
+                .power_offers
+                .iter()
+                .find(|(handle, _)| *handle == ability.handle)
+                .map(|(_, cost)| cost.clone());
             ability.activation = surface
                 .activation_offers
                 .iter()
                 .find(|(handle, _)| *handle == ability.handle)
                 .map(|(_, offer)| offer.clone());
-            ability.mana_color = surface
-                .mana_sources
-                .iter()
-                .find(|source| source.ability == ability.handle)
-                .and_then(|source| source.production.single_fixed_color());
+            ability.mana_color = mana.and_then(|source| source.production.single_fixed_color());
         }
     }
     let mut seen_sources = BTreeSet::new();
@@ -933,7 +987,35 @@ impl Projection<'_, '_> {
                         KingdomsRole::Usurper => Wire::Usurper,
                     })
             });
+            let mut other_commander_damage = Vec::new();
+            let mut counted = BTreeSet::new();
+            for card in cards
+                .physical_objects()
+                .filter(|card| card.owner() == native && !self.visible.contains(&card.id()))
+            {
+                let Some(id) = card.card_id() else { continue };
+                let Some(record) = source.execution().commander_record(id) else {
+                    continue;
+                };
+                if counted.insert(id) {
+                    for (&recipient, amount) in record.combat_damage() {
+                        other_commander_damage.push(PlayerCommanderDamage {
+                            seat_id: self.app_seat(recipient)?,
+                            amount: quantity(amount)?,
+                        });
+                    }
+                }
+            }
+            // Do not transmit the order of any hidden zone.
+            other_commander_damage
+                .sort_by_key(|row| (row.seat_id, String::from(row.amount.clone())));
             players.push(PlayerSeatView {
+                other_commander_damage,
+                shared_team_life: matches!(
+                    source.table_variant(),
+                    spellwake_engine::variants::TableVariant::TwoHeadedGiant
+                        | spellwake_engine::variants::TableVariant::ThreeHeadedGiant
+                ),
                 kingdoms_role,
                 kingdoms_revealed: source.kingdoms().is_some_and(|state| {
                     state.is_revealed(native) || source.conclusion().is_some()
@@ -991,27 +1073,7 @@ impl Projection<'_, '_> {
                     .ok_or(NativeProjectionError::MissingNativeValue)?
                     .clone(),
                 poison: quantity(&source.execution().poison_counters(native))?,
-                counters: {
-                    let mut list = Vec::new();
-                    let experience = source.execution().experience_counters(native);
-                    if experience.is_positive() {
-                        list.push(crate::player_wire::PlayerCounter {
-                            name: "experience".to_owned(),
-                            count: quantity(&experience)?,
-                        });
-                    }
-                    let energy = source.execution().player_counters_of_kind(
-                        native,
-                        spellwake_engine::effects::CounterKind::Energy,
-                    );
-                    if energy.is_positive() {
-                        list.push(crate::player_wire::PlayerCounter {
-                            name: "energy".to_owned(),
-                            count: quantity(&energy)?,
-                        });
-                    }
-                    list
-                },
+                counters: projected_player_counters(source.execution().player_counters(native))?,
                 mana_pool: ManaType::ALL
                     .into_iter()
                     .map(|kind| {
@@ -1402,6 +1464,16 @@ impl Projection<'_, '_> {
                             frame,
                         )) if frame.chooser() == self.scope.binding.actor => {
                             frame.domain().to_vec()
+                        }
+                        Some(spellwake_engine::game::RuleFrame::RevealedPiles(frame))
+                            if frame.chooser() == self.scope.binding.actor =>
+                        {
+                            match frame.choice() {
+                                spellwake_engine::effects::PileChoice::Take { first, second } => {
+                                    first.iter().chain(second).copied().collect()
+                                }
+                                _ => Vec::new(),
+                            }
                         }
                         Some(spellwake_engine::game::RuleFrame::PromptChoice(frame)) => {
                             match &frame.domain {
@@ -1891,8 +1963,10 @@ impl Projection<'_, '_> {
                         })
             );
             abilities.push(PlayerAbilityView {
+                power_cost: None,
                 oracle_text,
                 input,
+                can_activate: None,
                 activation: None,
                 mana_color: None,
                 cast_mana: Vec::new(),
@@ -2008,6 +2082,7 @@ impl Projection<'_, '_> {
                 let exhausted =
                     terms.is_some_and(|t| source.execution().inherited_ability_exhausted(id, t));
                 abilities.push(PlayerAbilityView {
+                    power_cost: None,
                     oracle_text: terms
                         .filter(|_| face_down.is_none())
                         .and_then(|t| t.oracle_text.as_deref())
@@ -2018,6 +2093,7 @@ impl Projection<'_, '_> {
                         false,
                         terms.is_some_and(|t| t.variable_loyalty),
                     )),
+                    can_activate: None,
                     activation: None,
                     mana_color: None,
                     cast_mana: Vec::new(),
@@ -2067,6 +2143,10 @@ impl Projection<'_, '_> {
             ("corpse", spellwake_engine::effects::CounterKind::Corpse),
             ("blessing", spellwake_engine::effects::CounterKind::Blessing),
             ("despair", spellwake_engine::effects::CounterKind::Despair),
+            (
+                "hatchling",
+                spellwake_engine::effects::CounterKind::Hatchling,
+            ),
             (
                 "indestructible",
                 spellwake_engine::effects::CounterKind::Indestructible,
@@ -2510,6 +2590,13 @@ impl Projection<'_, '_> {
             None
         };
         Ok(PlayerObject {
+            ring_bearer: current.zone == ObjectZone::Battlefield && current.is_ring_bearer,
+            goaded: current.zone == ObjectZone::Battlefield && source.execution().is_goaded(id),
+            space_sector: if current.zone == ObjectZone::Battlefield {
+                source.execution().space_sector(id)
+            } else {
+                None
+            },
             revealed_companion: source.execution().revealed_companion(physical.owner()) == Some(id),
             times_mutated: (physical.times_mutated() > 0)
                 .then(|| count(physical.times_mutated()))
@@ -2687,6 +2774,19 @@ impl Projection<'_, '_> {
                 }
             }
             result.push(PlayerStackEntry {
+                copy_of: match entry.kind() {
+                    StackKind::SpellCopy { copied_from, .. }
+                        if source
+                            .execution()
+                            .window()
+                            .entries()
+                            .iter()
+                            .any(|original| original.id() == *copied_from) =>
+                    {
+                        Some(self.issue(NativeReference::Stack(*copied_from))?)
+                    }
+                    _ => None,
+                },
                 oracle_text: entry.oracle_text().map(str::to_owned),
                 chosen_x: entry.chosen_x().map(quantity).transpose()?,
                 modes: source.execution().chosen_spell_modes(entry.id()).collect(),
@@ -2698,6 +2798,13 @@ impl Projection<'_, '_> {
                     StackKind::Speed => "Increase speed".into(),
                     StackKind::Monarch => "Monarch ability".into(),
                     StackKind::DelayedCopy { .. } => "Delayed triggered ability".into(),
+                    StackKind::SpellCopy { .. } => source
+                        .execution()
+                        .stack_copiable_names(entry.id())
+                        .and_then(|names| names.iter().next())
+                        .map(|name| format!("{} (copy)", name.as_str()))
+                        .filter(|name| name.len() <= 128)
+                        .unwrap_or_else(|| "Spell copy".to_owned()),
                     StackKind::Emblem { .. } => "Emblem ability".into(),
                     StackKind::CardSpell(id)
                         if source
@@ -3418,4 +3525,49 @@ pub(super) fn project_mana_predicate(
         allow_cost_containing_x: pred.allow_cost_containing_x,
         spend_rider,
     })
+}
+
+#[cfg(test)]
+mod counter_tests {
+    use super::projected_player_counters;
+    use spellwake_engine::effects::{CounterKind, CustomCounterKey};
+
+    #[test]
+    fn projected_player_counters_keep_named_counts_distinct_and_poison_separate() {
+        let custom = |name| CounterKind::Custom(CustomCounterKey::from_label(name).unwrap());
+        let amounts = [
+            1.into(),
+            2.into(),
+            3.into(),
+            4.into(),
+            5.into(),
+            6.into(),
+            7.into(),
+        ];
+        let kinds = [
+            CounterKind::Poison,
+            CounterKind::Experience,
+            CounterKind::Energy,
+            CounterKind::Rad,
+            CounterKind::Acorn,
+            custom("ticket"),
+            custom("rad"),
+        ];
+        let rows = projected_player_counters(kinds.into_iter().zip(&amounts)).unwrap();
+        let names = rows.iter().map(|row| row.name.as_str()).collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            [
+                "experience",
+                "energy",
+                "rad",
+                "acorn",
+                "ticket",
+                "Custom (rad)"
+            ]
+        );
+        for (row, expected) in rows.iter().zip(&amounts[1..]) {
+            assert_eq!(row.count.as_rules_integer(), expected);
+        }
+    }
 }

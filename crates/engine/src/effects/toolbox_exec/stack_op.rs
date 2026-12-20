@@ -2602,6 +2602,10 @@ impl EffectWindow {
                 } else {
                     1
                 };
+                let offer = match eligible.as_slice() {
+                    [id] if !eligible_faces[id].0.has_type(CardType::Land) => Some(*id),
+                    _ => None,
+                };
                 let frame = crate::toolbox::PromptChoiceFrame {
                     revision: self.revision,
                     entry: entry.id(),
@@ -2616,6 +2620,7 @@ impl EffectWindow {
                     },
                 };
                 if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.immediate_cast_offer = offer;
                     cursor.pending_prompt_frame = Some(frame.clone());
                 }
                 return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));

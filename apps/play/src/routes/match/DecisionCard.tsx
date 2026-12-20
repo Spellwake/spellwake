@@ -99,7 +99,7 @@ export function DecisionCardChoice({
       disabled={disabled}
       title={
         move
-          ? [hint ?? oracleText ?? face.trigger?.oracleText, "Drag to reorder"].filter(Boolean).join(" · ")
+          ? [hint ?? oracleText ?? face.trigger?.oracleText, move.reorder && "Drag to reorder"].filter(Boolean).join(" · ")
           : (hint ?? face.name)
       }
       {...movement}
@@ -115,7 +115,7 @@ export function DecisionCardChoice({
       ) : (
         face.name
       )}
-      {index != null && <span className={ui.badge}>{index + 1}</span>}
+      {index != null && <span className={ui.badge} data-position={index + 1} aria-hidden="true" />}
     </button>
   );
 }
