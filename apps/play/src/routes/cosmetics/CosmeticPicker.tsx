@@ -138,7 +138,7 @@ function useTileNearViewport(
   );
 
   useEffect(() => {
-    if (disabled || near) return;
+    if (disabled) return;
     const el = ref.current;
     if (!el || typeof IntersectionObserver === "undefined") {
       setNear(true);
@@ -146,16 +146,14 @@ function useTileNearViewport(
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setNear(true);
-          observer.disconnect();
-        }
+        const latest = entries[entries.length - 1];
+        if (latest) setNear(latest.isIntersecting);
       },
       { rootMargin: "140px 0px" },
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [ref, disabled, near]);
+  }, [ref, disabled]);
 
   return disabled || near;
 }

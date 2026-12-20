@@ -314,10 +314,7 @@ fn normalize_benign_game_tokens(candidate: &str) -> String {
 fn is_blocked_by_local_filter(candidate: &str) -> bool {
     let normalized = normalize_benign_game_tokens(candidate);
     let analysis = Censor::from_str(&normalized).analyze();
-    if analysis.is(Type::OFFENSIVE | Type::SEXUAL) {
-        return true;
-    }
-    analysis.is(Type::PROFANE) && analysis.is(Type::MODERATE_OR_HIGHER)
+    analysis.is(Type::PROFANE | Type::OFFENSIVE | Type::SEXUAL)
 }
 
 /// Pass 1: fast local profanity, slur, sexual, and obfuscation filter via `rustrict`.

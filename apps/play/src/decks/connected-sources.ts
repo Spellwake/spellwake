@@ -1444,12 +1444,25 @@ export function useConnectedDeckBuilder(
                   : {}),
               });
               if (saveRes.status !== "success") {
-                // Clean up the brand-new empty deck shell so a rejected save
-                // (e.g. 403 supporter_required for custom cards) never leaks an
-                // orphan 0-card deck onto the user's shelf.
-                await services.api
-                  .deleteDeck(bearer, newDeckId, crypto.randomUUID())
-                  .catch(() => undefined);
+                // Only clean up the brand-new shell on a definitive server refusal
+                // (e.g. 403 supporter_required) AND only after confirming it is still
+                // empty. Never delete on transport/timeout `error` where the server
+                // may have committed the save.
+                if (saveRes.status === "fail") {
+                  const verify = await services.api
+                    .deck(bearer, newDeckId)
+                    .catch(() => null);
+                  const stillEmpty =
+                    verify?.status === "success" &&
+                    (verify.data.revision === null ||
+                      (verify.data.revision.entries.length === 0 &&
+                        verify.data.revision.customEntries.length === 0));
+                  if (stillEmpty) {
+                    await services.api
+                      .deleteDeck(bearer, newDeckId, crypto.randomUUID())
+                      .catch(() => undefined);
+                  }
+                }
                 await queries.invalidateQueries({
                   queryKey: ["deck-library", owner.accountId],
                 });
