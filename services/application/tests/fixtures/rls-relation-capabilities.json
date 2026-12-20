@@ -4399,7 +4399,8 @@
         "scheduled_event_id",
         "tournament_event_id",
         "event_variant",
-        "emperor_seats"
+        "emperor_seats",
+        "is_custom_playtest"
       ],
       "service_role": [
         "id",
@@ -4427,7 +4428,8 @@
         "scheduled_event_id",
         "tournament_event_id",
         "event_variant",
-        "emperor_seats"
+        "emperor_seats",
+        "is_custom_playtest"
       ],
       "supabase_auth_admin": []
     }
