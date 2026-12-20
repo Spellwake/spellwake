@@ -647,6 +647,7 @@ fn compact_prompt_with_knowledge_emits_structured_fields_and_deduplicates_cards(
                 invalidated_revision: Some(11),
             },
         ],
+        own_library_remaining: std::collections::BTreeMap::new(),
     };
 
     let (prompt, _) = compact_prompt_with_knowledge(

@@ -83,6 +83,8 @@ export const aiWorkerDecisionRequestSchema = z
     responseSchema: z.record(z.string(), z.unknown()),
     context: aiWorkerDecisionContextSchema,
     promptCacheKey: z.string().min(1).nullable().optional(),
+    modelOverride: z.string().min(1).nullable().optional(),
+    effortOverride: z.string().min(1).nullable().optional(),
   })
   .refine(
     (req) => req.basis.gameId === req.gameId,

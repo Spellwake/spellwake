@@ -8,6 +8,7 @@ import {
   type UIEventHandler,
 } from "react";
 import { motion } from "motion/react";
+import { Tooltip } from "@spellwake/ui";
 import { ArrowUp } from "@spellwake/ui/icons";
 import * as s from "./messages.css";
 
@@ -77,6 +78,64 @@ export function MessageSystemDivider({
 }
 
 /**
+ * Canonical 30px chat avatar wrapper with Spellwake's sculpted smoked-glass
+ * `<Tooltip>` centered dead-on the avatar icon across every chat surface.
+ */
+export function ChatAvatarTooltip({
+  label,
+  ariaLabel,
+  onClick,
+  ariaHasPopup,
+  className,
+  children,
+}: {
+  label: string;
+  ariaLabel?: string;
+  onClick?: (() => void) | undefined;
+  ariaHasPopup?: "dialog" | undefined;
+  className?: string | undefined;
+  children: ReactNode;
+}): ReactElement {
+  const trimmed = label.trim();
+  if (!trimmed && !onClick) {
+    return <>{children}</>;
+  }
+  const triggerClass = [
+    s.avatarTrigger,
+    onClick ? s.avatarTriggerInteractive : "",
+    className ?? "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (!trimmed) {
+    return (
+      <button
+        type="button"
+        className={triggerClass}
+        aria-label={ariaLabel}
+        aria-haspopup={ariaHasPopup}
+        onClick={onClick}
+      >
+        {children}
+      </button>
+    );
+  }
+  return (
+    <Tooltip
+      text={trimmed}
+      placement="bottom-start"
+      alignOffset={-6}
+      className={triggerClass}
+      aria-label={ariaLabel ?? trimmed}
+      aria-haspopup={ariaHasPopup}
+      onClick={onClick}
+    >
+      {children}
+    </Tooltip>
+  );
+}
+
+/**
  * Canonical Spellwake chat message bubble shared across Messages, Trade Room,
  * Host / Table Lobby, and In-Game Chat.
  */
@@ -85,14 +144,12 @@ export const MessageBubble = memo(function MessageBubble({
   isMine,
   groupPos = "solo",
   groupedWithNext = false,
-  title,
   avatar,
 }: {
   body: string;
   isMine: boolean;
   groupPos?: MessageGroupPosition;
   groupedWithNext?: boolean;
-  title?: string;
   /** Shown on the trailing incoming message in a burst; omit to render spacer. */
   avatar?: ReactNode;
 }): ReactElement {
@@ -106,7 +163,7 @@ export const MessageBubble = memo(function MessageBubble({
     >
       {!isMine &&
         (avatar ?? <span className={s.avatarSpacer} aria-hidden="true" />)}
-      <span className={s.bubble} data-pos={groupPos} title={title}>
+      <span className={s.bubble} data-pos={groupPos}>
         {body}
       </span>
     </motion.div>
@@ -208,7 +265,7 @@ export type ConversationMessage = {
   createdAt: string;
   /** Grouping key for consecutive messages (e.g. sender account ID or name). */
   senderKey: string;
-  /** Optional display name shown in hover tooltip before the timestamp. */
+  /** Optional display name shown above incoming bursts when `showSenderNames` is enabled. */
   senderName?: string;
   isMine: boolean;
 };
@@ -311,13 +368,6 @@ export const MessageConversation = memo(function MessageConversation({
                         : sameNext
                           ? "first"
                           : "solo";
-                  const stampLabel = !Number.isNaN(currMs)
-                    ? exactTimeOf(msg.createdAt)
-                    : undefined;
-                  const tooltip =
-                    msg.senderName && stampLabel
-                      ? `${msg.senderName} · ${stampLabel}`
-                      : stampLabel ?? msg.senderName;
 
                   return (
                     <div key={msg.id}>
@@ -337,7 +387,6 @@ export const MessageConversation = memo(function MessageConversation({
                         isMine={msg.isMine}
                         groupPos={groupPos}
                         groupedWithNext={sameNext}
-                        {...(tooltip ? { title: tooltip } : {})}
                         avatar={
                           !msg.isMine && !sameNext && renderAvatar
                             ? renderAvatar(msg)

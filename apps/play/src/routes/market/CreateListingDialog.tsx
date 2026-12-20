@@ -778,7 +778,7 @@ export function CreateListingDialog({
                 >
                   {effectiveMode === "sell" ? "Price each" : "Offer each"}
                 </label>
-                {outOfBand && restrictedBand && (
+                {outOfBand && restrictedBand && held?.stage.kind !== "rejected" && (
                   <span className={s.splitFieldRangeHint}>
                     {`Allowed: ${restrictedBand.min.toLocaleString("en-US")}–${restrictedBand.max.toLocaleString("en-US")}`}
                   </span>

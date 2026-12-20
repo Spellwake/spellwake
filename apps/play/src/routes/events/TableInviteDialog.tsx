@@ -248,7 +248,7 @@ export function TableInviteDialog({
                 </div>
               );
             })}
-            {people.isError ? (
+            {people.isError && friends.length === 0 ? (
               <div className={s.emptyWell}>
                 <EmptyState
                   illustration="players"

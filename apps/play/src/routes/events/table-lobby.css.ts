@@ -25,6 +25,15 @@ export const hostModalBody = style({
   paddingTop: "4px",
 });
 
+export const hostModalError = style({
+  padding: "10px 12px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.status.dangerBorder}`,
+  backgroundColor: t.status.dangerFill,
+  color: t.status.dangerInk,
+  font: `500 ${t.type.sm}/1.35 ${t.font.face}`,
+});
+
 export const modalFormGrid = style({
   display: "grid",
   gridTemplateColumns: "repeat(2, minmax(0, 1fr))",

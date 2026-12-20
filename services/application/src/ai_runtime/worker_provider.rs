@@ -98,6 +98,10 @@ pub struct AiWorkerDecisionRequest {
     pub context: AiWorkerDecisionContext,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_cache_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_override: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort_override: Option<String>,
 }
 
 impl AiWorkerDecisionRequest {
@@ -129,6 +133,12 @@ impl AiWorkerDecisionRequest {
         }
         if self.prompt_cache_key.as_deref().is_some_and(str::is_empty) {
             return Err("worker decision promptCacheKey cannot be empty");
+        }
+        if self.model_override.as_deref().is_some_and(str::is_empty) {
+            return Err("worker decision modelOverride cannot be empty");
+        }
+        if self.effort_override.as_deref().is_some_and(str::is_empty) {
+            return Err("worker decision effortOverride cannot be empty");
         }
         Ok(())
     }
@@ -862,6 +872,13 @@ fn build_decision_request(
             own_recent,
         },
         prompt_cache_key,
+        model_override: request
+            .model_override
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned),
+        effort_override: request.effort_override.map(|e| e.as_str().to_owned()),
     };
     worker_req
         .validate()
@@ -1023,6 +1040,8 @@ mod tests {
                 own_recent: vec!["play-land h1".into()],
             },
             prompt_cache_key: Some(format!("spellwake:normal:{game_id}:{seat_id}")),
+            model_override: None,
+            effort_override: None,
         }
     }
 
@@ -1309,7 +1328,7 @@ mod tests {
             "plan": { "kind": "pass" },
             "scheduling": { "delegatePass": true, "wake": ["own_main"], "maxSkips": 6 },
             "telemetry": {
-                "model": "gpt-6.2-astra",
+                "model": "gpt-6.3-astra",
                 "effort": "xhigh",
                 "latencyMs": 210,
                 "inputTokens": 1200,
@@ -1336,9 +1355,11 @@ mod tests {
             prompt: "Guide text\n\nSTATE:\n{\"boundary\":\"required_decision\",\"own_recent\":[\"pass\"]}".into(),
             schema: json!({ "type": "object" }),
             cache_key: format!("spellwake:advanced:{game_id}:{seat_id}"),
+            effort_override: None,
+            model_override: None,
         };
         let resp = provider.decide(&req).expect("decide ok");
-        assert_eq!(resp.model, "gpt-6.2-astra");
+        assert_eq!(resp.model, "gpt-6.3-astra");
         assert_eq!(resp.effort, ReasoningEffort::XHigh);
         assert_eq!(resp.latency_ms, 210);
         assert_eq!(resp.usage.cached_input_tokens, 900);

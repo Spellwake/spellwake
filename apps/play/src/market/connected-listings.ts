@@ -738,14 +738,22 @@ export function useConnectedListings(): ListingsSource {
   const ownLoading =
     ownRead.isPending ||
     (ownRead.hasNextPage && !ownRead.isFetchNextPageError);
-  // Hold the loading skeleton during initial hydration, but never bounce back
-  // to loading during background refetches or while an active dialog/command is open.
+  const labelsStillResolving =
+    records.length > 0 &&
+    listings.length === 0 &&
+    (listingLabels.isPending ||
+      listingLabels.pages.length < listingPrintingPages.length ||
+      listingLabels.pages.some((p) => !p));
+  // Hold the loading skeleton during initial hydration (including when returning
+  // via Back from Trade Room while listing card labels are still resolving),
+  // but never bounce back to loading while an active dialog/command is open.
   if (
     !hasHydrated &&
     pending === null &&
     (publicLoading ||
       ownLoading ||
       listingLabels.isPending ||
+      labelsStillResolving ||
       (hasPackListings && (productsLoading || setsLoading)))
   ) {
     return { status: "loading" };

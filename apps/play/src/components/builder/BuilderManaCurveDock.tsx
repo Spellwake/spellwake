@@ -107,6 +107,7 @@ export function BuilderManaCurveDock({
         <button
           type="button"
           className={s.summaryTrigger}
+          aria-label={isExpanded ? "Collapse mana curve" : "Expand mana curve"}
           aria-expanded={isExpanded}
           aria-controls={panelId}
           onClick={onToggleExpanded}

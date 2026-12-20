@@ -239,6 +239,12 @@ pub struct SeatKnowledgeView {
     pub visible_library_cards: Vec<VisibleLibraryCard>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub historical_reveals: Vec<HistoricalRevealView>,
+    /// Unordered multiset (`card_name -> count`) of the viewer's own remaining deck
+    /// cards not yet publicly/privately revealed to the viewer (strictly own library
+    /// plus any own cards concealed from viewer in other zones so face-down exile
+    /// never leaks which card was exiled). Contains zero library ordering information.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub own_library_remaining: BTreeMap<String, u32>,
 }
 
 impl SeatKnowledgeView {
@@ -1713,10 +1719,39 @@ impl SeatKnowledgeLedger {
             })
             .collect();
 
+        // Unordered multiset of the viewer's own remaining deck cards (own library +
+        // any own cards concealed from the viewer in exile/other zones so face-down
+        // exile effects like Gonti never leak which card was removed).
+        let visible_known_handles: BTreeSet<&str> = snapshot
+            .visible_objects
+            .iter()
+            .filter(|o| matches!(o.identity, PlayerObjectIdentity::Known { .. }))
+            .map(|o| o.handle.as_str())
+            .collect();
+        let mut own_library_remaining: BTreeMap<String, u32> = BTreeMap::new();
+        for obj in cards.iter() {
+            if obj.owner() != viewer_native {
+                continue;
+            }
+            let in_own_library = obj.zone() == ObjectZone::Library(viewer_native);
+            let concealed_own_non_hand = !in_own_library
+                && !matches!(obj.zone(), ObjectZone::Hand(h) if h == viewer_native)
+                && scope
+                    .and_then(|s| s.handle_of_object(obj.id()))
+                    .is_none_or(|h| !visible_known_handles.contains(h.as_str()));
+            if in_own_library || concealed_own_non_hand {
+                let ch = resolve_characteristics(state, display, obj, obj);
+                if !ch.name.is_empty() {
+                    *own_library_remaining.entry(ch.name).or_insert(0) += 1;
+                }
+            }
+        }
+
         SeatKnowledgeView {
             known_opponent_hand,
             visible_library_cards,
             historical_reveals,
+            own_library_remaining,
         }
     }
 }

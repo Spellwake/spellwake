@@ -4982,6 +4982,11 @@ pub enum TargetZone {
     RecentlyDiscardedOrFromLibrary,
     /// Permanent on the battlefield or card in any graveyard (e.g. Taskmaster, Mercenary Mimic).
     BattlefieldOrAnyGraveyard,
+    /// Card in your graveyard matching the filter, or an exiled card you own
+    /// (with flashback when `owned_flashback_only` is true, e.g. Sorceress's Schemes).
+    OwnGraveyardOrExile {
+        owned_flashback_only: bool,
+    },
     /// CR 407: Card in the ante zone (Darkpact).
     Ante,
     /// Spell card on the stack (e.g. `Enchant instant or sorcery spell on the stack`).
@@ -5408,6 +5413,7 @@ fn toolbox_object_target_family(target: &BodyTarget) -> Result<OperandFamily, De
         BodyTarget::Object {
             zone:
                 TargetZone::OwnGraveyard
+                | TargetZone::OwnGraveyardOrExile { .. }
                 | TargetZone::AnyGraveyard { .. }
                 | TargetZone::RecentlyDiscardedOrFromLibrary,
             ..
@@ -8826,6 +8832,7 @@ impl ExecutableBody {
                                     BodyTarget::Object {
                                         zone:
                                             TargetZone::OwnGraveyard
+                                            | TargetZone::OwnGraveyardOrExile { .. }
                                             | TargetZone::AnyGraveyard { .. }
                                             | TargetZone::RecentlyDiscardedOrFromLibrary,
                                         ..
@@ -11422,6 +11429,7 @@ impl ExecutableBody {
                         ) | (
                             BodyTarget::Object {
                                 zone: TargetZone::OwnGraveyard
+                                    | TargetZone::OwnGraveyardOrExile { .. }
                                     | TargetZone::AnyGraveyard { .. }
                                     | TargetZone::RecentlyDiscardedOrFromLibrary,
                                 ..
@@ -11430,6 +11438,7 @@ impl ExecutableBody {
                         ) | (
                             BodyTarget::Object {
                                 zone: TargetZone::Exile { .. }
+                                    | TargetZone::OwnGraveyardOrExile { .. }
                                     | TargetZone::Ante
                                     | TargetZone::Stack
                                     | TargetZone::Hand { .. },

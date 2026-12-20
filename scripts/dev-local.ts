@@ -34,7 +34,11 @@ export const LOCAL_POSTGRES_PORT = 55432;
 export const LOCAL_MAIL_URL = "http://127.0.0.1:55434";
 
 /** Local Application API, Vite frontend, and landing page defaults. */
-export const LOCAL_API_BIND = "127.0.0.1:58080";
+const configuredLocalApiPort = process.env["SPELLWAKE_LOCAL_API_PORT"]?.trim();
+export const LOCAL_API_BIND =
+  configuredLocalApiPort && /^\d+$/.test(configuredLocalApiPort)
+    ? `127.0.0.1:${configuredLocalApiPort}`
+    : "127.0.0.1:58080";
 export const LOCAL_API_URL = `http://${LOCAL_API_BIND}`;
 export const LOCAL_WEB_URL = "http://127.0.0.1:6204";
 export const LOCAL_SITE_URL = "http://127.0.0.1:6236";

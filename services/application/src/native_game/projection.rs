@@ -972,7 +972,13 @@ impl Projection<'_, '_> {
                 search_reveals,
                 seat_id: self.app_seat(native)?,
                 team_id: source.execution().seat_teams().get(&native).map(|t| t.0),
-                team_position: if source.table_variant().is_open_team_game(){
+                team_position: if source.table_variant().is_open_team_game()
+                    || matches!(
+                        source.table_variant(),
+                        spellwake_engine::variants::TableVariant::TwoHeadedGiant
+                            | spellwake_engine::variants::TableVariant::ThreeHeadedGiant
+                    )
+                {
                     source.execution().window().original_participants().iter().position(|&seat| seat==native).and_then(|index|u8::try_from(index).ok())
                 } else {None},
                 emperor_position: source.emperor().and_then(|state| {
@@ -1347,7 +1353,14 @@ impl Projection<'_, '_> {
                 && self.metadata.disclosure == NativeDisclosure::LiveParticipant
                 && match zone {
                     ObjectZone::Library(_) => true,
-                    ObjectZone::Hand(seat) if source.table_variant().is_open_team_game() => {
+                    ObjectZone::Hand(seat)
+                        if source.table_variant().is_open_team_game()
+                            || matches!(
+                                source.table_variant(),
+                                spellwake_engine::variants::TableVariant::TwoHeadedGiant
+                                    | spellwake_engine::variants::TableVariant::ThreeHeadedGiant
+                            ) =>
+                    {
                         let actor = self.scope.binding.actor;
                         let circle = source.execution().window().participants();
                         seat != actor
@@ -1358,11 +1371,14 @@ impl Projection<'_, '_> {
                                     actor,
                                     seat,
                                 )
-                                && (source.table_variant()
-                                    == spellwake_engine::variants::TableVariant::TeamVsTeam
-                                    || spellwake_engine::variants::circular_seat_distance(
-                                        circle, actor, seat,
-                                    ) == Some(1)))
+                                && (matches!(
+                                    source.table_variant(),
+                                    spellwake_engine::variants::TableVariant::TeamVsTeam
+                                        | spellwake_engine::variants::TableVariant::TwoHeadedGiant
+                                        | spellwake_engine::variants::TableVariant::ThreeHeadedGiant
+                                ) || spellwake_engine::variants::circular_seat_distance(
+                                    circle, actor, seat,
+                                ) == Some(1)))
                     }
                     ObjectZone::Hand(seat) | ObjectZone::OutsideTheGame(seat) => {
                         seat != self.scope.binding.actor
@@ -1578,7 +1594,10 @@ impl Projection<'_, '_> {
                     && (self.metadata.disclosure == NativeDisclosure::CompletedParticipant
                         || source.conclusion().is_some()
                         || (face_down.is_some()
-                            && current.controller == Some(self.scope.binding.actor))
+                            && (current.controller == Some(self.scope.binding.actor)
+                                || source
+                                    .execution()
+                                    .player_may_look_at_face_down(self.scope.binding.actor)))
                         || (foretold.is_some() && physical.owner() == self.scope.binding.actor)
                         || exiled_face_down_viewer == Some(self.scope.binding.actor));
         let face_down_order =
@@ -2609,10 +2628,28 @@ impl Projection<'_, '_> {
                 | StackKind::Emblem { .. }
                 | StackKind::SpellCopy { .. } => None,
             };
-            let source_object = source_id
-                .filter(|id| self.visible.contains(id))
-                .map(|id| self.visible_object(id))
-                .transpose()?;
+            let source_object = match source_id.filter(|id| self.visible.contains(id)) {
+                Some(id) => Some(self.visible_object(id)?),
+                None => match entry.kind() {
+                    StackKind::ActivatedAbility { source: snap }
+                    | StackKind::TriggeredAbility { source: snap }
+                        if snap.face_down().is_none() =>
+                    {
+                        if let Some(card_id) = snap.card_id() {
+                            let cards = source.execution().window().cards();
+                            let current_id = self.visible.iter().copied().find(|&vid| {
+                                cards.get(vid).is_some_and(|obj| {
+                                    obj.face_down().is_none() && obj.card_id() == Some(card_id)
+                                })
+                            });
+                            current_id.map(|id| self.visible_object(id)).transpose()?
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                },
+            };
             let mut targets = vec![];
             let mut unavailable = 0usize;
             for bound in entry.targets().targets() {

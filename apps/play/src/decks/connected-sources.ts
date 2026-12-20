@@ -231,11 +231,12 @@ function useFormats(): {
   );
   return {
     formats,
-    gap: query.isError
-      ? "unavailable"
-      : query.isPending || hasNextPage
-        ? "loading"
-        : null,
+    gap:
+      query.isError && formats.length === 0
+        ? "unavailable"
+        : query.isPending || hasNextPage
+          ? "loading"
+          : null,
     refetch: () => {
       void query.refetch();
     },
@@ -299,7 +300,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
     void library.refetch();
     refetchFormats();
   };
-  if (library.isError) return { status: "unavailable", retry: retryShelf };
+  if (library.isError && !library.data) return { status: "unavailable", retry: retryShelf };
   if (library.isPending || hasNextPage) {
     return { status: "loading" };
   }
@@ -1137,7 +1138,7 @@ export function useConnectedDeckBuilder(
     }
 
     const customMatches =
-      isOpenPlayDeck && hasCustomCardsAccess && q.length > 0
+      isOpenPlayDeck && q.length > 0
         ? (customVault.data ?? [])
             .filter((card) => {
               if (!card.currentRevision.stage2Playable) return false;
@@ -1382,6 +1383,13 @@ export function useConnectedDeckBuilder(
         if (entries.status === "fail") {
           return failed(`Couldn’t match ${entries.name}. Remove it, then save.`);
         }
+        if (
+          entries.customEntries.length > 0 &&
+          patreonAccount.isFetched &&
+          !hasCustomCardsAccess
+        ) {
+          return failed(refusalMessage({ supporter: "supporter_required" }));
+        }
         const created = await submit(createDraftDeck, {
           kind: "create",
           command: {
@@ -1436,10 +1444,32 @@ export function useConnectedDeckBuilder(
                   : {}),
               });
               if (saveRes.status !== "success") {
+                // Only clean up the brand-new shell on a definitive server refusal
+                // (e.g. 403 supporter_required) AND only after confirming it is still
+                // empty. Never delete on transport/timeout `error` where the server
+                // may have committed the save.
+                if (saveRes.status === "fail") {
+                  const verify = await services.api
+                    .deck(bearer, newDeckId)
+                    .catch(() => null);
+                  const stillEmpty =
+                    verify?.status === "success" &&
+                    (verify.data.revision === null ||
+                      (verify.data.revision.entries.length === 0 &&
+                        verify.data.revision.customEntries.length === 0));
+                  if (stillEmpty) {
+                    await services.api
+                      .deleteDeck(bearer, newDeckId, crypto.randomUUID())
+                      .catch(() => undefined);
+                  }
+                }
+                await queries.invalidateQueries({
+                  queryKey: ["deck-library", owner.accountId],
+                });
                 return failed(
                   saveRes.status === "fail"
                     ? refusalMessage(saveRes.data)
-                    : "Deck created, but couldn’t save cards.",
+                    : "Couldn’t save deck cards.",
                 );
               }
             }
@@ -1493,7 +1523,15 @@ export function useConnectedDeckBuilder(
     };
   }
   if (!isValidId) return { status: "missing" };
-  if (owned.isError || (labels.isError && !labels.data)) return { status: "unavailable" };
+  if ((owned.isError && !opened) || (labels.isError && !labels.data)) {
+    return {
+      status: "unavailable",
+      retry: () => {
+        void owned.refetch();
+        void labels.refetch();
+      },
+    };
+  }
 
   if (!opened || !basis || !lines || !labels.data) return { status: "loading" };
   if (formatGap) return { status: formatGap };
@@ -1608,6 +1646,13 @@ export function useConnectedDeckBuilder(
       const entries = entriesFrom(draft.lines, mapped.kept, mapped.keptCustom);
       if (entries.status === "fail")
         return failed(`Couldn’t match ${entries.name}. Remove it, then save.`);
+      if (
+        entries.customEntries.length > 0 &&
+        patreonAccount.isFetched &&
+        !hasCustomCardsAccess
+      ) {
+        return failed(refusalMessage({ supporter: "supporter_required" }));
+      }
       if (
         !sameEntries(entries.entries, current.revision?.entries ?? []) ||
         !sameCustomEntries(

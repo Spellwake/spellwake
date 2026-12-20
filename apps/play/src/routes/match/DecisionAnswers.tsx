@@ -106,7 +106,7 @@ function Ordering({
   const title = isTriggers
     ? "Order your triggers"
     : kind === "order-graveyard" || kind === "order-resolution-graveyard"
-      ? "Order these cards"
+      ? "Order cards into graveyard"
       : "Choose the order";
   return (
     <DecisionWorkspace

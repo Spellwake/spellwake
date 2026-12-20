@@ -41,6 +41,7 @@ import {
   useMessagingUnreadCount,
   useUpdates,
 } from "../../messaging/MessagesOverlay";
+import { usePresenceHeartbeat } from "../../data/social-presence";
 import { useHeaderAccount } from "./header-account";
 import { Backdrop } from "./Backdrop";
 import { CompactNavigation, CompactSections } from "./CompactNavigation";
@@ -95,6 +96,7 @@ export function AppShell(): ReactElement {
   const isMessagesOpen = Boolean(messages);
   const updates = useUpdates(isMessagesOpen);
   const newUpdates = useMessagingUnreadCount(updates);
+  usePresenceHeartbeat(!isEntering && !isRestricted);
   const shellNotifications = useShellNotifications(
     location.pathname,
     updates,

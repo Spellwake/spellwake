@@ -31,7 +31,10 @@ import { toArtCropUrl } from "../../data/scryfall-images";
 import { OptionalGlobalUtilityCluster } from "../../components/shell/GlobalUtilityCluster";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { StageEmpty } from "../../components/StageEmpty";
-import { MessageConversation } from "../messages/MessageThread";
+import {
+  ChatAvatarTooltip,
+  MessageConversation,
+} from "../messages/MessageThread";
 import type { HubStandingRow } from "./event-types";
 import { TournamentDeckDialog } from "./TournamentDeckDialog";
 import { activeEventPath, matchPath } from "./event-paths";
@@ -551,10 +554,15 @@ export function TournamentHubPage(): ReactElement {
   const showTables =
     board === "tables" || (isSingleElim && !finished && board === "standings");
   const join = () => {
-    if (table?.matchId)
-      void navigate(
-        matchPath(table.matchId, false, table.gameId, null, eventId ?? null),
-      );
+    if (!table?.matchId) return;
+    if (table.state === "canceled" || table.state === "completed") {
+      toast.error("This round has already advanced — refreshing pairings.");
+      void eventDetailQuery.refetch();
+      return;
+    }
+    void navigate(
+      matchPath(table.matchId, false, table.gameId, null, eventId ?? null),
+    );
   };
   return (
     <section className={s.page} aria-label="Tournament hub">
@@ -760,13 +768,16 @@ export function TournamentHubPage(): ReactElement {
                 </StageEmpty>
               }
               renderAvatar={(msg) => (
-                <TableSeatAvatar
-                  accountId={
-                    chatMessages.find((m) => m.id === msg.id)?.accountId ?? null
-                  }
-                  isBot={false}
-                  diameter={30}
-                />
+                <ChatAvatarTooltip label={msg.senderName || "Player"}>
+                  <TableSeatAvatar
+                    accountId={
+                      chatMessages.find((m) => m.id === msg.id)?.accountId ??
+                      null
+                    }
+                    isBot={false}
+                    diameter={30}
+                  />
+                </ChatAvatarTooltip>
               )}
               composer={{
                 label: "Message the event",

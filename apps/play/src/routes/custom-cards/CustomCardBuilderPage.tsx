@@ -317,6 +317,7 @@ export function CustomCardBuilderPage({
   }, [existingCard, printingsMap, importedCard, customSets]);
   const [isSaving, setIsSaving] = useState(false);
   const [isCompiling, setIsCompiling] = useState(false);
+  const [compileFailed, setCompileFailed] = useState(false);
   const [showCompileSpinner, setShowCompileSpinner] = useState(false);
   const [isStandardizing, setIsStandardizing] = useState(false);
   const [compileReport, setCompileReport] =
@@ -503,16 +504,25 @@ export function CustomCardBuilderPage({
     let alive = true;
     const timer = window.setTimeout(() => {
       setIsCompiling(true);
+      setCompileFailed(false);
       void source
         .compile(JSON.parse(compileKey))
         .then((res) => {
           if (alive) {
-            setCompileReport(res);
+            if (res === null) {
+              setCompileFailed(true);
+            } else {
+              setCompileReport(res);
+              setCompileFailed(false);
+            }
             setIsCompiling(false);
           }
         })
         .catch(() => {
-          if (alive) setIsCompiling(false);
+          if (alive) {
+            setCompileFailed(true);
+            setIsCompiling(false);
+          }
         });
     }, 320);
     return () => {
@@ -1563,9 +1573,11 @@ export function CustomCardBuilderPage({
   const issueDiagnostics = diagnostics.filter((d) => d.severity !== "info");
   const engineState = showCompileSpinner
     ? "compiling"
-    : playable
-      ? "playable"
-      : "blocked";
+    : compileFailed
+      ? "compiling"
+      : playable
+        ? "playable"
+        : "blocked";
   const activeTypeLower = activeFace.typeLine.toLowerCase();
   const hasPowerToughness =
     activeTypeLower.includes("creature") ||
@@ -1616,9 +1628,17 @@ export function CustomCardBuilderPage({
         }}
       >
         {(() => {
-          const statusLabel = playable ? "Playable" : "Unplayable";
+          const statusLabel =
+            compileFailed
+              ? "Offline"
+              : !hasCompileReport
+                ? "Checking…"
+                : playable
+                  ? "Playable"
+                  : "Unplayable";
           const diagnosticSummary =
             !showCompileSpinner &&
+            !compileFailed &&
             hasCompileReport &&
             !playable &&
             issueDiagnostics[0]
@@ -1626,11 +1646,15 @@ export function CustomCardBuilderPage({
               : null;
           const tooltipText = showCompileSpinner
             ? null
-            : playable
-              ? "Able to be parsed and compiled by the rules engine."
-              : diagnosticSummary
-                ? `Rules engine failed to parse and compile the card. ${diagnosticSummary}`
-                : "Rules engine failed to parse and compile the card.";
+            : compileFailed
+              ? "Rules validation service is temporarily unreachable."
+              : !hasCompileReport
+                ? "Checking card rules…"
+                : playable
+                  ? "Able to be parsed and compiled by the rules engine."
+                  : diagnosticSummary
+                    ? `Rules engine failed to parse and compile the card. ${diagnosticSummary}`
+                    : "Rules engine failed to parse and compile the card.";
           const content = (
             <>
               <span

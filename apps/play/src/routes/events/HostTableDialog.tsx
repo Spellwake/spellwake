@@ -414,6 +414,8 @@ export function HostTableDialog({
   hostPrizeAssets = [],
   tradeRestricted = false,
   submitting,
+  error = null,
+  onDismissError,
   onClose,
   onCreate,
 }: {
@@ -430,6 +432,9 @@ export function HostTableDialog({
   hostPrizeAssets?: readonly HostPrizeAssetOption[];
   tradeRestricted?: boolean;
   submitting: boolean;
+  /** Server-reported creation failure shown inline inside the modal. */
+  error?: string | null;
+  onDismissError?: () => void;
   onClose: () => void;
   onCreate: (payload: HostTablePayload) => void;
 }): ReactElement {
@@ -1412,6 +1417,11 @@ export function HostTableDialog({
       }
     >
       <div className={s.hostModalBody}>
+        {error && (
+          <div className={s.hostModalError} role="alert">
+            {error}
+          </div>
+        )}
         {/* Very top: Table name & Visibility on the same line */}
         <div className={s.nameVisibilityRow}>
           <div className={s.modalField}>
@@ -1426,6 +1436,7 @@ export function HostTableDialog({
               onValueChange={(next) => {
                 setTitle(next);
                 setHasCustomTitle(next.trim().length > 0);
+                onDismissError?.();
               }}
             />
           </div>

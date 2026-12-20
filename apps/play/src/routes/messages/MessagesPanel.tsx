@@ -37,6 +37,7 @@ import {
   TextField,
   toast,
 } from "@spellwake/ui";
+import type { PresenceStatus } from "@spellwake/application-contracts";
 import type { Portrait as PortraitData } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import { usePublicPlayerIdentity } from "../../account/player-portrait";
@@ -57,7 +58,7 @@ import { useCommand } from "../account/operation";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
-  exactTimeOf,
+  ChatAvatarTooltip,
   formatRelativeStamp,
   GROUP_GAP_MS,
   MessageBubble,
@@ -81,36 +82,56 @@ export type ActiveLobbyInviteTarget = {
   title: string;
 };
 
+const PRESENCE_LABEL: Record<PresenceStatus, string> = {
+  online: "Online",
+  away: "Away",
+  offline: "Offline",
+};
+
 /** Renders a player's live portrait artwork + chosen framing (Rank, Patreon, or Default). */
 function PersonPortrait({
   personId,
   fallbackPortrait,
   diameter,
+  presence = null,
 }: {
   personId: string;
   fallbackPortrait: PortraitData | null;
   diameter: number;
+  /** Bottom-right presence badge for unblocked mutual friends on chat & friends surfaces only. */
+  presence?: PresenceStatus | null;
 }): ReactElement {
   const identity = usePublicPlayerIdentity(personId);
   const portrait = identity.portrait ?? fallbackPortrait;
   // While the first cold profile fetch is in flight, hold a quiet circular slot
   // so we never flash the wrong default artwork before swapping to the real portrait.
-  if (identity.isLoading && !portrait) {
-    const dim = designPixels(diameter);
-    return (
+  const avatar =
+    identity.isLoading && !portrait ? (
       <span
         className={s.portraitPlaceholder}
-        style={{ width: dim, height: dim }}
+        style={{
+          width: designPixels(diameter),
+          height: designPixels(diameter),
+        }}
         aria-hidden="true"
       />
+    ) : (
+      <Portrait
+        portrait={portrait}
+        sealId={identity.sealId}
+        diameter={diameter}
+      />
     );
-  }
+  if (!presence) return avatar;
   return (
-    <Portrait
-      portrait={portrait}
-      sealId={identity.sealId}
-      diameter={diameter}
-    />
+    <span className={s.portraitSlot}>
+      {avatar}
+      <span
+        className={s.presenceDot}
+        data-presence={presence}
+        aria-hidden="true"
+      />
+    </span>
   );
 }
 
@@ -268,16 +289,21 @@ export function MessagesPanel({
             const subtitle = friend.isBlocked
               ? "Blocked"
               : (friend.preview ?? "Friend");
+            const friendPresence =
+              !friend.isBlocked && !friend.isDeleted
+                ? (friend.presence ?? null)
+                : null;
+            const ariaParts = [
+              friend.name,
+              friendPresence ? PRESENCE_LABEL[friendPresence] : null,
+              friend.unread ? `${friend.unread} unread` : null,
+            ].filter(Boolean);
             return (
               <div key={friend.id} role="listitem">
                 <button
                   type="button"
                   className={s.sideItem}
-                  aria-label={
-                    friend.unread
-                      ? `${friend.name}, ${friend.unread} unread`
-                      : friend.name
-                  }
+                  aria-label={ariaParts.join(", ")}
                   aria-current={isSelected ? "true" : undefined}
                   onClick={() => selectView({ kind: "person", id: friend.id })}
                 >
@@ -285,6 +311,7 @@ export function MessagesPanel({
                     personId={friend.id}
                     fallbackPortrait={friend.portrait}
                     diameter={38}
+                    presence={friendPresence}
                   />
                   <span className={s.sideMeta}>
                     <span className={s.sideName}>{friend.name}</span>
@@ -319,7 +346,9 @@ export function MessagesPanel({
           className={s.sideFootBtn}
           aria-label={
             ready?.attention
-              ? `Requests, ${ready.attention} need attention`
+              ? ready.attention === 1
+                ? "Requests, 1 needs attention"
+                : `Requests, ${ready.attention} need attention`
               : "Requests"
           }
           aria-current={view.kind === "requests" ? "true" : undefined}
@@ -778,7 +807,14 @@ function FindPeople({
           <span className={s.spinner} aria-hidden="true" />
         </p>
       ) : search.state === "failed" ? (
-        <p className={s.empty}>Players couldn’t be loaded.</p>
+        <div className={s.empty}>
+          <p>Players couldn’t be loaded.</p>
+          {search.retry && (
+            <ActionButton treatment="compact-form" onClick={search.retry}>
+              Try again
+            </ActionButton>
+          )}
+        </div>
       ) : search.state === "idle" ? (
         <div className={s.empty}>
           <span className={s.imprintIcon} aria-hidden="true">
@@ -1051,6 +1087,13 @@ function Thread({
               personId={person.id}
               fallbackPortrait={person.portrait}
               diameter={36}
+              presence={
+                person.relationship === "friend" &&
+                !person.isBlocked &&
+                !person.isDeleted
+                  ? (person.presence ?? null)
+                  : null
+              }
             />
             <span className={s.headText}>
               <h2 className={s.title} id="thread-title" tabIndex={-1}>
@@ -1058,6 +1101,20 @@ function Thread({
               </h2>
               <p className={s.relation}>
                 {person.isBlocked && <Ban size={12} aria-hidden="true" />}
+                {person.relationship === "friend" &&
+                  !person.isBlocked &&
+                  !person.isDeleted &&
+                  person.presence && (
+                    <>
+                      <span
+                        className={s.presenceText}
+                        data-presence={person.presence}
+                      >
+                        {PRESENCE_LABEL[person.presence]}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                    </>
+                  )}
                 {relationshipLabel(person)}
               </p>
             </span>
@@ -1338,14 +1395,15 @@ const Event = memo(function Event({
         isMine={event.isMine}
         groupPos={groupPos}
         groupedWithNext={groupedWithNext}
-        title={exactTimeOf(event.sentAt)}
         avatar={
           !event.isMine && showAvatar ? (
-            <PersonPortrait
-              personId={person.id}
-              fallbackPortrait={person.portrait}
-              diameter={30}
-            />
+            <ChatAvatarTooltip label={person.name}>
+              <PersonPortrait
+                personId={person.id}
+                fallbackPortrait={person.portrait}
+                diameter={30}
+              />
+            </ChatAvatarTooltip>
           ) : undefined
         }
       />
@@ -1407,10 +1465,7 @@ const Event = memo(function Event({
           : "Join table"
         : "Join";
   const cardBody = (
-    <div
-      className={isMine ? s.cardMine : s.cardTheirs}
-      title={exactTimeOf(event.sentAt)}
-    >
+    <div className={isMine ? s.cardMine : s.cardTheirs}>
       <div className={s.cardInfo}>
         <span className={s.cardIcon} aria-hidden="true">
           {event.kind === "trade" ? <Repeat2 /> : <Swords />}

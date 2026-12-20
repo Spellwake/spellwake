@@ -27,8 +27,9 @@ export function readPetPart(
     base.replace(/\/$/, "") + `/cosmetics/pets/${pet}/${part}.bin${revision}`;
   const existing = pending.get(url);
   if (existing) return existing;
-  const request = fetch(url)
-    .then(async (response) => {
+  const loadAttempt = async (triesLeft: number): Promise<ArrayBuffer> => {
+    try {
+      const response = await fetch(url);
       if (!response.ok || !response.body)
         throw new Error(`Missing ${pet} ${part}`);
       const data = await new Response(
@@ -36,8 +37,16 @@ export function readPetPart(
       ).arrayBuffer();
       if (data.byteLength !== bytes) throw new Error(`Invalid ${pet} ${part}`);
       return data;
-    })
-    .finally(() => pending.delete(url));
+    } catch (error) {
+      if (triesLeft > 0) {
+        const delayMs = triesLeft === 3 ? 500 : triesLeft === 2 ? 1200 : 2500;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        return loadAttempt(triesLeft - 1);
+      }
+      throw error;
+    }
+  };
+  const request = loadAttempt(3).finally(() => pending.delete(url));
   pending.set(url, request);
   return request;
 }

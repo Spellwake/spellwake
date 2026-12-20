@@ -3460,12 +3460,17 @@ impl EffectWindow {
 
                 self.mana.clear();
                 self.restricted_mana.clear();
+                self.pending_mana_conversion = None;
+                self.resolved_step_mana_conversions = None;
+                self.resolved_empty_mana_conversions.clear();
                 self.triggered_mana_queue.clear();
                 self.combat = None;
                 self.characteristics.finish_current_combat();
                 self.damage.clear();
+                self.damage_by_source.clear();
                 self.deathtouch_damage.clear();
                 self.regeneration_shields.clear();
+                self.damaged_cant_regenerate_this_turn.clear();
                 self.damage_exile_until_cleanup.clear();
                 self.extra_turns.clear();
                 self.additional_combats = 0;
@@ -3910,27 +3915,131 @@ impl EffectWindow {
                     (crate::mana::ManaType::Green, "mana_lost_G"),
                     (crate::mana::ManaType::Colourless, "mana_lost_C"),
                 ];
-                let mut total_lost = RulesInteger::from(0);
-                for (mt, tag) in MANA_TAGS {
-                    let mut lost_of_type = RulesInteger::from(0);
-                    for &seat in &seats {
-                        lost_of_type = lost_of_type.plus(&self.mana(seat, mt));
+                // Deduplicate target seats while preserving deterministic order.
+                let mut unique_seats: Vec<SeatId> = Vec::new();
+                for &seat in &seats {
+                    if !unique_seats.contains(&seat) {
+                        unique_seats.push(seat);
                     }
-                    total_lost = total_lost.plus(&lost_of_type);
+                }
+                let evaluated = self.evaluated_characteristics()?;
+                let conversion_options = self.converted_unspent_mana_options(&evaluated);
+                // CR 616.1: If any affected player controls multiple distinct ConvertUnspentMana
+                // replacement effects (e.g. Kruphix + Omnath, Locus of All) and has unspent mana
+                // that would be lost, let that player choose which replacement applies.
+                let mut pending_queue: Vec<(SeatId, Vec<crate::mana::ManaType>)> = Vec::new();
+                for &seat in &unique_seats {
+                    if let Some(opts) = conversion_options.get(&seat)
+                        && opts.len() >= 2
+                        && self.seat_has_any_unspent_mana(seat)
+                        && !self.resolved_empty_mana_conversions.contains_key(&seat)
+                    {
+                        pending_queue.push((seat, opts.clone()));
+                    }
+                }
+                if !pending_queue.is_empty() {
+                    let chosen = std::mem::take(&mut self.resolved_empty_mana_conversions);
+                    self.pending_mana_conversion = Some(Box::new(
+                        crate::effects::lifecycle_flow::PendingManaConversion {
+                            continuation:
+                                crate::effects::lifecycle_flow::ManaConversionContinuation::EmptyManaPool,
+                            queue: pending_queue,
+                            chosen,
+                        },
+                    ));
+                    let frame = self
+                        .pending_mana_conversion_decision()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    return Ok(StepOutcome::Pending(frame));
+                }
+                let chosen_conversions = std::mem::take(&mut self.resolved_empty_mana_conversions);
+                let mana_loss_burns = self.has_unspent_mana_burn(&evaluated);
+                let mut lost_by_type: [RulesInteger; 6] = [
+                    RulesInteger::from(0),
+                    RulesInteger::from(0),
+                    RulesInteger::from(0),
+                    RulesInteger::from(0),
+                    RulesInteger::from(0),
+                    RulesInteger::from(0),
+                ];
+                let mut total_lost = RulesInteger::from(0);
+                let mut mana_burn_losses: BTreeMap<SeatId, crate::life::LifeAdjustment> =
+                    BTreeMap::new();
+                for &seat in &unique_seats {
+                    let convert_target = conversion_options.get(&seat).and_then(|opts| {
+                        chosen_conversions
+                            .get(&seat)
+                            .copied()
+                            .filter(|mt| opts.contains(mt))
+                            .or_else(|| opts.first().copied())
+                    });
+                    if let Some(target) = convert_target {
+                        // Replacement effect ("If you would lose unspent mana, that mana becomes
+                        // <target> instead"): convert all of this seat's unspent mana instead of
+                        // losing it (so 0 mana is lost for Drain Power / Yurlok).
+                        if self.seat_has_any_unspent_mana(seat) {
+                            self.convert_unspent_mana_for_seat(seat, target);
+                        }
+                        continue;
+                    }
+                    let mut seat_lost = RulesInteger::from(0);
+                    for (idx, (mt, _)) in MANA_TAGS.iter().enumerate() {
+                        let amt = self.mana(seat, *mt);
+                        if amt.is_positive() {
+                            lost_by_type[idx] = lost_by_type[idx].plus(&amt);
+                            seat_lost = seat_lost.plus(&amt);
+                        }
+                    }
+                    total_lost = total_lost.plus(&seat_lost);
+                    self.floating_mana.clear_player(seat);
+                    self.mana.retain(|&(player, _), _| player != seat);
+                    self.restricted_mana
+                        .retain(|&(player, _, _), _| player != seat);
+                    if mana_loss_burns && seat_lost.is_positive() {
+                        mana_burn_losses.insert(seat, crate::life::LifeAdjustment::Lose(seat_lost));
+                    }
+                }
+                for (idx, (_, tag)) in MANA_TAGS.iter().enumerate() {
                     self.state_tracks.set(
-                        crate::toolbox::StateTrackKey::Global(tag.to_owned()),
-                        crate::toolbox::StateTrackValue::Int(lost_of_type),
+                        crate::toolbox::StateTrackKey::Global((*tag).to_owned()),
+                        crate::toolbox::StateTrackValue::Int(lost_by_type[idx].clone()),
                     );
                 }
                 self.state_tracks.set(
                     crate::toolbox::StateTrackKey::Global("mana_lost_this_way".to_owned()),
                     crate::toolbox::StateTrackValue::Int(total_lost),
                 );
-                for &seat in &seats {
-                    self.floating_mana.clear_player(seat);
-                    self.mana.retain(|&(player, _), _| player != seat);
-                    self.restricted_mana
-                        .retain(|&(player, _, _), _| player != seat);
+                if !mana_burn_losses.is_empty() {
+                    let burn_before = self.rules_snapshot(None)?;
+                    let _ = self.restrict_life_gains(
+                        &burn_before.view().evaluated,
+                        &mut mana_burn_losses,
+                        &BTreeSet::new(),
+                        None,
+                    )?;
+                    if !mana_burn_losses.is_empty() {
+                        let changes = self
+                            .life
+                            .apply_adjustments(&mana_burn_losses)
+                            .map_err(|_| EffectError::InconsistentProgram)?;
+                        if !changes.is_empty() {
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &burn_before,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    Ok(changes
+                                        .into_iter()
+                                        .map(RulesOccurrence::LifeChanged)
+                                        .collect())
+                                },
+                            )?;
+                        }
+                    }
                 }
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);

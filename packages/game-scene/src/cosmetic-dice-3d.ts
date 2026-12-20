@@ -2902,9 +2902,27 @@ export function buildDice3DAssembly(
           failed = reject;
         }),
       );
-      tex = new THREE.TextureLoader().load(path, loaded, undefined, () =>
-        failed(Error("Cannot load " + path)),
-      );
+      tex = new THREE.Texture();
+      const loadWithRetry = (attempt: number) => {
+        const loader = new THREE.TextureLoader();
+        loader.load(
+          path,
+          (loadedTex) => {
+            tex.image = loadedTex.image;
+            tex.needsUpdate = true;
+            loaded();
+          },
+          undefined,
+          () => {
+            if (attempt < 2) {
+              setTimeout(() => loadWithRetry(attempt + 1), attempt === 0 ? 600 : 1500);
+            } else {
+              failed(Error("Cannot load " + path));
+            }
+          },
+        );
+      };
+      loadWithRetry(0);
     } else tex = new THREE.Texture();
     tex.anisotropy = label.startsWith("coin/") ? 8 : 4;
     if (label.endsWith("-color")) tex.colorSpace = THREE.SRGBColorSpace;

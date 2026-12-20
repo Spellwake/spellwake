@@ -253,6 +253,8 @@ pub fn build_draft_pick_request(work: &AiDraftWorkItem) -> AiModelRequest {
         cache_key: format!("spellwake:draft:{}:{}", work.event_id, work.participant_id),
         prompt,
         schema,
+        effort_override: None,
+        model_override: None,
     }
 }
 
@@ -496,6 +498,8 @@ pub fn build_limited_deckbuild_request(work: &AiDeckbuildWorkItem) -> AiModelReq
         ),
         prompt,
         schema,
+        effort_override: None,
+        model_override: None,
     }
 }
 
@@ -773,6 +777,8 @@ pub fn build_sideboard_request(work: &AiBetweenGameWorkItem) -> AiModelRequest {
         cache_key: format!("spellwake:sideboard:{}:{}", work.match_id, work.seat_id),
         prompt,
         schema,
+        effort_override: None,
+        model_override: None,
     }
 }
 

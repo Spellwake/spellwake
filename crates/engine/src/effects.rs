@@ -2026,6 +2026,10 @@ pub struct EffectWindow {
     regeneration_shields: BTreeMap<ObjectId, BTreeSet<(StackEntryId, usize)>>,
     // Deathtouch is checked once per dealt event even if destruction is prevented.
     deathtouch_damage: BTreeSet<ObjectId>,
+    /// Per-source marked damage on permanents (used by `StaticDamageRule::LethalRequiresSingleSource`, e.g. Ogre Enforcer).
+    damage_by_source: BTreeMap<ObjectId, BTreeMap<crate::damage::DamageSourceId, RulesInteger>>,
+    /// Creatures dealt damage this turn by a `DamagedCreaturesCannotBeRegenerated` source (e.g. Bone Shaman).
+    damaged_cant_regenerate_this_turn: BTreeSet<ObjectId>,
     // Only departed incarnations still referenced by an ability need keyword LKI.
     growth_last_known: BTreeMap<ObjectId, crate::occurrence::SupportedAppearance>,
     extra_turns: Vec<QueuedExtraTurn>,
@@ -2266,6 +2270,9 @@ pub struct EffectWindow {
     pending_token_replacement: Option<Box<event_replacement::PendingTokenReplacement>>,
     pending_entering_attackers: VecDeque<(ObjectId, SeatId)>,
     pending_turn_replacement: Option<Box<event_replacement::PendingTurnReplacement>>,
+    pending_mana_conversion: Option<Box<lifecycle_flow::PendingManaConversion>>,
+    resolved_step_mana_conversions: Option<BTreeMap<SeatId, ManaType>>,
+    resolved_empty_mana_conversions: BTreeMap<SeatId, ManaType>,
     deferred_turn_schedule: Option<(crate::turn::TurnScheduler, Option<SeatId>)>,
     active_event_replacements:
         BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
@@ -4479,6 +4486,8 @@ impl EffectWindow {
             damage_exile_until_cleanup: BTreeMap::new(),
             regeneration_shields: BTreeMap::new(),
             deathtouch_damage: BTreeSet::new(),
+            damage_by_source: BTreeMap::new(),
+            damaged_cant_regenerate_this_turn: BTreeSet::new(),
             growth_last_known: BTreeMap::new(),
             extra_turns: Vec::new(),
             schemes_cant_be_set_in_motion_this_turn: false,
@@ -4529,6 +4538,9 @@ impl EffectWindow {
             pending_token_replacement: None,
             pending_entering_attackers: VecDeque::new(),
             pending_turn_replacement: None,
+            pending_mana_conversion: None,
+            resolved_step_mana_conversions: None,
+            resolved_empty_mana_conversions: BTreeMap::new(),
             deferred_turn_schedule: None,
             active_event_replacements: BTreeSet::new(),
             inline_replacement_draw_events: Vec::new(),
@@ -12597,6 +12609,46 @@ impl EffectWindow {
     pub fn deathtouch_damage(&self) -> &BTreeSet<ObjectId> {
         &self.deathtouch_damage
     }
+
+    /// Whether `viewer` may look at face-down permanents/cards any time due to an active
+    /// `CastPermissionRule::LookAtFaceDown` static, emblem, or temporary rule
+    /// (e.g. Lens of Clarity, Keeper of the Lens, Found Footage, Lumbering Laundry).
+    #[must_use]
+    pub fn player_may_look_at_face_down(&self, viewer: SeatId) -> bool {
+        let Ok(evaluated) = self.evaluated_characteristics() else {
+            return false;
+        };
+        let matches_rule =
+            |rule_ctrl: SeatId, ab: &crate::characteristics::StaticContinuousAbility| {
+                matches!(
+                    ab,
+                    crate::characteristics::StaticContinuousAbility::CastPermission {
+                        permission: crate::characteristics::CastPermissionRule::LookAtFaceDown { players },
+                        ..
+                    } if match players {
+                        crate::program::PlayerRelation::Controller => rule_ctrl == viewer,
+                        crate::program::PlayerRelation::Opponent => {
+                            self.opponents_of(rule_ctrl)
+                                .is_ok_and(|opps| opps.contains(&viewer))
+                        }
+                        crate::program::PlayerRelation::AnyParticipant => true,
+                    }
+                )
+            };
+        evaluated.objects.values().any(|perm| {
+            perm.controller.is_some_and(|ctrl| {
+                perm.active_battlefield_rules()
+                    .any(|ab| matches_rule(ctrl, ab))
+            })
+        }) || evaluated
+            .emblem_rules
+            .iter()
+            .any(|(ctrl, ab)| matches_rule(*ctrl, ab))
+            || self.temporary_rules.iter().any(|active| {
+                self.active_temporary_static(active, &evaluated)
+                    .is_some_and(|ab| matches_rule(active.controller, ab))
+            })
+    }
     /// Unused regeneration shields on exact permanent incarnations through this turn's cleanup.
     pub fn regeneration_shields(&self) -> &BTreeMap<ObjectId, BTreeSet<(StackEntryId, usize)>> {
         &self.regeneration_shields
@@ -20610,7 +20662,9 @@ impl EffectWindow {
                 })
                 .collect();
             let (minimum, maximum) = clause
-                .permanent_target_bounds()
+                .unpaid_target_bounds
+                .map(|(_, min, max)| (usize::from(min), usize::from(max)))
+                .or_else(|| clause.permanent_target_bounds())
                 .or_else(|| clause.graveyard_target_bounds())
                 .unwrap_or((1, 1));
             if targets.len() < minimum {
@@ -27885,6 +27939,55 @@ impl EffectWindow {
                     self.matches_object_filter_with_source(
                         filter, p, controller, source, &excluded, evaluated,
                     )
+                }
+                TargetZone::OwnGraveyardOrExile {
+                    owned_flashback_only,
+                } => {
+                    let TargetRef::Object(id) = target else {
+                        return false;
+                    };
+                    let Some(card) = self.window.cards().get(id) else {
+                        return false;
+                    };
+                    if card.card_id().is_none() {
+                        return false;
+                    }
+                    match card.zone() {
+                        ObjectZone::Graveyard(owner) if owner == controller => {
+                            if filter == crate::program::ObjectFilter::any() {
+                                return true;
+                            }
+                            let Some(p) = evaluated.get(id) else {
+                                return false;
+                            };
+                            let excluded = BTreeSet::new();
+                            self.matches_object_filter_with_source(
+                                filter, p, controller, source, &excluded, evaluated,
+                            )
+                        }
+                        ObjectZone::Exile => {
+                            if card.owner() != controller {
+                                return false;
+                            }
+                            if owned_flashback_only {
+                                return self.face_down_exile_viewer(id).is_none()
+                                    && self
+                                        .copiable_program(id)
+                                        .is_some_and(|program| program.flashback.is_some());
+                            }
+                            if filter == crate::program::ObjectFilter::any() {
+                                return true;
+                            }
+                            let Some(p) = evaluated.get(id) else {
+                                return false;
+                            };
+                            let excluded = BTreeSet::new();
+                            self.matches_object_filter_with_source(
+                                filter, p, controller, source, &excluded, evaluated,
+                            )
+                        }
+                        _ => false,
+                    }
                 }
                 TargetZone::RecentlyDiscardedOrFromLibrary => {
                     let TargetRef::Object(id) = target else {

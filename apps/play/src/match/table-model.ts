@@ -1011,6 +1011,82 @@ export function tableMats(seats: readonly string[], viewer: string, stage: Stage
   return { playmats, roomReversed };
 }
 
+/**
+ * Order seat IDs for `fixedTableSlots` so physical team seating matches rules:
+ * - 6p Emperor (`emperorPosition` 0..5 = `[Lt0L, Emp0, Lt0R, Lt1L, Emp1, Lt1R]`):
+ *   maps onto `[BC, BL, TL, TC, TR, BR]` so each Emperor holds the center throne
+ *   flanked by their own Lieutenants.
+ * - 4p/6p contiguous two-team games (2HG, 3HG, Team vs Team): places teammates
+ *   side-by-side on the same side of the table facing the opposing team.
+ * - Alternating Teams & FFA preserve turn order around the circle.
+ */
+export function tableSeatOrder(
+  players: readonly Pick<
+    PlayerSnapshot["players"][number],
+    "seatId" | "emperorPosition" | "teamPosition" | "teamId"
+  >[],
+): string[] {
+  if (
+    players.length === 6 &&
+    players.every((p) => p.emperorPosition !== undefined)
+  ) {
+    const byPos = [...players].sort(
+      (a, b) => (a.emperorPosition ?? 0) - (b.emperorPosition ?? 0),
+    );
+    return [
+      byPos[1]!.seatId, // Team 0 Emperor -> bottom-center throne
+      byPos[0]!.seatId, // Team 0 Left Lt -> bottom-left
+      byPos[5]!.seatId, // Team 1 Right Lt -> top-left (facing Team 0 Left Lt)
+      byPos[4]!.seatId, // Team 1 Emperor -> top-center throne
+      byPos[3]!.seatId, // Team 1 Left Lt -> top-right (facing Team 0 Right Lt)
+      byPos[2]!.seatId, // Team 0 Right Lt -> bottom-right
+    ];
+  }
+
+  const ordered =
+    players.every((p) => p.teamPosition !== undefined)
+      ? [...players].sort((a, b) => (a.teamPosition ?? 0) - (b.teamPosition ?? 0))
+      : players;
+
+  if (
+    ordered.length === 4 &&
+    ordered.every((p) => p.teamId !== undefined) &&
+    ordered[0]!.teamId === ordered[1]!.teamId &&
+    ordered[2]!.teamId === ordered[3]!.teamId &&
+    ordered[0]!.teamId !== ordered[2]!.teamId
+  ) {
+    // fixedTableSlots(4) = [BL, TL, TR, BR]; put Team A on [BL, BR] and Team B on [TL, TR].
+    return [
+      ordered[0]!.seatId,
+      ordered[3]!.seatId,
+      ordered[2]!.seatId,
+      ordered[1]!.seatId,
+    ];
+  }
+
+  if (
+    ordered.length === 6 &&
+    ordered.every((p) => p.teamId !== undefined) &&
+    ordered[0]!.teamId === ordered[1]!.teamId &&
+    ordered[1]!.teamId === ordered[2]!.teamId &&
+    ordered[3]!.teamId === ordered[4]!.teamId &&
+    ordered[4]!.teamId === ordered[5]!.teamId &&
+    ordered[0]!.teamId !== ordered[3]!.teamId
+  ) {
+    // fixedTableSlots(6) = [BC, BL, TL, TC, TR, BR]; Team A on near side, Team B on far side.
+    return [
+      ordered[1]!.seatId,
+      ordered[0]!.seatId,
+      ordered[5]!.seatId,
+      ordered[4]!.seatId,
+      ordered[3]!.seatId,
+      ordered[2]!.seatId,
+    ];
+  }
+
+  return ordered.map((p) => p.seatId);
+}
+
 /** Project one fixed physical table and a screen-space hand for all camera views. */
 export function layoutTable(
   snapshot: PlayerSnapshot,
@@ -1022,7 +1098,7 @@ export function layoutTable(
   seatPets?: ReadonlyMap<string, string>,
   landState?: (object: PlayerObject) => string,
 ): TableLayout {
-  const seats = snapshot.players.map((player) => player.seatId);
+  const seats = tableSeatOrder(snapshot.players);
   const { playmats, roomReversed } = tableMats(seats, snapshot.viewerSeatId, stage);
   const boards = new Map(
     seats.map((seatId) => [seatId, seatBoard(snapshot, seatId)]),

@@ -1,4 +1,4 @@
-/** Viewer-scoped social data. No Auth/provider identity or invented presence. */
+/** Viewer-scoped social data. Friend presence is included only for unblocked mutual friends. */
 import { z } from "zod";
 import {
   amountSchema,
@@ -10,6 +10,20 @@ import {
 } from "./primitives.ts";
 
 export const DIRECT_MESSAGE_PAGE_LIMIT = 16;
+
+export const presenceStatusSchema = z.enum(["online", "away", "offline"]);
+export type PresenceStatus = z.infer<typeof presenceStatusSchema>;
+
+export const socialPresenceRequestSchema = z.strictObject({
+  status: presenceStatusSchema,
+});
+export type SocialPresenceRequest = z.infer<typeof socialPresenceRequestSchema>;
+
+export const socialPresenceAckSchema = z.strictObject({
+  accountId: identifierSchema,
+  status: presenceStatusSchema,
+});
+export type SocialPresenceAck = z.infer<typeof socialPresenceAckSchema>;
 
 export const socialMessageBodySchema = z
   .string()
@@ -45,12 +59,17 @@ export const socialPersonSchema = publicAccountIdentitySchema
     conversationId: identifierSchema.nullable(),
     unreadMessages: amountSchema,
     supporter: z.boolean(),
+    presence: presenceStatusSchema.nullable().optional(),
   })
   .refine(
     (person) =>
       (person.relationship === "none") === (person.friendshipId === null) &&
       !(person.isBlocked && person.canContact) &&
       (person.conversationId !== null || person.unreadMessages === "0") &&
+      (person.presence == null ||
+        (person.relationship === "friend" &&
+          !person.isBlocked &&
+          !person.isDeleted)) &&
       (person.isDeleted
         ? person.relationship === "none" &&
           !person.canContact &&

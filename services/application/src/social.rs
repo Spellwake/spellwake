@@ -31,6 +31,55 @@ impl TryFrom<String> for Relationship {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[serde(try_from = "String")]
+pub enum PresenceStatus {
+    Online,
+    Away,
+    Offline,
+}
+impl PresenceStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Online => "online",
+            Self::Away => "away",
+            Self::Offline => "offline",
+        }
+    }
+}
+impl TryFrom<String> for PresenceStatus {
+    type Error = &'static str;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "online" => Ok(Self::Online),
+            "away" => Ok(Self::Away),
+            "offline" => Ok(Self::Offline),
+            _ => Err("invalid string enum value"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PresenceAck {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pub account_id: Uuid,
+    pub status: PresenceStatus,
+}
+impl PresenceAck {
+    /// Check the returned account identity and echoed presence status.
+    ///
+    /// # Errors
+    /// Rejects nil account identities or mismatched status echoes.
+    pub fn validate(&self, expected: PresenceStatus) -> Result<(), &'static str> {
+        if self.account_id.is_nil() || self.status != expected {
+            return Err("invalid presence acknowledgement");
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SocialPerson {
@@ -47,6 +96,8 @@ pub struct SocialPerson {
     pub conversation_id: Option<Uuid>,
     pub unread_messages: Amount,
     pub supporter: bool,
+    #[serde(default)]
+    pub presence: Option<PresenceStatus>,
 }
 
 impl SocialPerson {
@@ -61,6 +112,10 @@ impl SocialPerson {
             || (self.relationship == Relationship::None) != self.friendship_id.is_none()
             || (self.is_blocked && self.can_contact)
             || (self.conversation_id.is_none() && !self.unread_messages.is_zero())
+            || (self.presence.is_some()
+                && (self.relationship != Relationship::Friend
+                    || self.is_blocked
+                    || self.is_deleted))
             || (self.is_deleted
                 && (self.username != "Deleted player"
                     || self.relationship != Relationship::None
@@ -286,5 +341,50 @@ mod string_enum_contract_tests {
             "incoming_request",
             "outgoing_request",
         ]);
+        crate::test_http::string_enum_roundtrip::<PresenceStatus>(&["online", "away", "offline"]);
+    }
+
+    #[test]
+    fn presence_validation_requires_unblocked_friend_and_matching_ack() {
+        let id = Uuid::new_v4();
+        let friend = SocialPerson {
+            id,
+            username: "friend_one".into(),
+            is_deleted: false,
+            relationship: Relationship::Friend,
+            friendship_id: Some(Uuid::new_v4()),
+            is_blocked: false,
+            can_contact: true,
+            conversation_id: None,
+            unread_messages: Amount::from(0u64),
+            supporter: false,
+            presence: Some(PresenceStatus::Online),
+        };
+        assert!(friend.validate().is_ok());
+
+        let mut blocked = friend.clone();
+        blocked.is_blocked = true;
+        blocked.can_contact = false;
+        assert!(blocked.validate().is_err());
+
+        let mut stranger = friend.clone();
+        stranger.relationship = Relationship::None;
+        stranger.friendship_id = None;
+        assert!(stranger.validate().is_err());
+
+        let ack = PresenceAck {
+            account_id: id,
+            status: PresenceStatus::Away,
+        };
+        assert!(ack.validate(PresenceStatus::Away).is_ok());
+        assert!(ack.validate(PresenceStatus::Online).is_err());
+        assert!(
+            PresenceAck {
+                account_id: Uuid::nil(),
+                status: PresenceStatus::Online,
+            }
+            .validate(PresenceStatus::Online)
+            .is_err()
+        );
     }
 }

@@ -139,6 +139,7 @@ fn state(base: &str, workers: usize, streams: usize) -> ApiState {
         stream_permits: Arc::new(Semaphore::new(streams)),
         account_streams: AccountStreamTracker::new(DEFAULT_MAX_STREAMS_PER_ACCOUNT),
         chat_limiter: TableChatLimiter::new(),
+        match_presence: match_presence::MatchPresenceTracker::new(),
         sealed_stills: SealedStillCache::new(32),
     }
 }

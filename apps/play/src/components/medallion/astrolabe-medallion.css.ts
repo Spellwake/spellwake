@@ -311,14 +311,14 @@ export const checkIcon = style({
 export const objective = style({
   margin: 0,
   fontFamily: t.font.face,
-  fontSize: "11px",
+  fontSize: "10.5px", /* token-allow: circular astrolabe dial micro-scale */
   fontWeight: 500,
-  lineHeight: 1.22,
+  lineHeight: 1.18,
   color: "#ede4d3",
-  maxWidth: "110px",
+  maxWidth: "114px",
   textWrap: "balance",
   display: "-webkit-box",
-  WebkitLineClamp: 2,
+  WebkitLineClamp: 3,
   WebkitBoxOrient: "vertical",
   overflow: "hidden",
   selectors: {

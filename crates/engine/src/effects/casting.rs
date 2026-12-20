@@ -978,7 +978,24 @@ impl EffectWindow {
             .is_some_and(|cast| cast.kind == ExileCastAbility::WhileSearchingLibrary)
             && source.zone() == ObjectZone::Library(actor)
             && printed.is_some_and(|p| p.cast_while_searching_library);
-        let from_hand = source.zone() == ObjectZone::Hand(actor);
+        let owner_from_opp_hand = matches!(source.zone(), ObjectZone::Hand(holder) if holder != actor)
+            && source.owner() == actor
+            && printed.is_some_and(|p| {
+                p.continuous
+                    .iter()
+                    .chain(&p.additional_battlefield_abilities)
+                    .any(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::CastPermission {
+                                permission:
+                                    crate::characteristics::CastPermissionRule::OwnerMayCastFromOpponentHand,
+                                ..
+                            }
+                        )
+                    })
+            });
+        let from_hand = source.zone() == ObjectZone::Hand(actor) || owner_from_opp_hand;
         if from_hand
             && self.characteristics.ext.program_hands.contains(&actor)
             && self
@@ -1992,7 +2009,7 @@ impl EffectWindow {
             } else {
                 None
             };
-        if source.zone() != ObjectZone::Hand(actor)
+        if !from_hand
             && !payment.prepare
             && from_prepared_exile_host.is_none()
             && resolving_parent.is_none()
@@ -2370,6 +2387,92 @@ impl EffectWindow {
                 alternative_life = pay_life;
                 Some((source_id, ability_id, once, alt_mana))
             }
+        } else if payment.use_alternative
+            && turn.is_some()
+            && source.face_down().is_none()
+            && !via_flashback
+            && !via_escape
+            && !mayhem
+            && !from_foretell
+            && !from_plot
+            && current_spell.printed_text.conditional_cost.is_none()
+        {
+            // Emblem & temporary-static `AlternativeForMatching` (e.g. Tamiyo, Field Researcher
+            // emblem; Amped Raptor / The Infamous Cruelclaw temporary cast permissions).
+            let mut matched: Option<(
+                ObjectId,
+                crate::characteristics::StaticAbilityId,
+                bool,
+                bool,
+                ManaCost,
+            )> = None;
+            let mut try_alt_rule =
+                |rule_src: ObjectId,
+                 rule_ctrl: SeatId,
+                 ability: &crate::characteristics::StaticContinuousAbility| {
+                    if matched.is_some() {
+                        return;
+                    }
+                    if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                        id,
+                        modifier:
+                            crate::characteristics::SpellCostModifier::AlternativeForMatching {
+                                filter,
+                                mana,
+                                once_each_turn,
+                                own_turn_only,
+                                pay_life_mv,
+                                pay_generic_mv,
+                                each_player,
+                                grant_flash,
+                                ..
+                            },
+                    } = ability
+                        && (*each_player || rule_ctrl == actor)
+                        && (!*own_turn_only
+                            || self.is_active_seat(actor)
+                            || self.window.is_active(actor))
+                        && (!*once_each_turn || !self.source_cast_uses.contains(&(rule_src, *id)))
+                        && self.spell_filter_matches_cast_with_source(
+                            *filter,
+                            current_spell,
+                            source,
+                            actor,
+                            aura_or_equipment,
+                            None,
+                            (rule_src != ObjectId::SENTINEL).then_some(rule_src),
+                            Some(&current),
+                            Some(rule_ctrl),
+                        )
+                    {
+                        if *grant_flash {
+                            external_alt_flash = true;
+                        }
+                        let resolved_mana = if *pay_generic_mv {
+                            ManaCost::generic(current_spell.defined.mana_value.clone())
+                        } else {
+                            mana.clone()
+                        };
+                        matched =
+                            Some((rule_src, *id, *once_each_turn, *pay_life_mv, resolved_mana));
+                    }
+                };
+            for (seat, ability) in &current.emblem_rules {
+                try_alt_rule(ObjectId::SENTINEL, *seat, ability);
+            }
+            for active in &self.temporary_rules {
+                if let Some(ability) = self.active_temporary_static(active, &current) {
+                    try_alt_rule(
+                        active.source_object.unwrap_or(ObjectId::SENTINEL),
+                        active.controller,
+                        ability,
+                    );
+                }
+            }
+            matched.map(|(src, ability_id, once, pay_life, alt_mana)| {
+                alternative_life = pay_life;
+                (src, ability_id, once, alt_mana)
+            })
         } else {
             None
         };
@@ -2443,6 +2546,31 @@ impl EffectWindow {
                     ) {
                         granted_next_spell_storms = granted_next_spell_storms.saturating_add(1);
                     }
+                }
+            }
+        }
+        for (seat, ab) in &current.emblem_rules {
+            if let crate::characteristics::StaticContinuousAbility::CastPermission {
+                permission:
+                    crate::characteristics::CastPermissionRule::GrantSpellAbility {
+                        any_player,
+                        matching,
+                        grant,
+                    },
+                ..
+            } = ab
+                && (*any_player || *seat == actor)
+                && matching.matches_characteristics(current_spell, aura_or_equipment, None)
+            {
+                match grant.as_ref() {
+                    crate::characteristics::GrantedSpellKeyword::Storm => {
+                        granted_next_spell_storms = granted_next_spell_storms.saturating_add(1);
+                    }
+                    crate::characteristics::GrantedSpellKeyword::Demonstrate => {
+                        granted_next_spell_demonstrates =
+                            granted_next_spell_demonstrates.saturating_add(1);
+                    }
+                    _ => {}
                 }
             }
         }
@@ -2554,6 +2682,32 @@ impl EffectWindow {
                     _ => {}
                 }
             }
+            if let Some(crate::characteristics::StaticContinuousAbility::CastPermission {
+                permission:
+                    crate::characteristics::CastPermissionRule::GrantSpellCascade {
+                        any_player,
+                        matching,
+                        count,
+                        ..
+                    },
+                ..
+            }) = self.active_temporary_static(active, &current)
+                && (*any_player || active.controller == actor)
+                && self.spell_filter_matches_cast_with_source(
+                    *matching,
+                    current_spell,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    None,
+                    active.source_object,
+                    Some(&current),
+                    Some(active.controller),
+                )
+            {
+                granted_next_spell_cascades =
+                    granted_next_spell_cascades.saturating_add(usize::from(count.get()));
+            }
             if !active.consumed
                 && active.resolved_players.contains(&actor)
                 && let crate::program::TemporaryRuleKind::FilteredFlash {
@@ -2595,6 +2749,7 @@ impl EffectWindow {
             || temporary_flash
             || current.objects.values().any(|perm| {
                 perm.zone == ObjectZone::Battlefield
+                && !perm.phased_out
                 && perm
                     .printed_text
                     .continuous
@@ -6058,6 +6213,77 @@ impl EffectWindow {
             }
         }
         for (seat, rule) in &current.emblem_rules {
+            if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                modifier:
+                    crate::characteristics::SpellCostModifier::Discount {
+                        any_player,
+                        opponents_only,
+                        matching,
+                        amount,
+                    },
+                ..
+            } = rule
+                && if *opponents_only {
+                    self.opponents_of(*seat)
+                        .is_ok_and(|opps| opps.contains(&actor))
+                } else {
+                    *any_player || *seat == actor
+                }
+                && self.cast_targets_match_spell_target_shape(
+                    target,
+                    &payment,
+                    matching.target_shape,
+                    None,
+                    actor,
+                    &current,
+                )
+                && matching.matches_characteristics(current_spell, aura_or_equipment, None)
+                && self.spell_filter_matches_chosen_name(*matching, current_spell, None)
+            {
+                let disc = match amount {
+                    crate::characteristics::SpellDiscount::Fixed(value) => {
+                        RulesInteger::from(i64::from(value.get()))
+                    }
+                    crate::characteristics::SpellDiscount::Dynamic(expr) => {
+                        let ctx = crate::characteristics::WorldEvalCtx {
+                            active_player: self.window.active_player(),
+                            step: self.current_step,
+                            participants: self.window.participants(),
+                            life: Some(&self.life),
+                            combat: self.combat.as_ref(),
+                            cards: self.window.cards(),
+                            programs: &self.programs,
+                            state: &self.characteristics,
+                            objects: &current.objects,
+                            source: ObjectId::SENTINEL,
+                            controller: *seat,
+                            name_rules: &self.name_rules,
+                            trigger_subject: Some(spell),
+                            related_player: None,
+                            defending_player: None,
+                            mana: Some(&self.mana),
+                        };
+                        crate::characteristics::eval_world_value_expr(&ctx, expr).max(0.into())
+                    }
+                    crate::characteristics::SpellDiscount::PerTarget(value) => {
+                        let count = Self::cast_target_count(target, &payment);
+                        RulesInteger::from(count as i64).times(&i64::from(value.get()).into())
+                    }
+                    crate::characteristics::SpellDiscount::PerExperienceCounter(value) => self
+                        .experience_counters(*seat)
+                        .times(&i64::from(value.get()).into()),
+                    crate::characteristics::SpellDiscount::ControlledCreaturesWithPlusOneCounters => {
+                        self.counted_cast_discount(
+                            crate::program::CastCostCount::ControlledCreaturesWithPlusOneCounters,
+                            spell,
+                            *seat,
+                            &current,
+                        )
+                    }
+                    crate::characteristics::SpellDiscount::SourcePlusOneCounters => 0.into(),
+                };
+                cost.generic = cost.generic.minus(&disc).max(0.into());
+            }
             if let crate::characteristics::StaticContinuousAbility::CostModifier {
                 modifier:
                     crate::characteristics::SpellCostModifier::FirstSpellRule {

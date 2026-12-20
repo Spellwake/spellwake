@@ -31,6 +31,12 @@ export type MatchChatEntry = {
   isMine: boolean;
 };
 
+export type MatchChatStatusEvent = {
+  id: string;
+  body: string;
+  occurredAt: string;
+};
+
 export type MatchConnectionState =
   "connecting" | "live" | "reconnecting" | "ended";
 
@@ -164,6 +170,7 @@ export type MatchSource =
       chooseOpening: ((playFirst: boolean) => Promise<void>) | null;
       chat: {
         messages: readonly MatchChatEntry[];
+        statusEvents?: readonly MatchChatStatusEvent[];
         send: ((body: string) => Promise<boolean>) | null;
       };
       onLeave: () => void;

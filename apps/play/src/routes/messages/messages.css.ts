@@ -11,7 +11,6 @@ import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
 import { cssEase, motionLanguage as m } from "../../lib/motion";
 
-const glassSurface = t.glass.elevated;
 const sidebarSurface = t.glass.recessed;
 const glassEdge = t.glass.border;
 const glassEdgeHover = "rgba(255, 255, 255, 0.22)";
@@ -38,16 +37,17 @@ const rise = keyframes({
 /** Anchored obsidian-glass Messages & Notifications panel (Concept B). */
 export const panel = style({
   position: "fixed",
-  zIndex: 40,
-  top: "76px",
+  zIndex: 60,
+  top: "84px",
   right: "24px",
   width: "min(820px, calc(100vw - 32px))",
-  height: "min(740px, calc(100vh - 104px))",
+  height: "min(740px, calc(100vh - 112px))",
   display: "grid",
   gridTemplateColumns: "268px minmax(0, 1fr)",
   border: `1px solid ${glassEdge}`,
   borderRadius: t.radius.xl,
-  backgroundColor: glassSurface,
+  background: t.glass.elevated,
+  backgroundColor: t.glass.opaque,
   backdropFilter: t.glass.blurPanel,
   WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: `${t.shadow.modal}, inset 0 1px 0 rgba(255, 255, 255, 0.06)`,
@@ -447,6 +447,24 @@ export const avatarSpacer = style({
   height: "1px",
 });
 
+export const avatarTrigger = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "var(--chat-avatar-size, 30px)",
+  height: "var(--chat-avatar-size, 30px)",
+  padding: 0,
+  border: 0,
+  background: "transparent",
+  borderRadius: "50%",
+  cursor: "default",
+  flexShrink: 0,
+});
+
+export const avatarTriggerInteractive = style({
+  cursor: "pointer",
+});
+
 export const senderLabel = style({
   margin: "4px 0 3px calc(var(--chat-avatar-size, 30px) + 10px)",
   font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
@@ -459,6 +477,71 @@ export const portraitPlaceholder = style({
   flexShrink: 0,
   border: "1px solid rgba(255, 255, 255, 0.1)",
   background: "rgba(255, 255, 255, 0.05)",
+});
+
+export const portraitSlot = style({
+  position: "relative",
+  display: "inline-flex",
+  flexShrink: 0,
+});
+
+/** Bottom-right (4:30) friend presence dot: emerald online, amber away, hollow slate-gray offline. */
+export const presenceDot = style({
+  position: "absolute",
+  right: "0px",
+  bottom: "0px",
+  zIndex: 3,
+  width: "9px",
+  height: "9px",
+  borderRadius: "50%",
+  boxSizing: "content-box",
+  border:
+    "2px solid #0e121a" /* token-allow: opaque obsidian cutout matching MessagesPanel base */,
+  pointerEvents: "none",
+  selectors: {
+    '&[data-presence="online"]': {
+      background:
+        "radial-gradient(circle at 35% 32%, #86efac 0%, #4ade80 48%, #22c55e 100%)" /* token-allow: online presence dot emerald highlight */,
+      boxShadow:
+        "0 0 6px rgba(74, 222, 128, 0.42)" /* token-allow: subtle online presence glow */,
+    },
+    '&[data-presence="away"]': {
+      background:
+        "radial-gradient(circle at 35% 32%, #fde68a 0%, #f5b942 52%, #d98a16 100%)" /* token-allow: away presence dot warm amber */,
+      boxShadow:
+        "0 0 5px rgba(245, 185, 66, 0.34)" /* token-allow: subtle away presence glow */,
+    },
+    '&[data-presence="offline"]': {
+      background:
+        "#141923" /* token-allow: hollow offline presence dot interior */,
+      boxShadow:
+        "inset 0 0 0 2px #727a88" /* token-allow: hollow offline presence ring */,
+    },
+  },
+  "@media": {
+    "(forced-colors: active)": {
+      borderColor: "Canvas",
+    },
+  },
+});
+
+globalStyle(`${sideItem}[aria-current="true"] ${presenceDot}`, {
+  borderColor:
+    "#1c2028" /* token-allow: selected friend row cutout match */,
+});
+
+export const presenceText = style({
+  selectors: {
+    '&[data-presence="online"]': {
+      color: t.status.liveInk,
+    },
+    '&[data-presence="away"]': {
+      color: t.status.warningInk,
+    },
+    '&[data-presence="offline"]': {
+      color: mutedInk,
+    },
+  },
 });
 
 export const bubble = style({

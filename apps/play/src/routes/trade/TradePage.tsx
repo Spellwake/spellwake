@@ -57,6 +57,7 @@ import {
   type MessagingSource,
 } from "../../messaging/messaging-sources";
 import {
+  ChatAvatarTooltip,
   MessageConversation,
   MessageSystemDivider,
   type ConversationMessage,
@@ -654,11 +655,13 @@ function Room({
         ) : undefined
       }
       renderAvatar={() => (
-        <Portrait
-          portrait={partner.portrait}
-          sealId={partner.sealId ?? undefined}
-          diameter={30}
-        />
+        <ChatAvatarTooltip label={partner.name}>
+          <Portrait
+            portrait={partner.portrait}
+            sealId={partner.sealId ?? undefined}
+            diameter={30}
+          />
+        </ChatAvatarTooltip>
       )}
       composer={
         messaging?.status === "ready"

@@ -3772,7 +3772,10 @@ impl ValueExpr {
                     }
                     | BodyTarget::SpellOrPermanent { .. } => Ok(Some(OperandFamily::Permanent)),
                     BodyTarget::Object {
-                        zone: TargetZone::OwnGraveyard | TargetZone::AnyGraveyard { .. },
+                        zone:
+                            TargetZone::OwnGraveyard
+                            | TargetZone::OwnGraveyardOrExile { .. }
+                            | TargetZone::AnyGraveyard { .. },
                         ..
                     } => Ok(Some(OperandFamily::GraveyardCard)),
                     BodyTarget::Object {
@@ -4181,7 +4184,10 @@ impl ValueExpr {
                     ..
                 } => Ok(Some(OperandFamily::Spell)),
                 BodyTarget::Object {
-                    zone: TargetZone::OwnGraveyard | TargetZone::AnyGraveyard { .. },
+                    zone:
+                        TargetZone::OwnGraveyard
+                        | TargetZone::OwnGraveyardOrExile { .. }
+                        | TargetZone::AnyGraveyard { .. },
                     ..
                 } => Ok(Some(OperandFamily::GraveyardCard)),
                 BodyTarget::Object {

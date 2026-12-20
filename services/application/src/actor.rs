@@ -774,6 +774,18 @@ impl ActorClient {
             |status: &crate::social::SocialStatus| status.validate(person),
         )
     }
+    pub(crate) fn report_presence(
+        &self,
+        bearer: &str,
+        status: crate::social::PresenceStatus,
+    ) -> Result<ApiResponse<crate::social::PresenceAck>, ActorError> {
+        self.owner_projection(
+            bearer,
+            "report_my_presence",
+            &json!({"p_status": status.as_str()}),
+            |ack: &crate::social::PresenceAck| ack.validate(status),
+        )
+    }
     pub(crate) fn social_people(
         &self,
         bearer: &str,
@@ -1263,7 +1275,34 @@ impl ActorClient {
         payload: &Value,
     ) -> Result<ApiResponse<Value>, ActorError> {
         parse_claims(bearer, &self.issuer)?;
-        let response = self.caller_rpc(bearer, name, payload)?;
+        let response = self.caller_rpc_raw(bearer, name, payload)?;
+        if response.status() == StatusCode::UNAUTHORIZED {
+            return Err(ActorError::Unauthorized);
+        }
+        if response.status() == StatusCode::CONFLICT {
+            if let Ok(err_body) = read_json_body::<Value>(response)
+                && err_body.get("code").and_then(Value::as_str) == Some("23505")
+            {
+                let msg = err_body
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let mut data = std::collections::BTreeMap::new();
+                if msg.contains("event_participant_one_active_event_uniq") {
+                    data.insert(
+                        "event".to_owned(),
+                        "You already have an active table or event.".to_owned(),
+                    );
+                } else {
+                    data.insert("request".to_owned(), "conflict".to_owned());
+                }
+                return Ok(ApiResponse::Fail { data });
+            }
+            return Err(ActorError::Unavailable);
+        }
+        if !response.status().is_success() {
+            return Err(ActorError::Unavailable);
+        }
         let result: ApiResponse<Value> = read_object_response(response)?;
         if let ApiResponse::Fail { data } = &result
             && data.len() == 1
@@ -1316,7 +1355,7 @@ impl ActorClient {
         self
     }
 
-    fn caller_rpc(
+    fn caller_rpc_raw(
         &self,
         bearer: &str,
         name: &str,
@@ -1340,10 +1379,19 @@ impl ActorClient {
                 .header("x-constructed-release", release.to_string())
                 .header("x-constructed-legality", legality.to_string());
         }
-        let response = request
+        request
             .json(payload)
             .send()
-            .map_err(|source| ActorError::caused(source.without_url()))?;
+            .map_err(|source| ActorError::caused(source.without_url()))
+    }
+
+    fn caller_rpc(
+        &self,
+        bearer: &str,
+        name: &str,
+        payload: &Value,
+    ) -> Result<reqwest::blocking::Response, ActorError> {
+        let response = self.caller_rpc_raw(bearer, name, payload)?;
         if response.status() == StatusCode::UNAUTHORIZED {
             return Err(ActorError::Unauthorized);
         }

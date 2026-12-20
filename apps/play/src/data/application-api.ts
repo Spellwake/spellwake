@@ -102,8 +102,11 @@ import {
   socialCommandDispositionSchema,
   type SocialCommand,
   socialPeoplePageSchema,
+  socialPresenceAckSchema,
+  socialPresenceRequestSchema,
   socialStatusSchema,
   socialDirectoryQuerySchema,
+  type PresenceStatus,
   directMessagePageSchema,
   messageCursorSchema,
   messagePositionBefore,
@@ -303,7 +306,10 @@ export class ApplicationApi {
         return { status: "fail", data: { update: "required" } };
       }
     }
-    const finishWrite = method === "GET" ? null : trackWrite();
+    // Best-effort presence heartbeats run on a background timer and must never
+    // block desktop auto-update idle checks as pending user mutations.
+    const finishWrite =
+      method === "GET" || path === "/v1/social/presence" ? null : trackWrite();
     try {
       const response = await this.transport(this.origin + path, {
         method,
@@ -1602,6 +1608,33 @@ export class ApplicationApi {
           status.personId === personId,
       ),
       undefined,
+      signal,
+    );
+  }
+  reportPresence(
+    bearer: string,
+    expectedAccountId: string,
+    status: PresenceStatus,
+    signal?: AbortSignal,
+  ) {
+    const parsed = socialPresenceRequestSchema.safeParse({ status });
+    if (
+      !identifierSchema.safeParse(expectedAccountId).success ||
+      !parsed.success
+    )
+      return Promise.resolve({
+        status: "fail",
+        data: { presence: "invalid" },
+      } satisfies ApiResponse<never>);
+    return this.request(
+      "/v1/social/presence",
+      bearer,
+      socialPresenceAckSchema.refine(
+        (ack) =>
+          ack.accountId === expectedAccountId &&
+          ack.status === parsed.data.status,
+      ),
+      parsed.data,
       signal,
     );
   }

@@ -868,6 +868,12 @@ export function EventDraftPage(): ReactElement {
                     onDoubleClick={() => {
                       if (pickMode === "one_pick") {
                         void commitSelection([card.id], null);
+                      } else if (
+                        pickMode === "two_pick" &&
+                        selectedPickIds.length === 1 &&
+                        selectedPickIds[0] !== card.id
+                      ) {
+                        void commitSelection([selectedPickIds[0]!, card.id], null);
                       }
                     }}
                   >

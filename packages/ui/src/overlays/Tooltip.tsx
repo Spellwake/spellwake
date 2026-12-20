@@ -151,7 +151,7 @@ export function Tooltip({
             width={horizontal ? pointer.depth : pointer.base}
             height={horizontal ? pointer.base : pointer.depth}
           />
-          <OverlayFrame marker={arrowRef} />
+          <OverlayFrame marker={arrowRef} variant="tooltip" />
         </motion.div>
       </div>
     </>

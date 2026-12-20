@@ -67,8 +67,19 @@ export function ActiveSessionBar({
       });
   }
 
+  const unavailableDismissKey =
+    activeMatch ? `spellwake:unavailable-match:${activeMatch.matchId}` : null;
+  const matchMarkedUnavailable = Boolean(
+    unavailableDismissKey &&
+      typeof window !== "undefined" &&
+      window.sessionStorage.getItem(unavailableDismissKey) === "1",
+  );
+
   if (activeMatch) {
     if (isOnMatchRoute) return null;
+    if (matchMarkedUnavailable && dismissedKey === unavailableDismissKey) {
+      return null;
+    }
     const startingTable = activeMatch.state === "ready" &&
       activeMatch.opening && activeMatch.eventId && activeSyncEvent?.eventId === activeMatch.eventId &&
       activeSyncEvent.tournamentStructure === "single_match";
@@ -102,12 +113,28 @@ export function ActiveSessionBar({
                 Sign out
               </ActionButton>
             )}
+            {matchMarkedUnavailable && (
+              <ActionButton
+                treatment="compact-form"
+                disabled={isSigningOut}
+                onClick={() => {
+                  if (unavailableDismissKey) setDismissedKey(unavailableDismissKey);
+                }}
+              >
+                Dismiss
+              </ActionButton>
+            )}
             <ActionButton
               treatment="compact-form"
               emphasis="primary"
               icon={<Play />}
               disabled={isSigningOut}
-              onClick={() => void navigate(targetPath)}
+              onClick={() => {
+                if (unavailableDismissKey) {
+                  window.sessionStorage.removeItem(unavailableDismissKey);
+                }
+                void navigate(targetPath);
+              }}
             >
               Rejoin match
             </ActionButton>

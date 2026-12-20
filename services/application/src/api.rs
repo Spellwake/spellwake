@@ -48,6 +48,7 @@ mod feature_routes;
 mod history_routes;
 mod import_routes;
 mod kofi_routes;
+mod match_presence;
 mod matchmaking_routes;
 mod moderation_routes;
 mod native_ai_probe_routes;
@@ -108,6 +109,7 @@ pub struct ApiConfig {
     custom_compiler: Arc<crate::custom_cards::CustomCardCompilerPool>,
     codex_vision: Option<Arc<crate::ai_runtime::CodexVisionClient>>,
     ai_wake: Option<Arc<tokio::sync::Notify>>,
+    ai_runtime: Option<Arc<crate::ai_runtime::AiRuntimeService>>,
 }
 impl ApiConfig {
     pub fn new(
@@ -174,6 +176,7 @@ impl ApiConfig {
             ),
             codex_vision: None,
             ai_wake: None,
+            ai_runtime: None,
         })
     }
 
@@ -343,6 +346,18 @@ impl ApiConfig {
     pub fn with_ai_wake(mut self, wake: Arc<tokio::sync::Notify>) -> Self {
         self.ai_wake = Some(wake);
         self
+    }
+
+    /// Attach the co-located `AiRuntimeService` so incoming match chat messages are
+    /// screened through `ChatGuard` and delivered to active AI seats alongside wakeups.
+    pub fn with_ai_runtime(mut self, svc: Arc<crate::ai_runtime::AiRuntimeService>) -> Self {
+        self.ai_wake = Some(svc.wake_handle());
+        self.ai_runtime = Some(svc);
+        self
+    }
+
+    pub(super) fn ai_runtime(&self) -> Option<Arc<crate::ai_runtime::AiRuntimeService>> {
+        self.ai_runtime.clone()
     }
 
     pub(super) fn wake_ai_runtime(&self) -> bool {
@@ -729,6 +744,7 @@ struct ApiState {
     stream_permits: Arc<Semaphore>,
     account_streams: AccountStreamTracker,
     chat_limiter: TableChatLimiter,
+    match_presence: match_presence::MatchPresenceTracker,
     sealed_stills: SealedStillCache,
 }
 impl ApiState {
@@ -748,6 +764,7 @@ impl ApiState {
                 DEFAULT_MAX_STREAMS_PER_ACCOUNT,
             )),
             chat_limiter: TableChatLimiter::new(),
+            match_presence: match_presence::MatchPresenceTracker::new(),
             sealed_stills: SealedStillCache::new(256),
         }
     }
@@ -939,6 +956,7 @@ fn router_with_state(state: ApiState) -> Router {
         .route("/v1/social/people", get(social_routes::people))
         .route("/v1/social/status", get(social_routes::status))
         .route("/v1/social/threads", get(social_routes::threads))
+        .route("/v1/social/presence", post(social_routes::presence))
         .route(
             "/v1/social/conversations/{conversation}/messages",
             get(social_routes::messages),

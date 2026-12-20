@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactElement } from "react";
+import { Fragment, useCallback, useEffect, useState, type ReactElement } from "react";
 import type { RoomCatalog, RoomMountRequest } from "@spellwake/game-scene";
 import {
   ActionButton,
@@ -11,6 +11,8 @@ import type { RoomResolveOptions } from "../../match/scene-rooms";
 import { useMatchTableSettings } from "../../match/use-match-table-settings";
 import * as s from "./match.css";
 
+const MAX_AUTO_ROOM_RETRIES = 2;
+
 export type TableRoom = {
   request: RoomMountRequest;
   catalog: RoomCatalog;
@@ -18,6 +20,12 @@ export type TableRoom = {
   choice: string;
   select: ((id: string) => Promise<void>) | undefined;
   onFailure: (reason: unknown) => void;
+};
+
+type RoomFailureState = {
+  url: string;
+  attempts: number;
+  retrying: boolean;
 };
 
 /** Keep table controls unmounted when the selected room is unavailable. */
@@ -36,14 +44,41 @@ export function RequiredRoom({
 }): ReactElement {
   const { preferences, catalog, request, query, choice, select } =
     useMatchTableSettings(options, !pending);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failure, setFailure] = useState<RoomFailureState | null>(null);
+  const [mountKey, setMountKey] = useState(0);
   const url = request?.manifestUrl;
+
+  useEffect(() => {
+    if (!failure?.retrying || failure.url !== url) return;
+    const delayMs = 800 * failure.attempts;
+    const timer = window.setTimeout(() => {
+      setMountKey((n) => n + 1);
+      setFailure((current) =>
+        current && current.url === failure.url
+          ? { ...current, retrying: false }
+          : current,
+      );
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [failure, url]);
+
   const onFailure = useCallback((reason: unknown) => {
     console.error("Unable to load the selected 3D room", reason);
-    if (url) setFailed(url);
+    if (!url) return;
+    setFailure((current) => {
+      const priorAttempts = current?.url === url ? current.attempts : 0;
+      const nextAttempts = priorAttempts + 1;
+      const canRetry = nextAttempts <= MAX_AUTO_ROOM_RETRIES;
+      return { url, attempts: nextAttempts, retrying: canRetry };
+    });
   }, [url]);
 
-  if (pending || (query.isFetching && !request)) {
+  const activeFailure = failure?.url === url ? failure : null;
+  const exhausted = Boolean(
+    activeFailure && !activeFailure.retrying && activeFailure.attempts > MAX_AUTO_ROOM_RETRIES,
+  );
+
+  if (pending || activeFailure?.retrying || (query.isFetching && !request)) {
     if (loading) return loading;
     return (
       <section className={s.emptyShell} aria-label="Loading room">
@@ -53,7 +88,7 @@ export function RequiredRoom({
       </section>
     );
   }
-  if (!catalog || !request || !choice || failed === url) {
+  if (!catalog || !request || !choice || exhausted) {
     const pinned = select && choice && choice !== "auto";
     return (
       <section className={s.emptyShell} aria-label="Room unavailable">
@@ -65,7 +100,9 @@ export function RequiredRoom({
               <ActionButton onClick={onBack}>Back</ActionButton>
               <ActionButton
                 onClick={() => {
-                  void query.refetch().then(() => setFailed(null));
+                  setFailure(null);
+                  setMountKey((n) => n + 1);
+                  void query.refetch();
                 }}
               >
                 Retry
@@ -73,7 +110,10 @@ export function RequiredRoom({
               {catalog && pinned && (
                 <ActionButton
                   onClick={() => {
-                    void select("auto").then(() => setFailed(null));
+                    void select("auto").then(() => {
+                      setFailure(null);
+                      setMountKey((n) => n + 1);
+                    });
                   }}
                 >
                   Use automatic selection
@@ -85,5 +125,9 @@ export function RequiredRoom({
       </section>
     );
   }
-  return children({ request, catalog, preferences, choice, select, onFailure });
+  return (
+    <Fragment key={mountKey}>
+      {children({ request, catalog, preferences, choice, select, onFailure })}
+    </Fragment>
+  );
 }

@@ -18,7 +18,8 @@ export function priorityWaitLabel(
     : snapshot.turn.prioritySeatIds;
   if (seats.includes(snapshot.viewerSeatId)) return null;
   const name = seats.length === 1 && seats[0] && seatNames.get(seats[0])?.trim();
-  if (name) return `Waiting for ${name}…`;
+  if (name) return `${name} is thinking…`;
+  if (seats.length === 1) return "Opponent is thinking…";
   return seats.length > 1 ? "Waiting for players…" : "Waiting for play…";
 }
 

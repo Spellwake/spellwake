@@ -22,6 +22,7 @@ import { canUseAdvanced, canUseBasic, hasIncomingMessage, teamIssue } from "./ta
 import * as c from "./lineup.css";
 import { TableInviteDialog } from "./TableInviteDialog";
 import { TableDeckPicker } from "./TableDeckPicker";
+import { useNavigate } from "react-router-dom";
 import { parseAsString, useQueryState } from "nuqs";
 import {
   ChevronLeft,
@@ -81,6 +82,7 @@ import {
   type CardZoomOrigin,
 } from "../cards/CardZoomOverlay";
 import {
+  ChatAvatarTooltip,
   MessageConversation,
   type ConversationMessage,
 } from "../messages/MessageThread";
@@ -201,22 +203,27 @@ function ChatAvatar({
   onOpenProfile?: (accountId: string) => void;
 }): ReactElement {
   const { portrait, sealId } = usePublicPlayerIdentity(accountId);
-  if (accountId && onOpenProfile) {
-    return (
-      <button
-        type="button"
-        className={s.chatAvatarBtn}
-        aria-haspopup="dialog"
-        aria-label={
-          senderName ? `View ${senderName}’s profile` : "View profile"
-        }
-        onClick={() => onOpenProfile(accountId)}
-      >
-        <Portrait portrait={portrait} sealId={sealId} diameter={30} />
-      </button>
-    );
-  }
-  return <Portrait portrait={portrait} sealId={sealId} diameter={30} />;
+  const canOpen = Boolean(accountId && onOpenProfile);
+  const label = senderName.trim() || "Player";
+  return (
+    <ChatAvatarTooltip
+      label={label}
+      className={canOpen ? s.chatAvatarBtn : undefined}
+      ariaHasPopup={canOpen ? "dialog" : undefined}
+      ariaLabel={
+        canOpen
+          ? senderName
+            ? `View ${senderName}’s profile`
+            : "View profile"
+          : label
+      }
+      onClick={
+        accountId && onOpenProfile ? () => onOpenProfile(accountId) : undefined
+      }
+    >
+      <Portrait portrait={portrait} sealId={sealId} diameter={30} />
+    </ChatAvatarTooltip>
+  );
 }
 
 export function TableLobbyView({
@@ -291,6 +298,7 @@ export function TableLobbyView({
   onSetLentDecks: (participantId: string, deckIds: readonly string[]) => Promise<boolean>;
   onSendMessage: (body: string) => Promise<boolean>;
 }): ReactElement {
+  const navigate = useNavigate();
   const isHost = table.isHost;
   usePageTitle(table.title.trim() || null);
   const isSystemFlight = table.origin !== "player";
@@ -483,8 +491,9 @@ export function TableLobbyView({
     ) {
       return;
     }
-    // PostgreSQL timestamps have finer precision than the JS millisecond clock.
-    const delayMs = Math.max(0, countdownEndMs + 1 - Date.now());
+    // PostgreSQL timestamps have finer precision than the JS millisecond clock;
+    // include a 350ms skew buffer so the initial /start call doesn't fire early.
+    const delayMs = Math.max(0, countdownEndMs + 350 - Date.now());
     const timer = window.setTimeout(() => {
       setExpiredDeadline(countdownEndMs);
       if (
@@ -1197,7 +1206,14 @@ export function TableLobbyView({
         locked={locked}
         selectingDeck={selectingDeck}
         allowLoanRetry={table.state === "running" && launching && !busyAction}
-        canAdd={showBots && (!blind || table.allReady !== undefined)}
+        canAdd={
+          showBots &&
+          (!table.hostIsSpectator ||
+            formatName === "Crucible" ||
+            openSeats > 1 ||
+            participants.some((seat) => seat.controllerKind !== "ai")) &&
+          (!blind || table.allReady !== undefined)
+        }
         advanced={advanced}
         basicAvailable={basicAvailable}
         checking={checkingQuota}
@@ -1268,6 +1284,21 @@ export function TableLobbyView({
                   disabled={locked && !(retrying && isHost && table.playMode === "open" && !busyAction)}
                   onChange={onSelectDeck}
                 />
+                {!findingDeck && eligibleDecks.length === 0 && !isSpectatorViewer && (
+                  <ActionButton
+                    treatment="compact-form"
+                    emphasis="neutral"
+                    onClick={() =>
+                      void navigate(
+                        table.playMode === "open"
+                          ? "/open-play/decks"
+                          : "/collection/decks",
+                      )
+                    }
+                  >
+                    Create or import deck
+                  </ActionButton>
+                )}
               </div>
             </div>
           </div>
@@ -1710,16 +1741,36 @@ export function TableLobbyView({
                     onOpenProfile={openPlayerProfile}
                   />
                 )}
-                composer={{
-                  label: "Message " + roomLabel.toLowerCase(),
-                  placeholder: "Message " + roomLabel.toLowerCase() + "…",
-                  value: chatDraft,
-                  maxLength: 500,
-                  canSubmit: chatDraft.trim().length > 0,
-                  isSending: sendingMessage,
-                  onChange: setChatDraft,
-                  onSend: handleSendChat,
-                }}
+                composer={
+                  isSpectatorViewer
+                    ? null
+                    : {
+                        label: "Message " + roomLabel.toLowerCase(),
+                        placeholder: "Message " + roomLabel.toLowerCase() + "…",
+                        value: chatDraft,
+                        maxLength: 500,
+                        canSubmit: chatDraft.trim().length > 0,
+                        isSending: sendingMessage,
+                        onChange: setChatDraft,
+                        onSend: handleSendChat,
+                      }
+                }
+                footer={
+                  isSpectatorViewer ? (
+                    <p
+                      style={{
+                        margin: 0,
+                        padding: "10px 14px",
+                        fontSize: "12.5px",
+                        color: "rgba(232, 224, 210, 0.56)",
+                        textAlign: "center",
+                        borderTop: "1px solid rgba(255, 255, 255, 0.07)",
+                      }}
+                    >
+                      Only seated players can post in table chat.
+                    </p>
+                  ) : undefined
+                }
               />
             </div>
           ) : simpleDraft && singlePack ? (

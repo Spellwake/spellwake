@@ -19,11 +19,14 @@ import {
 } from "../../lib/friendly-errors";
 import { CustomCardsGalleryPage } from "./CustomCardsGalleryPage";
 import type { CustomCardsStudioSource } from "./custom-cards-types";
+import { loadWithRetry } from "../route-preload";
 
-const LazyCustomCardBuilderPage = lazy(() =>
-  import("./CustomCardBuilderPage").then((m) => ({
-    default: m.CustomCardBuilderPage,
-  })),
+const LazyCustomCardBuilderPage = lazy(
+  loadWithRetry(() =>
+    import("./CustomCardBuilderPage").then((m) => ({
+      default: m.CustomCardBuilderPage,
+    })),
+  ),
 );
 
 function useCustomCardsSource(): CustomCardsStudioSource {

@@ -127,6 +127,7 @@ export function useOwnedDeck(deckId: string) {
     queryKey: ["owned-deck", owner?.accountId, owner?.sessionId, deckId],
     enabled:
       !!owner && !!services && identifierSchema.safeParse(deckId).success,
+    retry: 3,
     queryFn: async ({ signal }) => {
       if (!owner || !services) throw new Error("Sign in to open your deck.");
       const result = await services.api.deck(
@@ -149,6 +150,7 @@ export function useDeckFormats() {
     queryKey: ["deck-formats", owner?.accountId, owner?.sessionId],
     enabled: !!owner && !!services,
     initialPageParam: null as string | null,
+    retry: 3,
     queryFn: async ({ signal, pageParam }) => {
       if (!owner || !services) throw new Error("Sign in to choose a format.");
       const result = await services.api.formats(

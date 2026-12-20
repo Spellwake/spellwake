@@ -1876,9 +1876,9 @@ export function mountLiveMatchScene(
   function loadFaceTexture(url: string) {
     let promise = urlPending.get(url);
     if (!promise) {
-      promise = textureLoader
-        .loadAsync(url)
-        .then((rawTex) => {
+      const attemptLoad = async (triesLeft: number): Promise<THREE.Texture | null> => {
+        try {
+          const rawTex = await textureLoader.loadAsync(url);
           if (lifetime.disposed) {
             rawTex.dispose();
             return null;
@@ -1890,12 +1890,19 @@ export function mountLiveMatchScene(
           ownTex(tex);
           urlTextures.set(url, tex);
           return tex;
-        })
-        .catch((error: unknown) => {
-          if (!lifetime.disposed) console.error("Card face failed to load", error);
+        } catch (error: unknown) {
+          if (lifetime.disposed) return null;
+          if (triesLeft > 0) {
+            const delayMs = triesLeft === 2 ? 500 : 1500;
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+            if (lifetime.disposed) return null;
+            return attemptLoad(triesLeft - 1);
+          }
+          console.error("Card face failed to load", error);
           return null;
-        })
-        .finally(() => urlPending.delete(url));
+        }
+      };
+      promise = attemptLoad(2).finally(() => urlPending.delete(url));
       urlPending.set(url, promise);
     }
     return promise;

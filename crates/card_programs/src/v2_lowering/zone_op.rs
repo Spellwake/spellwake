@@ -4162,6 +4162,7 @@ fn build_source_and_selection(
                     QueryZone::BattlefieldControlledBy(Box::new(PlayerSelector::Bound(player_slot)))
                 }
                 TargetZone::OwnGraveyard
+                | TargetZone::OwnGraveyardOrExile { .. }
                 | TargetZone::AnyGraveyard { .. }
                 | TargetZone::RecentlyDiscardedOrFromLibrary => {
                     QueryZone::Graveyard(Box::new(PlayerSelector::Bound(player_slot)))
@@ -6298,6 +6299,7 @@ fn lower_search_source(
                     &acc.target,
                     BodyTarget::Object {
                         zone: TargetZone::OwnGraveyard
+                            | TargetZone::OwnGraveyardOrExile { .. }
                             | TargetZone::AnyGraveyard { .. }
                             | TargetZone::Exile { .. },
                         ..

@@ -20,9 +20,10 @@ import type { Portrait as PortraitData } from "./account-sources";
 import { useDefaultPortraitArt } from "./default-portrait";
 import { coveringCrop, type PortraitCrop } from "./portrait-crop";
 import { seal2dUrl } from "./seal-assets";
+import { loadWithRetry } from "../routes/route-preload";
 import * as s from "./portrait.css";
 
-const LazyPortraitSeal3D = lazy(() => import("./PortraitSeal3D"));
+const LazyPortraitSeal3D = lazy(loadWithRetry(() => import("./PortraitSeal3D")));
 
 /** Card artwork is wider than tall. Used until the image reports its own shape. */
 const USUAL_ASPECT = 626 / 457;

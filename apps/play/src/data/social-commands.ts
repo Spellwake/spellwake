@@ -197,5 +197,14 @@ export function useSocialCommand(slot: SocialSlot | null) {
       ),
     [run.variables, cell, journal, run.isPending, run.error],
   );
-  return { journal, run: { mutate: run.mutate, ...feedback } };
+  const clearStale = useCallback(() => {
+    if (!cell) return;
+    try {
+      window.localStorage.removeItem(cell.key);
+    } catch {
+      // Ignore storage access errors.
+    }
+    atoms.set(cell.actionAtom, { type: "refresh" });
+  }, [cell, atoms]);
+  return { journal, clearStale, run: { mutate: run.mutate, ...feedback } };
 }
