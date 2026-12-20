@@ -32,9 +32,11 @@ export function TargetList({
   face,
   pending,
   onChoose,
-}: { domain: Domain<"target-list">; kind: PlayerDecision["kind"] } & Names &
+  onBack,
+  initial,
+}: { domain: Domain<"target-list">; kind: PlayerDecision["kind"]; onBack?: () => void; initial?: TargetDraft } & Names &
   Shared): ReactElement {
-  const [draft, setDraft] = useState<TargetDraft>({ chosen: [] });
+  const [draft, setDraft] = useState<TargetDraft>(initial ?? { chosen: [] });
   const { rows, chosen, count, divided, total, shares, left, reply } =
     targetListView(domain, draft);
   const dependent = !!domain.secondaryTargets?.length;
@@ -51,6 +53,7 @@ export function TargetList({
   return (
     <DecisionWorkspace
       label="Choose targets"
+      onBack={onBack}
       title={title}
       face={face}
       enabled={!!reply}

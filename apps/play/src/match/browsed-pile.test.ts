@@ -89,6 +89,26 @@ test("an exile marker opens only its owner's cards and respects concealed faces"
   expect(browsePile(view([]), marker, names).cards).toEqual([]);
 });
 
+test("only the authorized viewer may inspect and cast a foretold card", () => {
+  const foretold = { ...card("spell", "out"), exiledFaceDown: true, foretoldOnTurn: "1" };
+  const snapshot: PlayerSnapshot = {
+    ...view([foretold]),
+    zones: [{ zoneType: "exile", handle: "out", ownerSeatId: null, visibility: "visible",
+      objects: ["spell"], orderKnown: false }],
+    castOffers: [{ source: "spell", cost: "{U}" }],
+  };
+  const pile = { zone: "exile", seatId } as const;
+  const offered = new Set(["spell"]);
+  expect(browsePile(snapshot, pile, names, offered).cards[0]).toMatchObject({
+    faceUp: true, object: foretold, playable: true,
+  });
+  for (const slot of [
+    browsePile(snapshot, pile, names, offered, true),
+    browsePile({ ...snapshot, viewerSeatId: "other" }, pile, names, offered),
+    browsePile({ ...snapshot, visibleObjects: [{ ...foretold, identity: { kind: "concealed" } }] }, pile, names, offered),
+  ]) expect(slot.cards[0]).toMatchObject({ object: null, faceUp: false, playable: false });
+});
+
 test("an undisclosed library exposes only sleeve slots, even with another visible card", () => {
   const snapshot = view([card("public", "other")]);
   const pile = browsePile(snapshot, { zone: "library", seatId }, names);

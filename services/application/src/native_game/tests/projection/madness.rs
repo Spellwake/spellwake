@@ -141,6 +141,8 @@ fn madness_projects_private_replacement_choices_and_replays_the_paid_exile_cast(
         PlayerAction::Choose {
             decision: decision.decision.clone(),
             response: PlayerChoice::MadnessCast {
+                slot_targets: vec![],
+                target_division: vec![],
                 face: None,
                 adventure: false,
                 chosen_x: None,

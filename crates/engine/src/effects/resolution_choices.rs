@@ -1171,6 +1171,9 @@ impl EffectWindow {
     /// Current actual effect-time choice, derived at the latest executor revision.
     /// A color child exposes its own decision until its mana ability completes.
     pub fn pending_resolution_decision(&self) -> Option<EffectDecision> {
+        if let Some(frame) = self.pending_mana_conversion_decision() {
+            return Some(frame);
+        }
         if let Some(frame) = self.pending_turn_replacement_decision() {
             return Some(frame);
         }

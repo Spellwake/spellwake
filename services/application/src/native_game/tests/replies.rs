@@ -1463,6 +1463,217 @@ fn option_index_choice_bundle_projects_human_labels_and_translates_round_trip() 
 
 #[test]
 #[ignore = "requires explicitly supplied source-qualified creature vocabulary"]
+fn independent_kickers_quote_both_only_when_the_combined_payment_is_legal() {
+    use spellwake_engine::program::AdditionalCastCost;
+    for lands in [1_u64, 2] {
+        let mut spell =
+            Program::creature(Some(ManaCost::free()), 1.into(), 1.into(), BTreeSet::new());
+        spell.additional_cast_costs = vec![
+            AdditionalCastCost::Kicker(ManaCost::generic(1.into())),
+            AdditionalCastCost::Kicker(ManaCost::generic(1.into())),
+        ];
+        let mut cards = vec![card(1, A, ObjectDestination::Hand, spell)];
+        cards.extend((0..lands).map(|i| {
+            card(
+                i + 2,
+                A,
+                ObjectDestination::Battlefield { controller: A },
+                Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+            )
+        }));
+        let source = main_state(cards);
+        let mut view = scope(&source, viewer_a());
+        let snap = super::projection::project_test(&mut view).unwrap();
+        let offers = snap.cast_offers.as_ref().unwrap();
+        let options = offers[0].kicker_options.as_ref().unwrap();
+        let singles = options
+            .iter()
+            .filter(|k| k.second_index.is_none())
+            .collect::<Vec<_>>();
+        assert_eq!(singles.len(), 2);
+        assert!(singles.iter().all(|k| k.taps.len() == 1 && k.times == 1));
+        let combined = options.iter().find(|k| k.second_index.is_some());
+        if lands == 1 {
+            assert!(combined.is_none());
+        } else {
+            let both = combined.unwrap();
+            assert_eq!((both.index, both.second_index, both.times), (0, Some(1), 1));
+            assert_eq!(both.cost, "{2}");
+            assert_eq!(both.taps.len(), 2);
+            assert!(both.taps[0].source != both.taps[1].source);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires explicitly supplied source-qualified creature vocabulary"]
+fn crew_and_saddle_project_only_eligible_power_and_accept_the_combined_cost() {
+    use spellwake_engine::activated::PowerAbility;
+    for kind in [PowerAbility::Crew, PowerAbility::Saddle] {
+        let source = main_state(vec![
+            card(
+                1,
+                A,
+                ObjectDestination::Battlefield { controller: A },
+                Program::artifact(
+                    None,
+                    vec![ActivatedAbility::tap_for_power(
+                        ActivatedAbilityId(1),
+                        kind,
+                        4,
+                    )],
+                ),
+            ),
+            card(
+                2,
+                A,
+                ObjectDestination::Battlefield { controller: A },
+                Program::creature(None, 2.into(), 2.into(), BTreeSet::new()),
+            ),
+            card(
+                3,
+                A,
+                ObjectDestination::Battlefield { controller: A },
+                Program::creature(None, 2.into(), 2.into(), BTreeSet::new()),
+            ),
+            card(
+                4,
+                B,
+                ObjectDestination::Battlefield { controller: B },
+                Program::creature(None, 6.into(), 6.into(), BTreeSet::new()),
+            ),
+        ]);
+        let mut view = scope(&source, viewer_a());
+        let snapshot = super::projection::project_test(&mut view).unwrap();
+        let (object, ability, cost) = snapshot
+            .visible_objects
+            .iter()
+            .find_map(|object| {
+                object.abilities.iter().find_map(|ability| {
+                    ability
+                        .power_cost
+                        .as_ref()
+                        .map(|cost| (object, ability, cost))
+                })
+            })
+            .unwrap();
+        assert_eq!(ability.can_activate, Some(true));
+        assert_eq!(*cost.minimum.as_rules_integer(), 4.into());
+        assert_eq!(cost.contributors.len(), 2);
+        assert!(
+            cost.contributors
+                .iter()
+                .all(|row| row.power == Some(2.into()) && row.alternative.is_none())
+        );
+        let action = PlayerAction::ActivateWithCreatures {
+            source: object.handle.clone(),
+            ability: ability.handle.clone(),
+            creatures: cost
+                .contributors
+                .iter()
+                .map(|row| row.source.clone())
+                .collect(),
+        };
+        let original = command(&view, action);
+        let after = view.propose(&original).unwrap().into_parts().3.into_state();
+        assert!(!after.execution().window().entries().is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires explicitly supplied source-qualified creature vocabulary"]
+fn projected_rad_acorn_custom_and_hatchling_counters_follow_their_subjects() {
+    use spellwake_engine::{
+        effects::{CounterKind, CustomCounterKey},
+        program::ValueExpr,
+        toolbox::{
+            CounterOp, MutateObjectSpec, MutatePlayerSpec, ObjectMutation, ObjectQuery,
+            PlayerSelector,
+        },
+    };
+
+    let ticket = CounterKind::Custom(CustomCounterKey::from_label("ticket").unwrap());
+    let mut effects = [(CounterKind::Rad, 2), (CounterKind::Acorn, 3), (ticket, 4)]
+        .into_iter()
+        .map(|(kind, n)| {
+            Instruction::MutatePlayer(Box::new(MutatePlayerSpec::add_counter(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                kind,
+                ValueExpr::literal(n),
+            )))
+        })
+        .collect::<Vec<_>>();
+    effects.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+        ObjectQuery::Targets,
+        ObjectMutation::Counters(CounterOp::Add {
+            kind: CounterKind::Hatchling,
+            amount: ValueExpr::literal(5),
+        }),
+    ))));
+    let source = main_state(vec![
+        card(
+            1,
+            A,
+            ObjectDestination::Hand,
+            instant(BodyTarget::SINGLE_CREATURE, effects),
+        ),
+        card(
+            2,
+            B,
+            ObjectDestination::Battlefield { controller: B },
+            Program::creature(None, 2.into(), 2.into(), BTreeSet::new()),
+        ),
+    ]);
+    let cast = bridged(&source, viewer_a(), |view| PlayerAction::CastTargeted {
+        source: view
+            .issue(NativeReference::Object(object(&source, 1)))
+            .unwrap(),
+        target: PlayerTarget::Object {
+            handle: view
+                .issue(NativeReference::Object(object(&source, 2)))
+                .unwrap(),
+        },
+        payment: None,
+    });
+    let done = resolve(&cast);
+    for viewer in [viewer_a(), viewer_b()] {
+        let mut view = scope(&done, viewer);
+        let snap = super::projection::project_test(&mut view).unwrap();
+        let caster = snap
+            .players
+            .iter()
+            .find(|s| s.seat_id == viewer_a())
+            .unwrap();
+        assert_eq!(caster.counters.len(), 3);
+        for (name, n) in [("rad", 2), ("acorn", 3), ("ticket", 4)] {
+            assert!(
+                caster
+                    .counters
+                    .iter()
+                    .any(|row| row.name == name && *row.count.as_rules_integer() == n.into())
+            );
+        }
+        assert!(
+            snap.players
+                .iter()
+                .find(|s| s.seat_id == viewer_b())
+                .unwrap()
+                .counters
+                .is_empty()
+        );
+        let counters = snap
+            .visible_objects
+            .iter()
+            .flat_map(|o| &o.counters)
+            .collect::<Vec<_>>();
+        assert_eq!(counters.len(), 1);
+        assert_eq!(counters[0].name, "hatchling");
+        assert_eq!(*counters[0].count.as_rules_integer(), 5.into());
+    }
+}
+
+#[test]
+#[ignore = "requires explicitly supplied source-qualified creature vocabulary"]
 fn energy_counter_myriad_keyword_and_extended_counter_kinds_project_cleanly() {
     use crate::player_wire::{PlayerCounterKind, PlayerKeyword};
     use spellwake_engine::{
@@ -2357,6 +2568,26 @@ fn reveal_top_two_piles_fact_or_fiction_and_steam_augury_round_trip_and_reject_i
     let take_dec = take_pending.pending_decision().expect("take decision");
     assert_eq!(take_dec.chooser(), B);
     let mut view_b = scope(&take_pending, viewer_b());
+    let snap_b = super::projection::project_test(&mut view_b).unwrap();
+    let PlayerDomain::Number {
+        piles: Some([first, second]),
+        ..
+    } = &snap_b.decisions[0].domain
+    else {
+        panic!("expected visible pile membership");
+    };
+    assert_eq!(first.len(), 1);
+    assert_eq!(second.len(), 2);
+    assert!(first.iter().chain(second).all(|handle| {
+        snap_b
+            .visible_objects
+            .iter()
+            .any(|object| &object.handle == handle)
+    }));
+    assert!(matches!(
+        view_b.reference(&first[0]).unwrap(),
+        NativeReference::Object(id) if id == first_pile[0]
+    ));
     let dec_handle_b = view_b
         .issue(NativeReference::Decision(take_dec.id()))
         .unwrap();

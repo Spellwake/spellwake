@@ -1,4 +1,4 @@
-import type { PlayerDomain } from "@spellwake/application-contracts";
+import { validAttackBand, type PlayerDomain } from "@spellwake/application-contracts";
 
 /**
  * Declaring attackers and blockers, as approved (AT-01 to AT-11, BL-01 to
@@ -177,6 +177,10 @@ export function attackTarget(
 /** Attack can be sent: something attacks, nothing waits, and every required creature attacks. */
 export function canAttack(draft: AttackDraft, domain: AttackDomain): boolean {
   if (!draft.assigned.size || draft.pending !== null) return false;
+  for (const [id, defender] of draft.assigned) {
+    if (!offeredAttacker(domain, id)?.defenders.some(t => targetKey(t) === targetKey(defender)))
+      return false;
+  }
   if (domain.singleAttacker) {
     return (
       draft.assigned.size === 1 &&
@@ -193,6 +197,45 @@ export function canAttack(draft: AttackDraft, domain: AttackDomain): boolean {
   }
   return domain.required.every((handle) => draft.assigned.has(handle));
 }
+/** A band belongs to a particular attack draft. Start with a leader, then
+ * offer only attackers that preserve a common defender and qualification. */
+export function attackBands(
+  draft: AttackDraft,
+  domain: AttackDomain,
+  groups: readonly (readonly string[])[],
+  selection: readonly string[],
+) {
+  const assignments = [...draft.assigned].map(([attacker, defender]) => ({ attacker, defender }));
+  const valid = (members: readonly string[]) => {
+    const rows = assignments.filter(row => members.includes(row.attacker));
+    return rows.length === members.length && validAttackBand(domain.choices, rows);
+  };
+  const saved = groups.filter(group => group.length >= 2 && valid(group));
+  const membership = new Map<string, number>();
+  saved.forEach((group, i) => group.forEach(member => membership.set(member, i)));
+  const available = assignments.filter(row => !membership.has(row.attacker));
+  const offered = new Set<string>();
+  if (available.length >= 2 && domain.choices.some(c => c.banding || c.bandsWithOther?.length)) {
+    for (const { attacker } of available) {
+      if (selection.includes(attacker)) continue;
+      if (!valid([...selection, attacker])) continue;
+      if (!selection.length && !available.some(peer =>
+        peer.attacker !== attacker && valid([attacker, peer.attacker]))) continue;
+      offered.add(attacker);
+    }
+  }
+  return {
+    saved,
+    membership,
+    offered,
+    canForm: selection.length >= 2 && selection.every(id => !membership.has(id)) && valid(selection),
+    assignments: assignments.map(row => {
+      const band = membership.get(row.attacker);
+      return band === undefined ? row : { ...row, band };
+    }),
+  };
+}
+
 /** Declaring no attackers is offered only when no creature must attack. */
 export const canSkipAttack = (domain: AttackDomain): boolean =>
   domain.required.length === 0;
@@ -305,20 +348,27 @@ export function canBlock(draft: BlockDraft, domain: BlockDomain): boolean {
   if (draft.pending && !draft.assigned.has(draft.pending)) return false;
   for (const [handle, attackers] of draft.assigned) {
     const choice = offeredBlocker(domain, handle);
-    if (!choice) return false;
+    if (!choice || new Set(attackers).size !== attackers.length ||
+        !attackers.every(target => choice.attackers.includes(target))) return false;
     if (attackers.length < Math.max(1, limit(choice.minimum))) return false;
     if (attackers.length > limit(choice.maximum)) return false;
   }
   if (!domain.required.every((handle) => draft.assigned.has(handle)))
     return false;
-  // An attacker that needs several blockers is blocked by enough, or by none.
+  return !missingBlockers(draft, domain);
+}
+
+/** Only partially satisfied restrictions matter. An unblocked creature
+ * with menace is not a reason to reject an otherwise valid declaration. */
+export function missingBlockers(draft: BlockDraft, domain: BlockDomain) {
   for (const rule of domain.minimumIfBlocked ?? []) {
-    const blockers = [...draft.assigned.values()].filter((attackers) =>
-      attackers.includes(rule.attacker),
-    ).length;
-    if (blockers > 0 && blockers < limit(rule.minimum)) return false;
+    let count = 0;
+    for (const targets of draft.assigned.values())
+      if (targets.includes(rule.attacker)) count++;
+    const missing = limit(rule.minimum) - count;
+    if (count && missing > 0) return { attacker: rule.attacker, missing };
   }
-  return true;
+  return null;
 }
 export const canSkipBlock = (domain: BlockDomain): boolean =>
   domain.required.length === 0;
@@ -346,7 +396,32 @@ export function reconcileBlock(
   return { draft: changed ? { pending, assigned } : draft, changed };
 }
 
-/** The attacks already declared against the viewer, read from what may be blocked. */
+/** Base costs published per defender. A later payment decision includes
+ * additional costs specific to the individual attackers. */
+export function defenderTax(draft: AttackDraft, domain: AttackDomain): string | null {
+  if (!domain.prices?.length) return null;
+  const prices = new Map(domain.prices.map(price => [targetKey(price.defender), price]));
+  let mana = 0n, phyrexian = 0n, life = 0n;
+  const extras = { sacrifice: 0, tap: 0, "return-to-hand": 0 };
+  for (const defender of draft.assigned.values()) {
+    const price = prices.get(targetKey(defender));
+    if (!price) continue;
+    mana += BigInt(price.generic);
+    phyrexian += BigInt(price.whitePhyrexian);
+    life += BigInt(price.life ?? 0);
+    for (const { kind, count } of price.extraCosts ?? []) extras[kind] += count;
+  }
+  const parts: string[] = [];
+  if (mana) parts.push(`${mana} mana`);
+  if (phyrexian) parts.push(`${phyrexian} Phyrexian white`);
+  if (life) parts.push(`${life} life`);
+  if (extras.sacrifice) parts.push(`sacrifice ${extras.sacrifice}`);
+  if (extras.tap) parts.push(`tap ${extras.tap}`);
+  if (extras["return-to-hand"]) parts.push(`return ${extras["return-to-hand"]} to hand`);
+  return parts.length ? "Attack cost · " + parts.join(" · ") : null;
+}
+
+/** Only attackers named by at least one block option. */
 export const publishedAttackers = (domain: BlockDomain): string[] => [
   ...new Set(domain.choices.flatMap((choice) => choice.attackers)),
 ];

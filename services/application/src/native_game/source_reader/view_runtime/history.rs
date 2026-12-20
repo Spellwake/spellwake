@@ -40,22 +40,43 @@ impl NativeGameRuntime {
                 return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable));
             }
         };
-        let history = match repository.project_human_history_cached(
-            &self.store,
-            &self.programs,
-            &access,
-            self.recovery.clone(),
-            Some((&self.views, self.programs.identity().hex())),
-        ) {
-            Ok(Some(history)) => history,
-            Ok(None) => return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable)),
-            Err(error) => {
-                #[cfg(test)]
-                self.observe_read_delivery(TestDeliveryStage::HistoryCompose, repository, None);
-                if let Some(outcome) = Self::refresh(repository, actor, &request, &access, None)? {
-                    return Ok(NativeReadOutcome::Refused(outcome));
-                }
-                return Err(error);
+        let cache_key = access.history_cache_key(self.programs.identity().hex());
+        let history = match self
+            .histories
+            .get(&cache_key)
+            .filter(|cached| access.matches_source(cached.recovered()))
+        {
+            Some(cached) => cached,
+            None => {
+                let computed = match repository.project_human_history_cached(
+                    &self.store,
+                    &self.programs,
+                    &access,
+                    self.recovery.clone(),
+                    Some((&self.views, self.programs.identity().hex())),
+                ) {
+                    Ok(Some(history)) => std::sync::Arc::new(history),
+                    Ok(None) => {
+                        return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable));
+                    }
+                    Err(error) => {
+                        #[cfg(test)]
+                        self.observe_read_delivery(
+                            TestDeliveryStage::HistoryCompose,
+                            repository,
+                            None,
+                        );
+                        if let Some(outcome) =
+                            Self::refresh(repository, actor, &request, &access, None)?
+                        {
+                            return Ok(NativeReadOutcome::Refused(outcome));
+                        }
+                        return Err(error);
+                    }
+                };
+                self.histories
+                    .record(cache_key, std::sync::Arc::clone(&computed));
+                computed
             }
         };
         let composed = (|| {

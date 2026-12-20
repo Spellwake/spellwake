@@ -1,7 +1,7 @@
 //! Session-bound facades over the canonical social writers and exact receipts.
 use super::command_routes::private;
 use super::*;
-use crate::social::{DIRECT_MESSAGE_PAGE_LIMIT, MessageCursor};
+use crate::social::{DIRECT_MESSAGE_PAGE_LIMIT, MessageCursor, PresenceStatus};
 use chrono::{DateTime, Utc};
 
 #[derive(Deserialize)]
@@ -25,6 +25,11 @@ struct MessageQuery {
     #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
     before_id: Option<Uuid>,
     limit: Option<usize>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PresenceBody {
+    status: PresenceStatus,
 }
 
 fn projection<T: Serialize>(result: Result<ApiResponse<T>, ActorError>) -> Response {
@@ -63,6 +68,35 @@ pub(super) async fn status(State(state): State<ApiState>, input: Request) -> Res
 }
 pub(super) async fn threads(State(state): State<ApiState>, input: Request) -> Response {
     read_people(state, input, true).await
+}
+pub(super) async fn presence(State(state): State<ApiState>, input: Request) -> Response {
+    if input.uri().query().is_some() {
+        return private(fail(StatusCode::BAD_REQUEST, "query", "unsupported"));
+    }
+    let token = match bearer(input.headers()) {
+        Ok(token) => token,
+        Err(error) => return private(actor_error(error)),
+    };
+    if !is_json_content_type(input.headers()) {
+        return private(fail(StatusCode::BAD_REQUEST, "body", "json_required"));
+    }
+    let bytes = match to_bytes(input.into_body(), 256).await {
+        Ok(bytes) => bytes,
+        Err(_) => return private(fail(StatusCode::BAD_REQUEST, "body", "invalid")),
+    };
+    let body: PresenceBody = match parse_object(&bytes) {
+        Ok(body) => body,
+        Err(_) => return private(fail(StatusCode::BAD_REQUEST, "body", "invalid")),
+    };
+    state
+        .blocking(move |config| {
+            projection(
+                config
+                    .actor()
+                    .and_then(|client| client.report_presence(&token, body.status)),
+            )
+        })
+        .await
 }
 async fn read_people(state: ApiState, input: Request, threads: bool) -> Response {
     let token = match bearer(input.headers()) {

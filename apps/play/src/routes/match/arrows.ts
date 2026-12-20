@@ -51,7 +51,7 @@ export function resolveAnchorTargetPoint(
     )) {
       return {
         x: Math.max(10, Math.min(stageWidth - 10, seat.left + seat.width / 2)),
-        y: seat.bottom + 3,
+        y: seat.top + seat.height / 2,
       };
     }
     if (!board) return null;

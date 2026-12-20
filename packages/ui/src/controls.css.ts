@@ -107,6 +107,7 @@ export const controlTokens = createGlobalTheme(":root", {
     panel: "rgba(12, 13, 18, 0.78)",
     control: "rgba(14, 15, 20, 0.74)",
     elevated: "rgba(16, 17, 23, 0.92)",
+    opaque: "#0e121a",
     recessed: "rgba(8, 9, 13, 0.42)",
     border: "rgba(255, 255, 255, 0.11)",
     divider: "rgba(255, 255, 255, 0.07)",

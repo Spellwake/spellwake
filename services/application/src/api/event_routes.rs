@@ -462,6 +462,23 @@ pub(super) async fn detail(
             // Page from the newest end, then deliver the window in reading order.
             if let Some(rows) = messages.as_array_mut() {
                 rows.reverse();
+                if !rows.is_empty()
+                    && let Ok(ApiResponse::Success { data }) = client.authenticated_rpc(
+                        &token,
+                        "read_event_chat_reactions",
+                        &json!({ "p_event_id": event_id }),
+                    )
+                    && let Some(by_message) = data.get("byMessage").and_then(Value::as_object)
+                {
+                    for row in rows.iter_mut() {
+                        if let Some(obj) = row.as_object_mut()
+                            && let Some(msg_id) = obj.get("id").and_then(Value::as_str)
+                            && let Some(reactions) = by_message.get(msg_id)
+                        {
+                            obj.insert("reactions".to_owned(), reactions.clone());
+                        }
+                    }
+                }
             }
             let match_rows = match client.authenticated_table_get(
                 &token,
@@ -708,10 +725,22 @@ fn enrich_tournament_standings(
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
-        let w = *wins.get(&pid).unwrap_or(&0);
-        let l = *losses.get(&pid).unwrap_or(&0);
-        let d = *draws.get(&pid).unwrap_or(&0);
+        let played = obj
+            .get("matches_played")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
         let mp = obj.get("match_points").and_then(Value::as_i64).unwrap_or(0);
+        let mut w = *wins.get(&pid).unwrap_or(&0);
+        let mut l = *losses.get(&pid).unwrap_or(&0);
+        let mut d = *draws.get(&pid).unwrap_or(&0);
+        if w == 0 && l == 0 && d == 0 && played > 0 {
+            // Single-match events have no pairings/pod_seats rows; derive W-L-D
+            // from the authoritative match_points / matches_played recorded on
+            // app.event_participant (3 pts = win, 1 pt = draw, 0 pts = loss).
+            w = (mp / 3).min(played);
+            d = (mp % 3).min((played - w).max(0));
+            l = (played - w - d).max(0);
+        }
         let gw = obj.get("game_wins").and_then(Value::as_i64).unwrap_or(0);
         let gl = obj.get("game_losses").and_then(Value::as_i64).unwrap_or(0);
         let seat = obj.get("seat_index").and_then(Value::as_i64).unwrap_or(0);
@@ -2110,4 +2139,47 @@ pub(super) async fn send_message(
             )
         })
         .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enrich_standings_derives_single_match_wld_from_participant_points() {
+        let mut participants = json!([
+            {
+                "id": "p-loser",
+                "seat_index": 0,
+                "matches_played": 1,
+                "match_points": 0,
+                "game_wins": 0,
+                "game_losses": 1,
+                "dropped": false,
+                "final_rank": 2
+            },
+            {
+                "id": "p-winner",
+                "seat_index": 1,
+                "matches_played": 1,
+                "match_points": 3,
+                "game_wins": 1,
+                "game_losses": 0,
+                "dropped": false,
+                "final_rank": 1
+            }
+        ]);
+        enrich_tournament_standings(&mut participants, &json!([]), &json!([]), "completed");
+        let rows = participants.as_array().expect("participants array");
+        let loser = rows.iter().find(|r| r["id"] == "p-loser").unwrap();
+        let winner = rows.iter().find(|r| r["id"] == "p-winner").unwrap();
+        assert_eq!(winner["wins"], 1);
+        assert_eq!(winner["losses"], 0);
+        assert_eq!(winner["draws"], 0);
+        assert_eq!(winner["rank"], 1);
+        assert_eq!(loser["wins"], 0);
+        assert_eq!(loser["losses"], 1);
+        assert_eq!(loser["draws"], 0);
+        assert_eq!(loser["rank"], 2);
+    }
 }

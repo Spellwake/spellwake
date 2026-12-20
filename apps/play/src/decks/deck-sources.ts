@@ -129,7 +129,7 @@ export type CardSearch = {
 };
 
 export type DeckBuilderSource =
-  | { status: SourceGap | "missing" }
+  | { status: SourceGap | "missing"; retry?: () => void }
   | {
       status: "ready";
       /** The deck as last saved. A new object each time a save lands. */

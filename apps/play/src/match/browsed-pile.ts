@@ -11,6 +11,7 @@ export type StackBrowserCard = {
   playable?: boolean;
   planarName?: string;
   schemeName?: string;
+  revealedFace?: NonNullable<PlayerSnapshot["players"][number]["searchReveal"]>;
   /** A stack ability can have a public description without a visible source card. */
   fallbackTitle?: string | undefined;
   fallbackSubtitle?: string | undefined;
@@ -27,11 +28,35 @@ type DisplayPile = { title: string; cards: readonly StackBrowserCard[]; shared?:
 export type BrowsedPile =
   { zone: "library" | "graveyard" | "exile" | "planar" | "scheme"; seatId: string; back?: string | undefined } | DisplayPile;
 
+/** A reveal describes a face, never a selectable object or a position in a hidden zone. */
+export function revealedPiles(player: PlayerSnapshot["players"][number], owner: string): DisplayPile[] {
+  const search = player.searchReveals?.length
+    ? player.searchReveals : player.searchReveal ? [player.searchReveal] : [];
+  const groups = [
+    ["Search", search],
+    ["Cascade", player.cascadeReveals],
+    ["Revealed cards", player.faceDownReveals],
+  ] as const;
+  return groups.flatMap(([label, faces]) => !faces?.length ? [] : [{
+    title: `${owner} · ${label}`,
+    cards: faces.map((face, index) => ({
+      id: `reveal:${player.seatId}:${label}:${index}`,
+      faceUp: true,
+      object: null,
+      revealedFace: face,
+      fallbackTitle: face.name,
+      fallbackSubtitle: face.typeLine,
+    })),
+  }]);
+}
+
 function fromObject(
   object: PlayerObject,
   playable?: ReadonlySet<string>,
+  privateExile = false,
 ): StackBrowserCard {
-  const faceUp = publicFace(object);
+  const faceUp = publicFace(object) || (privateExile && object.identity.kind === "known" &&
+    (object.foretoldOnTurn !== undefined || !!playable?.has(object.handle)));
   return {
     id: object.handle,
     object: faceUp ? object : null,
@@ -76,7 +101,7 @@ export function browsePile(
     const planar = zone === "planar";
     const departed = planar ? snapshot.planechase?.departed : snapshot.archenemy?.departed;
     return {
-      title: planar ? "Planar discard" : "Scheme discard",
+      title: planar ? "Departed planes" : "Departed schemes",
       cards: (departed ?? []).map((name, index) => ({
         id: `${zone}:${index}:${name}`, faceUp: true, object: null,
         ...(planar ? { planarName: name } : { schemeName: name }),
@@ -103,7 +128,10 @@ export function browsePile(
         exile: board.exile.length,
       },
       cards: board[zone]
-        .map((object) => fromObject(object, playable))
+        .map((object) => fromObject(object, spectating ? undefined : playable,
+          zone === "exile" && !spectating && seatId === snapshot.viewerSeatId &&
+          object.ownerSeatId === snapshot.viewerSeatId && (object.foretoldOnTurn !== undefined ||
+            !!snapshot.castOffers?.some(offer => offer.source === object.handle))))
         .reverse(),
     };
   }

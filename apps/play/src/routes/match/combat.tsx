@@ -1,6 +1,8 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -13,7 +15,10 @@ import type {
   PlayerObject,
 } from "@spellwake/application-contracts";
 import { combatActions, type MatchAction } from "../../match/combat-actions";
+import { attackLine, blockLines, blockPreview, confirmedLines, type CombatLine } from "../../match/combat-lines";
+import { useDecisionHistory } from "./use-decision-history";
 import {
+  attackBands,
   attackTarget,
   attackTargets,
   attackWithAll,
@@ -26,10 +31,11 @@ import {
   canSkipAttack,
   canSkipBlock,
   cancelPending,
+  defenderTax,
   eligibleAttackers,
+  missingBlockers,
   EMPTY_ATTACK,
   EMPTY_BLOCK,
-  publishedAttackers,
   reconcileAttack,
   reconcileBlock,
   type AttackDraft,
@@ -40,6 +46,7 @@ import { currentObject } from "../../match/automatic-payment";
 import { combatTokenSlot } from "../../match/table-model";
 import { useAnchors } from "./anchors";
 import { buildCurvedArrow, resolveAnchorTargetPoint } from "./arrows";
+import { castControl } from "./match-hud.css";
 import * as combatStyle from "./combat.css";
 import * as s from "./match-table.css";
 
@@ -48,15 +55,20 @@ export type CardMark =
   "linked" | "eligible" | "copper" | "ivory" | "gold" | "teal";
 /** A player offered as a defender, chosen as one, marked as a target, or offered as a spell's target. */
 export type SeatMark = "offered" | "assigned" | "marked" | "target";
-export interface CombatLine {
-  /** Anchors named `card:<handle>` or `seat:<seatId>`. */
-  from: string;
-  to: string;
-  tone: "copper" | "gold" | "preview";
-  /** A known attacker aimed at a seat only needs a direction marker at rest. */
-  directional?: boolean;
+export type { CombatLine } from "../../match/combat-lines";
+
+interface DeclarationDraft {
+  attackDraft: AttackDraft;
+  bands: readonly (readonly string[])[];
+  blockDraft: BlockDraft;
 }
+
+const initialDraft: DeclarationDraft = {
+  attackDraft: EMPTY_ATTACK, bands: [], blockDraft: EMPTY_BLOCK,
+};
+
 export interface CombatUi {
+  controls?: ReactElement | null;
   marks: ReadonlyMap<string, CardMark>;
   /** Players offered as, or already chosen as, a defender. */
   seatMarks: ReadonlyMap<string, SeatMark>;
@@ -68,10 +80,8 @@ export interface CombatUi {
   onSeat: (seatId: string) => boolean;
   primary: MatchAction;
   secondary: MatchAction | null;
-  /** Skip only this attack declaration, including after a tentative selection. */
+  /** Skip only an untouched attack declaration. */
   skip?: MatchAction | null;
-  /** Individual picks keep selection order. A group reads across the board. */
-  badges?: { handles: readonly string[]; grouped: boolean };
   /** Payment puts the way out first and the paying action after it. */
   layout?: "turn" | "payment";
   status: string | null;
@@ -91,9 +101,9 @@ export function useCombat(
   const attack = domain?.kind === "attackers" ? domain : null;
   const block = domain?.kind === "blockers" ? domain : null;
   const key = decision?.decision ?? null;
-  const [attackDraft, setAttackDraft] = useState<AttackDraft>(EMPTY_ATTACK);
-  const [grouped, setGrouped] = useState(false);
-  const [blockDraft, setBlockDraft] = useState<BlockDraft>(EMPTY_BLOCK);
+  const [draft, edit, undo, reset, replace] = useDecisionHistory(() => initialDraft);
+  const { attackDraft, bands, blockDraft } = draft;
+  const [bandSelection, setBandSelection] = useState<readonly string[] | null>(null);
   const [changed, setChanged] = useState(false);
   const [sent, setSent] = useState<{
     key: string;
@@ -114,30 +124,7 @@ export function useCombat(
   const confirmed = useMemo((): CombatLine[] => {
     if (!fighting) return [];
     const serverCombat = source.snapshot.combat;
-    if (serverCombat) {
-      const lines: CombatLine[] = [];
-      for (const { attacker, defender } of serverCombat.attackers ?? []) {
-        lines.push({
-          from: "card:" + attacker,
-          to:
-            defender.kind === "seat"
-              ? "seat:" + defender.seatId
-              : "card:" + defender.handle,
-          directional: defender.kind === "seat",
-          tone: "copper",
-        });
-      }
-      for (const { blocker, attackers } of serverCombat.blockers ?? []) {
-        for (const attacker of attackers) {
-          lines.push({
-            from: "card:" + blocker,
-            to: "card:" + attacker,
-            tone: "gold",
-          });
-        }
-      }
-      if (lines.length > 0) return lines;
-    }
+    if (serverCombat) return confirmedLines(serverCombat);
     if (!declaration) return [];
     const current = (key: string) => {
       if (!key.startsWith("card:")) return key;
@@ -156,31 +143,35 @@ export function useCombat(
 
   // A new decision starts a new draft; an updated one keeps what is still offered.
   const lastKey = useRef<string | null>(null);
-  useEffect(() => {
+  const revision = source.snapshot.throughEventSequence;
+  const lastRevision = useRef(revision);
+  useLayoutEffect(() => {
+    const refreshed = revision !== lastRevision.current;
+    lastRevision.current = revision;
     if (key !== lastKey.current) {
       lastKey.current = key;
-      setAttackDraft(EMPTY_ATTACK);
-      setGrouped(false);
-      setBlockDraft(EMPTY_BLOCK);
+      reset(initialDraft);
+      setBandSelection(null);
       setChanged(false);
       if (key) setNote(null);
       return;
     }
-    if (attack) {
-      const next = reconcileAttack(attackDraft, attack);
-      if (next.changed) {
-        setAttackDraft(next.draft);
-        setChanged(true);
-      }
+    const attacks = attack && reconcileAttack(attackDraft, attack);
+    const blocks = block && reconcileBlock(blockDraft, block);
+    if (attacks?.changed || blocks?.changed) {
+      reset({
+        attackDraft: attacks?.draft ?? EMPTY_ATTACK,
+        blockDraft: blocks?.draft ?? EMPTY_BLOCK,
+        bands: [],
+      });
+      setBandSelection(null);
+      setChanged(true);
+    } else if (refreshed && (attack || block)) {
+      // Keep compatible picks but never restore stale handles after a server event.
+      reset(draft);
+      setBandSelection(null);
     }
-    if (block) {
-      const next = reconcileBlock(blockDraft, block);
-      if (next.changed) {
-        setBlockDraft(next.draft);
-        setChanged(true);
-      }
-    }
-  }, [key, attack, block, attackDraft, blockDraft]);
+  }, [key, revision, attack, block, draft, attackDraft, blockDraft, reset]);
 
   // What was sent is acknowledged only once the game no longer asks for it.
   const { commandPending, commandError } = source;
@@ -194,15 +185,19 @@ export function useCombat(
   const hasPending =
     (attack && attackDraft.pending) || (block && blockDraft.pending);
   useEffect(() => {
-    if (!hasPending || commandPending) return;
+    if ((!hasPending && !bandSelection) || commandPending) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      setAttackDraft(cancelPending);
-      setBlockDraft(cancelPending);
+      setBandSelection(null);
+      if (hasPending) replace(current => ({
+        ...current,
+        attackDraft: cancelPending(current.attackDraft),
+        blockDraft: cancelPending(current.blockDraft),
+      }));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [hasPending, commandPending]);
+  }, [hasPending, bandSelection, commandPending, replace]);
 
   const { sendAction } = source;
   const submit = useCallback(
@@ -210,12 +205,13 @@ export function useCombat(
       response:
         | {
             kind: "attackers";
-            assignments: { attacker: string; defender: AttackTargetValue }[];
+            assignments: { attacker: string; defender: AttackTargetValue; band?: number }[];
           }
         | {
             kind: "blockers";
             assignments: { blocker: string; attackers: string[] }[];
-          },
+          }
+        | { kind: "decline" },
       words: string,
       failed: string,
     ) => {
@@ -230,17 +226,11 @@ export function useCombat(
       setChanged(false);
       void sendAction({ kind: "choose", decision: key, response }, () => {
         const setConfirmed = (lines: CombatLine[]) => setDeclaration({ view: source.snapshot, lines });
-        if (response.kind === "attackers") {
-          setConfirmed(response.assignments.map(({ attacker, defender }) => ({
-            from: "card:" + attacker,
-            to: defender.kind === "seat" ? "seat:" + defender.seatId : "card:" + defender.handle,
-            directional: defender.kind === "seat", tone: "copper",
-          })));
+        if (response.kind === "decline") setDeclaration(null);
+        else if (response.kind === "attackers") {
+          setConfirmed(response.assignments.map(({ attacker, defender }) => attackLine(attacker, defender)));
         } else {
-          setConfirmed(response.assignments.flatMap(({ blocker, attackers }) =>
-            attackers.map((attacker) => ({
-              from: "card:" + blocker, to: "card:" + attacker, tone: "gold" as const,
-            }))));
+          setConfirmed(response.assignments.flatMap(({ blocker, attackers }) => blockLines(blocker, attackers)));
         }
       });
     },
@@ -256,7 +246,32 @@ export function useCombat(
       setSent(null);
       setChanged(false);
     };
+    function change(patch: Partial<DeclarationDraft>) {
+      edited();
+      edit(current => {
+        const next = { ...current, ...patch };
+        if (next.attackDraft === current.attackDraft &&
+            next.blockDraft === current.blockDraft &&
+            next.bands === current.bands) return current;
+        return next;
+      });
+    }
+    function onUndo() {
+      if (commandPending) return;
+      edited();
+      if (undo) undo();
+      else reset(initialDraft);
+    }
+    // A team restart is a server command affecting earlier teammates. The
+    // local Back shortcut must never invoke it.
+    const restart = (attack ?? block)?.allowRestart ? (
+      <button type="button" className={castControl} disabled={commandPending}
+        onClick={() => submit({ kind: "decline" }, "Team restarted", "Couldn’t restart team combat.")}>
+        {attack ? "Restart team attacks" : "Restart team blocks"}
+      </button>
+    ) : null;
     if (attack) {
+      const groups = attackBands(attackDraft, attack, bands, bandSelection ?? []);
       const targets = attackTargets(attackDraft, attack);
       const all =
         !attackDraft.pending && !attackDraft.assigned.size
@@ -300,12 +315,61 @@ export function useCombat(
             tone: "copper",
           });
       }
+      // Banding is optional. Keep the same table targets and action rail,
+      // but never submit an attack while the group is being edited.
+      if (bandSelection) {
+        marks.clear();
+        for (const id of groups.offered) marks.set(id, "teal");
+        for (const id of groups.membership.keys()) marks.set(id, "linked");
+        for (const id of bandSelection) marks.set(id, "gold");
+        return {
+          marks, seatMarks, lines,
+          onSeat: () => false,
+          onCard: ({ handle }) => {
+            if (commandPending) return true;
+            const index = groups.membership.get(handle);
+            if (index !== undefined && !bandSelection.length) {
+              change({ bands: groups.saved.filter((_, i) => i !== index) });
+            } else if (bandSelection.includes(handle)) {
+              setBandSelection(bandSelection.filter(id => id !== handle));
+            } else if (groups.offered.has(handle)) {
+              setBandSelection([...bandSelection, handle]);
+            }
+            return true;
+          },
+          primary: {
+            label: "Form band", disabled: commandPending || !groups.canForm,
+            onActivate: () => {
+              if (commandPending || !groups.canForm) return;
+              change({ bands: [...groups.saved, bandSelection] });
+              setBandSelection(null);
+            },
+          },
+          secondary: {
+            label: "Back", disabled: commandPending,
+            onActivate: () => setBandSelection(bandSelection.length ? bandSelection.slice(0, -1) : null),
+          },
+          status: bandSelection.length ? "Choose band members" : groups.saved.length
+            ? "Choose a leader or click a band to split it"
+            : "Choose a band leader",
+        };
+      }
+      for (const group of groups.saved) {
+        for (const member of group.slice(1))
+          lines.push({ from: "card:" + group[0], to: "card:" + member, tone: "gold" });
+      }
       return {
         marks,
         seatMarks,
         offeredSeats,
         lines,
-        badges: { handles: [...attackDraft.assigned.keys()], grouped },
+        controls: !attackDraft.pending && (groups.offered.size || groups.saved.length) ? (
+          <button type="button" className={castControl} aria-pressed={groups.saved.length > 0}
+            disabled={commandPending} onClick={() => setBandSelection([])}>
+            {groups.saved.length ? "Edit bands" : "Band attackers"}
+            {groups.saved.length > 0 && <span>{groups.saved.length}</span>}
+          </button>
+        ) : !attackDraft.pending && !attackDraft.assigned.size ? restart : null,
         onCard: (object) => {
           if (commandPending) return true;
           const asTarget = targets.find(
@@ -313,19 +377,19 @@ export function useCombat(
               target.kind === "object" && target.handle === object.handle,
           );
           if (asTarget) {
-            edited();
-            setAttackDraft((draft) => attackTarget(draft, attack, asTarget));
+            change({ attackDraft: attackTarget(attackDraft, attack, asTarget) });
             return true;
           }
           if (
             !attack.choices.some((choice) => choice.attacker === object.handle)
           )
             return false;
-          edited();
-          if (!attackDraft.assigned.size) setGrouped(false);
-          setAttackDraft((draft) =>
-            attackWithCreature(draft, attack, object.handle),
-          );
+          change({
+            attackDraft: attackWithCreature(attackDraft, attack, object.handle),
+            bands: groups.membership.has(object.handle)
+              ? groups.saved.filter(group => !group.includes(object.handle))
+              : bands,
+          });
           return true;
         },
         onSeat: (seatId) => {
@@ -333,10 +397,7 @@ export function useCombat(
           if (!attackDraft.pending) return false;
           if (commandPending) return true;
           if (!offeredSeats.has(seatId)) return false;
-          edited();
-          setAttackDraft((draft) =>
-            attackTarget(draft, attack, { kind: "seat", seatId }),
-          );
+          change({ attackDraft: attackTarget(attackDraft, attack, { kind: "seat", seatId }) });
           return true;
         },
         ...combatActions({
@@ -345,24 +406,13 @@ export function useCombat(
           choosing: !!attackDraft.pending,
           busy: commandPending,
           canDeclare: canAttack(attackDraft, attack),
-          onAll:
-            all &&
-            (() => {
-              edited();
-              setGrouped(true);
-              setAttackDraft(all);
-            }),
-          onClear: () => {
-            edited();
-            setAttackDraft(cancelPending);
-          },
+          onAll: all && (() => change({ attackDraft: all })),
+          onUndo,
           onDeclare: () =>
             submit(
               {
                 kind: "attackers",
-                assignments: [...attackDraft.assigned].map(
-                  ([attacker, defender]) => ({ attacker, defender }),
-                ),
+                assignments: groups.assignments,
               },
               "Attackers declared",
               "Couldn’t declare attackers.",
@@ -382,13 +432,17 @@ export function useCombat(
             ? "Attack selection changed."
             : attackDraft.pending
               ? "Choose a defender"
-              : null),
+              : attack.required.length && !canAttack(attackDraft, attack)
+                ? "Assign required attackers"
+                : defenderTax(attackDraft, attack)),
       };
     }
     if (block) {
       const targets = blockTargets(blockDraft, block);
       const marks = new Map<string, CardMark>();
-      const attackers = publishedAttackers(block);
+      const { lines, attackers, defenders } = blockPreview(
+        confirmed, block, blockDraft, source.snapshot.viewerSeatId,
+      );
       for (const attacker of attackers) marks.set(attacker, "copper");
       for (const choice of block.choices) {
         if (!Number(choice.maximum)) continue;
@@ -401,23 +455,7 @@ export function useCombat(
         );
       }
       for (const target of targets) marks.set(target, "teal");
-      const defender = block.defendingSeatId ?? source.snapshot.viewerSeatId;
-      const lines: CombatLine[] = [
-        // The attacks already declared stay drawn while blocks are chosen.
-        ...attackers.map((attacker): CombatLine => ({
-          from: `card:${attacker}`,
-          to: `seat:${defender}`,
-          tone: "copper",
-          directional: true,
-        })),
-        ...[...blockDraft.assigned].flatMap(([blocker, chosen]) =>
-          chosen.map((attacker): CombatLine => ({
-            from: `card:${blocker}`,
-            to: `card:${attacker}`,
-            tone: "gold",
-          })),
-        ),
-      ];
+      const short = missingBlockers(blockDraft, block);
       const pending = blockDraft.pending;
       const choosing = !!pending && !blockDraft.assigned.has(pending);
       if (
@@ -430,23 +468,18 @@ export function useCombat(
         lines.push({ from: `card:${pending}`, to: "cursor", tone: "preview" });
       return {
         marks,
-        seatMarks: new Map([[defender, "assigned"]]),
+        seatMarks: new Map([...defenders].map(id => [id, "assigned"] as const)),
+        controls: !pending && !blockDraft.assigned.size ? restart : null,
         lines,
         onCard: (object) => {
           if (commandPending) return true;
           if (targets.includes(object.handle)) {
-            edited();
-            setBlockDraft((draft) =>
-              blockAttacker(draft, block, object.handle),
-            );
+            change({ blockDraft: blockAttacker(blockDraft, block, object.handle) });
             return true;
           }
           if (!block.choices.some((choice) => choice.blocker === object.handle))
             return false;
-          edited();
-          setBlockDraft((draft) =>
-            blockWithCreature(draft, block, object.handle),
-          );
+          change({ blockDraft: blockWithCreature(blockDraft, block, object.handle) });
           return true;
         },
         // Players are never block targets, so portraits keep moving the camera.
@@ -457,10 +490,7 @@ export function useCombat(
           choosing,
           busy: commandPending,
           canDeclare: canBlock(blockDraft, block),
-          onClear: () => {
-            edited();
-            setBlockDraft(EMPTY_BLOCK);
-          },
+          onUndo,
           onDeclare: () =>
             submit(
               {
@@ -485,9 +515,13 @@ export function useCombat(
           failed ??
           (changed
             ? "Block selection changed."
-            : choosing
-              ? "Choose an attacker"
-              : "Choose blockers"),
+            : short
+              ? `Choose ${short.missing} more blocker${short.missing === 1 ? "" : "s"}`
+              : choosing
+                ? "Choose an attacker"
+                : block.required.some(id => !blockDraft.assigned.has(id))
+                  ? "Assign required blockers"
+                  : "Choose blockers"),
       };
     }
     return null;
@@ -495,7 +529,8 @@ export function useCombat(
     attack,
     block,
     attackDraft,
-    grouped,
+    bands,
+    bandSelection,
     blockDraft,
     changed,
     commandPending,
@@ -503,6 +538,10 @@ export function useCombat(
     sent,
     key,
     submit,
+    edit,
+    undo,
+    reset,
+    confirmed,
     source.snapshot.viewerSeatId,
   ]);
   return {
@@ -536,7 +575,7 @@ function CombatAim({
   sources,
 }: {
   root: RefObject<SVGSVGElement | null>;
-  sources: readonly { key: string; from: Point }[];
+  sources: readonly { key: string; from: Point; clip: string }[];
 }) {
   const [cursor, setCursor] = useState<Point | null>(null);
   useEffect(() => {
@@ -562,11 +601,12 @@ function CombatAim({
     };
   }, [root]);
   if (!cursor) return null;
-  return sources.map(({ key, from }) => {
+  return sources.map(({ key, from, clip }) => {
     const d = linkPath(from, cursor);
     return d && (
       <path
         key={key}
+        clipPath={clip}
         d={d}
         className={combatStyle.link}
         data-tone="preview"
@@ -584,10 +624,8 @@ function CombatAim({
 export function CombatLines({
   lines,
   follow,
-  badges,
 }: {
   lines: readonly CombatLine[];
-  badges?: CombatUi["badges"];
   /** Changes whenever the cards may have moved. */
   follow: unknown;
 }): ReactElement {
@@ -607,9 +645,7 @@ export function CombatLines({
       setHover(null);
     };
   }, [hasDirectional]);
-  const numbered = badges?.handles ?? [];
   const anchorNames = [...new Set([
-      ...numbered.map((handle) => "card:" + handle),
       ...lines.flatMap((line) => [
         line.from,
         ...(line.tone === "preview" ? [] : [line.to]),
@@ -619,17 +655,31 @@ export function CombatLines({
       ]),
     ])];
   const { rects, width, height } = useAnchors(root, anchorNames, follow);
-  const left = (handle: string) => rects.get("card:" + handle)?.left ?? Infinity;
-  const order = badges?.grouped ? [...numbered].sort((a, b) => left(a) - left(b)) : numbered;
   const point = (name: string) =>
     resolveAnchorTargetPoint(rects, width, height, name);
+  // Each curve is center to center. Hide just its own source rectangle
+  // so another line can still land on that card.
+  const id = useId();
+  const clips = new Map([...new Set(lines.map(line => line.from))].map(
+    (key, index) => [key, `${id}-source-${index}`],
+  ));
+  const clipFor = (key: string) => `url(#${clips.get(key)})`;
   const aiming = lines.flatMap(({ from: key, tone }) => {
     const from = tone === "preview" && point(key);
-    return from ? [{ key, from }] : [];
+    return from ? [{ key, from, clip: clipFor(key) }] : [];
   });
   return (
     <svg ref={root} className={s.lines} aria-hidden="true" focusable="false">
       <defs>
+        {[...clips].map(([key, clip]) => {
+          const r = rects.get(key);
+          return r && (
+            <clipPath key={key} id={clip}>
+              <path clipRule="evenodd"
+                d={`M0 0H${width}V${height}H0Z M${r.left} ${r.top}h${r.width}v${r.height}h${-r.width}Z`} />
+            </clipPath>
+          );
+        })}
         {(["copper", "gold", "preview"] as const).map((tone) => (
           <marker
             key={tone}
@@ -650,25 +700,12 @@ export function CombatLines({
           </marker>
         ))}
       </defs>
-      {order.map((handle, index) => {
-        const rect = rects.get("card:" + handle);
-        if (!rect || rect.width < 22) return null;
-        const r = Math.max(9, Math.min(15, rect.width * 0.14));
-        return (
-          <g key={handle} transform={`translate(${rect.right - 3} ${rect.top + 3})`}>
-            <circle r={r} className={combatStyle.badge} />
-            <text textAnchor="middle" dy=".35em" className={combatStyle.ordinal}>
-              {index + 1}
-            </text>
-          </g>
-        );
-      })}
       {aiming.length > 0 && <CombatAim root={root} sources={aiming} />}
       {lines.map((line) => {
         if (line.tone === "preview") return null;
         const from = point(line.from);
         if (!from) return null;
-        const to = resolveAnchorTargetPoint(rects, width, height, line.to, line.directional);
+        const to = point(line.to);
         const source = rects.get(line.from);
         if (line.directional && to && source && hover !== line.from) {
           const angle = Math.atan2(to.y - from.y, to.x - from.x);
@@ -680,19 +717,12 @@ export function CombatLines({
             className={s.lineHead} data-tone="copper"
             transform={`translate(${from.x} ${from.y}) rotate(${angle * 180 / Math.PI}) translate(${distance} 0)`} />;
         }
-        // End each block on the near half of the attacker, clear of its stats.
-        const attacker = line.tone === "gold" ? rects.get(line.to) : null;
-        let tip = to;
-        if (attacker && to) {
-          const dx = from.x - to.x, dy = from.y - to.y;
-          const inset = Math.min(0.4, 0.32 / Math.hypot(dx / attacker.width, dy / attacker.height));
-          tip = { x: to.x + dx * inset, y: to.y + dy * inset };
-        }
-        const d = tip && linkPath(from, tip);
+        const d = to && linkPath(from, to);
         if (!d) return null;
         return (
           <motion.path
             key={`${line.from}>${line.to}`}
+            clipPath={clipFor(line.from)}
             d={d}
             className={line.tone === "copper" ? s.line : combatStyle.link}
             data-tone={line.tone}

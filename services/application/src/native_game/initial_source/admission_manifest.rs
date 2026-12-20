@@ -80,14 +80,67 @@ pub(super) fn is_1v1_constructed_format(key: &str) -> bool {
     )
 }
 
+/// Returns `true` for multiplayer command-zone formats handled via `AdmissionManifest`.
+pub(super) fn is_command_zone_multiplayer_format(key: &str) -> bool {
+    matches!(key, "predh" | "paupercommander" | "oathbreaker")
+}
+
+/// Returns `true` for all non-Commander Constructed formats supported by `AdmissionManifest`.
+pub(super) fn is_constructed_manifest_format(key: &str) -> bool {
+    is_1v1_constructed_format(key) || is_command_zone_multiplayer_format(key)
+}
+
 /// Returns `true` for 1v1 formats that start with a commander in the command zone.
 pub(super) fn is_command_zone_1v1_format(key: &str) -> bool {
     matches!(key, "duel" | "tlr")
 }
 
+/// Returns `true` for any Constructed format in `AdmissionManifest` that uses the command zone.
+pub(super) fn is_command_zone_constructed_format(key: &str) -> bool {
+    is_command_zone_1v1_format(key) || is_command_zone_multiplayer_format(key)
+}
+
 /// Returns `true` for Limited formats supported by `AdmissionManifest`.
 pub(super) fn is_limited_manifest_format(key: &str) -> bool {
     matches!(key, "draft" | "sealed" | "cube")
+}
+
+fn revision_variant_matches(rev: &str, profile_key: Option<&str>, seat_count: u8) -> bool {
+    let has_multiplayer_tag = |r: &str| {
+        r.contains("-2hg-")
+            || r.contains("-3hg-")
+            || r.contains("-ffa-")
+            || r.contains("-emperor-")
+            || r.contains("-archenemy-")
+            || r.contains("-kingdoms-")
+            || r.contains("-teams-")
+            || r.contains("-alternating-teams-")
+    };
+    match profile_key {
+        Some("two_headed_giant") => seat_count == 4 && rev.contains("-2hg-"),
+        Some("three_headed_giant") => seat_count == 6 && rev.contains("-3hg-"),
+        Some("emperor") => seat_count == 6 && rev.contains("-emperor-"),
+        Some("archenemy") => seat_count == 4 && rev.contains("-archenemy-"),
+        Some("kingdoms") => (5..=6).contains(&seat_count) && rev.contains("-kingdoms-"),
+        Some("teams") => {
+            (2..=6).contains(&seat_count)
+                && rev.contains("-teams-")
+                && !rev.contains("-alternating-teams-")
+        }
+        Some("alternating_teams") => {
+            (2..=6).contains(&seat_count) && rev.contains("-alternating-teams-")
+        }
+        Some("free_for_all") => (3..=6).contains(&seat_count) && rev.contains("-ffa-"),
+        Some("duel_1v1") => seat_count == 2 && !has_multiplayer_tag(rev),
+        Some(_) => false,
+        None => {
+            if seat_count > 2 {
+                rev.contains("-ffa-")
+            } else {
+                !has_multiplayer_tag(rev)
+            }
+        }
+    }
 }
 
 impl AdmissionManifest {
@@ -97,6 +150,14 @@ impl AdmissionManifest {
 
     pub(crate) fn legality_revision_id(&self) -> Uuid {
         self.legality_revision_id
+    }
+
+    /// Returns `true` when the admission manifest includes the official card's Oracle ID.
+    pub(crate) fn has_approved_oracle(&self, oracle: &OracleId) -> bool {
+        let Ok(uuid) = Uuid::parse_str(oracle.as_str()) else {
+            return false;
+        };
+        self.cards.iter().any(|card| card.oracle_id == uuid)
     }
 
     /// Player-created single games require a scoped, noncompetitive BO1 profile.
@@ -112,7 +173,7 @@ impl AdmissionManifest {
     }
 
     /// Select a noncompetitive BO1 profile matching format, play mode, AI count,
-    /// total seat count (2 for 1v1, 3-6 for FFA, 4 for 2HG), and optional profile key.
+    /// total seat count, and optional table profile key.
     pub(crate) fn single_match_profile_for_table(
         &self,
         key: &str,
@@ -121,34 +182,59 @@ impl AdmissionManifest {
         seat_count: u8,
         profile_key: Option<&str>,
     ) -> Option<Uuid> {
-        let constructed_ok = is_1v1_constructed_format(key) && !is_command_zone_1v1_format(key);
+        let constructed_ok = is_constructed_manifest_format(key);
         let limited_ok = is_limited_manifest_format(key);
         if !constructed_ok && !limited_ok {
             return None;
         }
+        if is_command_zone_1v1_format(key)
+            && (seat_count != 2 || !matches!(profile_key, None | Some("duel_1v1")))
+        {
+            return None;
+        }
         let target_seats = crate::amount::Amount::from(u64::from(seat_count));
-        let want_2hg = profile_key == Some("two_headed_giant");
-        let want_ffa = !want_2hg && (profile_key == Some("free_for_all") || seat_count > 2);
-        self.profiles.iter().find_map(|profile| {
-            let policy = profile.table_policy.as_ref()?;
-            let rev = profile.profile_revision.as_str();
-            let variant_ok = if want_2hg {
-                rev.contains("-2hg-")
-            } else if want_ffa {
-                rev.contains("-ffa-")
-            } else {
-                !rev.contains("-2hg-") && !rev.contains("-ffa-")
+        let mut best: Option<(Uuid, u8)> = None;
+        for profile in &self.profiles {
+            let Some(policy) = profile.table_policy.as_ref() else {
+                continue;
             };
-            (profile.format_key == key
-                && policy.mode == mode
-                && !policy.competitive
-                && policy.structure == crate::rooms::configuration::MatchStructure::Bo1
-                && policy.ai_seats.unwrap_or_default() == ai_count
-                && profile.minimum_seats == target_seats
-                && profile.seat_capacity == target_seats
-                && variant_ok)
-                .then_some(profile.profile_id)
-        })
+            if profile.format_key != key
+                || policy.mode != mode
+                || policy.competitive
+                || policy.structure != crate::rooms::configuration::MatchStructure::Bo1
+                || target_seats < profile.minimum_seats
+                || target_seats > profile.seat_capacity
+                || !revision_variant_matches(
+                    profile.profile_revision.as_str(),
+                    profile_key,
+                    seat_count,
+                )
+            {
+                continue;
+            }
+            let (ai_ok, specificity) = match policy.ai_seats {
+                Some(expected) => (expected == ai_count, 2u8),
+                None => {
+                    let allows_human = policy
+                        .controllers
+                        .contains(&crate::match_history::ControllerKind::Human);
+                    let allows_ai = policy
+                        .controllers
+                        .contains(&crate::match_history::ControllerKind::Ai);
+                    if allows_human && allows_ai {
+                        (ai_count < seat_count, 1u8)
+                    } else if allows_human {
+                        (ai_count == 0, 2u8)
+                    } else {
+                        (false, 0u8)
+                    }
+                }
+            };
+            if ai_ok && best.is_none_or(|(_, prev)| specificity > prev) {
+                best = Some((profile.profile_id, specificity));
+            }
+        }
+        best.map(|(id, _)| id)
     }
 
     /// Re-bind an accepted Constructed/Limited AdmissionManifest to the live
@@ -290,6 +376,7 @@ impl AdmissionManifest {
     }
 
     /// Select the bound profile ID and match structure for a non-Commander tournament pairing.
+    #[cfg(test)]
     pub(crate) fn select_profile_for_event(
         &self,
         format_key: &str,
@@ -297,6 +384,29 @@ impl AdmissionManifest {
         competitive: bool,
         has_ai: bool,
     ) -> Option<(Uuid, crate::rooms::configuration::MatchStructure)> {
+        self.select_profile_for_event_with_variant(format_key, mode, competitive, has_ai, None)
+    }
+
+    /// Select the bound profile ID and match structure for a non-Commander tournament pairing,
+    /// honoring 2HG (`two_headed_giant`) and 3HG (`three_headed_giant`) team tournaments.
+    pub(crate) fn select_profile_for_event_with_variant(
+        &self,
+        format_key: &str,
+        mode: PlayMode,
+        competitive: bool,
+        has_ai: bool,
+        profile_key: Option<&str>,
+    ) -> Option<(Uuid, crate::rooms::configuration::MatchStructure)> {
+        let target_seats: u8 = match profile_key {
+            Some("two_headed_giant") => 4,
+            Some("three_headed_giant") => 6,
+            _ => 2,
+        };
+        let effective_key = match profile_key {
+            Some("two_headed_giant" | "three_headed_giant") => profile_key,
+            _ => Some("duel_1v1"),
+        };
+        let seats_amount = crate::amount::Amount::from(u64::from(target_seats));
         let controller_ok = |policy: &TablePolicy| {
             if has_ai {
                 policy
@@ -314,7 +424,15 @@ impl AdmissionManifest {
         };
         let mut best: Option<(Uuid, crate::rooms::configuration::MatchStructure, u8)> = None;
         for profile in &self.profiles {
-            if profile.format_key != format_key {
+            if profile.format_key != format_key
+                || seats_amount < profile.minimum_seats
+                || seats_amount > profile.seat_capacity
+                || !revision_variant_matches(
+                    profile.profile_revision.as_str(),
+                    effective_key,
+                    target_seats,
+                )
+            {
                 continue;
             }
             let (structure, rank) = match &profile.table_policy {
@@ -351,6 +469,17 @@ impl AdmissionManifest {
         observation: &preparation_source::NativeRoomSource,
     ) -> Result<Option<(String, serde_json::Value)>, preparation_source::NativePreparationError>
     {
+        self.prepare_event_start_with_custom_plugin(repo, programs, observation, None)
+    }
+
+    pub(crate) fn prepare_event_start_with_custom_plugin(
+        &self,
+        repo: &NativePreparationRepository,
+        programs: &NativeProgramSource,
+        observation: &preparation_source::NativeRoomSource,
+        set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
+    ) -> Result<Option<(String, serde_json::Value)>, preparation_source::NativePreparationError>
+    {
         let t = observation.terms();
         let Some(p) = self.bound_profile(repo, t.room.format_id, &t.profile, &t.release)? else {
             return Ok(None);
@@ -367,9 +496,16 @@ impl AdmissionManifest {
                 .iter()
                 .filter(|s| s.controller_kind == crate::match_history::ControllerKind::Ai)
                 .count();
-            table
-                .ai_seats
-                .is_some_and(|expected| ai != usize::from(expected))
+            let ai_mismatch = match table.ai_seats {
+                Some(expected) => ai != usize::from(expected),
+                None => {
+                    table
+                        .controllers
+                        .contains(&crate::match_history::ControllerKind::Human)
+                        && ai >= t.slots.len()
+                }
+            };
+            ai_mismatch
                 || table.mode != t.room.mode
                 || table.structure != t.room.structure
                 || table.competitive != t.room.competitive
@@ -386,8 +522,11 @@ impl AdmissionManifest {
         {
             return Ok(None);
         }
-        let Ok(qualification_ref) = programs.constructed_room_reference(observation, &p.format_key)
-        else {
+        let Ok(qualification_ref) = programs.constructed_room_reference_with_custom_plugin(
+            observation,
+            &p.format_key,
+            set_plugin,
+        ) else {
             return Ok(None);
         };
         let mut inputs = Vec::with_capacity(t.slots.len());
@@ -455,7 +594,7 @@ impl AdmissionManifest {
             || !manifest.profiles.iter().all(|p| {
                 !p.format_id.is_nil()
                     && !p.profile_id.is_nil()
-                    && (is_1v1_constructed_format(p.format_key.as_str())
+                    && (is_constructed_manifest_format(p.format_key.as_str())
                         || is_limited_manifest_format(p.format_key.as_str()))
                     && !p.profile_rules.is_empty()
                     && !p.profile_revision.is_empty()
@@ -505,12 +644,17 @@ impl AdmissionManifest {
                                     && table.ai_seats.is_none()
                             } else {
                                 table.controllers[0] != table.controllers[1]
-                                    && p.minimum_seats == p.seat_capacity
-                                    && table.ai_seats.is_some_and(|n| {
-                                        n > 0
-                                            && crate::amount::Amount::from(u64::from(n))
-                                                < p.seat_capacity
-                                    })
+                                    && match table.ai_seats {
+                                        Some(n) => {
+                                            p.minimum_seats == p.seat_capacity
+                                                && n > 0
+                                                && crate::amount::Amount::from(u64::from(n))
+                                                    < p.seat_capacity
+                                        }
+                                        None => !table.competitive
+                                            && table.structure
+                                                == crate::rooms::configuration::MatchStructure::Bo1,
+                                    }
                             }
                     })
                     && profiles.insert((p.format_id, p.profile_id))
@@ -614,12 +758,19 @@ impl AdmissionManifest {
                 .iter()
                 .all(|seat| self.check_entries(&seat.entries))
             || profile.table_policy.as_ref().is_some_and(|policy| {
+                let ai_mismatch = match policy.ai_seats {
+                    Some(expected) => usize::from(expected) != ai,
+                    None => {
+                        policy
+                            .controllers
+                            .contains(&crate::match_history::ControllerKind::Human)
+                            && ai >= source.seats.len()
+                    }
+                };
                 policy.mode != source.mode
                     || policy.competitive != source.competitive
                     || policy.structure != source.structure
-                    || policy
-                        .ai_seats
-                        .is_some_and(|expected| usize::from(expected) != ai)
+                    || ai_mismatch
                     || source
                         .seats
                         .iter()

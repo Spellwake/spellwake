@@ -460,7 +460,6 @@ const DYNAMIC_LEGALITY_FORMATS: &[&str] = &[
 const SCRYFALL_NATIVE_LEGALITY_COUNT: usize = 15;
 const VINTAGE_SLOT: usize = 4;
 const COMMANDER_SLOT: usize = 6;
-const OLDSCHOOL_SLOT: usize = 12;
 const PAUPERCOMMANDER_SLOT: usize = 13;
 const PRE_FIRE_MODERN_SLOT: usize = 15;
 const CANLANDER_SLOT: usize = 16;
@@ -476,10 +475,12 @@ fn encode_legality_byte(status: Option<&str>) -> u8 {
     }
 }
 
-/// Merge Scryfall's per-printing `oldschool` legality across all collectible printings of an
-/// Oracle card so a 1993 Alpha/Beta/Unlimited printing (`legal`/`restricted`/`banned`) is never
-/// overwritten by a later reprint's `not_legal`.
-fn merge_oldschool_legality(current: u8, incoming: u8) -> u8 {
+/// Merge Scryfall's per-printing legality across all collectible printings of an Oracle card
+/// so a collector/memorabilia printing (`30a`, `ced`, `cei`, `wc97`-`wc04`, where Scryfall
+/// reports `not_legal` across every constructed format) or a later reprint's `oldschool: not_legal`
+/// can never overwrite a paper-legal printing's `legal`/`restricted`/`banned` status regardless of
+/// streaming order in `default-cards`.
+fn merge_printing_legality(current: u8, incoming: u8) -> u8 {
     if current == b'B' || incoming == b'B' {
         b'B'
     } else if current == b'R' || incoming == b'R' {
@@ -510,6 +511,14 @@ struct ScryfallStreamEvaluator {
     crucible_banlist: BTreeSet<String>,
     seen_oracles: BTreeMap<String, (bool, bool)>,
     oracle_legalities: BTreeMap<String, [u8; 18]>,
+    /// Tracks Oracle IDs that have at least one uncommon creature/Background collectible printing
+    /// so Pauper Commander (`restricted`) stays order-independent even if a `30a`/`ced`/`wc*`
+    /// printing streams before a Commander-legal printing.
+    oracle_uncommon_pdh_eligible: BTreeSet<String>,
+    /// Definitions that may still need an order-independent aggregate update from later
+    /// printings (e.g. `ubOnlyOracle: true -> false`, `isGameChanger: false -> true`, or
+    /// `edhrecRank: null -> Some(rank)` when a `30a`/`ced`/UB printing streams first).
+    reconcilable_defs: BTreeMap<String, Value>,
     pending_definitions: Vec<Value>,
     pending_printings: Vec<Value>,
     blockers: Vec<(String, String, bool, Option<String>)>,
@@ -533,6 +542,8 @@ impl ScryfallStreamEvaluator {
             crucible_banlist: crate::crucible_format::crucible_banlist_at(Utc::now()),
             seen_oracles: BTreeMap::new(),
             oracle_legalities: BTreeMap::new(),
+            oracle_uncommon_pdh_eligible: BTreeSet::new(),
+            reconcilable_defs: BTreeMap::new(),
             pending_definitions: Vec::new(),
             pending_printings: Vec::new(),
             blockers: Vec::new(),
@@ -563,10 +574,24 @@ impl ScryfallStreamEvaluator {
             .unwrap_or("normal");
         let games = json_str_array(raw.get("games"));
         let has_paper = games.iter().any(|g| g.eq_ignore_ascii_case("paper"));
+        let front_type_line = raw.get("type_line").and_then(Value::as_str).or_else(|| {
+            raw.get("card_faces")
+                .and_then(Value::as_array)
+                .and_then(|faces| faces.first())
+                .and_then(|f| f.get("type_line"))
+                .and_then(Value::as_str)
+        });
 
-        let bucket = self
-            .policy
-            .classify_printing(set_code, set_name, set_type, digital, has_paper, layout);
+        let bucket = self.policy.classify_printing_full(
+            set_code,
+            set_name,
+            set_type,
+            digital,
+            has_paper,
+            layout,
+            name,
+            front_type_line,
+        );
         if bucket != CardBucket::Collectible {
             return;
         }
@@ -658,7 +683,7 @@ impl ScryfallStreamEvaluator {
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
 
-            self.pending_definitions.push(json!({
+            let def_payload = json!({
                 "oracleRef": oracle_ref,
                 "name": name,
                 "isGameChanger": is_game_changer,
@@ -672,7 +697,51 @@ impl ScryfallStreamEvaluator {
                 "stage1Parsed": verdict.stage1_parsed,
                 "stage2Playable": verdict.stage2_playable,
                 "compilerRevision": verdict.compiler_revision,
-            }));
+            });
+            if is_ub || !is_game_changer || edhrec_rank.is_none() {
+                self.reconcilable_defs
+                    .insert(oracle_id.to_owned(), def_payload.clone());
+            }
+            self.pending_definitions.push(def_payload);
+        } else {
+            let incoming_game_changer = raw
+                .get("game_changer")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let incoming_edhrec_rank = raw.get("edhrec_rank").and_then(Value::as_i64);
+            if let Some(cached) = self.reconcilable_defs.get_mut(oracle_id) {
+                let mut changed = false;
+                if !is_ub && cached["ubOnlyOracle"] == json!(true) {
+                    cached["ubOnlyOracle"] = json!(false);
+                    changed = true;
+                }
+                if incoming_game_changer && cached["isGameChanger"] != json!(true) {
+                    cached["isGameChanger"] = json!(true);
+                    changed = true;
+                }
+                if incoming_edhrec_rank.is_some() && cached["edhrecRank"].is_null() {
+                    cached["edhrecRank"] = json!(incoming_edhrec_rank);
+                    changed = true;
+                }
+                if changed {
+                    let updated = cached.clone();
+                    let fully_settled = updated["ubOnlyOracle"] == json!(false)
+                        && updated["isGameChanger"] == json!(true)
+                        && !updated["edhrecRank"].is_null();
+                    if fully_settled {
+                        self.reconcilable_defs.remove(oracle_id);
+                    }
+                    if let Some(existing) = self.pending_definitions.iter_mut().rev().find(|d| {
+                        d.get("oracleRef").and_then(Value::as_str) == Some(oracle_ref.as_str())
+                    }) {
+                        *existing = updated;
+                    } else {
+                        // Already flushed in an earlier chunk: re-queue the updated definition
+                        // so the database upsert reconciles the oracle-level flags.
+                        self.pending_definitions.push(updated);
+                    }
+                }
+            }
         }
 
         let rarity = raw
@@ -687,6 +756,22 @@ impl ScryfallStreamEvaluator {
             .unwrap_or("common");
 
         if let Some(statuses) = self.oracle_legalities.get_mut(&oracle_ref) {
+            if let Some(leg_map) = raw.get("legalities").and_then(Value::as_object) {
+                for (slot, &fmt_key) in DYNAMIC_LEGALITY_FORMATS
+                    .iter()
+                    .take(SCRYFALL_NATIVE_LEGALITY_COUNT)
+                    .enumerate()
+                {
+                    let incoming =
+                        encode_legality_byte(leg_map.get(fmt_key).and_then(Value::as_str));
+                    statuses[slot] = merge_printing_legality(statuses[slot], incoming);
+                }
+                statuses[CANLANDER_SLOT] = match statuses[VINTAGE_SLOT] {
+                    b'L' | b'R' => b'L',
+                    b'B' => b'B',
+                    _ => b'N',
+                };
+            }
             if crate::formats::is_pre_fire_modern_set(set_code) {
                 statuses[PRE_FIRE_MODERN_SLOT] = if self
                     .pre_fire_banlist
@@ -707,31 +792,20 @@ impl ScryfallStreamEvaluator {
                     b'L'
                 };
             }
-            let printing_oldschool = encode_legality_byte(
-                raw.get("legalities")
-                    .and_then(|m| m.get("oldschool"))
-                    .and_then(Value::as_str),
-            );
-            statuses[OLDSCHOOL_SLOT] =
-                merge_oldschool_legality(statuses[OLDSCHOOL_SLOT], printing_oldschool);
 
             // Pauper Commander (PDH) allows any uncommon creature or Background as commander
             // (represented canonically as `restricted` = commander-only), while Scryfall's
             // `legalities.paupercommander` marks non-common cards `not_legal`.
             if rarity == "uncommon"
-                && statuses[COMMANDER_SLOT] == b'L'
-                && statuses[PAUPERCOMMANDER_SLOT] == b'N'
+                && front_type_line.is_some_and(is_pauper_commander_eligible_type)
             {
-                let front_type_line = raw
-                    .get("card_faces")
-                    .and_then(Value::as_array)
-                    .and_then(|faces| faces.first())
-                    .and_then(|f| f.get("type_line"))
-                    .and_then(Value::as_str)
-                    .or_else(|| raw.get("type_line").and_then(Value::as_str));
-                if front_type_line.is_some_and(is_pauper_commander_eligible_type) {
-                    statuses[PAUPERCOMMANDER_SLOT] = b'R';
-                }
+                self.oracle_uncommon_pdh_eligible.insert(oracle_ref.clone());
+            }
+            if statuses[COMMANDER_SLOT] == b'L'
+                && statuses[PAUPERCOMMANDER_SLOT] == b'N'
+                && self.oracle_uncommon_pdh_eligible.contains(&oracle_ref)
+            {
+                statuses[PAUPERCOMMANDER_SLOT] = b'R';
             }
         }
         let image_ref = raw
@@ -3754,6 +3828,10 @@ mod tests {
 
     #[test]
     fn dynamic_legality_merges_oldschool_printings_and_marks_uncommon_pdh_commanders() {
+        let oldschool_slot = DYNAMIC_LEGALITY_FORMATS
+            .iter()
+            .position(|&format| format == "oldschool")
+            .unwrap();
         let vocabulary = load_custom_card_vocabulary_from_env().expect("embedded vocab must load");
         let cards = vec![
             // 1. Reprint of Sol Ring arrives BEFORE Alpha printing: must still merge to `R` in oldschool.
@@ -3847,7 +3925,7 @@ mod tests {
             .oracle_legalities
             .get("scryfall:oracle:d1111111-1111-4111-8111-111111111111")
             .expect("Sol Ring legalities recorded");
-        assert_eq!(sol_ring[OLDSCHOOL_SLOT], b'R');
+        assert_eq!(sol_ring[oldschool_slot], b'R');
         assert_eq!(sol_ring[PAUPERCOMMANDER_SLOT], b'N');
 
         let tatyova = evaluator
@@ -3855,7 +3933,7 @@ mod tests {
             .get("scryfall:oracle:d2222222-2222-4222-8222-222222222222")
             .expect("Tatyova legalities recorded");
         assert_eq!(tatyova[PAUPERCOMMANDER_SLOT], b'R');
-        assert_eq!(tatyova[OLDSCHOOL_SLOT], b'N');
+        assert_eq!(tatyova[oldschool_slot], b'N');
     }
 
     #[test]
@@ -4043,5 +4121,256 @@ mod tests {
             ]
         });
         assert_eq!(extract_flavor_name(&rev_normal), None);
+    }
+
+    #[test]
+    fn ub_only_oracle_is_order_independent_across_printings_and_flushes() {
+        std::thread::Builder::new()
+            .stack_size(SYNC_COMPILER_STACK_BYTES)
+            .spawn(ub_only_oracle_is_order_independent_across_printings_and_flushes_inner)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    fn ub_only_oracle_is_order_independent_across_printings_and_flushes_inner() {
+        let vocab = CreatureTypeVocabulary::new(
+            "test-ub-order".to_owned(),
+            [0u8; 32],
+            vec!["Human".to_owned()],
+        )
+        .unwrap();
+
+        let sol_ring_ub = json!({
+            "id": "11111111-1111-4111-8111-111111111111",
+            "oracle_id": "aaaa1111-1111-4111-8111-111111111111",
+            "name": "Sol Ring",
+            "layout": "normal",
+            "set": "pip",
+            "set_name": "Fallout",
+            "set_type": "commander",
+            "digital": false,
+            "games": ["paper"],
+            "rarity": "uncommon",
+            "type_line": "Artifact",
+            "mana_cost": "{1}",
+            "cmc": 1.0,
+            "oracle_text": "{T}: Add {C}{C}.",
+            "colors": [],
+            "color_identity": [],
+            "finishes": ["nonfoil"],
+            "promo_types": ["universesbeyond"],
+            "security_stamp": "triangle",
+            "legalities": { "commander": "legal", "vintage": "restricted" }
+        });
+        let sol_ring_paper = json!({
+            "id": "22222222-2222-4222-8222-222222222222",
+            "oracle_id": "aaaa1111-1111-4111-8111-111111111111",
+            "name": "Sol Ring",
+            "layout": "normal",
+            "set": "lea",
+            "set_name": "Limited Edition Alpha",
+            "set_type": "core",
+            "digital": false,
+            "games": ["paper"],
+            "rarity": "uncommon",
+            "type_line": "Artifact",
+            "mana_cost": "{1}",
+            "cmc": 1.0,
+            "oracle_text": "{T}: Add {C}{C}.",
+            "colors": [],
+            "color_identity": [],
+            "finishes": ["nonfoil"],
+            "legalities": { "commander": "legal", "vintage": "restricted" }
+        });
+        let true_ub = json!({
+            "id": "33333333-3333-4333-8333-333333333333",
+            "oracle_id": "bbbb2222-2222-4222-8222-222222222222",
+            "name": "The One Ring",
+            "layout": "normal",
+            "set": "ltr",
+            "set_name": "The Lord of the Rings: Tales of Middle-earth",
+            "set_type": "draft_innovation",
+            "digital": false,
+            "games": ["paper"],
+            "rarity": "mythic",
+            "type_line": "Legendary Artifact",
+            "mana_cost": "{4}",
+            "cmc": 4.0,
+            "oracle_text": "Indestructible",
+            "colors": [],
+            "color_identity": [],
+            "finishes": ["nonfoil"],
+            "security_stamp": "triangle",
+            "legalities": { "commander": "legal", "legacy": "legal", "vintage": "legal" }
+        });
+        let lotus_vma = json!({
+            "id": "44444444-4444-4444-8444-444444444444",
+            "oracle_id": "cccc3333-3333-4333-8333-333333333333",
+            "name": "Black Lotus",
+            "layout": "normal",
+            "set": "vma",
+            "set_name": "Vintage Masters",
+            "set_type": "masters",
+            "digital": true,
+            "games": ["mtgo"],
+            "rarity": "mythic",
+            "type_line": "Artifact",
+            "mana_cost": "{0}",
+            "cmc": 0.0,
+            "oracle_text": "{T}, Sacrifice Black Lotus: Add three mana of any one color.",
+            "colors": [],
+            "color_identity": [],
+            "finishes": ["nonfoil"],
+            "legalities": { "vintage": "restricted" }
+        });
+        let lotus_lea = json!({
+            "id": "55555555-5555-4555-8555-555555555555",
+            "oracle_id": "cccc3333-3333-4333-8333-333333333333",
+            "name": "Black Lotus",
+            "layout": "normal",
+            "set": "lea",
+            "set_name": "Limited Edition Alpha",
+            "set_type": "core",
+            "digital": false,
+            "games": ["paper"],
+            "rarity": "rare",
+            "type_line": "Artifact",
+            "mana_cost": "{0}",
+            "cmc": 0.0,
+            "oracle_text": "{T}, Sacrifice Black Lotus: Add three mana of any one color.",
+            "colors": [],
+            "color_identity": [],
+            "finishes": ["nonfoil"],
+            "legalities": { "vintage": "restricted" }
+        });
+
+        // Case 1: UB printing precedes non-UB printing within the same batch,
+        // and digital VMA printing precedes physical LEA printing.
+        let batch = evaluate_and_prepare_scryfall_cards(
+            &[
+                sol_ring_ub.clone(),
+                sol_ring_paper.clone(),
+                true_ub.clone(),
+                lotus_vma,
+                lotus_lea,
+            ],
+            &vocab,
+        );
+        let sol_def = batch
+            .definitions
+            .iter()
+            .find(|d| d["name"] == "Sol Ring")
+            .expect("Sol Ring definition");
+        assert_eq!(sol_def["ubOnlyOracle"], json!(false));
+
+        let ring_def = batch
+            .definitions
+            .iter()
+            .find(|d| d["name"] == "The One Ring")
+            .expect("The One Ring definition");
+        assert_eq!(ring_def["ubOnlyOracle"], json!(true));
+
+        let lotus_def = batch
+            .definitions
+            .iter()
+            .find(|d| d["name"] == "Black Lotus")
+            .expect("Black Lotus definition");
+        assert_eq!(lotus_def["ubOnlyOracle"], json!(false));
+        assert!(
+            batch.printings.iter().all(|p| p["setCode"] != json!("VMA")),
+            "digital-only VMA printing should not enter paper printings"
+        );
+        assert!(
+            batch
+                .printings
+                .iter()
+                .any(|p| p["printingName"] == json!("Black Lotus") && p["setCode"] == json!("LEA"))
+        );
+
+        // Case 2: UB printing was already flushed before the non-UB printing arrived ->
+        // evaluator queues a corrective definition with ubOnlyOracle = false.
+        let mut evaluator = ScryfallStreamEvaluator::new(&vocab, false);
+        evaluator.evaluate_card(&sol_ring_ub);
+        assert_eq!(evaluator.pending_definitions.len(), 1);
+        assert_eq!(
+            evaluator.pending_definitions[0]["ubOnlyOracle"],
+            json!(true)
+        );
+        // Simulate a chunk flush to Postgres
+        evaluator.pending_definitions.clear();
+        evaluator.evaluate_card(&sol_ring_paper);
+        assert_eq!(evaluator.pending_definitions.len(), 1);
+        assert_eq!(evaluator.pending_definitions[0]["name"], json!("Sol Ring"));
+        assert_eq!(
+            evaluator.pending_definitions[0]["ubOnlyOracle"],
+            json!(false)
+        );
+
+        // Case 3: Collector memorabilia printing (`30a` with all `not_legal`, null `edhrec_rank`,
+        // `game_changer: false`) precedes regular `lea` printing -> merged legalities, Canlander,
+        // `isGameChanger`, and `edhrecRank` all survive order-independently!
+        let lotus_30a = json!({
+            "id": "66666666-6666-4666-8666-666666666666",
+            "oracle_id": "dddd4444-4444-4444-8444-444444444444",
+            "name": "Demonic Tutor",
+            "layout": "normal",
+            "set": "30a",
+            "set_name": "30th Anniversary Edition",
+            "set_type": "memorabilia",
+            "digital": false,
+            "games": ["paper"],
+            "rarity": "uncommon",
+            "type_line": "Sorcery",
+            "mana_cost": "{1}{B}",
+            "cmc": 2.0,
+            "oracle_text": "Search your library for a card, put that card into your hand, then shuffle.",
+            "colors": ["B"],
+            "color_identity": ["B"],
+            "finishes": ["nonfoil"],
+            "game_changer": false,
+            "legalities": { "vintage": "not_legal", "commander": "not_legal", "legacy": "not_legal" }
+        });
+        let tutor_lea = json!({
+            "id": "77777777-7777-4777-8777-777777777777",
+            "oracle_id": "dddd4444-4444-4444-8444-444444444444",
+            "name": "Demonic Tutor",
+            "layout": "normal",
+            "set": "lea",
+            "set_name": "Limited Edition Alpha",
+            "set_type": "core",
+            "digital": false,
+            "games": ["paper"],
+            "rarity": "uncommon",
+            "type_line": "Sorcery",
+            "mana_cost": "{1}{B}",
+            "cmc": 2.0,
+            "oracle_text": "Search your library for a card, put that card into your hand, then shuffle.",
+            "colors": ["B"],
+            "color_identity": ["B"],
+            "finishes": ["nonfoil"],
+            "game_changer": true,
+            "edhrec_rank": 12,
+            "legalities": { "vintage": "restricted", "commander": "legal", "legacy": "banned" }
+        });
+        let mut mem_eval = ScryfallStreamEvaluator::new(&vocab, false);
+        mem_eval.evaluate_card(&lotus_30a);
+        mem_eval.evaluate_card(&tutor_lea);
+        let tutor_ref = "scryfall:oracle:dddd4444-4444-4444-8444-444444444444";
+        let merged = mem_eval
+            .oracle_legalities
+            .get(tutor_ref)
+            .expect("merged legalities");
+        assert_eq!(merged[VINTAGE_SLOT], b'R');
+        assert_eq!(merged[COMMANDER_SLOT], b'L');
+        assert_eq!(merged[CANLANDER_SLOT], b'L');
+        assert_eq!(merged[3], b'B'); // legacy banned
+        let tutor_def = mem_eval
+            .pending_definitions
+            .iter()
+            .find(|d| d["name"] == "Demonic Tutor")
+            .expect("Demonic Tutor def");
+        assert_eq!(tutor_def["isGameChanger"], json!(true));
+        assert_eq!(tutor_def["edhrecRank"], json!(12));
     }
 }

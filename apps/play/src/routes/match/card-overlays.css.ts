@@ -8,6 +8,7 @@ import {
   TOUCH_TARGET,
 } from "../../components/shell/glass.css";
 import * as choice from "./decision-stage.css";
+import { bottomHudDock } from "./match-hud.css";
 import { shellTokens } from "../../components/shell/shell.css";
 
 /* Direct Up-In-Your-Face Card Inspection (S1-07 Rev 2) ------------------- */
@@ -50,7 +51,7 @@ globalStyle(`${inspectBelow} > div`, {
 export const inspectDetails = style({
   position: "absolute",
   zIndex: 1201,
-  left: "calc(50% + var(--card-width) * 0.56 + 18PX)",
+  left: "calc(50% + var(--card-width) * 0.56 + 18PX - var(--action-offset, 0px))",
   right: "12PX",
   top: "50%",
   transform: "translateY(-50%)",
@@ -60,10 +61,50 @@ export const inspectDetails = style({
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
 });
+export const inspectConfirm = style({
+  display: "grid",
+  gridTemplateColumns: "1fr 1.4fr",
+  gap: "8PX",
+  paddingInline: "5PX",
+});
+// The zoom panel already reserves the bottom safe area. Hide the turn
+// controls behind the picker so they don't show through its glass buttons.
+const stackedPicker = `${inspectBelow}:has(${inspectConfirm})`;
+globalStyle(stackedPicker, { paddingBottom: 0 });
+globalStyle(`body:has(${inspectBackdrop}[open] ${inspectBelow} ${inspectConfirm}) ${bottomHudDock}`, {
+  visibility: "hidden",
+});
 export const inspectAbilities = style({
   display: "grid",
+  gridTemplateRows: "minmax(0, 1fr) auto",
+  height: "min(86dvh, calc(var(--card-width) * 1.395))",
   gap: t.space.sm,
-  selectors: { "* + &": { marginTop: t.space.sm } },
+  selectors: {
+    [`${inspectBelow} &`]: {
+      height: "auto",
+      maxHeight: "min(44dvh, 360PX)",
+      "@media": { "(max-height: 520px)": { maxHeight: "55dvh" } },
+    },
+  },
+});
+// Only the choices scroll. Long rules text cannot push Confirm off the card.
+export const inspectOptions = style({
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "safe center",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+  padding: "5PX",
+  gap: "10PX",
+});
+globalStyle(`${inspectOptions} > *`, { flexShrink: 0 });
+export const inspectFacts = style({
+  color: t.ink.ivory,
+  font: `500 max(14PX, ${t.type.md})/1.4 ${t.font.face}`,
+  overflowWrap: "anywhere",
+  textAlign: "left",
+  selectors: { [`${inspectOptions} &`]: { paddingInline: t.space.sm } },
 });
 globalStyle(`${inspectAbilities} ${choice.effect}`, {
   font: `500 max(16PX, ${t.type.lg})/1.4 ${t.font.face}`,
@@ -102,6 +143,7 @@ export const reading = style({
   },
   color: t.ink.secondary,
 });
+globalStyle(`${cardDetails} > ${inspectFacts} + div`, { marginTop: t.space.sm });
 globalStyle(`${reading} strong`, {
   fontSize: t.type.xl,
   color: t.ink.ivory,

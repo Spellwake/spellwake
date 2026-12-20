@@ -71,6 +71,8 @@ export interface Env {
   CHATGPT_CODEX_BASE_URL?: string;
   OPENAI_API_KEY?: string;
   OPENAI_BASE_URL?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_BASE_URL?: string;
   SPELLWAKE_API_URL?: string;
   AI_MODEL_NORMAL?: string;
   AI_MODEL_ADVANCED?: string;

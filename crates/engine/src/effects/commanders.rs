@@ -38,6 +38,9 @@ impl EffectWindow {
         // Commanders count toward the starting deck even when designated after seeding.
         self.qualify_companions();
     }
+    pub(crate) fn set_commander_damage_threshold(&mut self, threshold: Option<RulesInteger>) {
+        self.commander_damage_threshold = threshold;
+    }
     pub(crate) fn set_commander_color_identities(
         &mut self,
         identities: BTreeMap<SeatId, BTreeSet<crate::characteristics::Color>>,
@@ -101,20 +104,25 @@ impl EffectWindow {
         .then_some(id)
     }
     pub(super) fn commander_damage_losses(&self) -> impl Iterator<Item = (SeatId, CardId)> + '_ {
-        self.commanders.iter().flat_map(|(&card, record)| {
+        let threshold = self.commander_damage_threshold.clone();
+        self.commanders.iter().flat_map(move |(&card, record)| {
+            let limit = threshold.clone();
             record
                 .combat_damage
                 .iter()
-                .filter(|(_, n)| **n >= 21.into())
+                .filter(move |(_, n)| limit.as_ref().is_some_and(|t| *n >= t))
                 .map(move |(&seat, _)| (seat, card))
         })
     }
     pub(super) fn clear_lethal_commander_damage(&mut self, player: SeatId) {
+        let Some(threshold) = self.commander_damage_threshold.clone() else {
+            return;
+        };
         for record in self.commanders.values_mut() {
             if record
                 .combat_damage
                 .get(&player)
-                .is_some_and(|n| *n >= 21.into())
+                .is_some_and(|n| *n >= threshold)
             {
                 record.combat_damage.remove(&player);
             }

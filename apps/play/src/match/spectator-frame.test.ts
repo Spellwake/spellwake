@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { previewSnapshot } from "./preview-table";
-import { newestSpectatorFrame, retrySpectatorRead } from "./spectator-frame";
+import {
+  newestSpectatorFrame,
+  retrySpectatorRead,
+  spectatorRefetchIntervalMs,
+} from "./spectator-frame";
 
 const games = [
   { id: "first", contextId: "one" },
@@ -78,5 +82,45 @@ describe("spectator feed", () => {
         message: "offline",
       })),
     ).rejects.toThrow("refresh");
+  });
+
+  test("backs off polling during delayed broadcast wait and stops when denied", () => {
+    const delayedPolicy = {
+      allowSpectators: true,
+      delaySeconds: 180,
+      revealHandsAfterDelay: false,
+      broadcastOverlayEnabled: true,
+    } as const;
+    const livePolicy = {
+      allowSpectators: true,
+      delaySeconds: 0,
+      revealHandsAfterDelay: true,
+      broadcastOverlayEnabled: true,
+    } as const;
+    expect(
+      spectatorRefetchIntervalMs("success", "denied", delayedPolicy),
+    ).toBe(false);
+    expect(
+      spectatorRefetchIntervalMs("error", undefined, delayedPolicy),
+    ).toBe(4000);
+    expect(
+      spectatorRefetchIntervalMs("success", "waiting", delayedPolicy),
+    ).toBe(5000);
+    expect(
+      spectatorRefetchIntervalMs("success", "waiting", delayedPolicy, 1000, 10_000),
+    ).toBe(15000);
+    expect(
+      spectatorRefetchIntervalMs("success", "waiting", delayedPolicy, 0, 176_000),
+    ).toBe(4000);
+    expect(
+      spectatorRefetchIntervalMs("success", "waiting", livePolicy),
+    ).toBe(2000);
+    expect(
+      spectatorRefetchIntervalMs(
+        "success",
+        { gameId: "first", snapshot },
+        delayedPolicy,
+      ),
+    ).toBe(1000);
   });
 });

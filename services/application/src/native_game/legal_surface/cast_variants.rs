@@ -57,6 +57,54 @@ pub(super) fn probe_spell_object(
             ));
         }
     }
+    // The mana solver's preferred payment is only one possible choice. Keep
+    // the exact side assignment with each complete, independently legal cast.
+    if !base.hybrid.is_empty()
+        && !base.has_x
+        && zone == PlayerZoneKind::Hand
+        && variants.options.len() == 1
+        && variants.options[0].id == "normal"
+        && variants.options[0].resources.is_empty()
+        && variants.options[0].slots.is_none()
+        && !variants.options[0].hybrid_choices.is_empty()
+    {
+        let pool = current_mana_pool(snapshot);
+        let mut prices = BTreeSet::new();
+        let mut payments = Vec::new();
+        for (branch, (concrete, sides)) in hybrid_costs(&base).into_iter().enumerate() {
+            let text = hybrid_payment_text(&base, &concrete, &sides);
+            if prices.contains(&text) || text.len() > 240 {
+                continue;
+            }
+            let Some(plan) = solve_concrete_cost(&concrete, &pool, mana_sources, sides) else {
+                continue;
+            };
+            if let Some(spell) = probe_cast_with_resources_simple(
+                scope,
+                object,
+                zone,
+                &text,
+                &plan,
+                None,
+                false,
+                None,
+                false,
+                &[],
+                candidate_targets,
+            ) {
+                prices.insert(text);
+                payments.push(spell_to_cost_option(
+                    format!("payment-{branch}"),
+                    "Pay".into(),
+                    &spell,
+                    Vec::new(),
+                ));
+            }
+        }
+        if !payments.is_empty() {
+            variants.options = payments;
+        }
+    }
     if let Some(adv) = &prog.adventure {
         variants.add(
             "Adventure",

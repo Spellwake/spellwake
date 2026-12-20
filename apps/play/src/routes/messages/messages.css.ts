@@ -11,7 +11,6 @@ import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
 import { cssEase, motionLanguage as m } from "../../lib/motion";
 
-const glassSurface = t.glass.elevated;
 const sidebarSurface = t.glass.recessed;
 const glassEdge = t.glass.border;
 const glassEdgeHover = "rgba(255, 255, 255, 0.22)";
@@ -38,16 +37,17 @@ const rise = keyframes({
 /** Anchored obsidian-glass Messages & Notifications panel (Concept B). */
 export const panel = style({
   position: "fixed",
-  zIndex: 40,
-  top: "76px",
+  zIndex: 60,
+  top: "84px",
   right: "24px",
   width: "min(820px, calc(100vw - 32px))",
-  height: "min(740px, calc(100vh - 104px))",
+  height: "min(740px, calc(100vh - 112px))",
   display: "grid",
   gridTemplateColumns: "268px minmax(0, 1fr)",
   border: `1px solid ${glassEdge}`,
   borderRadius: t.radius.xl,
-  backgroundColor: glassSurface,
+  background: t.glass.elevated,
+  backgroundColor: t.glass.opaque,
   backdropFilter: t.glass.blurPanel,
   WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: `${t.shadow.modal}, inset 0 1px 0 rgba(255, 255, 255, 0.06)`,
@@ -430,11 +430,14 @@ export const day = style({
 export const message = style({
   display: "grid",
   gridTemplateColumns: "var(--chat-avatar-size, 30px) minmax(0, 1fr)",
+  gridTemplateRows: "auto auto",
   alignItems: "end",
-  gap: "0 10px",
+  columnGap: "10px",
   margin: "0 0 10px",
+  position: "relative",
   selectors: {
     '&[data-grouped="true"]': { marginBottom: "3px" },
+    '&[data-has-reactions="true"]': { marginBottom: "9px" },
   },
 });
 
@@ -443,8 +446,30 @@ export const mine = style({
 });
 
 export const avatarSpacer = style({
+  gridColumn: 1,
+  gridRow: 1,
   width: "var(--chat-avatar-size, 30px)",
   height: "1px",
+});
+
+export const avatarTrigger = style({
+  gridColumn: 1,
+  gridRow: 1,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "var(--chat-avatar-size, 30px)",
+  height: "var(--chat-avatar-size, 30px)",
+  padding: 0,
+  border: 0,
+  background: "transparent",
+  borderRadius: "50%",
+  cursor: "default",
+  flexShrink: 0,
+});
+
+export const avatarTriggerInteractive = style({
+  cursor: "pointer",
 });
 
 export const senderLabel = style({
@@ -461,9 +486,93 @@ export const portraitPlaceholder = style({
   background: "rgba(255, 255, 255, 0.05)",
 });
 
-export const bubble = style({
+export const portraitSlot = style({
+  position: "relative",
+  display: "inline-flex",
+  flexShrink: 0,
+});
+
+/** Bottom-right (4:30) friend presence dot: emerald online, amber away, hollow slate-gray offline. */
+export const presenceDot = style({
+  position: "absolute",
+  right: "0px",
+  bottom: "0px",
+  zIndex: 3,
+  width: "9px",
+  height: "9px",
+  borderRadius: "50%",
+  boxSizing: "content-box",
+  border:
+    "2px solid #0e121a" /* token-allow: opaque obsidian cutout matching MessagesPanel base */,
+  pointerEvents: "none",
+  selectors: {
+    '&[data-presence="online"]': {
+      background:
+        "radial-gradient(circle at 35% 32%, #86efac 0%, #4ade80 48%, #22c55e 100%)" /* token-allow: online presence dot emerald highlight */,
+      boxShadow:
+        "0 0 6px rgba(74, 222, 128, 0.42)" /* token-allow: subtle online presence glow */,
+    },
+    '&[data-presence="away"]': {
+      background:
+        "radial-gradient(circle at 35% 32%, #fde68a 0%, #f5b942 52%, #d98a16 100%)" /* token-allow: away presence dot warm amber */,
+      boxShadow:
+        "0 0 5px rgba(245, 185, 66, 0.34)" /* token-allow: subtle away presence glow */,
+    },
+    '&[data-presence="offline"]': {
+      background:
+        "#141923" /* token-allow: hollow offline presence dot interior */,
+      boxShadow:
+        "inset 0 0 0 2px #727a88" /* token-allow: hollow offline presence ring */,
+    },
+  },
+  "@media": {
+    "(forced-colors: active)": {
+      borderColor: "Canvas",
+    },
+  },
+});
+
+globalStyle(`${sideItem}[aria-current="true"] ${presenceDot}`, {
+  borderColor:
+    "#1c2028" /* token-allow: selected friend row cutout match */,
+});
+
+export const presenceText = style({
+  selectors: {
+    '&[data-presence="online"]': {
+      color: t.status.liveInk,
+    },
+    '&[data-presence="away"]': {
+      color: t.status.warningInk,
+    },
+    '&[data-presence="offline"]': {
+      color: mutedInk,
+    },
+  },
+});
+
+export const bubbleLine = style({
+  gridColumn: 2,
+  gridRow: 1,
+  position: "relative",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  maxWidth: "88%",
   justifySelf: "start",
-  maxWidth: "82%",
+  minWidth: 0,
+  selectors: {
+    [`${mine} &`]: {
+      gridColumn: 1,
+      justifySelf: "end",
+      flexDirection: "row-reverse",
+    },
+  },
+});
+
+export const bubble = style({
+  minWidth: 0,
+  maxWidth: "100%",
   padding: "10px 15px",
   borderRadius: "16px 16px 16px 6px",
   border: "1px solid rgba(255, 255, 255, 0.08)",
@@ -477,7 +586,6 @@ export const bubble = style({
     '&[data-pos="middle"]': { borderRadius: "6px 16px 16px 6px" },
     '&[data-pos="last"]': { borderRadius: "6px 16px 16px 16px" },
     [`${mine} &`]: {
-      justifySelf: "end",
       borderRadius: "16px 16px 6px 16px",
       background: "linear-gradient(180deg, #2b6be6 0%, #1e54c4 100%)",
       borderColor: "rgba(147, 197, 253, 0.3)",
@@ -488,6 +596,194 @@ export const bubble = style({
     [`${mine} &[data-pos="middle"]`]: { borderRadius: "16px 6px 6px 16px" },
     [`${mine} &[data-pos="last"]`]: { borderRadius: "16px 6px 16px 16px" },
   },
+});
+
+/* Option A: Quiet Reaction Trigger, Sculpted 6-Emoji Pill & Under-Bubble Chips */
+
+export const reactionTrigger = style({
+  appearance: "none",
+  width: "24px",
+  height: "24px",
+  borderRadius: "50%",
+  border: "1px solid rgba(255, 255, 255, 0.14)",
+  background: "rgba(18, 22, 31, 0.92)",
+  color: mutedInk,
+  display: "inline-grid",
+  placeItems: "center",
+  padding: 0,
+  flexShrink: 0,
+  cursor: "pointer",
+  opacity: 0,
+  pointerEvents: "none",
+  transform: "scale(0.92)",
+  selectors: {
+    [`${message}:hover &`]: {
+      opacity: 1,
+      pointerEvents: "auto",
+      transform: "scale(1)",
+    },
+    [`${message}:focus-within &`]: {
+      opacity: 1,
+      pointerEvents: "auto",
+      transform: "scale(1)",
+    },
+    '&[aria-expanded="true"]': {
+      opacity: 1,
+      pointerEvents: "auto",
+      transform: "scale(1)",
+      color: "#f3e4c3",
+      borderColor: "rgba(215, 183, 124, 0.52)",
+      background: "rgba(38, 30, 22, 0.96)",
+    },
+    "&:hover": {
+      color: "#f3e4c3",
+      borderColor: "rgba(215, 183, 124, 0.52)",
+      background: "rgba(38, 30, 22, 0.96)",
+    },
+    "&:focus-visible": focus,
+  },
+  "@media": {
+    [touch]: {
+      // Touch devices reveal the 6-emoji bar via long-press on the bubble.
+      display: "none",
+    },
+    [standardMotion]: {
+      transition: `opacity 130ms ${arrive}, transform 130ms ${arrive}, border-color 130ms ${arrive}, color 130ms ${arrive}, background-color 130ms ${arrive}`,
+    },
+  },
+});
+
+export const reactionPicker = style({
+  position: "absolute",
+  bottom: "calc(100% + 6px)",
+  left: 0,
+  zIndex: 40,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "2px",
+  padding: "4px 5px",
+  borderRadius: "999px",
+  background: "rgba(15, 19, 28, 0.97)",
+  border: "1px solid rgba(255, 255, 255, 0.16)",
+  boxShadow:
+    "0 10px 26px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
+  selectors: {
+    [`${mine} &`]: {
+      left: "auto",
+      right: 0,
+    },
+    '&[data-side="bottom"]': {
+      bottom: "auto",
+      top: "calc(100% + 6px)",
+    },
+  },
+});
+
+export const reactionPickerBtn = style({
+  appearance: "none",
+  width: "28px",
+  height: "28px",
+  borderRadius: "50%",
+  border: "1px solid transparent",
+  background: "transparent",
+  display: "inline-grid",
+  placeItems: "center",
+  padding: 0,
+  fontSize: "15px",
+  lineHeight: 1,
+  cursor: "pointer",
+  selectors: {
+    "&:hover": {
+      transform: "scale(1.18)",
+      background: "rgba(255, 255, 255, 0.09)",
+    },
+    '&[aria-pressed="true"]': {
+      background: "rgba(65, 48, 29, 0.62)",
+      borderColor: "rgba(215, 183, 124, 0.56)",
+    },
+    "&:focus-visible": focus,
+  },
+  "@media": {
+    [touch]: {
+      width: "34px",
+      height: "34px",
+      fontSize: "17px",
+    },
+    [standardMotion]: {
+      transition: `transform 110ms ${arrive}, background-color 110ms ${arrive}, border-color 110ms ${arrive}`,
+    },
+  },
+});
+
+export const reactionRow = style({
+  gridColumn: 2,
+  gridRow: 2,
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "5px",
+  marginTop: "5px",
+  justifySelf: "start",
+  selectors: {
+    [`${mine} &`]: {
+      gridColumn: 1,
+      justifySelf: "end",
+      justifyContent: "flex-end",
+    },
+  },
+});
+
+export const reactionChip = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4px",
+  height: "22px",
+  padding: "0 7px",
+  borderRadius: "999px",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  background: "rgba(255, 255, 255, 0.055)",
+  color: "#d6cfc2",
+  font: `500 11.5px/1 ${t.font.face}`,
+  cursor: "pointer",
+  selectors: {
+    "&:hover": {
+      background: "rgba(255, 255, 255, 0.1)",
+      borderColor: "rgba(255, 255, 255, 0.22)",
+    },
+    "&:active": {
+      transform: "scale(0.96)",
+    },
+    "&:focus-visible": focus,
+  },
+  "@media": {
+    [standardMotion]: {
+      transition: `background-color 120ms ${arrive}, border-color 120ms ${arrive}, transform 100ms ${arrive}`,
+    },
+  },
+});
+
+export const reactionChipActive = style({
+  background: "rgba(65, 48, 29, 0.52)",
+  borderColor: "rgba(215, 183, 124, 0.52)",
+  color: "#f4e2bc",
+  boxShadow: "inset 0 1px 0 rgba(255, 232, 188, 0.12)",
+  selectors: {
+    "&:hover": {
+      background: "rgba(77, 57, 34, 0.64)",
+      borderColor: "rgba(215, 183, 124, 0.68)",
+    },
+  },
+});
+
+export const reactionEmoji = style({
+  fontSize: "12.5px",
+  lineHeight: 1,
+});
+
+export const reactionCount = style({
+  fontVariantNumeric: "tabular-nums",
 });
 
 /* Inline Invite & Request Cards ------------------------------------------- */

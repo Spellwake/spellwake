@@ -266,12 +266,30 @@ impl NativeProgramSource {
         custom_entries: &[preparation_source::PreparationCustomEntry],
         allow_custom_cards: bool,
     ) -> Result<(u32, u32), NativeInitialError> {
+        self.inspect_selected_match_deck_with_custom_plugin(
+            format_key,
+            entries,
+            custom_entries,
+            allow_custom_cards,
+            None,
+        )
+    }
+
+    pub(crate) fn inspect_selected_match_deck_with_custom_plugin(
+        &self,
+        format_key: &str,
+        entries: &[preparation_source::PreparationEntry],
+        custom_entries: &[preparation_source::PreparationCustomEntry],
+        allow_custom_cards: bool,
+        set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
+    ) -> Result<(u32, u32), NativeInitialError> {
         let counts = self
-            .selected_match_deck_counts_with_custom(
+            .selected_match_deck_counts_with_custom_plugin(
                 format_key,
                 entries,
                 custom_entries,
                 allow_custom_cards,
+                set_plugin,
             )?
             .map_err(|_| NativeInitialError::ForeignSource)?;
         Ok((counts.main, counts.sideboard))
@@ -286,6 +304,23 @@ impl NativeProgramSource {
         custom_entries: &[preparation_source::PreparationCustomEntry],
         allow_custom_cards: bool,
     ) -> Result<Result<DeckCounts, DeckFailure>, NativeInitialError> {
+        self.selected_match_deck_counts_with_custom_plugin(
+            format_key,
+            entries,
+            custom_entries,
+            allow_custom_cards,
+            None,
+        )
+    }
+
+    pub(super) fn selected_match_deck_counts_with_custom_plugin(
+        &self,
+        format_key: &str,
+        entries: &[preparation_source::PreparationEntry],
+        custom_entries: &[preparation_source::PreparationCustomEntry],
+        allow_custom_cards: bool,
+        set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
+    ) -> Result<Result<DeckCounts, DeckFailure>, NativeInitialError> {
         if !preparation_source::valid_all_entries(entries, custom_entries) {
             return Err(NativeInitialError::ForeignSource);
         }
@@ -295,7 +330,12 @@ impl NativeProgramSource {
             {
                 return Err(NativeInitialError::ForeignSource);
             }
-            return self.constructed_deck_with_custom(format_key, entries, custom_entries);
+            return self.constructed_deck_with_custom(
+                format_key,
+                entries,
+                custom_entries,
+                set_plugin,
+            );
         }
         let entries = entries
             .iter()
@@ -333,6 +373,7 @@ impl NativeProgramSource {
         format_key: &str,
         entries: &[preparation_source::PreparationEntry],
         custom_entries: &[preparation_source::PreparationCustomEntry],
+        set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
     ) -> Result<Result<DeckCounts, DeckFailure>, NativeInitialError> {
         if !super::admission_manifest::is_1v1_constructed_format(format_key)
             || super::admission_manifest::is_command_zone_1v1_format(format_key)
@@ -399,7 +440,7 @@ impl NativeProgramSource {
                     layout: ce.layout.clone(),
                     rarity: ce.rarity.clone(),
                     faces: ce.faces_rules.clone(),
-                    set_plugin: None,
+                    set_plugin: set_plugin.cloned(),
                 },
                 &self.vocabulary,
             );
@@ -475,12 +516,8 @@ impl NativeProgramSource {
         entropy: Vec<NativeRevision>,
     ) -> Result<PreparedNativeOpening, NativeInitialError> {
         super::constructed_policy::verify_reserved_format(source.metadata(), format_key)?;
-        // Fail closed for 1v1 command-zone formats (Duel Commander: 20 life / no 21 commander damage;
-        // Tiny Leaders Reborn: 50 cards / 25 life) until `crates/engine` adds a parameterized
-        // `initialize_command_zone_opening` entry point alongside 40-life 100-card Commander.
-        if super::admission_manifest::is_command_zone_1v1_format(format_key) {
-            return Err(NativeInitialError::ForeignSource);
-        }
+        let is_command_zone =
+            super::admission_manifest::is_command_zone_constructed_format(format_key);
         let mut participants = Vec::new();
         let mut selections = Vec::new();
         let allow_custom = source.metadata().allow_custom_cards
@@ -502,7 +539,7 @@ impl NativeProgramSource {
             participants.push(participant);
             selections.push(selection);
         }
-        prepare_selected_initial(
+        super::root::prepare_selected_initial_with_command_zone(
             context_id,
             self,
             source,
@@ -513,6 +550,7 @@ impl NativeProgramSource {
                 playing_for_ante: source.metadata().playing_for_ante,
             },
             selections,
+            is_command_zone.then(|| format_key.to_owned()),
         )
     }
 
@@ -531,15 +569,23 @@ impl NativeProgramSource {
             custom_entries,
             allow_custom,
         )?;
-        let is_command_zone_1v1 = super::admission_manifest::is_command_zone_1v1_format(format_key);
-        let starting_life: i64 = table_variant
-            .default_starting_life()
-            .unwrap_or(if format_key == "tlr" { 25 } else { 20 });
+        let is_command_zone =
+            super::admission_manifest::is_command_zone_constructed_format(format_key);
+        let starting_life: i64 = if let Some(rules) =
+            spellwake_engine::game::CommandZoneRules::for_format_key(format_key)
+        {
+            spellwake_engine::game::CommandZoneRules::variant_starting_life(
+                rules.starting_life,
+                table_variant,
+            )
+        } else {
+            spellwake_engine::game::CommandZoneRules::variant_starting_life(20, table_variant)
+        };
         let mut cards = Vec::new();
         let mut entry_ids = Vec::new();
         for entry in entries {
             let zone = match entry.section.as_str() {
-                "commander" if is_command_zone_1v1 => NativeInitialZone::Command,
+                "commander" if is_command_zone => NativeInitialZone::Command,
                 "main" => NativeInitialZone::Library,
                 "sideboard" | "companion" => NativeInitialZone::OutsideTheGame,
                 _ => continue,
@@ -629,16 +675,18 @@ impl NativeProgramSource {
     // Its cards have literal English names and no deck-construction exceptions.
     fn constructed_deck(&self, deck: &Deck) -> Result<DeckCounts, DeckFailure> {
         let format = deck.format.as_str();
-        if !super::admission_manifest::is_1v1_constructed_format(format) {
+        if !super::admission_manifest::is_constructed_manifest_format(format) {
             return Err(DeckFailure::UnsupportedFormat);
         }
-        let is_singleton = matches!(format, "canadian-highlander" | "duel" | "tlr");
-        let is_command_zone = super::admission_manifest::is_command_zone_1v1_format(format);
+        let is_command_zone = super::admission_manifest::is_command_zone_constructed_format(format);
+        let is_singleton = format == "canadian-highlander" || is_command_zone;
         let mut counts = DeckCounts {
             main: 0,
             sideboard: 0,
         };
         let mut commander_count: u32 = 0;
+        let mut oathbreaker_pw: u32 = 0;
+        let mut oathbreaker_sig: u32 = 0;
         let mut commander_oracles: Vec<OracleId> = Vec::new();
         let mut non_commander_oracles: Vec<OracleId> = Vec::new();
         let mut copies = BTreeMap::<&str, u32>::new();
@@ -672,13 +720,29 @@ impl NativeProgramSource {
                 Some(Legality::Restricted)
                     if matches!(
                         format,
-                        "vintage" | "oldschool" | "duel" | "tlr" | "canadian-highlander"
+                        "vintage"
+                            | "oldschool"
+                            | "duel"
+                            | "tlr"
+                            | "canadian-highlander"
+                            | "paupercommander"
                     ) =>
                 {
-                    if is_command_zone && entry.section == "commander" {
+                    if matches!(format, "duel" | "tlr") && entry.section == "commander" {
                         // In Duel Commander / TLR, `restricted` marks banned-as-commander.
                         return Err(DeckFailure::IllegalCard);
                     }
+                    if format == "paupercommander" && entry.section != "commander" {
+                        // In PDH, `restricted` marks uncommon commander-only cards.
+                        return Err(DeckFailure::IllegalCard);
+                    }
+                    1
+                }
+                _ if format == "paupercommander"
+                    && entry.section == "commander"
+                    && card.legalities.get("commander") == Some(&Legality::Legal)
+                    && card_eligible_command_zone_card(card, format) =>
+                {
                     1
                 }
                 _ => return Err(DeckFailure::IllegalCard),
@@ -695,8 +759,19 @@ impl NativeProgramSource {
                     if quantity != 1 || commander_oracles.contains(&entry.oracle_ref) {
                         return Err(DeckFailure::CopyLimit);
                     }
-                    if !card_eligible_1v1_commander(card, format) {
+                    if !card_eligible_command_zone_card(card, format) {
                         return Err(DeckFailure::IllegalCard);
+                    }
+                    if format == "oathbreaker" {
+                        if card_has_front_type(card, "Planeswalker") {
+                            oathbreaker_pw += 1;
+                        } else if card_has_front_type(card, "Instant")
+                            || card_has_front_type(card, "Sorcery")
+                        {
+                            oathbreaker_sig += 1;
+                        } else {
+                            return Err(DeckFailure::IllegalCard);
+                        }
                     }
                     commander_count = commander_count
                         .checked_add(1)
@@ -712,7 +787,16 @@ impl NativeProgramSource {
                         non_commander_oracles.push(entry.oracle_ref.clone());
                     }
                 }
-                "sideboard" | "companion" if !matches!(format, "canadian-highlander" | "duel") => {
+                "sideboard" | "companion"
+                    if !matches!(
+                        format,
+                        "canadian-highlander"
+                            | "duel"
+                            | "predh"
+                            | "paupercommander"
+                            | "oathbreaker"
+                    ) =>
+                {
                     counts.sideboard = counts
                         .sideboard
                         .checked_add(quantity)
@@ -754,8 +838,20 @@ impl NativeProgramSource {
                     return Err(DeckFailure::SideboardTooLarge);
                 }
             }
-            "duel" => {
+            "duel" | "predh" | "paupercommander" => {
                 if !(1..=2).contains(&commander_count) || commander_count + counts.main != 100 {
+                    return Err(DeckFailure::MainTooSmall);
+                }
+                if counts.sideboard > 0 {
+                    return Err(DeckFailure::SideboardTooLarge);
+                }
+            }
+            "oathbreaker" => {
+                if oathbreaker_pw != 1
+                    || oathbreaker_sig != 1
+                    || commander_count != 2
+                    || commander_count + counts.main != 60
+                {
                     return Err(DeckFailure::MainTooSmall);
                 }
                 if counts.sideboard > 0 {
@@ -783,7 +879,15 @@ impl NativeProgramSource {
     }
 }
 
-fn card_eligible_1v1_commander(card: &spellwake_content::InventoryCard, format: &str) -> bool {
+fn card_has_front_type(card: &spellwake_content::InventoryCard, word: &str) -> bool {
+    card.faces
+        .first()
+        .and_then(|f| f.type_line.as_deref())
+        .and_then(|line| line.split(" — ").next())
+        .is_some_and(|left| left.split_whitespace().any(|segment| segment == word))
+}
+
+fn card_eligible_command_zone_card(card: &spellwake_content::InventoryCard, format: &str) -> bool {
     let Some(first) = card.faces.first() else {
         return false;
     };
@@ -795,6 +899,12 @@ fn card_eligible_1v1_commander(card: &spellwake_content::InventoryCard, format: 
             .any(|segment| segment == word)
     };
     let has_subtype = |word: &str| subtypes.split_whitespace().any(|segment| segment == word);
+    if format == "oathbreaker" {
+        return has_type("Planeswalker") || has_type("Instant") || has_type("Sorcery");
+    }
+    if format == "paupercommander" {
+        return has_type("Creature") || has_subtype("Background");
+    }
     let text = first.oracle_text.as_deref().unwrap_or("");
     let explicit = format!("{} can be your commander.", first.name);
     if text
@@ -1026,7 +1136,7 @@ fn constructed_table_profiles<'a>(
             out.push((profile, row));
         }
 
-        if is_limited {
+        if is_limited || super::admission_manifest::is_command_zone_1v1_format(format_key) {
             continue;
         }
 
@@ -1100,6 +1210,104 @@ fn constructed_table_profiles<'a>(
             });
             let row = format!(
                 "  ('{id}', 'two_headed_giant', '{revision}', '{rules_ref}', 4, 4,\n   '{}', NULL, 'team_2', 2, 4, 4, false, true, false, true, false, true)",
+                evidence.as_str()
+            );
+            out.push((profile, row));
+        }
+
+        // Flexible multiplayer variants (3HG, Emperor, Archenemy, Kingdoms, Teams, Alternating Teams).
+        // Unranked BO1 profiles allow any human/AI mix (0..seat_count AI, at least 1 human).
+        for (
+            variant_key,
+            tag,
+            min_seats,
+            max_seats,
+            entry_unit,
+            sides_sql,
+            asymmetric,
+            multi_round,
+            schemes,
+            roi,
+        ) in [
+            (
+                "three_headed_giant",
+                "3hg",
+                6u8,
+                6u8,
+                "team_3",
+                "2",
+                false,
+                true,
+                false,
+                false,
+            ),
+            (
+                "emperor", "emperor", 6u8, 6u8, "team_3", "2", false, false, false, false,
+            ),
+            (
+                "archenemy",
+                "archenemy",
+                4u8,
+                4u8,
+                "asymmetric",
+                "2",
+                true,
+                false,
+                true,
+                false,
+            ),
+            (
+                "kingdoms",
+                "kingdoms",
+                5u8,
+                6u8,
+                "asymmetric",
+                "NULL",
+                true,
+                false,
+                false,
+                true,
+            ),
+            (
+                "teams", "teams", 2u8, 6u8, "solo", "NULL", false, false, false, false,
+            ),
+            (
+                "alternating_teams",
+                "alternating-teams",
+                2u8,
+                6u8,
+                "solo",
+                "NULL",
+                false,
+                false,
+                false,
+                false,
+            ),
+        ] {
+            let key = format!("{format_key}-{mode}-bo1-{tag}-v1");
+            let evidence = digest(format!("local-{key}/{format_id}/{rules_ref}").as_bytes());
+            let id = deterministic_uuid(evidence.as_str());
+            let revision = format!("{key}-{}", &evidence.hex()[..12]);
+            let profile = serde_json::json!({
+                "formatId": format_id,
+                "formatKey": format_key,
+                "profileId": id,
+                "profileRevision": revision,
+                "profileRules": rules_ref,
+                "profileEvidence": evidence.as_str(),
+                "tablePolicy": {
+                    "mode": mode,
+                    "structure": "bo1",
+                    "competitive": false,
+                    "controllers": ["human", "ai"],
+                    "aiSeats": null,
+                    "betweenGameSeconds": null
+                },
+                "minimumSeats": min_seats.to_string(),
+                "seatCapacity": max_seats.to_string()
+            });
+            let row = format!(
+                "  ('{id}', '{variant_key}', '{revision}', '{rules_ref}', {min_seats}, {max_seats},\n   '{}', NULL, '{entry_unit}', {sides_sql}, {min_seats}, {max_seats}, {asymmetric}, {multi_round}, {schemes}, true, {roi}, true)",
                 evidence.as_str()
             );
             out.push((profile, row));
@@ -1256,10 +1464,9 @@ pub fn export_local_standard_admission(
             ));
         }
         let is_limited = super::admission_manifest::is_limited_manifest_format(key);
-        let is_single_match_1v1 = (super::admission_manifest::is_1v1_constructed_format(key)
-            && !super::admission_manifest::is_command_zone_1v1_format(key))
-            || is_limited;
-        if is_single_match_1v1 && seats == 2 {
+        let is_single_match =
+            super::admission_manifest::is_constructed_manifest_format(key) || is_limited;
+        if is_single_match {
             for (profile, row) in constructed_table_profiles(key, fmt.format_id, &rules_ref) {
                 manifest_profiles.push(profile);
                 profile_sql_rows.push(row);
@@ -1472,6 +1679,10 @@ mod tests {
             }
             if sql.contains("'two_headed_giant'") {
                 assert!(sql.contains("NULL, 'team_2'"));
+            } else if sql.contains("'three_headed_giant'") || sql.contains("'emperor'") {
+                assert!(sql.contains("NULL, 'team_3'"));
+            } else if sql.contains("'archenemy'") || sql.contains("'kingdoms'") {
+                assert!(sql.contains("NULL, 'asymmetric'"));
             } else {
                 assert!(sql.contains("NULL, 'solo'"));
             }
@@ -1499,6 +1710,124 @@ mod tests {
                     manifest
                         .select_profile_for_event("standard", mode, true, ai)
                         .is_none()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn full_host_table_matrix_resolves_across_all_constructed_and_command_zone_formats() {
+        use crate::{decks::PlayMode, rooms::configuration::MatchStructure};
+        let rules = digest(b"matrix-rules");
+        let multiplayer_formats = [
+            "standard",
+            "pioneer",
+            "modern",
+            "legacy",
+            "vintage",
+            "pauper",
+            "premodern",
+            "penny",
+            "oldschool",
+            "pre-fire-modern",
+            "crucible",
+            "canadian-highlander",
+            "predh",
+            "paupercommander",
+            "oathbreaker",
+        ];
+        let strict_1v1_formats = ["duel", "tlr"];
+        let limited_formats = ["draft", "sealed"];
+
+        let mut profiles = Vec::new();
+        for key in multiplayer_formats
+            .iter()
+            .chain(&strict_1v1_formats)
+            .chain(&limited_formats)
+        {
+            let fid = deterministic_uuid(&format!("matrix-format/{key}"));
+            for (profile, _) in constructed_table_profiles(key, fid, rules.as_str()) {
+                profiles.push(profile);
+            }
+        }
+        let bytes = serde_json::to_vec(&json!({
+            "schema": "spellwake-accepted-constructed-v2",
+            "releaseId": Uuid::new_v4(),
+            "legalityRevisionId": Uuid::new_v4(),
+            "profiles": profiles,
+            "cards": [{"oracleId": FOREST, "definitionRevisionId": Uuid::new_v4(),
+                       "program": rules.as_str(), "behaviorEvidence": rules.as_str()}]
+        }))
+        .unwrap();
+        let manifest = AdmissionManifest::from_bytes(&bytes, digest(&bytes).as_str()).unwrap();
+
+        let multiplayer_variants: &[(&str, &[u8])] = &[
+            ("duel_1v1", &[2]),
+            ("free_for_all", &[3, 4, 5, 6]),
+            ("two_headed_giant", &[4]),
+            ("three_headed_giant", &[6]),
+            ("emperor", &[6]),
+            ("archenemy", &[4]),
+            ("kingdoms", &[5, 6]),
+            ("teams", &[3, 4, 5, 6]),
+            ("alternating_teams", &[3, 4, 5, 6]),
+        ];
+
+        for fmt in multiplayer_formats {
+            for mode in [PlayMode::Open, PlayMode::Collection] {
+                for &(variant, seat_counts) in multiplayer_variants {
+                    for &seats in seat_counts {
+                        for ai in 0..seats {
+                            assert!(
+                                manifest
+                                    .single_match_profile_for_table(
+                                        fmt,
+                                        mode,
+                                        ai,
+                                        seats,
+                                        Some(variant),
+                                    )
+                                    .is_some(),
+                                "missing profile for {fmt} {mode:?} {variant} {seats}p ai={ai}"
+                            );
+                        }
+                    }
+                }
+                // Tournament pairings for 1v1, 2HG, and 3HG must all resolve.
+                for tournament_variant in ["duel_1v1", "two_headed_giant", "three_headed_giant"] {
+                    for has_ai in [false, true] {
+                        let resolved = manifest.select_profile_for_event_with_variant(
+                            fmt,
+                            mode,
+                            false,
+                            has_ai,
+                            Some(tournament_variant),
+                        );
+                        assert!(
+                            resolved.is_some_and(|(_, st)| st == MatchStructure::Bo1),
+                            "missing tournament profile for {fmt} {mode:?} {tournament_variant} has_ai={has_ai}"
+                        );
+                    }
+                }
+            }
+        }
+
+        // Strictly 1v1 command-zone formats resolve for 1v1 and reject multiplayer variants.
+        for fmt in strict_1v1_formats {
+            for mode in [PlayMode::Open, PlayMode::Collection] {
+                for ai in 0..=1 {
+                    assert!(
+                        manifest
+                            .single_match_profile_for_table(fmt, mode, ai, 2, Some("duel_1v1"))
+                            .is_some(),
+                        "missing 1v1 profile for {fmt} {mode:?} ai={ai}"
+                    );
+                }
+                assert!(
+                    manifest
+                        .single_match_profile_for_table(fmt, mode, 0, 4, Some("free_for_all"))
+                        .is_none(),
+                    "{fmt} must reject 4p FFA"
                 );
             }
         }

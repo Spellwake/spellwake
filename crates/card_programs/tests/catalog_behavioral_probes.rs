@@ -3486,6 +3486,8 @@ struct ScryfallHeader {
     #[serde(default)]
     games: Option<Vec<String>>,
     #[serde(default)]
+    legalities: BTreeMap<String, String>,
+    #[serde(default)]
     card_faces: Option<Vec<Value>>,
 }
 
@@ -3520,7 +3522,12 @@ fn load_scryfall_jsonl_catalog(path: &Path) -> Vec<ProbeCardEntry> {
             .games
             .as_ref()
             .is_none_or(|g| g.iter().any(|x| x.eq_ignore_ascii_case("paper")));
-        let bucket = policy.classify_printing_full(
+        let has_paper_legality = CataloguePolicy::has_paper_format_legality(
+            hdr.legalities
+                .iter()
+                .map(|(fmt, status)| (fmt.as_str(), status.as_str())),
+        );
+        let bucket = policy.classify_oracle_representative(
             hdr.set.as_deref().unwrap_or(""),
             hdr.set_name.as_deref().unwrap_or(""),
             hdr.set_type.as_deref(),
@@ -3529,6 +3536,7 @@ fn load_scryfall_jsonl_catalog(path: &Path) -> Vec<ProbeCardEntry> {
             &hdr.layout,
             &hdr.name,
             hdr.type_line.as_deref(),
+            has_paper_legality,
         );
         if matches!(bucket, CardBucket::Excluded) {
             continue;

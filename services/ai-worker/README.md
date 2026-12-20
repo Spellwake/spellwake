@@ -20,7 +20,7 @@ Cloudflare Dynamic Worker + per-seat Durable Object (`SeatSessionDO`) implementi
    - Captured player-perspective PNG screenshots from `POST /v1/internal/ai/screenshot` are attached as multimodal `input_image` blocks on the next Responses API turn, preserving strict hidden-information parity (own hand, public zones, stack, draft pack, limited pool, sideboard, and only revealed opponent hand cards).
 
 4. **LLM Client (`src/llm-client.ts`), Probe Client (`src/probe-client.ts`) & Screenshot Client (`src/screenshot-client.ts`)**
-   - `src/llm-client.ts` invokes the ChatGPT OAuth Codex or OpenAI Responses API with multimodal `input_text` + `input_image` content, strict JSON schema output, `prompt_cache_key`, and tier-appropriate model + reasoning effort (`normal` -> `medium`, `advanced` -> `xhigh`).
+   - `src/llm-client.ts` invokes the ChatGPT OAuth Codex, OpenAI Responses, or Gemini API with multimodal `input_text` + `input_image` content, strict JSON schema output, `prompt_cache_key`, and tier-appropriate model + reasoning effort (`normal` -> `medium`, `advanced` -> `high`, with per-request `modelOverride`/`effortOverride` support).
    - `src/probe-client.ts` calls `POST {SPELLWAKE_API_URL}/v1/internal/ai/probe` for read-only dry-run action legality checks without touching custody secrets.
    - `src/screenshot-client.ts` calls `POST {SPELLWAKE_API_URL}/v1/internal/ai/screenshot` for read-only seat-scoped player-perspective PNG screenshots.
 
@@ -34,7 +34,7 @@ Cloudflare Dynamic Worker + per-seat Durable Object (`SeatSessionDO`) implementi
 | `CHATGPT_CODEX_BASE_URL` | No | `https://chatgpt.com/backend-api/codex` | ChatGPT OAuth Codex Responses API base URL |
 | `OPENAI_BASE_URL` | No | `https://api.openai.com/v1` | OpenAI Responses API base URL (fallback mode) |
 | `AI_MODEL_NORMAL` | No | `gpt-6.1-terra` | Model for `normal` tier (`reasoning.effort = "medium"`) |
-| `AI_MODEL_ADVANCED` | No | `gpt-6.2-astra` | Model for `advanced` tier (`reasoning.effort = "xhigh"`) |
+| `AI_MODEL_ADVANCED` | No | `gpt-6.3-astra` | Model for `advanced` tier (`reasoning.effort = "high"`, supports per-request override) |
 | `SPELLWAKE_API_URL` | No | — | Authoritative Spellwake API base URL for `/v1/internal/ai/probe` and `/v1/internal/ai/screenshot` |
 | `SPELLWAKE_AI_PROBE_TOKEN` | No | — | Optional Bearer token for `/v1/internal/ai/probe` and `/v1/internal/ai/screenshot` |
 | `AI_CODE_MODE` | No | enabled when `LOADER` bound | Set to `off` to disable Dynamic Worker Code Mode and use single-shot JSON mode |

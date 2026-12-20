@@ -16,7 +16,7 @@ use crate::{
     ops_health::{ComponentSignal, DEFAULT_REMINDER_HOURS, report_component_signal},
 };
 use chrono::Utc;
-use rustrict::{CensorStr, Type};
+use rustrict::{Censor, Type};
 use serde::Deserialize;
 use serde_json::json;
 use std::{collections::BTreeMap, fmt, time::Duration};
@@ -283,22 +283,55 @@ fn moderate_public_text(
     }
 }
 
+fn normalize_benign_game_tokens(candidate: &str) -> String {
+    // Expand standalone tabletop format abbreviations (`BO1`, `BO3`, `BO5`) before
+    // local substring scanning so benign titles like `BO3 Swiss` or `W6-BO3-SwissCheck`
+    // do not collide with `rustrict`'s cross-boundary leetspeak heuristics (`BO3-S`).
+    let bytes = candidate.as_bytes();
+    let mut out = String::with_capacity(candidate.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let prev_is_alnum = i > 0 && bytes[i - 1].is_ascii_alphanumeric();
+        if !prev_is_alnum
+            && i + 3 <= bytes.len()
+            && bytes[i].eq_ignore_ascii_case(&b'b')
+            && bytes[i + 1].eq_ignore_ascii_case(&b'o')
+            && matches!(bytes[i + 2], b'1' | b'3' | b'5')
+            && (i + 3 == bytes.len() || !bytes[i + 3].is_ascii_alphanumeric())
+        {
+            out.push_str("BestOf");
+            out.push(bytes[i + 2] as char);
+            i += 3;
+            continue;
+        }
+        let ch = candidate[i..].chars().next().expect("valid UTF-8 boundary");
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn is_blocked_by_local_filter(candidate: &str) -> bool {
+    let normalized = normalize_benign_game_tokens(candidate);
+    let analysis = Censor::from_str(&normalized).analyze();
+    analysis.is(Type::PROFANE | Type::OFFENSIVE | Type::SEXUAL)
+}
+
 /// Pass 1: fast local profanity, slur, sexual, and obfuscation filter via `rustrict`.
 ///
 /// Returns `true` when the username passes the local check, or `false` when it should be rejected.
 #[must_use]
 pub fn passes_local_filter(username: &str) -> bool {
-    let blocked = Type::PROFANE | Type::OFFENSIVE | Type::SEXUAL;
-    if username.is(blocked) {
+    if is_blocked_by_local_filter(username) {
         return false;
     }
     if username.contains('_') {
         let spaced = username.replace('_', " ");
-        if spaced.is(blocked) {
+        if is_blocked_by_local_filter(&spaced) {
             return false;
         }
         let compact = username.replace('_', "");
-        if compact.is(blocked) {
+        if is_blocked_by_local_filter(&compact) {
             return false;
         }
     }
@@ -555,13 +588,21 @@ mod tests {
             "Pauper 3-Round Swiss Warmup",
             "Death & Taxes Legacy Practice",
             "Kaladesh Prerelease Sealed",
+            "W6-BO3-SwissCheck",
+            "BO3 Swiss Standard",
+            "Modern Deck Check",
         ] {
             assert!(
                 passes_local_filter(clean),
                 "expected Pass 1 to allow table title `{clean}`"
             );
         }
-        for bad in ["Fuck Commander Pod", "sh1thead draft", "bitch_lord swiss"] {
+        for bad in [
+            "Fuck Commander Pod",
+            "sh1thead draft",
+            "bitch_lord swiss",
+            "boobs table",
+        ] {
             assert!(
                 !passes_local_filter(bad),
                 "expected Pass 1 to reject table title `{bad}`"

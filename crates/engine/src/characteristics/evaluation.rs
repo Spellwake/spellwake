@@ -283,6 +283,7 @@ pub(crate) fn evaluate(
             defined.mana_value = mana_value;
         }
         let is_battlefield = physical.zone() == ObjectZone::Battlefield;
+        let is_phased_out = is_battlefield && world.cards.phased_out_under(physical.id()).is_some();
         if is_battlefield
             && physical.face_down().is_none()
             && let Some(split) = program.split.as_deref()
@@ -423,6 +424,7 @@ pub(crate) fn evaluate(
                 .unwrap_or(0),
             saddled: world.state.saddled.contains(&physical.id()),
             is_face_down: physical.face_down().is_some(),
+            phased_out: is_phased_out,
             entered_this_turn: world.state.entered_objects_this_turn.contains(&physical_id),
             entry_color: world.state.entry_color_choices.get(&physical_id).copied(),
             attacked_this_turn: world
@@ -753,7 +755,6 @@ pub(crate) fn evaluate(
         object.derive_intrinsic_mana();
         objects.insert(physical.id(), object);
         if is_battlefield {
-            battlefield.insert(physical.id());
             let timestamp = world.state.object_timestamp(physical.id()).ok_or(
                 CharacteristicInvariantError::MissingBattlefieldTimestamp(physical.id()),
             )?;
@@ -765,6 +766,10 @@ pub(crate) fn evaluate(
                     physical.id(),
                 ));
             }
+            if is_phased_out {
+                continue;
+            }
+            battlefield.insert(physical.id());
             for ability in program
                 .continuous
                 .iter()
@@ -1336,7 +1341,7 @@ pub(crate) fn evaluate(
             // animated creatures (e.g. lands turned into creatures) are also covered.
             let mut tokenify_targets = BTreeSet::new();
             for (&src_id, source) in &objects {
-                if source.zone != ObjectZone::Battlefield {
+                if source.zone != ObjectZone::Battlefield || source.phased_out {
                     continue;
                 }
                 let Some(src_ctrl) = source.controller else {
@@ -2448,7 +2453,7 @@ pub(crate) fn evaluate(
             }
         };
         for source in objects.values() {
-            if source.zone != ObjectZone::Battlefield {
+            if source.zone != ObjectZone::Battlefield || source.phased_out {
                 continue;
             }
             let Some(ctrl) = source.controller else {
@@ -2741,7 +2746,7 @@ pub(crate) fn evaluate(
     for source in objects.values() {
         let is_active_plane =
             source.zone == ObjectZone::Command && world.active_planes.contains(&source.object);
-        if source.zone != ObjectZone::Battlefield && !is_active_plane {
+        if (source.zone != ObjectZone::Battlefield || source.phased_out) && !is_active_plane {
             continue;
         }
         let Some(source_ctrl) = (if is_active_plane {
@@ -2955,7 +2960,7 @@ pub(crate) fn evaluate(
     let mut player_sourced_keywords: BTreeMap<SeatId, Vec<(ObjectId, KeywordAbility)>> =
         BTreeMap::new();
     for perm in objects.values() {
-        if perm.zone != ObjectZone::Battlefield {
+        if perm.zone != ObjectZone::Battlefield || perm.phased_out {
             continue;
         }
         let Some(controller) = perm.controller else {
@@ -4246,7 +4251,11 @@ pub(crate) fn devotion_bonus_for(
 ) -> usize {
     objects
         .values()
-        .filter(|view| view.zone == ObjectZone::Battlefield && view.controller == Some(controller))
+        .filter(|view| {
+            view.zone == ObjectZone::Battlefield
+                && !view.phased_out
+                && view.controller == Some(controller)
+        })
         .flat_map(|view| view.active_battlefield_rules())
         .filter_map(|rule| match rule {
             crate::characteristics::StaticContinuousAbility::Modifier {

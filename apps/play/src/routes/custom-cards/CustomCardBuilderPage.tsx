@@ -17,6 +17,7 @@ import {
   MoreVertical,
   Pencil,
   PenNib,
+  Play,
   Plus,
   RefreshCw,
   Trash2,
@@ -47,6 +48,7 @@ import {
   CUSTOM_CARD_FRAME_ACCENTS,
   CUSTOM_CARD_LAYOUTS,
   CUSTOM_CARD_RARITIES,
+  PLAYTESTABLE_CUSTOM_CARD_LAYOUTS,
   TWO_FACE_CUSTOM_CARD_LAYOUTS,
   setRulesPluginSchema,
   type CustomCardColor,
@@ -316,7 +318,9 @@ export function CustomCardBuilderPage({
     setIsDirty(false);
   }, [existingCard, printingsMap, importedCard, customSets]);
   const [isSaving, setIsSaving] = useState(false);
+  const [isPlaytesting, setIsPlaytesting] = useState(false);
   const [isCompiling, setIsCompiling] = useState(false);
+  const [compileFailed, setCompileFailed] = useState(false);
   const [showCompileSpinner, setShowCompileSpinner] = useState(false);
   const [isStandardizing, setIsStandardizing] = useState(false);
   const [compileReport, setCompileReport] =
@@ -503,16 +507,25 @@ export function CustomCardBuilderPage({
     let alive = true;
     const timer = window.setTimeout(() => {
       setIsCompiling(true);
+      setCompileFailed(false);
       void source
         .compile(JSON.parse(compileKey))
         .then((res) => {
           if (alive) {
-            setCompileReport(res);
+            if (res === null) {
+              setCompileFailed(true);
+            } else {
+              setCompileReport(res);
+              setCompileFailed(false);
+            }
             setIsCompiling(false);
           }
         })
         .catch(() => {
-          if (alive) setIsCompiling(false);
+          if (alive) {
+            setCompileFailed(true);
+            setIsCompiling(false);
+          }
         });
     }, 320);
     return () => {
@@ -1557,15 +1570,49 @@ export function CustomCardBuilderPage({
     else void navigate("/open-play/custom-cards");
   };
 
+  const handlePlaytest = async () => {
+    if (isPlaytesting || isSaving) return;
+    let targetRevisionId = revisionId;
+    if (!targetRevisionId || isDirty) {
+      targetRevisionId = await handleSave({ skipRedirect: true });
+      if (!targetRevisionId) return;
+    }
+    setIsPlaytesting(true);
+    const returnPath = cardId
+      ? `/open-play/custom-cards/${cardId}`
+      : "/open-play/custom-cards";
+    const cardName =
+      faces[0]?.name.trim() || existingCard?.currentRevision.name || "Custom Card";
+    void navigate(
+      `/match/playtest?revision=${encodeURIComponent(targetRevisionId)}&name=${encodeURIComponent(cardName)}&return=${encodeURIComponent(returnPath)}`,
+      {
+        state: {
+          customCardRevisionId: targetRevisionId,
+          cardName,
+          ...(activeSetPlugin ? { setPlugin: activeSetPlugin } : {}),
+          returnPath,
+        },
+      },
+    );
+  };
+
   const hasCompileReport = compileReport !== null;
   const playable = compileReport?.stage2Playable ?? false;
+  const canPlaytest =
+    !showCompileSpinner &&
+    !compileFailed &&
+    hasCompileReport &&
+    playable &&
+    PLAYTESTABLE_CUSTOM_CARD_LAYOUTS.has(layout);
   const diagnostics = compileReport?.diagnostics ?? [];
   const issueDiagnostics = diagnostics.filter((d) => d.severity !== "info");
   const engineState = showCompileSpinner
     ? "compiling"
-    : playable
-      ? "playable"
-      : "blocked";
+    : compileFailed
+      ? "compiling"
+      : playable
+        ? "playable"
+        : "blocked";
   const activeTypeLower = activeFace.typeLine.toLowerCase();
   const hasPowerToughness =
     activeTypeLower.includes("creature") ||
@@ -1616,9 +1663,17 @@ export function CustomCardBuilderPage({
         }}
       >
         {(() => {
-          const statusLabel = playable ? "Playable" : "Unplayable";
+          const statusLabel =
+            compileFailed
+              ? "Offline"
+              : !hasCompileReport
+                ? "Checking…"
+                : playable
+                  ? "Playable"
+                  : "Unplayable";
           const diagnosticSummary =
             !showCompileSpinner &&
+            !compileFailed &&
             hasCompileReport &&
             !playable &&
             issueDiagnostics[0]
@@ -1626,11 +1681,15 @@ export function CustomCardBuilderPage({
               : null;
           const tooltipText = showCompileSpinner
             ? null
-            : playable
-              ? "Able to be parsed and compiled by the rules engine."
-              : diagnosticSummary
-                ? `Rules engine failed to parse and compile the card. ${diagnosticSummary}`
-                : "Rules engine failed to parse and compile the card.";
+            : compileFailed
+              ? "Rules validation service is temporarily unreachable."
+              : !hasCompileReport
+                ? "Checking card rules…"
+                : playable
+                  ? "Able to be parsed and compiled by the rules engine."
+                  : diagnosticSummary
+                    ? `Rules engine failed to parse and compile the card. ${diagnosticSummary}`
+                    : "Rules engine failed to parse and compile the card.";
           const content = (
             <>
               <span
@@ -1676,6 +1735,18 @@ export function CustomCardBuilderPage({
             </span>
           );
         })()}
+        {canPlaytest && (
+          <ActionButton
+            treatment="compact-form"
+            icon={<Play />}
+            pending={isPlaytesting}
+            pendingPlacement="center"
+            disabled={isPlaytesting || isSaving}
+            onClick={() => void handlePlaytest()}
+          >
+            Test card
+          </ActionButton>
+        )}
         <ActionButton
           treatment="compact-form"
           emphasis="primary"

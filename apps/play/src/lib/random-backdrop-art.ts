@@ -99,23 +99,25 @@ async function fetchRandomNonbasicBackdrop(
   signal?: AbortSignal,
 ): Promise<BackdropArt | null> {
   const url = `https://api.scryfall.com/cards/random?q=${encodeURIComponent(RANDOM_NONBASIC_LAND_QUERY)}`;
-  const response = await fetch(url, {
-    ...(signal ? { signal } : {}),
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) {
-    throw new Error(`Scryfall random backdrop failed (${response.status})`);
+  try {
+    const response = await fetch(url, {
+      ...(signal ? { signal } : {}),
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) return null;
+    const card = (await response.json()) as ScryfallRandomCard;
+    const art = extractArt(card);
+    if (!art) return null;
+    const result: BackdropArt = {
+      url: art.url,
+      focus: { x: 0.5, y: 0.5 },
+      artist: art.artist,
+    };
+    writeCachedBackdrop(todayDateKey(), result);
+    return result;
+  } catch {
+    return null;
   }
-  const card = (await response.json()) as ScryfallRandomCard;
-  const art = extractArt(card);
-  if (!art) return null;
-  const result: BackdropArt = {
-    url: art.url,
-    focus: { x: 0.5, y: 0.5 },
-    artist: art.artist,
-  };
-  writeCachedBackdrop(todayDateKey(), result);
-  return result;
 }
 
 /**

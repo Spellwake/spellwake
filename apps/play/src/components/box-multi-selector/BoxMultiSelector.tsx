@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactElement, type ReactNode } from "react";
-import { Check, Search } from "@spellwake/ui/icons";
+import { EmptyState, TextField } from "@spellwake/ui";
+import { Check } from "@spellwake/ui/icons";
 import {
   DeckBoxStill,
   DEFAULT_APPEARANCE,
@@ -33,8 +34,7 @@ export interface BoxMultiSelectorProps {
 
 /**
  * Searchable multi-selection list for 3D Deck Boxes and Cube Boxes.
- * Mirrors `SelectMenu`'s obsidian-glass rows with multi-select toggles,
- * selected-count pill, and zero redundant checkbox label duplication.
+ * Matches the obsidian dialog card-list treatment used across lobby modals.
  */
 export function BoxMultiSelector({
   label,
@@ -68,34 +68,20 @@ export function BoxMultiSelector({
     onChange(Array.from(next));
   };
 
+  const renderSearch = showSearch && (options.length > 5 || query.length > 0);
+
   return (
     <div className={s.root}>
-      {showSearch && (
-        <div className={s.searchBar}>
-          <span className={s.searchIcon} aria-hidden="true">
-            <Search size={14} />
-          </span>
-          <input
-            type="search"
-            className={s.searchInput}
-            aria-label={searchPlaceholder}
-            placeholder={searchPlaceholder}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          {selectedSet.size > 0 && (
-            <div className={s.selectionMeta}>
-              <span className={s.countPill}>{selectedSet.size} selected</span>
-              <button
-                type="button"
-                className={s.clearBtn}
-                onClick={() => onChange([])}
-              >
-                Clear
-              </button>
-            </div>
-          )}
-        </div>
+      {renderSearch && (
+        <TextField
+          label={searchPlaceholder}
+          hideLabel
+          type="search"
+          treatment="compact-form"
+          placeholder={searchPlaceholder}
+          value={query}
+          onValueChange={setQuery}
+        />
       )}
 
       <div
@@ -105,9 +91,21 @@ export function BoxMultiSelector({
         aria-multiselectable="true"
       >
         {options.length === 0 ? (
-          <div className={s.emptyWrap}>{emptyMessage}</div>
+          <div className={s.emptyWrap}>
+            <EmptyState
+              illustration="search"
+              size="compact"
+              title={emptyMessage}
+            />
+          </div>
         ) : filtered.length === 0 ? (
-          <div className={s.emptyWrap}>{noMatchesMessage}</div>
+          <div className={s.emptyWrap}>
+            <EmptyState
+              illustration="search"
+              size="compact"
+              title={noMatchesMessage}
+            />
+          </div>
         ) : (
           filtered.map((opt) => {
             const isSelected = selectedSet.has(opt.id);
@@ -134,7 +132,7 @@ export function BoxMultiSelector({
                   <span className={s.trailingBadge}>{opt.trailing}</span>
                 )}
                 <span
-                  className={s.checkBox}
+                  className={s.checkBadge}
                   data-selected={isSelected ? "true" : undefined}
                   aria-hidden="true"
                 >

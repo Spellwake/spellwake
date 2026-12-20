@@ -1185,7 +1185,7 @@ function ReadyCubeBuilder({
               subLabel: entry.card?.type ?? "",
               ...(entry.card?.cost ? { cost: entry.card.cost } : {}),
               manaValue: entry.card?.manaValue ?? null,
-              invalidMark: tagBadge,
+              statusMark: tagBadge,
               ariaLabel: `Inspect ${entry.name}, ${entry.quantity} in ${section === "main" ? "Main" : "Considering"}`,
               raw: entry,
             };

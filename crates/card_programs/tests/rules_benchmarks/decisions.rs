@@ -5794,6 +5794,10 @@ impl BenchmarkSession {
                             o.zone() == ObjectZone::Battlefield
                                 || matches!(o.zone(), ObjectZone::Graveyard(_))
                         }
+                        TargetZone::OwnGraveyardOrExile { .. } => {
+                            matches!(o.zone(), ObjectZone::Graveyard(_))
+                                || o.zone() == ObjectZone::Exile
+                        }
                         TargetZone::Exile { .. } => o.zone() == ObjectZone::Exile,
                         TargetZone::Stack => o.zone() == ObjectZone::Stack,
                         TargetZone::Hand { .. } => matches!(o.zone(), ObjectZone::Hand(_)),

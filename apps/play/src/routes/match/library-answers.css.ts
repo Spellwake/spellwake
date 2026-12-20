@@ -1,5 +1,10 @@
 import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
+export const direction = style({
+  color: t.ink.secondary,
+  font: `500 ${t.type.lg}/1.3 ${t.font.face}`,
+  textAlign: "center",
+});
 export const empty = style({
   display: "grid",
   textAlign: "center",

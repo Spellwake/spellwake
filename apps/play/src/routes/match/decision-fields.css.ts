@@ -13,6 +13,15 @@ const panel = {
 };
 export const zone = style({
   ...panel,
+  selectors: {
+    "&[aria-pressed]": { cursor: "pointer" },
+    "&[aria-pressed]:enabled:hover": { borderColor: blue },
+    "&[aria-pressed]:focus-visible": { outline: `2PX solid ${blue}`, outlineOffset: "3PX" },
+    "&[aria-pressed=true]": {
+      borderColor: t.ink.goldBright,
+      boxShadow: `inset 0 0 0 2PX ${t.ink.goldBright}`,
+    },
+  },
   flex: 1,
   minWidth: 0,
   minHeight: 0,
@@ -223,6 +232,7 @@ globalStyle(
   },
 );
 export const badge = style({
+  "::before": { content: "var(--preview-order, attr(data-position))" },
   position: "absolute",
   left: "-0.6em",
   top: "-0.6em",
@@ -360,6 +370,15 @@ globalStyle(`${piece}[data-movable]`, {
   userSelect: "none",
 });
 globalStyle(`${piece}[data-movable] *`, { pointerEvents: "none" });
+globalStyle(`${piece}[data-lifted]`, { opacity: 0 });
+globalStyle(`${piece}[data-movable][data-shifting]`, {
+  transform: "none",
+  "@media": {
+    "(prefers-reduced-motion:no-preference)": {
+      transition: "translate 135ms ease-out",
+    },
+  },
+});
 globalStyle(`${zone}[data-drop-target], ${piece}[data-drop-target]`, {
   outline: `3PX solid ${t.ink.goldBright}`,
   outlineOffset: "-3PX",

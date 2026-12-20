@@ -180,12 +180,32 @@ pub struct PlayerCastManaOption {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerPowerContributor {
+    pub source: PlayerHandle,
+    pub power: Option<spellwake_contracts::RulesInteger>,
+    pub alternative: Option<PlayerCounter>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerPowerCost {
+    pub minimum: RulesCount,
+    pub contributors: Vec<PlayerPowerContributor>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerAbilityView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_cost: Option<PlayerPowerCost>,
     /// Original Oracle wording for this handle. Synthetic actions have no printed paragraph.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oracle_text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<PlayerAbilityInput>,
+    /// Live priority probe result. Absent when no activation probe ran, e.g. during payment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_activate: Option<bool>,
     /// Verified current payment and targets of a standard activation, for the priority holder only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activation: Option<PlayerCastOffer>,
@@ -385,6 +405,12 @@ pub struct PlayerTransformFace {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerObject {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ring_bearer: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub goaded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space_sector: Option<u8>,
     /// Public designation of the chosen card while it remains outside the game.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub revealed_companion: bool,
@@ -628,6 +654,16 @@ pub enum PlayerKingdomsRole {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerSeatView {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared_team_life: bool,
+    /// One public total per commander and recipient absent from visible objects.
+    /// Preserve equal partner amounts without exposing a hidden card or zone.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::provider_json::objects"
+    )]
+    pub other_commander_damage: Vec<PlayerCommanderDamage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kingdoms_role: Option<PlayerKingdomsRole>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -757,6 +793,9 @@ impl PlayerTurn {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerStackEntry {
+    /// Public spell being copied, only while it remains on the stack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<PlayerHandle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oracle_text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -827,6 +866,8 @@ pub struct PlayerManaTap {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerCastModeOffer {
     pub mode: u8,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_repeat: bool,
     pub label: String,
     pub targets: Option<Vec<PlayerTarget>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -841,6 +882,9 @@ pub struct PlayerCastKickerOffer {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hybrid_choices: Vec<super::actions::PlayerHybridSide>,
     pub index: u16,
+    /// A second distinct one-time kicker in this complete quote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_index: Option<u16>,
     pub times: u8,
     pub label: String,
     #[serde(default)]
@@ -880,6 +924,12 @@ pub struct PlayerCastXOffer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub targets: Option<Vec<PlayerTarget>>,
 }
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerCastDivision {
+    pub total: u16,
+    pub maximum: u16,
+}
 /// One verified target slot of a multi-target spell (e.g. Bite Down, Searing Blaze).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -887,6 +937,8 @@ pub struct PlayerCastSlotOffer {
     /// Jointly verified assignments on the first slot preserve cross-slot restrictions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tuples: Vec<Vec<PlayerTarget>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub division: Option<PlayerCastDivision>,
     pub ask: String,
     pub targets: Vec<PlayerTarget>,
 }
@@ -1045,7 +1097,8 @@ pub struct PlayerActionOffer {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerSnapshot {
     /// Verified actions that do not use a regular spell or activation draft.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Include an empty list so clients can distinguish no offers from older projections.
+    #[serde(default)]
     pub action_offers: Vec<PlayerActionOffer>,
     #[serde(deserialize_with = "crate::provider_json::object")]
     pub basis: PlayerBasis,
@@ -1310,6 +1363,12 @@ impl PlayerSnapshot {
             {
                 return false;
             }
+            if o.space_sector.is_some_and(|sector| sector > 2)
+                || ((o.ring_bearer || o.goaded || o.space_sector.is_some())
+                    && z.zone_type() != PlayerZoneKind::Battlefield)
+            {
+                return false;
+            }
             if o.protector_seat_id.is_some_and(|seat| {
                 !f.roster.contains(&seat)
                     || z.zone_type() != PlayerZoneKind::Battlefield
@@ -1379,6 +1438,13 @@ impl PlayerSnapshot {
             return false;
         }
         for p in &self.players {
+            if !list(&p.other_commander_damage)
+                || p.other_commander_damage
+                    .iter()
+                    .any(|hit| !f.roster.contains(&hit.seat_id) || !positive(&hit.amount))
+            {
+                return false;
+            }
             if !list(&p.phased_out) || p.phased_out.iter().any(|permanent|permanent.phase_in_seat_id.is_nil() || !list(&permanent.names)
                 || permanent.face_down && !permanent.names.is_empty() || permanent.names.iter().any(|name|name.is_empty() || !display_text(name,256)))
                 || !list(&p.emblems)
@@ -1438,6 +1504,9 @@ impl PlayerSnapshot {
                     .iter()
                     .all(|handle| objects.contains(handle))
                 || !unique(s.visible_contributors.iter())
+                || s.copy_of
+                    .as_ref()
+                    .is_some_and(|x| x == &s.handle || !stack.contains(x))
                 || !s.source_object.as_ref().is_none_or(|x| objects.contains(x))
                 || !list(&s.targets)
                 || !s
@@ -1515,6 +1584,12 @@ impl PlayerSnapshot {
                             .iter()
                             .all(|t| target_in(t, &objects, &stack, f.roster))
                         && (i == 0 || slot.tuples.is_empty())
+                        && slot.division.as_ref().is_none_or(|d| {
+                            slots.len() == 1
+                                && slot.tuples.is_empty()
+                                && d.maximum > 0
+                                && d.maximum <= d.total
+                        })
                         && list(&slot.tuples)
                         && slot.tuples.iter().all(|row| {
                             row.len() == slots.len()
@@ -1532,7 +1607,22 @@ impl PlayerSnapshot {
                     && match &offer.action {
                         PlayerAction::RevealCompanion { card }
                         | PlayerAction::CompanionPutIntoHand { card, .. } => objects.contains(card),
-                        PlayerAction::PayToIgnoreStatic { source, .. } => objects.contains(source),
+                        PlayerAction::PayToIgnoreStatic { source, .. }
+                        | PlayerAction::DiscardSpecialAction { source }
+                        | PlayerAction::CastFaceDown { source, .. }
+                        | PlayerAction::Foretell { source, .. }
+                        | PlayerAction::Suspend { source, .. }
+                        | PlayerAction::Plot { source, .. } => objects.contains(source),
+                        PlayerAction::TurnFaceUp {
+                            source,
+                            selected_objects,
+                            ..
+                        } => {
+                            objects.contains(source)
+                                && selected_objects
+                                    .iter()
+                                    .all(|handle| objects.contains(handle))
+                        }
                         PlayerAction::Augment { source, host, .. } => {
                             objects.contains(source) && objects.contains(host)
                         }
@@ -1561,7 +1651,38 @@ impl PlayerSnapshot {
         let valid_taps = |offer: &PlayerCastOffer| valid_tap_list(&offer.taps, &offer.pay_sources);
         for obj in &self.visible_objects {
             for ability in &obj.abilities {
+                if ability.can_activate == Some(false)
+                    && (ability.activation.is_some() || ability.mana_color.is_some())
+                    || ability.can_activate == Some(true)
+                        && (ability.exhausted
+                            || matches!(
+                                ability.kind,
+                                PlayerAbilityKind::Triggered | PlayerAbilityKind::Continuous
+                            ))
+                {
+                    return false;
+                }
                 if ability.mana_color.is_some() && ability.kind != PlayerAbilityKind::Mana {
+                    return false;
+                }
+                if let Some(cost) = &ability.power_cost
+                    && (ability.can_activate != Some(true)
+                        || !matches!(
+                            ability.kind,
+                            PlayerAbilityKind::Crew
+                                | PlayerAbilityKind::Saddle
+                                | PlayerAbilityKind::Station
+                        )
+                        || !list(&cost.contributors)
+                        || !unique(cost.contributors.iter().map(|row| &row.source))
+                        || cost.contributors.iter().any(|row| {
+                            !objects.contains(&row.source)
+                                || (row.power.is_none() && row.alternative.is_none())
+                                || row.alternative.as_ref().is_some_and(|counter| {
+                                    !counters_valid(std::slice::from_ref(counter))
+                                })
+                        }))
+                {
                     return false;
                 }
                 if let Some(offer) = &ability.activation
@@ -1625,9 +1746,12 @@ impl PlayerSnapshot {
                     || !offer.choose.is_none_or(|c| (1..=8).contains(&c))
                     || !offer.kicker_options.as_ref().is_none_or(|opts| {
                         !opts.is_empty()
-                            && opts.len() <= 16
+                            && list(opts)
+                            && unique(opts.iter().map(|k| (k.index, k.second_index, k.times)))
                             && opts.iter().all(|k| {
                                 k.times >= 1
+                                    && k.second_index
+                                        .is_none_or(|second| k.index < second && k.times == 1)
                                     && display_text(&k.label, 128)
                                     && display_text(&k.cost, 256)
                                     && list(&k.pay_sources)
@@ -1645,7 +1769,7 @@ impl PlayerSnapshot {
                     })
                     || !offer.x_choices.as_ref().is_none_or(|xs| {
                         !xs.is_empty()
-                            && xs.len() <= 32
+                            && list(xs)
                             && xs.iter().all(|choice| {
                                 display_text(&choice.cost, 256)
                                     && list(&choice.pay_sources)

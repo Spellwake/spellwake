@@ -23,7 +23,10 @@ import {
   Pencil,
   Trophy,
 } from "@spellwake/ui/icons";
-import type { EventTournamentStructure } from "@spellwake/application-contracts";
+import type {
+  EventTournamentStructure,
+  MessageReactionSummary,
+} from "@spellwake/application-contracts";
 import { useAccount } from "../../auth/AccountProvider";
 import { usePageTitle } from "../../atoms/page-title";
 import { ownerBearer, useDeckLibrary } from "../../data/account";
@@ -31,7 +34,11 @@ import { toArtCropUrl } from "../../data/scryfall-images";
 import { OptionalGlobalUtilityCluster } from "../../components/shell/GlobalUtilityCluster";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { StageEmpty } from "../../components/StageEmpty";
-import { MessageConversation } from "../messages/MessageThread";
+import {
+  ChatAvatarTooltip,
+  MessageConversation,
+} from "../messages/MessageThread";
+import { useMessageReactions } from "../messages/use-message-reactions";
 import type { HubStandingRow } from "./event-types";
 import { TournamentDeckDialog } from "./TournamentDeckDialog";
 import { activeEventPath, matchPath } from "./event-paths";
@@ -71,6 +78,7 @@ type ChatItem = {
   isMine: boolean;
   createdAt: string;
   body: string;
+  reactions?: readonly MessageReactionSummary[] | undefined;
 };
 
 const STRUCTURE_LABELS: Record<HubStructure, string> = {
@@ -389,6 +397,7 @@ export function TournamentHubPage(): ReactElement {
         ),
         createdAt: parsed.createdAt,
         body: parsed.body,
+        reactions: parsed.reactions,
       };
     });
   }, [
@@ -398,6 +407,17 @@ export function TournamentHubPage(): ReactElement {
     liveTable?.hostUsername,
     session?.accountId,
   ]);
+
+  const reactionsController = useMessageReactions("event", {
+    contextKey: eventId ?? null,
+    onReconciled: () => {
+      void eventDetailQuery.refetch();
+    },
+  });
+  const serverReactionsById = useMemo(
+    () => new Map(chatMessages.map((m) => [m.id, m.reactions])),
+    [chatMessages],
+  );
 
   useEffect(() => {
     if (board !== "chat") return;
@@ -551,10 +571,15 @@ export function TournamentHubPage(): ReactElement {
   const showTables =
     board === "tables" || (isSingleElim && !finished && board === "standings");
   const join = () => {
-    if (table?.matchId)
-      void navigate(
-        matchPath(table.matchId, false, table.gameId, null, eventId ?? null),
-      );
+    if (!table?.matchId) return;
+    if (table.state === "canceled" || table.state === "completed") {
+      toast.error("This round has already advanced — refreshing pairings.");
+      void eventDetailQuery.refetch();
+      return;
+    }
+    void navigate(
+      matchPath(table.matchId, false, table.gameId, null, eventId ?? null),
+    );
   };
   return (
     <section className={s.page} aria-label="Tournament hub">
@@ -746,6 +771,18 @@ export function TournamentHubPage(): ReactElement {
             <MessageConversation
               scrollRef={chatScrollRef}
               ariaLabel="Event chat"
+              currentUsername={reactionsController.currentUsername}
+              onToggleReaction={
+                reactionsController.canReact
+                  ? (messageId, emoji) => {
+                      void reactionsController.toggleReaction(
+                        messageId,
+                        emoji,
+                        serverReactionsById.get(messageId),
+                      );
+                    }
+                  : undefined
+              }
               messages={chatMessages.map((msg) => ({
                 id: msg.id,
                 body: msg.body,
@@ -753,6 +790,10 @@ export function TournamentHubPage(): ReactElement {
                 senderKey: msg.accountId ?? msg.sender,
                 senderName: msg.sender,
                 isMine: msg.isMine,
+                reactions: reactionsController.resolveReactions(
+                  msg.id,
+                  msg.reactions,
+                ),
               }))}
               empty={
                 <StageEmpty>
@@ -760,13 +801,16 @@ export function TournamentHubPage(): ReactElement {
                 </StageEmpty>
               }
               renderAvatar={(msg) => (
-                <TableSeatAvatar
-                  accountId={
-                    chatMessages.find((m) => m.id === msg.id)?.accountId ?? null
-                  }
-                  isBot={false}
-                  diameter={30}
-                />
+                <ChatAvatarTooltip label={msg.senderName || "Player"}>
+                  <TableSeatAvatar
+                    accountId={
+                      chatMessages.find((m) => m.id === msg.id)?.accountId ??
+                      null
+                    }
+                    isBot={false}
+                    diameter={30}
+                  />
+                </ChatAvatarTooltip>
               )}
               composer={{
                 label: "Message the event",

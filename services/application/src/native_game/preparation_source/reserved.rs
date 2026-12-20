@@ -61,6 +61,8 @@ pub struct NativeReservedGameMetadata {
     #[serde(default)]
     pub allow_custom_cards: bool,
     #[serde(default)]
+    pub is_custom_playtest: bool,
+    #[serde(default)]
     pub share_host_decks: bool,
     #[serde(default)]
     pub planechase_enabled: bool,

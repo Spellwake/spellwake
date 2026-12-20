@@ -1,5 +1,6 @@
 import type {
   DeveloperCard,
+  MessageReactionSummary,
   PlayerCommand,
   PlayerChoicePage,
   PlayerChoiceQuery,
@@ -29,6 +30,13 @@ export type MatchChatEntry = {
   body: string;
   sentAt: string;
   isMine: boolean;
+  reactions?: readonly MessageReactionSummary[];
+};
+
+export type MatchChatStatusEvent = {
+  id: string;
+  body: string;
+  occurredAt: string;
 };
 
 export type MatchConnectionState =
@@ -158,12 +166,14 @@ export type MatchSource =
       commandPending: boolean;
       commandError: string | null;
       dismissCommandError: () => void;
-      sendAction: (action: MatchActionCommand, onAccepted?: () => void) => Promise<void>;
+      sendAction: (action: MatchActionCommand, onAccepted?: () => void, mana?: readonly import("./mana-plan").PlannedMana[]) => Promise<void>;
+      canPlanMana?: boolean;
       searchChoices?: (request: PlayerChoiceQuery, text: string, signal: AbortSignal) => Promise<PlayerChoicePage | null>;
       developerCards?: (query: string, random: boolean, signal?: AbortSignal) => Promise<DeveloperCard[] | null>;
       chooseOpening: ((playFirst: boolean) => Promise<void>) | null;
       chat: {
         messages: readonly MatchChatEntry[];
+        statusEvents?: readonly MatchChatStatusEvent[];
         send: ((body: string) => Promise<boolean>) | null;
       };
       onLeave: () => void;

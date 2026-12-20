@@ -77,7 +77,10 @@ export function PlayDialog({
         onCancel={() => {
           if (stopping || find.phase !== "searching") return;
           setStopping(true);
-          void find.cancel().finally(() => setStopping(false));
+          void find.cancel().finally(() => {
+            setStopping(false);
+            onClose();
+          });
         }}
       />
     );

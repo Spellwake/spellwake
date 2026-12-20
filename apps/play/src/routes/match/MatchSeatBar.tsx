@@ -3,19 +3,28 @@ import { useSeatPreview } from "./use-seat-preview";
 import { AnimatePresence, motion } from "motion/react";
 import { CardIcon } from "../../components/CardIcon";
 import { CommanderDamageIcon } from "./CommanderDamageIcon";
-import { useAllowsControlMotion } from "@spellwake/ui";
+import { Tooltip, useAllowsControlMotion } from "@spellwake/ui";
 import { controlMotion } from "@spellwake/ui/motion";
 import {
   Bolt,
   CircleDot,
+  Crown,
+  Eye,
+  Gauge,
+  Hourglass,
+  Lock,
+  MoonStars,
   Skull,
   Sparkles,
+  Sun,
   Ticket,
 } from "@spellwake/ui/icons";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
+import { revealedPiles, type BrowsedPile } from "../../match/browsed-pile";
 import { Portrait } from "../../account/Portrait";
 import {
   collectSeatResources,
+  publicSeatRole,
   type SeatResources,
   type DisplaySeatCounter,
 } from "../../match/seat-counters";
@@ -91,6 +100,12 @@ function SeatCounterIcon({
   counter: DisplaySeatCounter;
 }): ReactElement {
   const size = 14;
+  switch (counter.key) {
+    case "monarch": return <Crown size={size} aria-hidden="true" />;
+    case "city-blessing": return <Sun size={size} aria-hidden="true" />;
+    case "speed": return <Gauge size={size} aria-hidden="true" />;
+    case "phased-out": return <Hourglass size={size} aria-hidden="true" />;
+  }
   switch (counter.tone) {
     case "poison":
       return <Skull size={size} aria-hidden="true" />;
@@ -134,10 +149,16 @@ function ResourceStrip({
   counters,
   mana,
   seatId,
-}: SeatResources & { seatId: string }): ReactElement {
+  reveals,
+  onOpenPile,
+}: SeatResources & {
+  seatId: string;
+  reveals: ReturnType<typeof revealedPiles>;
+  onOpenPile: (pile: BrowsedPile) => void;
+}): ReactElement {
   const reduced = !useAllowsControlMotion();
-  const hasTop = commanderDamage.length > 0 || counters.length > 0;
-  const count = commanderDamage.length + counters.length + mana.length;
+  const hasTop = commanderDamage.length > 0 || counters.length > 0 || reveals.length > 0;
+  const count = commanderDamage.length + counters.length + mana.length + reveals.length;
   const dense = count > 4;
   const transition = reduced ? instant : settle;
   const movement = {
@@ -151,7 +172,6 @@ function ResourceStrip({
       {count > 0 && (
         <motion.span
           key="resources"
-          aria-hidden="true"
           className={s.seatResources}
           data-dense={dense || undefined}
           initial={reduced ? false : tucked}
@@ -177,17 +197,20 @@ function ResourceStrip({
                       {...movement}
                       key={entry.key}
                       className={s.seatMicroChip}
-                      title={entry.detail ?? `${entry.count} ${entry.label}`}
                     >
-                      <span className={s.seatMicroIcon} data-tone={entry.tone}>
-                        <SeatCounterIcon counter={entry} />
-                      </span>
-                      {entry.count}
+                      <Tooltip placement="bottom" className={s.seatResourceButton}
+                        text={entry.detail ?? `${entry.count} ${entry.label}`}
+                        aria-label={entry.detail ?? entry.label}>
+                        <span className={s.seatMicroIcon} data-tone={entry.tone}>
+                          <SeatCounterIcon counter={entry} />
+                        </span>
+                        {entry.count}
+                      </Tooltip>
                     </motion.span>
                   ))}
                 </span>
               )}
-              {commanderDamage.length > 0 && counters.length > 0 && (
+              {commanderDamage.length > 0 && (counters.length > 0 || reveals.length > 0) && (
                 <motion.span
                   key="cmd-divider"
                   className={s.resourceSlitDivider}
@@ -196,19 +219,36 @@ function ResourceStrip({
                   transition={reduced ? instant : revealItem}
                 />
               )}
-              {counters.length > 0 && (
+              {(counters.length > 0 || reveals.length > 0) && (
                 <span key="counters" className={s.resourceGroup}>
                   {counters.map((counter) => (
-                    <motion.span
-                      {...movement}
-                      key={counter.key}
-                      className={s.seatMicroChip}
-                      title={counter.detail ?? `${counter.count} ${counter.label}`}
-                    >
-                      <span className={s.seatMicroIcon} data-tone={counter.tone}>
-                        <SeatCounterIcon counter={counter} />
-                      </span>
-                      {counter.count}
+                    <motion.span {...movement} key={counter.key} className={s.seatMicroChip}>
+                      <Tooltip
+                        placement="bottom"
+                        className={s.seatResourceButton}
+                        text={counter.detail ?? `${counter.count} ${counter.label}`}
+                        aria-label={counter.label}
+                      >
+                        <span className={s.seatMicroIcon} data-tone={counter.tone}>
+                          <SeatCounterIcon counter={counter} />
+                        </span>
+                        {counter.count}
+                      </Tooltip>
+                    </motion.span>
+                  ))}
+                  {reveals.map((pile) => (
+                    <motion.span {...movement} key={pile.title} className={s.seatMicroChip}>
+                      <Tooltip
+                        placement="bottom"
+                        className={s.seatResourceButton}
+                        text={pile.title}
+                        data-reveal={true}
+                        aria-label={`${pile.title} · Show ${pile.cards.length} revealed ${pile.cards.length === 1 ? "card" : "cards"}`}
+                        onClick={() => onOpenPile(pile)}
+                      >
+                        <Eye size={14} aria-hidden="true" />
+                        {pile.cards.length}
+                      </Tooltip>
                     </motion.span>
                   ))}
                 </span>
@@ -226,21 +266,29 @@ function ResourceStrip({
           )}
           {mana.length > 0 && (
             <span key="mana" className={s.resourceGroup}>
-              {mana.map(({ symbol, count, label }) => (
+              {mana.map(({ symbol, count, label, detail, restricted }) => (
                 <motion.span
                   {...movement}
                   key={symbol}
                   data-bar-mana={seatId}
                   data-mana-symbol={symbol}
                   className={s.seatMicroChip}
-                  title={`${count} ${label}`}
+                  title={detail ? undefined : `${count} ${label}`}
+                  aria-hidden={detail ? undefined : true}
                 >
-                  <img
-                    className={s.seatManaImg}
-                    src={`/mana-symbols/${symbol}.svg`}
-                    alt=""
-                  />
-                  {count}
+                  {detail ? (
+                    <Tooltip text={detail} placement="bottom" className={s.seatResourceButton}
+                      aria-label={`${count} ${label}`}>
+                      <img className={s.seatManaImg} src={`/mana-symbols/${symbol}.svg`} alt="" />
+                      {count}
+                      {restricted ? <Lock size={11} aria-hidden="true" /> : <Sparkles size={11} aria-hidden="true" />}
+                    </Tooltip>
+                  ) : (
+                    <>
+                      <img className={s.seatManaImg} src={`/mana-symbols/${symbol}.svg`} alt="" />
+                      {count}
+                    </>
+                  )}
                 </motion.span>
               ))}
             </span>
@@ -252,6 +300,7 @@ function ResourceStrip({
 }
 
 export interface MatchSeatBarProps {
+  onOpenPile: (pile: BrowsedPile) => void;
   snapshot: PlayerSnapshot;
   seatNames: ReadonlyMap<string, string>;
   seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
@@ -268,6 +317,7 @@ export interface MatchSeatBarProps {
 
 /** Keep seats centered independently of Overview and their transient resources. */
 export function MatchSeatBar({
+  onOpenPile,
   snapshot,
   seatNames,
   seatBadges,
@@ -284,6 +334,8 @@ export function MatchSeatBar({
   const seatPress = useSeatPreview(onPreview, previewDisabled);
   const podSize = snapshot.players.length;
   const overviewActive = tableView.kind === "overview";
+  const dayNight = snapshot.turn?.dayNight;
+  const cycle = dayNight === "day" ? "Day" : dayNight === "night" ? "Night" : undefined;
   const portraitDiameter = 54;
   const strip = useRef<HTMLDivElement>(null);
   const focusedSeat = tableView.kind === "seat" ? tableView.seatId : snapshot.turn?.activeSeatIds[0];
@@ -309,26 +361,25 @@ export function MatchSeatBar({
       <button
         type="button"
         className={s.overviewBtn}
-        aria-label={
-          overviewActive ? "Return to previous seat" : "View the whole table"
-        }
+        aria-label={overviewActive ? "Return to previous seat" : "View the whole table"}
+        aria-description={cycle}
+        title={cycle}
         aria-pressed={overviewActive}
         {...seatPress({ kind: "overview" }, onToggleOverview)}
       >
         <OverviewGridIcon seatCount={podSize} />
+        {dayNight && (
+          <span className={s.dayNight} data-cycle={dayNight} aria-hidden="true">
+            {dayNight === "day" ? <Sun size={16} /> : <MoonStars size={16} />}
+          </span>
+        )}
       </button>
 
       <div className={s.seatScroller} ref={strip}>
         <div className={s.seatRow} data-pod-size={podSize}>
           {snapshot.players.map((player, seatIndex) => {
             const name = seatNames.get(player.seatId) ?? "";
-            const position = player.emperorPosition;
-            const role = position !== undefined
-              ? `${position < 3 ? "A" : "B"} · ${position % 3 === 1 ? "Emperor" : "General"}`
-              : snapshot.archenemy ? (player.seatId === snapshot.archenemy.seatId ? "Archenemy" : snapshot.archenemy.sharedLife ? "Ally · Shared life" : "Ally")
-              : player.teamPosition !== undefined && player.teamId !== undefined
-                ? `Team ${String.fromCharCode(65 + player.teamId)}`
-              : player.kingdomsRevealed ? player.kingdomsRole : undefined;
+            const role = publicSeatRole(player, snapshot.archenemy);
             const out = player.eliminated;
             const isViewer = player.seatId === snapshot.viewerSeatId;
             const takingTurn =
@@ -345,6 +396,7 @@ export function MatchSeatBar({
               snapshot.visibleObjects,
               relativeSeatId,
               seatNames,
+              snapshot.players,
             );
             const badge = seatBadges?.get(player.seatId);
 
@@ -370,7 +422,7 @@ export function MatchSeatBar({
               ...resources.counters.map(
                 (entry) => entry.detail ?? `${entry.count} ${entry.label}`,
               ),
-              ...resources.mana.map(({ count, label }) => `${count} ${label}`),
+              ...resources.mana.map(({ count, label, detail }) => detail ?? `${count} ${label}`),
             ];
             const resourceSummary =
               summaryParts.length > 0 ? `, ${summaryParts.join(", ")}` : "";
@@ -436,7 +488,12 @@ export function MatchSeatBar({
                   </span>
                 </button>
 
-                <ResourceStrip {...resources} seatId={player.seatId} />
+                <ResourceStrip
+                  {...resources}
+                  seatId={player.seatId}
+                  reveals={revealedPiles(player, name || "Player")}
+                  onOpenPile={onOpenPile}
+                />
               </span>
             );
           })}

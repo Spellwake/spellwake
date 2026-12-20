@@ -8,7 +8,8 @@ use crate::player_wire::PlayerCharacteristics;
 use spellwake_card_programs::{
     catalog_support::SUPPORT_COMPILER_REVISION,
     custom_card::{
-        CustomCardCompileInput, CustomCardFaceRules, compile_custom_card, normalize_engine_layout,
+        CustomCardCompileInput, CustomCardFaceRules, SetRulesPlugin, compile_custom_card,
+        normalize_engine_layout,
     },
 };
 use spellwake_content::{CatalogFace, InventoryCard};
@@ -34,6 +35,8 @@ pub struct FrozenCustomCardRules {
     pub rarity: String,
     pub faces_rules: Vec<CustomCardFaceRules>,
     pub compiler_revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_plugin: Option<SetRulesPlugin>,
 }
 
 impl FrozenCustomCardRules {
@@ -92,7 +95,7 @@ impl NativeProgramOverlay {
                 layout: snap.layout.clone(),
                 rarity: snap.rarity.clone(),
                 faces: snap.faces_rules.clone(),
-                set_plugin: None,
+                set_plugin: snap.set_plugin.clone(),
             };
             let compiled = compile_custom_card(&compile_input, vocabulary);
             if compiled.report.rules_sha256 != snap.rules_sha256 || !compiled.report.stage2_playable

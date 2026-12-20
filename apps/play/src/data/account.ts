@@ -3,9 +3,15 @@ import type { AccountSession } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import type { ApplicationServices } from "../auth/services";
 
+const REFRESH_LEAD_SECONDS = 60;
+let pendingRefresh: Promise<string | null> | null = null;
+
 /** SDK identity only partitions requests; the API still authenticates the bearer. */
 export async function ownerBearer(
-  services: { auth: Pick<ApplicationServices["auth"], "getSession"> },
+  services: {
+    auth: Pick<ApplicationServices["auth"], "getSession"> &
+      Partial<Pick<ApplicationServices["auth"], "refreshSession">>;
+  },
   expected: AccountSession,
 ): Promise<string> {
   const current = await services.auth.getSession();
@@ -15,7 +21,31 @@ export async function ownerBearer(
     current.data.session.user.id !== expected.subjectId
   )
     throw new Error("Sign in again to load your account.");
-  return current.data.session.access_token;
+  const session = current.data.session;
+  const expiresAt = session.expires_at ?? null;
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (
+    expiresAt !== null &&
+    expiresAt - nowSeconds <= REFRESH_LEAD_SECONDS &&
+    typeof services.auth.refreshSession === "function"
+  ) {
+    if (!pendingRefresh) {
+      pendingRefresh = services.auth
+        .refreshSession()
+        .then((res) =>
+          !res.error && res.data.session?.user.id === expected.subjectId
+            ? res.data.session.access_token
+            : null,
+        )
+        .catch(() => null)
+        .finally(() => {
+          pendingRefresh = null;
+        });
+    }
+    const refreshed = await pendingRefresh;
+    if (refreshed) return refreshed;
+  }
+  return session.access_token;
 }
 export function useAccountSummary() {
   const { state, services } = useAccount();
