@@ -138,6 +138,7 @@ const gated = (element: ReactElement): ReactElement => (
   <AccountGate>{lazyRoute(element)}</AccountGate>
 );
 const entry = { frame: "focus" } satisfies FrameHandle;
+const lockedFocus = { frame: "focus", allowBack: false } satisfies FrameHandle;
 const immersive = { frame: "immersive" } satisfies FrameHandle;
 
 const router = createBrowserRouter(
@@ -207,22 +208,22 @@ const router = createBrowserRouter(
         },
         {
           path: "events/:eventId",
-          handle: entry,
+          handle: lockedFocus,
           element: gated(<UnifiedEventLobbyRoute />),
         },
         {
           path: "events/:eventId/draft",
-          handle: entry,
+          handle: lockedFocus,
           element: gated(<EventDraftPage />),
         },
         {
           path: "events/:eventId/deckbuild",
-          handle: entry,
+          handle: lockedFocus,
           element: gated(<EventDeckbuildPage />),
         },
         {
           path: "events/:eventId/hub",
-          handle: entry,
+          handle: lockedFocus,
           element: gated(<TournamentHubPage />),
         },
         {
@@ -237,7 +238,7 @@ const router = createBrowserRouter(
         { path: "collection/packs", element: gated(<PacksRoute />) },
         {
           path: "collection/trade/:personId",
-          handle: entry,
+          handle: lockedFocus,
           element: gated(<TradeRoute />),
         },
         { path: "market/listings", element: gated(<ListingsRoute />) },

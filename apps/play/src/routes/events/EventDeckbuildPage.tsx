@@ -17,11 +17,13 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ActionButton,
+  ConfirmationDialog,
   EmptyState,
   QuantityControl,
   Tooltip,
   toast,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { useAccount } from "../../auth/AccountProvider";
 import { usePageTitle } from "../../atoms/page-title";
 import { StageEmpty } from "../../components/StageEmpty";
@@ -351,6 +353,18 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     Partial<Record<BasicSymbol, PrintingChoice>>
   >({});
   const [registeredFaces, setRegisteredFaces] = useState<ReadonlyMap<string, string>>(new Map());
+  const [initialBetweenRoundsKey, setInitialBetweenRoundsKey] = useState<string | null>(null);
+
+  const deckSnapshotKey = (
+    main: readonly PoolCard[],
+    mainBasics: Record<BasicSymbol, number>,
+    sbBasics: Record<BasicSymbol, number>,
+  ): string =>
+    JSON.stringify([
+      main.map((c) => c.id).sort(),
+      BASIC_LANDS.map((l) => mainBasics[l.symbol]),
+      BASIC_LANDS.map((l) => sbBasics[l.symbol]),
+    ]);
 
   // Restore the authoritative pool on refresh or if navigation raced the last pick.
   const loadedPool = useRef<string | null>(null);
@@ -359,7 +373,10 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     if (!registration?.editMinimum || (editing && (editing.round !== registration.round ||
         editing.revisionId !== registration.revisionId))) {
       toast("Deck editing closed. Returning to the tournament.");
-      void navigate(`/events/${eventId}/hub`, { replace: true });
+      void navigate(`/events/${eventId}/hub`, {
+        replace: true,
+        state: { bypassUnsavedGuard: true },
+      });
       return;
     }
     // Polls must never replace the player's in-progress edits.
@@ -376,6 +393,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     setSideboard(side.pool);
     setBasics(main.basics);
     setSideBasics(side.basics);
+    setInitialBetweenRoundsKey(deckSnapshotKey(main.pool, main.basics, side.basics));
     setEditing(registration);
   }, [editing, eventDetailQuery.data, eventId, isBetweenRounds, isSubmitting, navigate, registration]);
   useEffect(() => {
@@ -435,6 +453,19 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
   const [quantityError, setQuantityError] = useState<string | null>(null);
   const [isShellModalOpen, setIsShellModalOpen] = useState(false);
   const [isDropping, setIsDropping] = useState(false);
+  const [confirmDrop, setConfirmDrop] = useState(false);
+
+  useToastFeedback(
+    match?.failure
+      ? [
+          {
+            id: `sideboard-failure-${match.failure}`,
+            tone: "error",
+            text: match.failure,
+          },
+        ]
+      : [],
+  );
   const autoSubmittedRef = useRef(false);
 
   const handleDropFromEvent = async (): Promise<void> => {
@@ -839,7 +870,10 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
         }
         toast.success("Deck saved");
         void queryClient.invalidateQueries({ queryKey: ["event-detail", eventId] });
-        void navigate(`/events/${eventId}/hub`, { replace: true });
+        void navigate(`/events/${eventId}/hub`, {
+          replace: true,
+          state: { bypassUnsavedGuard: true },
+        });
         return true;
       }
       if (phantom) {
@@ -1019,26 +1053,57 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     if (!eventId || !liveEventState) return;
     if (liveEventState === "canceled" || liveEventState === "cancelled") {
       toast("Event was cancelled");
-      void navigate(tablesPath, { replace: true });
+      void navigate(tablesPath, {
+        replace: true,
+        state: { bypassUnsavedGuard: true },
+      });
       return;
     }
     if (
       liveEventState === "completed" ||
       (liveEventState === "running" && !isBetweenRounds)
     ) {
-      void navigate(`/events/${eventId}/hub`, { replace: true });
+      void navigate(`/events/${eventId}/hub`, {
+        replace: true,
+        state: { bypassUnsavedGuard: true },
+      });
     }
   }, [eventId, isBetweenRounds, liveEventState, navigate, tablesPath]);
 
   if (isBetweenRounds && !editing) {
     return (
       <StageEmpty>
-        {eventDetailQuery.isError ? (
-          <ActionButton onClick={() => void eventDetailQuery.refetch()}>Retry loading deck</ActionButton>
+        {eventDetailQuery.isError || (!eventDetailQuery.isPending && !eventDetailQuery.data) ? (
+          <EmptyState
+            illustration="packs"
+            title="Couldn’t load registered deck"
+            action={
+              <div style={{ display: "flex", gap: "10px", justifyContent: "center" }}>
+                <ActionButton
+                  treatment="compact-form"
+                  onClick={() => void navigate(tablesPath)}
+                >
+                  Back to tables
+                </ActionButton>
+                <ActionButton
+                  treatment="compact-form"
+                  emphasis="primary"
+                  onClick={() => void eventDetailQuery.refetch()}
+                >
+                  Retry
+                </ActionButton>
+              </div>
+            }
+          />
         ) : <EmptyState title="Loading registered deck…" />}
       </StageEmpty>
     );
   }
+
+  const isBetweenRoundsDirty =
+    isBetweenRounds &&
+    initialBetweenRoundsKey !== null &&
+    deckSnapshotKey(mainboard, basics, sideBasics) !== initialBetweenRoundsKey;
 
   const pageTitle =
     match ? match.title : editing ? `Edit deck for Round ${editing.round + 1}` : liveEventTitle
@@ -1060,12 +1125,15 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     <BuilderShell
       kind="deck"
       isNew={false}
-      backLabel={match ? "Result" : "Event"}
+      {...(match
+        ? { backLabel: "Result", onBack: match.close }
+        : isBetweenRounds
+          ? { backLabel: "Event" }
+          : {})}
       hideAppearance={!!match || isBetweenRounds}
-      {...(match && { onBack: match.close })}
       shelfPath={eventId ? `/events/${eventId}/hub` : tablesPath}
       name={pageTitle}
-      isDirty={false}
+      isDirty={isBetweenRoundsDirty}
       isEmpty={totalMainboard === 0 && sideboard.length === 0}
       isSaving={isSubmitting || !!match?.pending}
       saveLabel={
@@ -1085,7 +1153,6 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
       headerPills={
         <>
           {match?.clock}
-          {match?.failure && <span className={s.fieldError} role="alert">{match.failure}</span>}
           {match && (match.retryStart ? (
             <ActionButton treatment="compact-form" onClick={match.edit} disabled={match.pending}>
               Edit sideboard
@@ -1132,12 +1199,27 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
             <ActionButton
               treatment="compact-form"
               disabled={isDropping || isSubmitting}
-              onClick={() => void handleDropFromEvent()}
+              onClick={() => setConfirmDrop(true)}
             >
               {isDropping ? "Dropping…" : "Drop"}
             </ActionButton>
           )}
         </>
+      }
+      extraDialogs={
+        <ConfirmationDialog
+          open={confirmDrop}
+          title="Drop from event?"
+          description="You will forfeit your seat and leave this event."
+          cancelLabel="Stay"
+          confirmLabel="Drop"
+          tone="danger"
+          onCancel={() => setConfirmDrop(false)}
+          onConfirm={() => {
+            setConfirmDrop(false);
+            void handleDropFromEvent();
+          }}
+        />
       }
       appearance={appearance}
       appearanceOptions={match ? null : appearanceOptions}

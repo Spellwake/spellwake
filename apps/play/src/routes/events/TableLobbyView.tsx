@@ -20,7 +20,6 @@ import { canUseAdvanced, canUseBasic, hasIncomingMessage, teamIssue } from "./ta
 import * as c from "./lineup.css";
 import { TableInviteDialog } from "./TableInviteDialog";
 import { TableDeckPicker } from "./TableDeckPicker";
-import { useNavigate } from "react-router-dom";
 import { parseAsString, useQueryState } from "nuqs";
 import {
   ChevronLeft,
@@ -231,7 +230,6 @@ export function TableLobbyView({
   formatName,
   ownDecks,
   busyAction,
-  lobbyIssue,
   launchFailed = false,
   preferredDeckId,
   findingDeck = false,
@@ -263,7 +261,6 @@ export function TableLobbyView({
   formatName: string | null;
   ownDecks: readonly LobbyDeckOption[];
   busyAction: string | null;
-  lobbyIssue?: string | null;
   launchFailed?: boolean;
   preferredDeckId?: string | null;
   findingDeck?: boolean;
@@ -293,7 +290,6 @@ export function TableLobbyView({
   onSetLentDecks: (participantId: string, deckIds: readonly string[]) => Promise<boolean>;
   onSendMessage: (body: string) => Promise<boolean>;
 }): ReactElement {
-  const navigate = useNavigate();
   const isHost = table.isHost;
   usePageTitle(table.title.trim() || null);
   const isSystemFlight = table.origin !== "player";
@@ -379,6 +375,9 @@ export function TableLobbyView({
   }
   const [chatDraft, setChatDraft] = useState("");
   const [confirmExit, setConfirmExit] = useState(false);
+  const [kickTarget, setKickTarget] = useState<TableParticipantPreview | null>(
+    null,
+  );
   const [inviteOpen, setInviteOpen] = useState(false);
   const [lendTarget, setLendTarget] = useState<TableParticipantPreview | null>(
     null,
@@ -1032,16 +1031,38 @@ export function TableLobbyView({
     (busyAction === "start" || table.activeMatchId || (!isHost && table.state === "running"))
   ) {
     return (
-      <MatchLoadingScreen
-        lineup={publicLineup(table.title, selfAccountId, participants)}
-        deck={lobbyDeck(selectedDeck)}
-        {...(!table.activeMatchId
-          ? {
-              onLeave: cancelTable ? onCancel : onLeave,
-              leaveLabel: cancelTable ? "Cancel table" : "Leave table",
-            }
-          : {})}
-      />
+      <>
+        <MatchLoadingScreen
+          lineup={publicLineup(table.title, selfAccountId, participants)}
+          deck={lobbyDeck(selectedDeck)}
+          {...(!table.activeMatchId
+            ? {
+                onLeave: () => setConfirmExit(true),
+                leaveLabel: cancelTable ? "Cancel table" : "Leave table",
+              }
+            : {})}
+        />
+        <ConfirmationDialog
+          open={confirmExit}
+          title={cancelTable ? "Cancel this table?" : "Leave this table?"}
+          description={
+            cancelTable
+              ? "All seated players return to Tables and any held entry fees or packs are released."
+              : retrying
+                ? "You will drop from this event."
+                : "Your seat opens up and any held entry fee or packs are released."
+          }
+          cancelLabel="Stay"
+          confirmLabel={cancelTable ? "Cancel table" : "Leave table"}
+          tone="danger"
+          onCancel={() => setConfirmExit(false)}
+          onConfirm={() => {
+            setConfirmExit(false);
+            if (cancelTable) onCancel();
+            else onLeave();
+          }}
+        />
+      </>
     );
   }
   const rulesTitle = hasPrizes ? "Rules & Prizes" : "Rules";
@@ -1220,7 +1241,10 @@ export function TableLobbyView({
           else if (id === "lend") setLendTarget(p);
           else if (id === "toggle-bot-tier")
             onSetBotTier(p, p.aiTier === "advanced" ? "normal" : "advanced");
-          else if (id === "kick") onKickParticipant(p.id);
+          else if (id === "kick") {
+            if (p.controllerKind === "ai") onKickParticipant(p.id);
+            else setKickTarget(p);
+          }
           else if (id === "report" && p.controllerKind !== "ai" && p.accountId) {
             setReportTarget({
               accountId: p.accountId,
@@ -1238,7 +1262,6 @@ export function TableLobbyView({
         />
       )}
       <div className={c.dock}>
-        {lobbyIssue && <span role="alert" className={c.issue}>{lobbyIssue}</span>}
         {(table.hostIsSpectator && isHost) ||
         (!selfParticipant && isConstructed) ? (
           <div className={s.loadoutLeft}>
@@ -1265,21 +1288,6 @@ export function TableLobbyView({
                   disabled={locked && !(retrying && isHost && table.playMode === "open" && !busyAction)}
                   onChange={onSelectDeck}
                 />
-                {!findingDeck && eligibleDecks.length === 0 && !isSpectatorViewer && (
-                  <ActionButton
-                    treatment="compact-form"
-                    emphasis="neutral"
-                    onClick={() =>
-                      void navigate(
-                        table.playMode === "open"
-                          ? "/open-play/decks"
-                          : "/collection/decks",
-                      )
-                    }
-                  >
-                    Create or import deck
-                  </ActionButton>
-                )}
               </div>
             </div>
           </div>
@@ -2175,6 +2183,21 @@ export function TableLobbyView({
           setConfirmExit(false);
           if (cancelTable) onCancel();
           else onLeave();
+        }}
+      />
+
+      <ConfirmationDialog
+        open={kickTarget !== null}
+        title={kickTarget ? `Kick ${kickTarget.username}?` : "Kick player?"}
+        description="They will be removed from this table and any held entry fee or packs will be released."
+        cancelLabel="Stay"
+        confirmLabel="Kick"
+        tone="danger"
+        onCancel={() => setKickTarget(null)}
+        onConfirm={() => {
+          const target = kickTarget;
+          setKickTarget(null);
+          if (target) onKickParticipant(target.id);
         }}
       />
 

@@ -138,7 +138,16 @@ export function CreateListingDialog({
             text: "Listing not confirmed.",
           },
         ]
-      : [],
+      : open && held?.stage.kind === "rejected"
+        ? [
+            {
+              id: `create-listing-rejected-${held.asset.id}-${held.total}`,
+              tone: "error",
+              text: held.stage.message,
+              onDismiss: onDismissRejection,
+            },
+          ]
+        : [],
   );
   const isCheckingUnconfirmed =
     held?.stage.kind === "unconfirmed" && held.stage.isChecking;
@@ -372,13 +381,14 @@ export function CreateListingDialog({
       ? s.intentDialog
       : shownStage === "pick"
         ? s.splitDialogWide
-        : `${s.splitDialog} ${s.splitDialogNoClose}`;
+        : s.splitDialog;
 
   return (
     <Dialog
       open={open}
       title="Create listing"
       chrome="bare"
+      showCloseButton={shownStage !== "terms"}
       className={dialogClass}
       busy={isBusyClosing}
       returnFocusRef={returnFocusRef}
@@ -791,16 +801,6 @@ export function CreateListingDialog({
               </div>
             </div>
 
-            {held?.stage.kind === "rejected" && (
-              <p
-                role="alert"
-                className={s.splitFieldRangeHint}
-                style={{ margin: 0, textAlign: "left" }}
-              >
-                {formatCoinText(held.stage.message)}
-              </p>
-            )}
-
             <div className={s.splitFooter}>
               <button
                 type="button"
@@ -812,7 +812,9 @@ export function CreateListingDialog({
                       atListingCap ||
                       outOfBand ||
                       (effectiveMode === "sell" && !canTrade) ||
-                      (touched && (unitInvalid || shortOfCoins))
+                      unitInvalid ||
+                      shortOfCoins ||
+                      grossTotal === null
                 }
                 onClick={() => {
                   if (isUnconfirmed) {

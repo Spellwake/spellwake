@@ -201,7 +201,14 @@ export function DecisionWorkspace({
             </div>
           )}
         </div>
-        <div className={s.actions} data-reversible={onUndo !== undefined || !!onSkip || undefined}>
+        <div
+          className={s.actions}
+          data-reversible={
+            connection !== "ended" && (onUndo !== undefined || !!onSkip)
+              ? true
+              : undefined
+          }
+        >
           {onBack && (
             <ActionButton
               className={s.cancel}

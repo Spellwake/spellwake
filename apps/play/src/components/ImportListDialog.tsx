@@ -122,6 +122,17 @@ export function ImportListDialog({
   const { say } = notice;
   const isBusy = command.isBusy;
   const fieldProblem = problem?.tab === tab ? problem.text : null;
+  const canImport =
+    tab === "paste"
+      ? pasted.trim().length > 0
+      : tab === "link"
+        ? Boolean(linkConfig && linkUrl.trim().length > 0)
+        : file !== null;
+
+  const reportError = (message: string): void => {
+    if (workingText) say(message);
+    else toast.error(message);
+  };
 
   const readFile = (chosen: File | undefined): void => {
     if (!chosen) return;
@@ -129,7 +140,7 @@ export function ImportListDialog({
     const extension = /\.[^.]+$/.exec(chosen.name.toLowerCase())?.[0] ?? "";
     if (!fileExtensions.includes(extension) || chosen.size > maxFileBytes) {
       setFile(null);
-      setProblem({ tab: "file", text: invalidFileMessage });
+      reportError(invalidFileMessage);
       return;
     }
     void chosen
@@ -141,20 +152,19 @@ export function ImportListDialog({
             setFile({ name: chosen.name, text: parsed.text });
           } else {
             setFile(null);
-            setProblem({ tab: "file", text: invalidFileMessage });
+            reportError(invalidFileMessage);
           }
           return;
         }
         if (!contents.trim()) {
           setFile(null);
-          setProblem({ tab: "file", text: "That file is empty." });
+          reportError("That file is empty.");
           return;
         }
         setFile({ name: chosen.name, text: contents });
       })
       .catch(() => {
-        if (workingText) say("Couldn’t read that file.");
-        else toast.error("Couldn’t read that file.");
+        reportError("Couldn’t read that file.");
       });
   };
 
@@ -192,13 +202,13 @@ export function ImportListDialog({
     let suggestedName: string | undefined;
     if (tab === "paste") {
       if (pasted.trim() === "") {
-        setProblem({ tab, text: emptyPasteMessage });
+        reportError(emptyPasteMessage);
         return;
       }
       text = pasted;
     } else {
       if (!file) {
-        setProblem({ tab, text: invalidFileMessage });
+        reportError(invalidFileMessage);
         return;
       }
       text = file.text;
@@ -248,10 +258,10 @@ export function ImportListDialog({
             className={s.action}
             emphasis="primary"
             pending={isBusy}
-            disabled={isBusy}
+            disabled={isBusy || !canImport}
             onClick={submit}
           >
-            {title}
+            Import
           </ActionButton>
         </>
       }
@@ -275,10 +285,6 @@ export function ImportListDialog({
               value={pasted}
               placeholder={pastePlaceholder}
               spellCheck={false}
-              aria-invalid={fieldProblem ? true : undefined}
-              aria-describedby={
-                fieldProblem ? "import-list-problem" : undefined
-              }
               data-autofocus=""
               onChange={(event) => {
                 setPasted(event.currentTarget.value);
@@ -318,7 +324,6 @@ export function ImportListDialog({
             <div
               className={s.drop}
               data-over={isOver}
-              aria-invalid={fieldProblem ? true : undefined}
               onDragOver={(event) => {
                 event.preventDefault();
                 if (!isBusy) setIsOver(true);
@@ -347,11 +352,6 @@ export function ImportListDialog({
                 }}
               />
             </div>
-          )}
-          {fieldProblem && tab !== "link" && (
-            <p id="import-list-problem" className={s.message}>
-              {fieldProblem}
-            </p>
           )}
         </div>
       </div>

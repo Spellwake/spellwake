@@ -216,8 +216,7 @@ export function TurnPhaseRail({
             </button>
           ) : (
             !watching &&
-            onToggleSkip &&
-            (skipActive || !skipDisabled) && (
+            onToggleSkip && (
               <button
                 type="button"
                 className={s.skipBtn}

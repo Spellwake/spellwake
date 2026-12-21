@@ -259,6 +259,14 @@ export function MessagesPanel({
       className={isSheet ? s.sidebarSheet : s.sidebar}
       aria-label="Conversations"
     >
+      {isSheet && (
+        <header className={s.head}>
+          <div className={s.headText}>
+            <h2 className={s.title}>Messages</h2>
+          </div>
+          {close}
+        </header>
+      )}
       <button
         type="button"
         className={s.sideItem}

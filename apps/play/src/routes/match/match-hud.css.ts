@@ -789,6 +789,8 @@ export const primaryActionBtn = style({
   font: `600 ${t.type.lg}/1 ${t.font.face}`,
   letterSpacing: "0.01em",
   whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
   cursor: "pointer",
   boxShadow: t.shadow.panel,
   "@media": {

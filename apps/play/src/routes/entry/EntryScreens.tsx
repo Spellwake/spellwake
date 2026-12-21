@@ -168,6 +168,7 @@ export type SignInScreenProps = {
   /** Optional Cloudflare Turnstile site key; omitted in local dev. */
   turnstileSiteKey?: string | null;
   turnstileResetNonce?: number;
+  isTurnstileReady?: boolean;
   onTurnstileToken?: (token: string | null) => void;
   onEmailChange: (email: string) => void;
   onSubmitEmail: () => void;
@@ -186,6 +187,7 @@ export function SignInScreen({
   focusField,
   turnstileSiteKey = null,
   turnstileResetNonce = 0,
+  isTurnstileReady = true,
   onTurnstileToken,
   onEmailChange,
   onSubmitEmail,
@@ -193,6 +195,10 @@ export function SignInScreen({
   onSwitchMode,
 }: SignInScreenProps): ReactElement {
   const isSignUp = mode === "sign-up";
+  const canSubmitEmail =
+    !isBusy &&
+    email.trim().length > 0 &&
+    (!turnstileSiteKey || isTurnstileReady);
   const install = useMobileInstall();
   const card = useFieldFocus(focusField, false);
   const [policySection, setPolicySection] = useState<PolicySection | null>(
@@ -243,7 +249,7 @@ export function SignInScreen({
           className={s.form}
           onSubmit={(event: FormEvent) => {
             event.preventDefault();
-            if (!isBusy) onSubmitEmail();
+            if (canSubmitEmail) onSubmitEmail();
           }}
         >
           <TextField
@@ -271,7 +277,7 @@ export function SignInScreen({
           <ActionButton
             type="submit"
             className={s.submit}
-            disabled={isBusy}
+            disabled={!canSubmitEmail}
             pending={isSendingEmail}
           >
             {isSignUp ? "Sign up with Email" : "Login with Email"}
@@ -322,6 +328,7 @@ export type CodeScreenProps = {
   /** Optional Cloudflare Turnstile site key for web resend verification. */
   turnstileSiteKey?: string | null;
   turnstileResetNonce?: number;
+  isTurnstileReady?: boolean;
   onTurnstileToken?: (token: string | null) => void;
   onCodeChange: (code: string) => void;
   onVerify: (code: string) => void;
@@ -340,6 +347,7 @@ export function CodeScreen({
   focusField,
   turnstileSiteKey = null,
   turnstileResetNonce = 0,
+  isTurnstileReady = true,
   onTurnstileToken,
   onCodeChange,
   onVerify,
@@ -372,6 +380,7 @@ export function CodeScreen({
         onResend={onResend}
         // A resend in flight holds the button, as a running countdown does.
         resendIn={isResending ? Math.max(resendIn, 1) : resendIn}
+        resendDisabled={Boolean(turnstileSiteKey) && !isTurnstileReady}
         pending={isChecking}
         {...(error ? { error } : {})}
       />

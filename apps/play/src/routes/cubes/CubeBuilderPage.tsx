@@ -7,7 +7,7 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Plus, SlidersHorizontal, Tag, X } from "@spellwake/ui/icons";
 import {
   ActionButton,
@@ -159,7 +159,8 @@ export type CubeBuilderData = {
 
 export type CubeBuilderSource =
   | { status: "loading" }
-  | { status: "missing" | "unavailable" }
+  | { status: "missing" }
+  | { status: "unavailable"; retry?: () => void }
   | {
       status: "ready";
       cube: CubeBuilderData;
@@ -312,6 +313,15 @@ export function CubeBuilderPage({
   source: CubeBuilderSource;
 }): ReactElement {
   const navigate = useNavigate();
+  const location = useLocation();
+  const fallbackShelf =
+    new URLSearchParams(location.search).get("mode") === "open"
+      ? "/open-play/cubes"
+      : "/collection/cubes";
+  const leaveCubes = () => {
+    if (location.key !== "default") void navigate(-1);
+    else void navigate(fallbackShelf);
+  };
 
   if (source.status === "loading") {
     return (
@@ -329,7 +339,7 @@ export function CubeBuilderPage({
         <TaskHeader
           back={{
             label: "Cubes",
-            onActivate: () => void navigate("/collection/cubes"),
+            onActivate: leaveCubes,
           }}
           title="Cube"
         />
@@ -341,11 +351,11 @@ export function CubeBuilderPage({
                 : "Couldn’t load this cube"
             }
             action={
-              <ActionButton
-                onClick={() => void navigate("/collection/cubes")}
-              >
-                Back to Cubes
-              </ActionButton>
+              source.status === "unavailable" && source.retry ? (
+                <ActionButton treatment="compact-form" onClick={source.retry}>
+                  Try again
+                </ActionButton>
+              ) : undefined
             }
           />
         </div>

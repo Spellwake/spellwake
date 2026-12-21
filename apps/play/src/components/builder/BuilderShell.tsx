@@ -52,8 +52,8 @@ export type BuilderShellProps = {
   kind: "deck" | "cube";
   /** True when editing an unsaved `/new` draft (hides Duplicate & Delete). */
   isNew: boolean;
-  /** Back link label ("Decks" | "Cubes"). */
-  backLabel: string;
+  /** Back link label ("Decks" | "Cubes"). Omit for locked-in event flows. */
+  backLabel?: string | undefined;
   /** Embedded builders close back to the parent without leaving its route. */
   onBack?: () => void;
   /** Fallback route when leaving directly without browser history. */
@@ -166,6 +166,7 @@ export function BuilderShell({
     ({ currentLocation, nextLocation, historyAction }) => {
       if (!isDirty || isLeaving.current || currentLocation.pathname === nextLocation.pathname)
         return false;
+      if (nextLocation.state?.bypassUnsavedGuard === true) return false;
       // Creating a deck replaces its draft route from inside the successful save.
       const savedId = nextLocation.state?.savedDraftDeckId;
       const opensSavedDeck = kind === "deck" && isNew && historyAction === "REPLACE"
@@ -206,7 +207,7 @@ export function BuilderShell({
       ? [{ id: "duplicate", label: "Duplicate", leading: <Copy /> }]
       : []),
     ...(isCompact && compactMenuCommands ? compactMenuCommands : []),
-    ...(isCompact && appearanceOptions && onAppearanceChange
+    ...(!hideAppearance && isCompact && appearanceOptions && onAppearanceChange
       ? [{ id: "appearance", label: "Appearance", leading: <Palette /> }]
       : []),
     ...(getExportText
@@ -266,7 +267,7 @@ export function BuilderShell({
       }}
     >
       <TaskHeader
-        back={{ label: backLabel, onActivate: onBack ?? leave }}
+        {...(backLabel ? { back: { label: backLabel, onActivate: onBack ?? leave } } : {})}
         title={name}
         {...(onRename ? { onRename } : {})}
       >

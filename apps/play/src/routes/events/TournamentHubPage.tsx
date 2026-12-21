@@ -521,9 +521,27 @@ export function TournamentHubPage(): ReactElement {
     return (
       <StageEmpty>
         {eventDetailQuery.isError ? (
-          <ActionButton onClick={() => void eventDetailQuery.refetch()}>
-            Retry tournament
-          </ActionButton>
+          <EmptyState
+            illustration="tables"
+            title="Couldn’t load tournament"
+            action={
+              <div style={{ display: "flex", gap: "10px", justifyContent: "center" }}>
+                <ActionButton
+                  treatment="compact-form"
+                  onClick={() => void navigate(tablesReturnPath)}
+                >
+                  Back to tables
+                </ActionButton>
+                <ActionButton
+                  treatment="compact-form"
+                  emphasis="primary"
+                  onClick={() => void eventDetailQuery.refetch()}
+                >
+                  Retry
+                </ActionButton>
+              </div>
+            }
+          />
         ) : (
           <EmptyState title="Loading tournament…" />
         )}

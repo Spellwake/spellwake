@@ -26,6 +26,7 @@ import type {
   RankRow,
 } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
+import { useShellLayout } from "../../lib/display-scale";
 import { seal2dUrl } from "../../account/seal-assets";
 import { useCommand } from "../account/operation";
 import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
@@ -169,6 +170,8 @@ export function PublicProfileDialog({
   source: PublicProfileSource;
   onClose: () => void;
 }): ReactElement {
+  const isCompact = useShellLayout() === "compact";
+  const portraitDiameter = isCompact ? 136 : 216;
   const command = useCommand();
   const [confirmAction, setConfirmAction] = useState<
     "remove" | "block" | null
@@ -327,7 +330,11 @@ export function PublicProfileDialog({
   const showcase =
     source.status === "loading" ? (
       <div className={s.heroStack}>
-        <LoadingShape shape="portrait" width="208px" height="208px" />
+        <LoadingShape
+          shape="portrait"
+          width={isCompact ? "132px" : "208px"}
+          height={isCompact ? "132px" : "208px"}
+        />
         <LoadingShape width="160px" height="28px" />
       </div>
     ) : ready ? (
@@ -335,7 +342,7 @@ export function PublicProfileDialog({
         <Portrait
           portrait={ready.portrait}
           sealId={ready.sealId}
-          diameter={216}
+          diameter={portraitDiameter}
           interactive3D
           label={`${ready.username}’s portrait seal`}
         />

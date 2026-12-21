@@ -41,6 +41,7 @@ import type {
   Portrait as PortraitData,
 } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
+import { useShellLayout } from "../../lib/display-scale";
 import { useDefaultPortraitArt } from "../../account/default-portrait";
 import { MatchControlsPanel } from "../match/MatchControlsPanel";
 import { ArtworkPane } from "./ArtworkPane";
@@ -519,6 +520,7 @@ export function AccountSettingsDialog({
   const [pendingBadge, setPendingBadge] = useState<BadgeChoice | null>(null);
   const [isSubViewBusy, setIsSubViewBusy] = useState(false);
 
+  const isCompact = useShellLayout() === "compact";
   const ready = source.status === "ready" ? source : null;
   const isDeleting = ready?.deletion.state === "requested";
   const isUnavailable =
@@ -738,7 +740,7 @@ export function AccountSettingsDialog({
                   <Portrait
                     portrait={displayPortrait}
                     sealId={displaySealId}
-                    diameter={272}
+                    diameter={isCompact ? 136 : 272}
                     interactive3D
                     label="Your profile frame"
                   />

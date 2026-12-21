@@ -52,7 +52,7 @@ export const content = style({
   "@media": {
     [narrow]: {
       padding:
-        "calc(68PX + env(safe-area-inset-top)) 3vw max(12PX,env(safe-area-inset-bottom))",
+        "calc(116PX + env(safe-area-inset-top)) 3vw max(12PX,env(safe-area-inset-bottom))",
       gap: "1.25dvh",
       gridTemplateRows: "auto minmax(0,1fr) max(44PX, 6dvh)",
     },
@@ -363,7 +363,7 @@ export const peek = style({
   "@media": {
     [narrow]: {
       selectors: { "&&": {
-        top: "calc(12PX + env(safe-area-inset-top))",
+        top: "calc(64PX + env(safe-area-inset-top))",
         right: "max(12PX,env(safe-area-inset-right))",
         height: "44PX",
       } },
@@ -371,7 +371,7 @@ export const peek = style({
     [short]: {
       selectors: {
         "&&": {
-          top: t.space.sm,
+          top: "calc(56PX + env(safe-area-inset-top))",
           right: "max(12PX,env(safe-area-inset-right))",
           fontSize: t.type.md,
           paddingInline: t.space.md,
