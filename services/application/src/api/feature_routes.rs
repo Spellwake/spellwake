@@ -158,8 +158,47 @@ pub(super) async fn set_supply_shop(
         Ok(v) => v,
         Err(e) => return actor_error(e),
     };
+    let read_cache = state.read_cache.clone();
     state
         .blocking(move |config| {
+            let cacheable = query
+                .set_code
+                .as_deref()
+                .map(str::trim)
+                .is_none_or(str::is_empty)
+                && read_cache.is_enabled();
+            if cacheable {
+                if let Some(cached) = read_cache.get_supply_shop() {
+                    if let Err(resp) = read_cache.verify_active_caller(config, &token) {
+                        return resp;
+                    }
+                    return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                        .into_response();
+                }
+                let fill_lock = read_cache.supply_shop_fill_lock();
+                let _fill_guard = fill_lock.lock().ok();
+                if let Some(cached) = read_cache.get_supply_shop() {
+                    if let Err(resp) = read_cache.verify_active_caller(config, &token) {
+                        return resp;
+                    }
+                    return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                        .into_response();
+                }
+                let result = config.actor().and_then(|c| {
+                    c.authenticated_rpc_bounded(
+                        &token,
+                        "read_set_supply_shop",
+                        &json!({
+                            "p_set_code": query.set_code,
+                        }),
+                        4 * 1024 * 1024,
+                    )
+                });
+                if let Ok(ApiResponse::Success { data }) = &result {
+                    read_cache.put_supply_shop(data.clone());
+                }
+                return relay_rpc_value(result, &[], StatusCode::OK);
+            }
             relay_rpc_value(
                 config.actor().and_then(|c| {
                     c.authenticated_rpc_bounded(
@@ -291,6 +330,7 @@ pub(super) async fn buy_sealed_product(
     if body.invalid() {
         return fail(StatusCode::BAD_REQUEST, "body", "invalid");
     }
+    let read_cache = state.read_cache.clone();
     state
         .blocking(move |config| {
             let actor = match resolve_actor(config, &token) {
@@ -301,7 +341,7 @@ pub(super) async fn buy_sealed_product(
                 Some(id) if actor.state() == crate::actor::ActorState::Active => id,
                 _ => return fail(StatusCode::CONFLICT, "account", "unavailable"),
             };
-            call_service_rpc(
+            let resp = call_service_rpc(
                 config,
                 "buy_sealed_product",
                 &json!({
@@ -314,7 +354,11 @@ pub(super) async fn buy_sealed_product(
                 }),
                 &["pool", "product"],
                 StatusCode::OK,
-            )
+            );
+            if resp.status().is_success() {
+                read_cache.invalidate_supply_shop();
+            }
+            resp
         })
         .await
 }

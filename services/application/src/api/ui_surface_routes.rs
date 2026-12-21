@@ -100,8 +100,36 @@ pub(super) async fn card_metadata(State(state): State<ApiState>, request: Reques
     {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let read_cache = state.read_cache.clone();
     state
         .blocking(move |config| {
+            if read_cache.is_enabled() {
+                let cache_key = shared_read_cache::CardBatchKey::new(
+                    input.definition_ids.clone(),
+                    input.printing_ids.clone(),
+                );
+                if let Some(cached) = read_cache.get_card_metadata(&cache_key) {
+                    if let Err(resp) = read_cache.verify_active_caller(config, &token) {
+                        return resp;
+                    }
+                    return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                        .into_response();
+                }
+                let result = config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "read_card_metadata",
+                        &json!({
+                            "p_printing_ids": input.printing_ids,
+                            "p_definition_ids": input.definition_ids,
+                        }),
+                    )
+                });
+                if let Ok(ApiResponse::Success { data }) = &result {
+                    read_cache.put_card_metadata(cache_key, data.clone());
+                }
+                return relay_rpc(result, &[], StatusCode::OK);
+            }
             relay_rpc(
                 config.actor().and_then(|c| {
                     c.authenticated_rpc(

@@ -141,6 +141,7 @@ fn state(base: &str, workers: usize, streams: usize) -> ApiState {
         chat_limiter: TableChatLimiter::new(),
         match_presence: match_presence::MatchPresenceTracker::new(),
         sealed_stills: SealedStillCache::new(32),
+        read_cache: crate::api::shared_read_cache::SharedReadCache::disabled(),
     }
 }
 async fn direct(state: ApiState, token: &str) -> Response {

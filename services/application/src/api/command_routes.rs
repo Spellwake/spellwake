@@ -174,6 +174,7 @@ async fn command_inner(state: ApiState, input: Request, lookup: bool, kind: Writ
     if command.validate().is_err() {
         return fail(StatusCode::BAD_REQUEST, "request", "invalid");
     }
+    let read_cache = state.read_cache.clone();
     state
         .blocking(move |config| {
             let actor = match config.actor().and_then(|client| client.resolve(&token)) {
@@ -201,11 +202,16 @@ async fn command_inner(state: ApiState, input: Request, lookup: bool, kind: Writ
                 }
                 Ok(ApiResponse::Success {
                     data: CommandResponse::Ack(ack),
-                }) if !lookup && valid_ack(&command, &ack, actor.account()) => (
-                    StatusCode::ACCEPTED,
-                    Json(ApiResponse::Success { data: ack }),
-                )
-                    .into_response(),
+                }) if !lookup && valid_ack(&command, &ack, actor.account()) => {
+                    if economy {
+                        read_cache.invalidate_supply_shop();
+                    }
+                    (
+                        StatusCode::ACCEPTED,
+                        Json(ApiResponse::Success { data: ack }),
+                    )
+                        .into_response()
+                }
                 Ok(ApiResponse::Fail { data }) if data.len() == 1 => {
                     match data
                         .iter()
