@@ -471,10 +471,11 @@ impl ApiConfig {
     }
 
     fn actor(&self) -> Result<ActorClient, ActorError> {
-        ActorClient::new(ActorConfig::new(
+        ActorClient::new(ActorConfig::with_timeout(
             &self.base,
             &self.public_key,
             &self.issuer,
+            Duration::from_secs(20),
         )?)
     }
 

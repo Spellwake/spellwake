@@ -93,7 +93,7 @@ impl Scene {
                     card: id,
                     owner,
                     destination,
-                    program: program.clone(),
+                    program: (**program).clone(),
                 });
             }
         };
@@ -111,7 +111,8 @@ impl Scene {
                     (RESPONSE, "knight of the hokey pokey"),
                     (CardId(102), "willbender"),
                 ] {
-                    let Some(mut program) = fixtures.conjures.get(name).cloned() else {
+                    let Some(mut program) = fixtures.conjures.get(name).map(|p| (**p).clone())
+                    else {
                         continue;
                     };
                     if card == RESPONSE {
@@ -1290,7 +1291,7 @@ mod tests {
         ] {
             catalog.insert(
                 name.to_ascii_lowercase(),
-                compile_fixture(&vocab, name, ty, Some(price), None, None, text).unwrap(),
+                Arc::new(compile_fixture(&vocab, name, ty, Some(price), None, None, text).unwrap()),
             );
         }
         fixtures.conjures = Arc::new(catalog);
@@ -1374,7 +1375,7 @@ mod tests {
         let (vocab, mut fixtures) = fixtures();
         fixtures.conjures = Arc::new(BTreeMap::from([(
             "grizzly bears".to_owned(),
-            fixtures.bear.clone(),
+            Arc::new(fixtures.bear.clone()),
         )]));
         let spell = compile_fixture(
             &vocab,
@@ -1453,7 +1454,7 @@ mod tests {
         let (vocab, mut fixtures) = fixtures();
         fixtures.conjures = Arc::new(BTreeMap::from([(
             "grizzly bears".to_owned(),
-            fixtures.bear.clone(),
+            Arc::new(fixtures.bear.clone()),
         )]));
         let spell=compile_fixture(&vocab,"Essence Backlash","Instant",Some("{2}{U}{R}"),None,None,"Counter target creature spell. Essence Backlash deals damage equal to that spell's power to its controller.").unwrap();
         let after = cast(
@@ -1611,7 +1612,7 @@ mod tests {
         .unwrap();
         fixtures.conjures = Arc::new(BTreeMap::from([(
             "think twice".to_owned(),
-            flashback_exile,
+            Arc::new(flashback_exile),
         )]));
         let game = build_sandbox_game(
             Arc::clone(&vocab),

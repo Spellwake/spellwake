@@ -494,13 +494,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          flyctl deploy \
+          python3 scripts/ci_fly_deploy.py \
             --app "$FLY_APP" \
             --config services/application/fly.toml \
             --image "$IMAGE_REF" \
             --strategy rolling \
-            --wait-timeout 300 \
-            --yes
+            --wait-timeout 300
 
       - name: Verify live Fly.io API health and auth boundary
         if: steps.gate.outputs.should_deploy == 'true'
