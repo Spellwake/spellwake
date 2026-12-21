@@ -1,3 +1,4 @@
+import { recoverRead } from "./recover-read";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { AccountSession } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
@@ -101,6 +102,7 @@ export function useDeckLibrary() {
   const owner =
     state.status === "ready" && state.session.accountId ? state.session : null;
   return useInfiniteQuery({
+    ...recoverRead,
     queryKey: ["deck-library", owner?.accountId, owner?.sessionId],
     enabled: owner !== null && services !== null,
     initialPageParam: null as string | null,

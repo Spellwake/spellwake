@@ -55,30 +55,36 @@
         vertical-align: middle;
         pointer-events: none;
       }
-      .sw-boot button {
-        padding: 0 26px;
-        min-height: 46px;
-        border: 0;
-        border-radius: 10px;
-        background: #ede3cf;
-        color: #141210;
-        font: inherit;
-        font-weight: 600;
-        cursor: pointer;
-      }
     </style>
     <script>
       // Handle failure of the entry module itself, before React can render a boundary.
-      function showLaunchRetry(message) {
-        const retry = document.getElementById("sw-retry");
-        if (!retry || !retry.hidden) return;
-        retry.querySelector("p").textContent = message;
-        retry.hidden = false;
-        retry.querySelector("button").onclick = () => location.reload();
+      function recoverLaunch(message) {
+        const status = document.getElementById("sw-recovery");
+        if (!status || !status.hidden) return;
+        status.textContent = message;
+        status.hidden = false;
+        // Only recover before React takes ownership. One reload per entry
+        // prevents an unavailable bundle from trapping a player in a loop.
+        const restore = () => {
+          if (!status.isConnected || !navigator.onLine) return;
+          try {
+            const now = Date.now();
+            if (now - (history.state?.swBootAt ?? 0) < 60000) {
+              status.textContent = "Spellwake couldn’t start. Waiting for a connection.";
+              return;
+            }
+            history.replaceState({ ...history.state, swBootAt: now }, "");
+            location.reload();
+          } catch {
+            status.textContent = "Spellwake couldn’t start.";
+          }
+        };
+        window.addEventListener("online", restore);
+        setTimeout(restore, 1200);
       }
       window.addEventListener("error", (event) => {
         if (event.target instanceof HTMLScriptElement && event.target.type === "module") {
-          showLaunchRetry("Spellwake couldn’t load. Check your connection and try again.");
+          recoverLaunch("Reconnecting to Spellwake…");
         }
       }, true);
     </script>
@@ -92,10 +98,7 @@
           <span id="sw-launch" role="status" aria-label="Loading Spellwake">
             <img src="/logo.svg" width="68" height="68" alt="" fetchpriority="high" />
           </span>
-          <div id="sw-retry" hidden>
-            <p role="alert"></p>
-            <button type="button">Try again</button>
-          </div>
+          <p id="sw-recovery" role="status" hidden></p>
         </div>
       </div>
       <script>
@@ -123,7 +126,7 @@
             image.src = new URL("logo-morph.webp?v=sweep-full", base);
           }
         }
-        setTimeout(() => showLaunchRetry("Spellwake is taking longer than usual to load."), 15000);
+        setTimeout(() => recoverLaunch("Spellwake is taking longer than usual to load."), 15000);
       </script>
     </div>
     <script type="module" src="/src/main.tsx"></script>

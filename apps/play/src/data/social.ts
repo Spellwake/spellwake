@@ -101,7 +101,7 @@ export function useSocialPeople(
       return result.data;
     },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    refetchInterval: enabled && kind === "threads" ? 15000 : false,
+    refetchInterval: ({ state }) => enabled && (kind === "threads" || state.status === "error") ? 15000 : false,
     refetchOnWindowFocus: true,
   });
 }

@@ -2412,6 +2412,26 @@
     }
   },
   {
+    "relation": "event_worker_lease",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "event_write_receipt",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "format",
     "kind": "table",
     "reads": {

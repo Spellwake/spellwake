@@ -1,6 +1,7 @@
 -- Rollback-only test against a migrated local database with the authority
 -- helpers from tests/bootstrap.sql installed in this transaction.
 BEGIN;
+SELECT app.report_event_worker();
 DO $test$
 DECLARE
  subject uuid := gen_random_uuid();
@@ -69,6 +70,9 @@ BEGIN
  UPDATE app.event_participant SET is_ready=true WHERE event_id=ev AND account_id=host;
  IF app.read_event_participant_handles(ev)#>>'{data,allReady}' IS DISTINCT FROM 'true'
  THEN RAISE EXCEPTION 'Blind lobby unable to start'; END IF;
+ -- This visibility fixture represents a draft with packs already dealt.
+ INSERT INTO app.event_draft_pack(event_id,pack_number,origin_seat_index,holder_participant_id)
+ SELECT ev,1,seat_index,id FROM app.event_participant WHERE event_id=ev;
  UPDATE app.event SET state='drafting' WHERE id=ev;
  UPDATE app.event_participant SET pod_index=seat_index%2 WHERE event_id=ev;
  result:=app.read_event_participant_handles(ev)->'data';

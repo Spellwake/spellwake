@@ -235,6 +235,7 @@ describe("dev-local API environment assembly", () => {
     expect(result.hasNativeRuntime).toBe(true);
     expect(result.hasCommanderAdmission).toBe(true);
     expect(result.hasAiRuntime).toBe(true);
+    expect(result.env["SPELLWAKE_EVENT_BOTS"]).not.toBe("off");
     expect(result.env["SPELLWAKE_API_BIND"]).toBe("127.0.0.1:59090");
     expect(result.env["SPELLWAKE_CRUCIBLE_MANIFEST"]).toBe(
       join(import.meta.dir, "..", "formats", "crucible", "manifest.json"),
@@ -286,6 +287,7 @@ describe("dev-local API environment assembly", () => {
     expect(result.hasCommanderAdmission).toBe(false);
     expect(result.hasAiRuntime).toBe(false);
     expect(result.env["SPELLWAKE_AI_ENABLED"]).toBe("false");
+    expect(result.env["SPELLWAKE_EVENT_BOTS"]).toBe("off");
     expect(result.notes.some((n) => n.includes("Codex CLI"))).toBe(true);
   });
 
@@ -307,6 +309,7 @@ describe("dev-local API environment assembly", () => {
     expect(result.hasAiRuntime).toBe(false);
     expect(result.env["SPELLWAKE_NATIVE_VIEWS_POOL"]).toBeUndefined();
     expect(result.env["SPELLWAKE_AI_ENABLED"]).toBe("false");
+    expect(result.env["SPELLWAKE_EVENT_BOTS"]).toBe("off");
     expect(result.env["SPELLWAKE_RECONCILE_SECRET"]).toBe(
       LOCAL_DEV_RECONCILE_SECRET,
     );

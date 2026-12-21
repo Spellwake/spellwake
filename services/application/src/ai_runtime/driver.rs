@@ -309,7 +309,9 @@ impl AiRuntimeService {
         let lifecycle = AiLifecycleClient::new(backend, self.config.runner_label.clone());
         let mut had_work = false;
 
-        match lifecycle.read_binding_work(None, 50) {
+        let bindings = lifecycle.read_binding_work(None, 50);
+        let discovered = bindings.is_ok();
+        match bindings {
             Ok(items) if items.len() > 1 => {
                 had_work = true;
                 // Reconcile pending bots concurrently in bounded batches so a 4-player
@@ -369,6 +371,11 @@ impl AiRuntimeService {
         };
         if !games.is_empty() {
             had_work = true;
+        }
+        // Renew only after both discovery paths completed. A stalled worker
+        // cannot keep advertising seats from an independent timer.
+        if discovered && !*shutdown.borrow() {
+            lifecycle.report_progress();
         }
         // A private view cannot distinguish another player's opening decision
         // from game end. Retire drivers only from a successful lifecycle scan.

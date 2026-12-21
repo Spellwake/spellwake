@@ -111,6 +111,7 @@ const friendEventInviteSchema = z.object({
   sentAt: z.string().min(1),
   state: z.enum(["open", "joined", "full", "started", "canceled", "expired"]),
 });
+export type TableInvitePreview = z.infer<typeof previewSchema>;
 export type FriendEventInvite = z.infer<typeof friendEventInviteSchema>;
 
 // Reuse the signed-in SDK client. Row-level access stays closed to unseated

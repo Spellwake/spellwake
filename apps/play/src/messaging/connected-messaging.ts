@@ -811,7 +811,7 @@ export function useConnectedMessaging(
           : debouncedQuery.length < 3 ||
               (directory.isPending && directory.fetchStatus === "fetching")
             ? "searching"
-            : directory.isError
+            : directory.isError && !directory.data
               ? "failed"
               : "ready",
       results:
