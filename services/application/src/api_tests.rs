@@ -1561,6 +1561,7 @@ async fn cancellation_retains_permit_until_blocking_work_really_finishes() {
         chat_limiter: TableChatLimiter::new(),
         match_presence: match_presence::MatchPresenceTracker::new(),
         sealed_stills: SealedStillCache::new(32),
+        read_cache: crate::api::shared_read_cache::SharedReadCache::disabled(),
     };
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let (finish_tx, finish_rx) = std::sync::mpsc::channel();
@@ -1730,3 +1731,6 @@ mod canonical_identifiers;
 
 #[path = "api_tests/human_foundation.rs"]
 mod human_foundation;
+
+#[path = "api_tests/shared_read_cache.rs"]
+mod shared_read_cache;

@@ -31,7 +31,7 @@ export type Found =
 
 /** Total tries at readying the seat of a found match (handles 4-player cEDH revision contention). */
 const READY_ATTEMPTS = 8;
-const AVAILABILITY_INTERVAL = 15_000;
+const AVAILABILITY_INTERVAL = 45_000;
 
 /**
  * Finding a match for one of the account's decks. The search is a queue entry

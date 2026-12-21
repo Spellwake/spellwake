@@ -68,8 +68,8 @@ export function useAccountSummary() {
         throw new Error("Your account could not be loaded.");
       return result.data;
     },
-    staleTime: 15_000,
-    refetchInterval: 30000,
+    staleTime: 45_000,
+    refetchInterval: 120_000,
     refetchOnWindowFocus: true,
   });
 }

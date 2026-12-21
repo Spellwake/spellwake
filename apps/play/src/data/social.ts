@@ -41,7 +41,7 @@ export function useSocialStatus(personId: string | null, enabled: boolean) {
         throw new Error("Message status could not be loaded.");
       return result.data;
     },
-    refetchInterval: enabled ? 15000 : false,
+    refetchInterval: enabled ? 45_000 : false,
     refetchOnWindowFocus: true,
   });
 }
@@ -101,7 +101,14 @@ export function useSocialPeople(
       return result.data;
     },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    refetchInterval: ({ state }) => enabled && (kind === "threads" || state.status === "error") ? 15000 : false,
+    refetchInterval: ({ state }) =>
+      !enabled
+        ? false
+        : state.status === "error"
+          ? 15_000
+          : kind === "threads"
+            ? 45_000
+            : false,
     refetchOnWindowFocus: true,
   });
 }
