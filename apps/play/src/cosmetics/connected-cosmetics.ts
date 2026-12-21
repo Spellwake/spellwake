@@ -648,8 +648,8 @@ export function useConnectedCosmetics(): CosmeticsSource {
   const richQuery = useQuery({
     queryKey: ["cosmetics-rich", owner?.accountId, owner?.sessionId],
     enabled: !!owner && !!services,
-    refetchOnWindowFocus: "always",
-    refetchInterval: 30_000,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: true,
     queryFn: async ({ signal }) => {
       if (!owner || !services) return null;
       const bearer = await ownerBearer(services, owner);
