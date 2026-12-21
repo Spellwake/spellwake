@@ -611,6 +611,13 @@
     ]
   },
   {
+    "name": "current_asset_owner_id",
+    "arguments": "",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "custom_access_token_hook",
     "arguments": "p_event jsonb",
     "roles": [

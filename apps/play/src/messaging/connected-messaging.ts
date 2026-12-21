@@ -92,10 +92,12 @@ export function useConnectedMessaging(
       ? state.session
       : null;
   const threads = useSocialPeople("threads", "", true);
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = threads;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = threads;
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
+      void fetchNextPage();
+    }
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const [query, setQuery] = useState("");
   const trimmed = query.trim();
   const debouncedQuery = useDebouncedValue(trimmed, 220);
