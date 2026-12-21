@@ -53,10 +53,12 @@ export function useConnectedFindMatch(
     [session],
   );
   const library = useDeckLibrary();
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = library;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = library;
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
+      void fetchNextPage();
+    }
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const saved = useMemo(
     () =>
       (library.data?.pages ?? [])

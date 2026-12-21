@@ -218,10 +218,12 @@ function useFormats(): {
   refetch: () => void;
 } {
   const query = useDeckFormats();
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = query;
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
+      void fetchNextPage();
+    }
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const formats = useMemo(
     () =>
       (query.data?.pages ?? [])
@@ -234,7 +236,7 @@ function useFormats(): {
     gap:
       query.isError && formats.length === 0
         ? "unavailable"
-        : query.isPending || hasNextPage
+        : query.isPending || (hasNextPage && !isFetchNextPageError)
           ? "loading"
           : null,
     refetch: () => {
@@ -256,10 +258,12 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
   const [lastFormatId, rememberFormat] = useAtom(accountLastFormatAtoms[mode]);
   const [issuesCache] = useAtom(deckIssuesCacheAtom);
   // Search and the format filter work on the whole shelf, so the whole shelf is read.
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = library;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = library;
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
+      void fetchNextPage();
+    }
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const modeDecks = useMemo(
     () =>
       (library.data?.pages ?? [])

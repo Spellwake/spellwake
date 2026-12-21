@@ -161,11 +161,13 @@ const SLEEVE_HEIGHT = 3.65;
 // Leave room for the deck's projected thickness just inside the printed border.
 // Smaller lands share the piles' centerline and finish a little farther in.
 const ROW_OFFSET = MAT_HEIGHT / 2 - SLEEVE_HEIGHT / 2 - 1.1;
-// Reserve this corner even when both zones are empty. Exile extends left from
-// the graveyard, with their library-facing edges aligned.
-const GRAVEYARD_X = -MAT_WIDTH / 2 + SLEEVE_WIDTH / 2 + 1.18;
-const EXILE_X = GRAVEYARD_X - (SLEEVE_HEIGHT - SLEEVE_WIDTH) / 2;
-const LIBRARY_X = GRAVEYARD_X + SLEEVE_WIDTH + 0.3;
+// Reserve the same corner even when both zones are empty. Keep the right
+// lip just inside the graveyard so only the top of exile shows in perspective.
+const PILE_RIGHT = -MAT_WIDTH / 2 + 0.15 + SLEEVE_HEIGHT;
+const GRAVEYARD_X = PILE_RIGHT - SLEEVE_HEIGHT / 2;
+const GRAVEYARD_Y = ROW_OFFSET + (SLEEVE_HEIGHT - SLEEVE_WIDTH) / 2;
+const EXILE_X = PILE_RIGHT - SLEEVE_WIDTH / 2 - 0.08;
+const LIBRARY_X = PILE_RIGHT + 0.3 + SLEEVE_WIDTH / 2;
 const PILE_CLEARANCE = LIBRARY_X + SLEEVE_WIDTH / 2 + 0.42;
 export const CARD_RATIO = SLEEVE_HEIGHT / SLEEVE_WIDTH;
 export const PLAYMAT_ASPECT = MAT_WIDTH / MAT_HEIGHT;
@@ -342,7 +344,7 @@ function placeBoard(
   const xAt = (x: number) => mat.x + sign * unit * x;
   const yAt = (y: number) => mat.y + sign * unit * y;
   const width = unit * SLEEVE_WIDTH;
-  // Paint and pick the upright pile above the recess. An empty graveyard
+  // Paint and pick the sideways pile above the recess. An empty graveyard
   // must never intercept a click on an exposed exile marker.
   for (const kind of ["exile", "graveyard", "library"] as const) {
     const pile = kind === "library" ? null : board[kind];
@@ -354,9 +356,9 @@ function placeBoard(
       seatId: board.seatId,
       object: kind === "exile" ? null : pile?.at(-1) ?? null,
       x: xAt(kind === "library" ? LIBRARY_X : kind === "exile" ? EXILE_X : GRAVEYARD_X),
-      y: yAt(ROW_OFFSET),
+      y: yAt(kind === "graveyard" ? GRAVEYARD_Y : ROW_OFFSET),
       width,
-      rotate: kind === "exile" ? 90 * sign : 0,
+      rotate: kind === "graveyard" ? -90 * sign : 0,
       zone: "pile",
       count: pile?.length ?? board.libraryCount,
       order: placed.length,

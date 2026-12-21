@@ -147,9 +147,12 @@ function hitRect(rects: ReadonlyMap<string, ProjectedCardRect>, key: string) {
   if (!rect || !key.endsWith(":exile")) return rect;
   const cover = rects.get(key.slice(0, -6) + ":graveyard");
   if (!cover || Math.abs(cover.centerY - rect.centerY) >= (rect.height + cover.height) / 2) return rect;
-  const left = rect.centerX < cover.centerX ? rect.left : Math.max(rect.left, cover.left + cover.width);
-  const right = rect.centerX < cover.centerX ? Math.min(cover.left, rect.left + rect.width) : rect.left + rect.width;
-  return right > left ? { ...rect, left, width: right - left } : rect;
+  // The exposed strip is below the graveyard on the far side of the table.
+  const above = rect.centerY < cover.centerY;
+  const top = above ? rect.top : cover.top + cover.height;
+  const bottom = above ? cover.top : rect.top + rect.height;
+  const height = Math.max(0, bottom - top);
+  return { ...rect, top, height, centerY: top + height / 2 };
 }
 
 function positionHitAnchor(
