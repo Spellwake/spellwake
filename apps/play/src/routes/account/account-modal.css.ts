@@ -10,6 +10,7 @@ import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
 import { cssEase, motionLanguage as m } from "../../lib/motion";
 
+const compact = ':root[data-shell="compact"] &';
 const STACKED = "account-modal (inline-size < 46rem)";
 const LEDGER_COMPACT = "account-right (inline-size < 28rem)";
 const arrive = cssEase(m.ease.arrive);
@@ -42,19 +43,29 @@ export const modalShell = style({
       width: "100%",
       height: "min(92dvh, 760PX)",
     },
+    [compact]: {
+      width: "min(460px, calc(100% - 24px))",
+      height: "min(90dvh, 760PX)",
+    },
   },
 });
 
 globalStyle(`${modalShell} > [data-dialog-body]`, {
+  containerName: "account-modal",
+  containerType: "inline-size",
   padding: 0,
   display: "flex",
   flexDirection: "column",
   overflow: "hidden",
 });
 
-globalStyle(`${modalShell}[data-presentation="drawer"] > [data-dialog-body]`, {
-  overflowY: "auto",
-});
+globalStyle(
+  `${modalShell}[data-presentation="drawer"] > [data-dialog-body], :root[data-shell="compact"] ${modalShell} > [data-dialog-body]`,
+  {
+    overflowY: "auto",
+    overscrollBehavior: "contain",
+  },
+);
 
 globalStyle(`${modalShell}[data-chrome="bare"] > header`, {
   insetBlockStart: "22px",
@@ -70,8 +81,6 @@ globalStyle(`${modalShell}[data-presentation="drawer"][data-chrome="bare"] > hea
 /* Two-column split container ---------------------------------------------- */
 
 export const splitRoot = style({
-  containerName: "account-modal",
-  containerType: "inline-size",
   position: "relative",
   flex: 1,
   minHeight: 0,
@@ -79,9 +88,9 @@ export const splitRoot = style({
   gridTemplateColumns: "minmax(0, 36%) minmax(0, 64%)",
   "@container": {
     [STACKED]: {
+      flex: "none",
       gridTemplateColumns: "minmax(0, 1fr)",
-      gridTemplateRows: "auto minmax(0, 1fr)",
-      overflowY: "auto",
+      gridTemplateRows: "auto auto",
     },
   },
 });
@@ -731,6 +740,12 @@ export const artScrollViewport = style({
   padding: "4PX 6PX 8PX",
   scrollbarWidth: "thin",
   scrollbarColor: "rgba(212, 182, 121, 0.36) transparent",
+  "@container": {
+    [STACKED]: {
+      flex: "none",
+      height: "min(52dvh, 420PX)",
+    },
+  },
 });
 
 export const artVirtualCanvas = style({

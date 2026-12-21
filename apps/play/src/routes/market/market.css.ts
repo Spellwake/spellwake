@@ -1467,13 +1467,13 @@ globalStyle(
   },
 );
 
-/** Hide the floating X on modals that have a quiet Cancel link at the bottom,
- * while keeping the sr-only [data-dialog-title] focusable so initial focus
- * never lands with a visible ring on the first interactive button. */
-export const splitDialogNoClose = style({});
-globalStyle(`${splitDialogNoClose} > header > button`, {
-  display: "none",
-});
+globalStyle(
+  `:root[data-shell="compact"] ${splitDialog} [data-dialog-body], :root[data-shell="compact"] ${splitDialogWide} [data-dialog-body], :root[data-shell="compact"] ${intentDialog} [data-dialog-body]`,
+  {
+    overflowY: "auto",
+    overscrollBehavior: "contain",
+  },
+);
 
 export const splitStageGrid = style({
   display: "grid",
@@ -1594,6 +1594,8 @@ export const splitControls = style({
   backgroundColor: "#191d27",
   minWidth: 0,
   minHeight: 0,
+  overflowY: "auto",
+  scrollbarWidth: "thin",
   fontFamily: t.font.face,
 });
 

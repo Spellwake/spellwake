@@ -26,7 +26,11 @@ export const page = style({
   color: t.ink.primary,
   fontFamily: t.font.face,
   selectors: {
-    [compact]: { padding: "18px 20px 24px" },
+    [compact]: {
+      padding: "18px 20px 24px",
+      overflowY: "auto",
+      overscrollBehavior: "contain",
+    },
     [phone]: { padding: "14px 16px 20px", gap: "14px" },
   },
 });
@@ -42,6 +46,9 @@ export const header = style({
   justifyContent: "space-between",
   gap: "16px",
   minHeight: "52px",
+  selectors: {
+    [phone]: { gap: "10px" },
+  },
 });
 
 export const headerLeft = style({
@@ -49,6 +56,9 @@ export const headerLeft = style({
   alignItems: "center",
   gap: "14px",
   minWidth: 0,
+  selectors: {
+    [phone]: { gap: "10px" },
+  },
 });
 
 export const backButton = style({
@@ -92,6 +102,9 @@ export const headerPortraits = style({
   alignItems: "center",
   gap: "8px",
   flexShrink: 0,
+  selectors: {
+    [phone]: { display: "none" },
+  },
 });
 
 export const headerHandshake = style({

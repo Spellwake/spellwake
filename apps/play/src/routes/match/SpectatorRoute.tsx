@@ -58,7 +58,12 @@ function ReadySpectator({
   onBack: () => void;
 }): ReactElement {
   if (!source.snapshot)
-    return <SpectatorConnectingScreen label="Connecting to the table…" />;
+    return (
+      <SpectatorConnectingScreen
+        label="Connecting to the table…"
+        onBack={onBack}
+      />
+    );
   return (
     <WatchGame
       key={source.games[source.gameIndex]?.id}
@@ -187,7 +192,10 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
   }
   if (streamWindow.isLoading && !verifiedRef.current) {
     return (
-      <SpectatorConnectingScreen label="Verifying anti-snipe spectator delay…" />
+      <SpectatorConnectingScreen
+        label="Verifying anti-snipe spectator delay…"
+        onBack={() => void navigate("/open-play/tables")}
+      />
     );
   }
   // Fail closed on explicit server refusal or when initial verification fails.
@@ -219,11 +227,19 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
 
 /** Delayed Live Spectator / Broadcast Caster route (`/spectate/:matchId`). */
 export function SpectatorRoute(): ReactElement {
+  const navigate = useNavigate();
   const { matchId } = useParams();
   if (!matchId) {
     return (
       <section className={s.empty} aria-label="Spectator unavailable">
-        <EmptyState title="Choose a match to spectate" />
+        <EmptyState
+          title="Choose a match to spectate"
+          action={
+            <ActionButton onClick={() => void navigate("/open-play/tables")}>
+              Back
+            </ActionButton>
+          }
+        />
       </section>
     );
   }

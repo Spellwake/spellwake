@@ -6,7 +6,13 @@ import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ManaColor } from "@spellwake/deck-box";
 import type { ActiveMatchSummary, EventPlayMode, EventVisibility } from "@spellwake/application-contracts";
-import { ActionButton, EmptyState, LoadingState, toast } from "@spellwake/ui";
+import {
+  ActionButton,
+  ConfirmationDialog,
+  EmptyState,
+  LoadingState,
+  toast,
+} from "@spellwake/ui";
 import { displayedOpening, launchRoll, lobbyOpening } from "../../match/opening-roll";
 import { StageEmpty } from "../../components/StageEmpty";
 import { deckIssuesCacheAtom } from "../../atoms/deck-shelf";
@@ -168,7 +174,8 @@ export function UnifiedEventLobbyRoute({
   const [hostSubmitError, setHostSubmitError] = useState<string | null>(null);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
-  const [issue, setIssue] = useState<{ event: string; revision: string | null | undefined; text: string; kind?: "ready" } | null>(null);
+  const [leaveConfirmTarget, setLeaveConfirmTarget] =
+    useState<TableSummary | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [sendingMessage, setSendingMessage] = useState(false);
   const launchRef = useRef<AbortController | null>(null);
@@ -1126,10 +1133,10 @@ export function UnifiedEventLobbyRoute({
         ? "/open-play/tables"
         : "/collection/tables";
 
-    const selfParticipant = participants.find((p) => p.accountId === owner?.accountId);
-    const revision = selfParticipant?.deckRevisionId;
     function showIssue(message: string, kind?: "ready") {
-      setIssue({ event: parsedTable!.id, revision, text: message, ...(kind ? { kind } : {}) });
+      toast.error(message, {
+        id: kind === "ready" ? "lobby-ready-issue" : "lobby-issue",
+      });
     }
     // Ready, Unready and Stop all write only this seat. Serialize rapid
     // reversals so a late Ready response can never overwrite a later Stop.
@@ -1138,14 +1145,12 @@ export function UnifiedEventLobbyRoute({
       if (readiness.current) {
         readiness.current.next = next;
         setReadyIntent(next);
-        setIssue(null);
         return;
       }
       if (blocksReadiness(busyAction)) return;
       const change = { next, controller: new AbortController() };
       readiness.current = change;
       setReadyIntent(next);
-      setIssue(null);
       const { signal } = change.controller;
       try {
         const token = await ownerBearer(services, owner);
@@ -1157,7 +1162,6 @@ export function UnifiedEventLobbyRoute({
             showIssue(extractFailMessage(res, "Could not update ready state."), "ready");
             return;
           }
-          setIssue(null);
           // Discard any poll that began before the server acknowledged the
           // change. Don't block the next click on a full roster/chat fetch.
           await queryClient.cancelQueries({ queryKey: detailKey });
@@ -1203,7 +1207,6 @@ export function UnifiedEventLobbyRoute({
         const token = await ownerBearer(services, owner);
         const res = await fn(token);
         if (res.status === "success") {
-          if (["deck", "lend"].includes(actionKey) || actionKey.startsWith("bot")) setIssue(null);
           if (successToast) toast.success(successToast);
           await invalidateTables();
           return true;
@@ -1250,13 +1253,6 @@ export function UnifiedEventLobbyRoute({
           launchFailed={failedLaunch === eventId && !sessionMatchId && !polledActiveMatchId}
           preferredDeckId={parsedTable.isHost ? location.state?.hostDeckId : null}
           findingDeck={deckLibraryQuery.isPending || (hasNextPage && !isFetchNextPageError)}
-          lobbyIssue={
-            issue?.event === parsedTable.id &&
-            issue.revision === revision &&
-            !(issue.kind === "ready" && selfParticipant?.isReady)
-              ? issue.text
-              : null
-          }
           sendingMessage={sendingMessage}
           quota={quota ?? null}
           checkingQuota={(quotaQuery.isPending || quotaQuery.isFetching) && !quota}
@@ -1298,7 +1294,6 @@ export function UnifiedEventLobbyRoute({
             if (launchRef.current || readiness.current) return;
             const launch = new AbortController();
             launchRef.current = launch;
-            setIssue(null);
             setFailedLaunch(null);
             setBusyAction("start");
             let opened = false;
@@ -1650,7 +1645,39 @@ export function UnifiedEventLobbyRoute({
           setJoinTarget(table);
         }}
         onReturnToLobby={(table) => navigate(`/events/${table.id}`)}
-        onLeaveLobby={handleLeaveFromBrowser}
+        onLeaveLobby={(table) => setLeaveConfirmTarget(table)}
+        onSpectateTable={(table) => {
+          void navigate(
+            table.activeMatchId
+              ? `/spectate/${encodeURIComponent(table.activeMatchId)}`
+              : `/events/${encodeURIComponent(table.id)}`,
+          );
+        }}
+      />
+
+      <ConfirmationDialog
+        open={leaveConfirmTarget !== null}
+        title={
+          leaveConfirmTarget?.isHost
+            ? "Cancel this table?"
+            : "Leave this table?"
+        }
+        description={
+          leaveConfirmTarget?.isHost
+            ? "All seated players return to Tables and any held entry fees or packs are released."
+            : "Your seat opens up and any held entry fee or packs are released."
+        }
+        cancelLabel="Stay"
+        confirmLabel={
+          leaveConfirmTarget?.isHost ? "Cancel table" : "Leave table"
+        }
+        tone="danger"
+        onCancel={() => setLeaveConfirmTarget(null)}
+        onConfirm={() => {
+          const target = leaveConfirmTarget;
+          setLeaveConfirmTarget(null);
+          if (target) void handleLeaveFromBrowser(target);
+        }}
       />
 
       {joinTarget && joinDialog(joinTarget, () => setJoinTarget(null))}

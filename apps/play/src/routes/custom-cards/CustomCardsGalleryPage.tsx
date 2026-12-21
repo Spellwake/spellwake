@@ -316,10 +316,10 @@ function CustomCardInspector({
   const playable = compileReport
     ? compileReport.stage2Playable
     : card.currentRevision.stage2Playable;
-  const canPlaytest =
-    !isCompiling &&
-    playable &&
-    PLAYTESTABLE_CUSTOM_CARD_LAYOUTS.has(card.currentRevision.layout);
+  const showPlaytest = PLAYTESTABLE_CUSTOM_CARD_LAYOUTS.has(
+    card.currentRevision.layout,
+  );
+  const canPlaytest = !isCompiling && playable && showPlaytest;
   const combinedTypeLine = card.currentRevision.faces
     .map((f) => f.typeLine ?? "")
     .filter(Boolean)
@@ -431,14 +431,14 @@ function CustomCardInspector({
         >
           Edit card
         </ActionButton>
-        {canPlaytest && (
+        {showPlaytest && (
           <ActionButton
             treatment="compact-form"
             icon={<Play />}
             className={s.primaryActionGrow}
             pending={isPlaytesting}
             pendingPlacement="center"
-            disabled={isPlaytesting}
+            disabled={!canPlaytest || isPlaytesting}
             onClick={onPlaytest}
           >
             Test card

@@ -664,12 +664,19 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           tile.kind === "product" && tile.id === targetId,
       );
       if (exact) return exact;
-      if (purchaseTileId) return null;
+      if (purchaseTileId) {
+        return (
+          ready?.tiles.find(
+            (tile): tile is ProductTile =>
+              tile.kind === "product" && tile.id === purchaseTileId,
+          ) ?? null
+        );
+      }
     }
     return (
       shown.find((tile): tile is ProductTile => tile.kind === "product") ?? null
     );
-  }, [ready?.purchase, params.product, shown]);
+  }, [ready?.purchase, ready?.tiles, params.product, shown]);
 
   const completed = ready?.completed ?? null;
   useEffect(() => {
@@ -807,16 +814,6 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
 
   return (
     <section className={s.page} aria-label="Supply" role="region">
-      {ready?.purchase?.stage.kind === "unconfirmed" && !selectedProduct && (
-        <button
-          type="button"
-          className={m.inspectorAction}
-          disabled={ready.purchase.stage.isChecking}
-          onClick={ready.checkPurchase}
-        >
-          Check status
-        </button>
-      )}
       {showBanner && liveBallot && (
         <div ref={bannerRef} className={s.banner}>
           {bannerArtUrl && (

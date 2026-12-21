@@ -6,10 +6,8 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
-import { useNavigate } from "react-router-dom";
 import { Check, CheckToSlot, Search, X } from "@spellwake/ui/icons";
 import {
-  ActionButton,
   Dialog,
   EmptyState,
 } from "@spellwake/ui";
@@ -261,7 +259,6 @@ export function VoteDialog({
   onClose: () => void;
   returnFocusRef: RefObject<HTMLElement | null>;
 }): ReactElement {
-  const navigate = useNavigate();
   const saved = ballot.status === "ready" ? ballot.saved : [];
   const [choices, setChoices] = useState<readonly string[]>(saved);
   const [activeBucket, setActiveBucket] = useState<BallotBucket>("premier");
@@ -522,15 +519,6 @@ export function VoteDialog({
           <div className={v.quietState}>
             <CheckToSlot className={s.voteQuietIcon} aria-hidden="true" />
             <p className={v.quietTitle}>Play a match to unlock voting.</p>
-            <ActionButton
-              treatment="compact-form"
-              onClick={() => {
-                onClose();
-                void navigate("/open-play");
-              }}
-            >
-              Play a match
-            </ActionButton>
           </div>
         ) : ready ? (
           <>

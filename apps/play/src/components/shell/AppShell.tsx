@@ -13,7 +13,7 @@ import {
   useOrientation,
   useShellLayout,
 } from "../../lib/display-scale";
-import { FocusTask, useFrameMode } from "../../routes/frame-mode";
+import { FocusTask, useFrameHandle } from "../../routes/frame-mode";
 import {
   NativeAuthReturn,
   useIsAccountRestricted,
@@ -66,7 +66,8 @@ export function AppShell(): ReactElement {
   const location = useLocation();
   const navigate = useNavigate();
   const outlet = useOutlet();
-  const routeFrame = useFrameMode();
+  const routeHandle = useFrameHandle();
+  const routeFrame = routeHandle.frame;
   // Until the account has settled, the screen is an entry step and shows no navigation.
   const isEntering = useIsEnteringAccount();
   // An account awaiting deletion is held outside the app, with no navigation.
@@ -79,7 +80,12 @@ export function AppShell(): ReactElement {
   const frame = isEntering || isRestricted || taskActive ? "focus" : routeFrame;
   useGlobalGamepad({
     disabled: frame === "immersive",
-    canNavigateBack: frame === "focus" && !isEntering && !isRestricted && !taskActive,
+    canNavigateBack:
+      frame === "focus" &&
+      routeHandle.allowBack !== false &&
+      !isEntering &&
+      !isRestricted &&
+      !taskActive,
   });
   const openAccountSettings = useOpenAccountSettings();
   const { openCosmetics } = useOpenCosmetics();

@@ -259,6 +259,14 @@ export function MessagesPanel({
       className={isSheet ? s.sidebarSheet : s.sidebar}
       aria-label="Conversations"
     >
+      {isSheet && (
+        <header className={s.head}>
+          <div className={s.headText}>
+            <h2 className={s.title}>Messages</h2>
+          </div>
+          {close}
+        </header>
+      )}
       <button
         type="button"
         className={s.sideItem}
@@ -1322,23 +1330,20 @@ function Thread({
         <div className={s.statusBar} role="status">
           <span>You can’t message this player right now.</span>
         </div>
+      ) : source.delivery.state === "unconfirmed" ? (
+        <div className={s.statusBar} role="status">
+          <span>Couldn’t confirm delivery status.</span>
+          <button
+            type="button"
+            className={s.pillPrimary}
+            disabled={source.delivery.isChecking}
+            onClick={source.checkDelivery}
+          >
+            Check delivery
+          </button>
+        </div>
       ) : (
-        <>
-          {source.delivery.state === "unconfirmed" && (
-            <div className={s.statusBar} role="status">
-              <span>Couldn’t confirm delivery status.</span>
-              <button
-                type="button"
-                className={s.pillPrimary}
-                disabled={source.delivery.isChecking}
-                onClick={source.checkDelivery}
-              >
-                Check delivery
-              </button>
-            </div>
-          )}
-          <Composer source={source} person={person} />
-        </>
+        <Composer source={source} person={person} />
       )}
 
       {reportOpen && !person.isDeleted && (

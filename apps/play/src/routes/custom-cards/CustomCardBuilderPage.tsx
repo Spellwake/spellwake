@@ -318,6 +318,7 @@ export function CustomCardBuilderPage({
     setIsDirty(false);
   }, [existingCard, printingsMap, importedCard, customSets]);
   const [isSaving, setIsSaving] = useState(false);
+  const [pane, setPane] = useState<"inspector" | "deck" | "search">("inspector");
   const [isPlaytesting, setIsPlaytesting] = useState(false);
   const [isCompiling, setIsCompiling] = useState(false);
   const [compileFailed, setCompileFailed] = useState(false);
@@ -1598,12 +1599,13 @@ export function CustomCardBuilderPage({
 
   const hasCompileReport = compileReport !== null;
   const playable = compileReport?.stage2Playable ?? false;
+  const showPlaytest = PLAYTESTABLE_CUSTOM_CARD_LAYOUTS.has(layout);
   const canPlaytest =
     !showCompileSpinner &&
     !compileFailed &&
     hasCompileReport &&
     playable &&
-    PLAYTESTABLE_CUSTOM_CARD_LAYOUTS.has(layout);
+    showPlaytest;
   const diagnostics = compileReport?.diagnostics ?? [];
   const issueDiagnostics = diagnostics.filter((d) => d.severity !== "info");
   const engineState = showCompileSpinner
@@ -1735,13 +1737,13 @@ export function CustomCardBuilderPage({
             </span>
           );
         })()}
-        {canPlaytest && (
+        {showPlaytest && (
           <ActionButton
             treatment="compact-form"
             icon={<Play />}
             pending={isPlaytesting}
             pendingPlacement="center"
-            disabled={isPlaytesting || isSaving}
+            disabled={!canPlaytest || isPlaytesting || isSaving}
             onClick={() => void handlePlaytest()}
           >
             Test card
@@ -1788,7 +1790,7 @@ export function CustomCardBuilderPage({
       </TaskHeader>
 
       <div className={builderCss.workbench}>
-        <div className={builderCss.panes}>
+        <div className={builderCss.panes} data-pane={pane}>
           {/* Left Pane — exact DeckBuilderPage / CubeBuilderPage inspector layout */}
           <aside
             className={`${builderCss.pane} ${builderCss.inspectorPane}`}
@@ -1897,7 +1899,7 @@ export function CustomCardBuilderPage({
           </aside>
 
           {/* Center Pane — Rules editor (same width/proportions as Deck & Cube Builder center pane) */}
-          <section className={builderCss.pane} aria-label="Card rules">
+          <section className={`${builderCss.pane} ${builderCss.deckPane}`} aria-label="Card rules">
             <div className={s.editorPaneBody}>
               <div className={s.paneHead}>
                 <h2 className={s.paneTitle}>Rules</h2>
@@ -2306,7 +2308,7 @@ export function CustomCardBuilderPage({
           </section>
 
           {/* Right Pane — Printing & artwork editor (same width/proportions as Deck & Cube Builder right pane) */}
-          <section className={builderCss.pane} aria-label="Card printing">
+          <section className={`${builderCss.pane} ${builderCss.searchPane}`} aria-label="Card printing">
             <div className={s.editorPaneBody}>
               <div className={s.paneHead}>
                 <h2 className={s.paneTitle}>Printing</h2>
@@ -2756,6 +2758,26 @@ export function CustomCardBuilderPage({
           </section>
         </div>
       </div>
+
+      <nav className={builderCss.paneSwitch} aria-label="Builder panes">
+        {(
+          [
+            ["inspector", "Preview"],
+            ["deck", "Rules"],
+            ["search", "Printing"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={builderCss.paneChoice}
+            aria-pressed={pane === id}
+            onClick={() => setPane(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
 
       <CustomCardArtworkModal
         open={artworkModalState.open}

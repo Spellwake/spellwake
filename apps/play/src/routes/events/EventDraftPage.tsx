@@ -12,10 +12,14 @@ import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ActionButton,
+  ConfirmationDialog,
+  EmptyState,
   QuantityControl,
   Tooltip,
   toast,
 } from "@spellwake/ui";
+import { StageEmpty } from "../../components/StageEmpty";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { ArrowLeft, ArrowRight } from "@spellwake/ui/icons";
 import { useAccount } from "../../auth/AccountProvider";
 import { phantomSeatView } from "./phantom";
@@ -233,6 +237,7 @@ export function EventDraftPage(): ReactElement {
   const [pane, setPane] = useState<BuilderPane>("deck");
   const [isConfirming, setIsConfirming] = useState(false);
   const [isDropping, setIsDropping] = useState(false);
+  const [confirmDrop, setConfirmDrop] = useState(false);
 
   const isSeated = activeSeats.some(
     (p) => p.isSelf || (session?.accountId && p.accountId === session.accountId),
@@ -632,11 +637,52 @@ export function EventDraftPage(): ReactElement {
     }
   }, [eventId, liveEventState, navigate, poolMain, poolSide, tablesPath]);
 
+  useToastFeedback(
+    eventDetailQuery.isError &&
+      Boolean(eventId && services && session) &&
+      packCards.length > 0
+      ? [
+          {
+            id: "draft-reconnecting",
+            tone: "error",
+            text: "Reconnecting to the draft table…",
+          },
+        ]
+      : [],
+  );
+
+  if (!liveTable && eventDetailQuery.isError) {
+    return (
+      <StageEmpty>
+        <EmptyState
+          illustration="packs"
+          title="Couldn’t load draft"
+          action={
+            <div style={{ display: "flex", gap: "10px", justifyContent: "center" }}>
+              <ActionButton
+                treatment="compact-form"
+                onClick={() => void navigate(tablesPath)}
+              >
+                Back to tables
+              </ActionButton>
+              <ActionButton
+                treatment="compact-form"
+                emphasis="primary"
+                onClick={() => void eventDetailQuery.refetch()}
+              >
+                Retry
+              </ActionButton>
+            </div>
+          }
+        />
+      </StageEmpty>
+    );
+  }
+
   return (
     <BuilderShell
       kind="deck"
       isNew={false}
-      backLabel="Tables"
       shelfPath={tablesPath}
       name={
         phantom &&
@@ -684,7 +730,7 @@ export function EventDraftPage(): ReactElement {
             <ActionButton
               treatment="compact-form"
               disabled={isDropping}
-              onClick={() => void handleDropFromDraft()}
+              onClick={() => setConfirmDrop(true)}
             >
               {isDropping ? "Dropping…" : "Drop"}
             </ActionButton>
@@ -695,6 +741,21 @@ export function EventDraftPage(): ReactElement {
       appearanceOptions={null}
       pane={pane}
       onPaneChange={setPane}
+      extraDialogs={
+        <ConfirmationDialog
+          open={confirmDrop}
+          title="Drop from draft?"
+          description="You will forfeit your seat and any remaining picks in this draft."
+          cancelLabel="Stay"
+          confirmLabel="Drop"
+          tone="danger"
+          onCancel={() => setConfirmDrop(false)}
+          onConfirm={() => {
+            setConfirmDrop(false);
+            void handleDropFromDraft();
+          }}
+        />
+      }
     >
       {/* Left: Shared BuilderInspectorPane */}
       <BuilderInspectorPane
@@ -787,9 +848,11 @@ export function EventDraftPage(): ReactElement {
       {/* Center: Active Pack Stage (same obsidian glass pane as Deck/Limited) */}
       <section className={`${s.pane} ${s.deckPane}`} aria-label="Active pack">
         <div className={s.draftPackHead}>
-          {eventDetailQuery.isError && Boolean(eventId && services && session) && (
-            <span role="status">Reconnecting to the draft table…</span>
-          )}
+          {eventDetailQuery.isError &&
+            Boolean(eventId && services && session) &&
+            !packCards.length && (
+              <span role="status">Reconnecting to the draft table…</span>
+            )}
           {!eventDetailQuery.isError && phantom && !packCards.length && (
             <span>Waiting for the next pack…</span>
           )}
