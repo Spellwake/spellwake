@@ -2,6 +2,7 @@
 -- to target a specific game release. Uses the auth fixture from ../tests/bootstrap.sql.
 -- Every user, deck, binding and match rolls back.
 BEGIN;
+SELECT app.report_event_worker();
 \if :{?release_id}
 SELECT set_config('test.release_id', :'release_id', true),
        set_config('test.legality_id', :'legality_id', true);
@@ -255,7 +256,11 @@ BEGIN
       OR NOT EXISTS (SELECT FROM app.event WHERE id=ev AND state='running')
       THEN RAISE EXCEPTION 'Unfinished match lost its lobby'; END IF;
     SELECT reserved_game_id INTO STRICT waiting_game FROM app.match WHERE event_id=ev;
-    PERFORM app.ensure_native_opening_selection(waiting_game);
+    -- The reserving host can disconnect before it finalizes the opening.
+    UPDATE app.event SET started_at=statement_timestamp()-interval '6 minutes' WHERE id=ev;
+    PERFORM app.reconcile_event_openings(20);
+    IF NOT EXISTS (SELECT FROM app.match_spectator_policy p JOIN app.match m ON p.match_id=m.id WHERE m.event_id=ev)
+      THEN RAISE EXCEPTION 'Orphaned opening was not finalized'; END IF;
     IF NOT EXISTS (SELECT FROM app.opening_wait WHERE game_id=waiting_game
                    AND deadline_at BETWEEN statement_timestamp()+interval '2 minutes' AND clock_timestamp()+interval '2 minutes')
       OR EXISTS (SELECT FROM app.native_opening_selection WHERE game_id=waiting_game)
@@ -286,6 +291,17 @@ BEGIN
     IF NOT EXISTS (SELECT FROM app.native_opening_selection WHERE game_id=opening.game_id AND first_id IS NOT NULL)
       OR app.read_native_opening_material(opening.game_id) IS DISTINCT FROM '{"ready":false}'::jsonb
       THEN RAISE EXCEPTION 'Opening raced undelivered match grant'; END IF;
+    -- A short discovery gap must not kill a match. A persistently missing
+    -- worker cannot hold either seat once every human choice is resolved.
+    UPDATE app.event_worker_lease SET seen_at=clock_timestamp()-interval '1 minute';
+    PERFORM app.reconcile_event_openings(20);
+    IF NOT EXISTS (SELECT FROM app.game WHERE id=waiting_game AND state='reserved')
+      THEN RAISE EXCEPTION 'Temporary worker outage canceled a valid reservation'; END IF;
+    UPDATE app.event_worker_lease SET seen_at=clock_timestamp()-interval '6 minutes';
+    PERFORM app.reconcile_event_openings(20);
+    IF EXISTS (SELECT FROM app.game WHERE id=waiting_game AND state='reserved')
+      OR app.account_has_active_sync_event(host)
+      THEN RAISE EXCEPTION 'Missing worker stranded a table'; END IF;
   END LOOP;
   SET CONSTRAINTS ALL IMMEDIATE;
 END $test$;

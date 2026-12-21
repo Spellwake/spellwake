@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import type { ActiveSessionResponse } from "@spellwake/application-contracts";
-import { awaitingStarter, followLaunch } from "./lobby-launch";
+import { awaitingStarter, followLaunch, releaseFailedVote } from "./lobby-launch";
 
 const preparing = { status: "success", data: { state: "running", preparing: true } } as const;
 const opened = { status: "success", data: { state: "running", matchId: "match" } } as const;
@@ -196,4 +196,14 @@ test("pre-commit constructed preparing response resumes start while lobby stays 
   await elapse(2_000);
   expect(await launch).toEqual(opened);
   expect(calls).toBe(1);
+});
+
+test("failed launches release only the original lobby countdown", () => {
+  const deadline = "2026-12-21T19:04:05Z";
+  const lobby = { state: "lobby", countdownEndsAt: deadline };
+  expect(releaseFailedVote(deadline, lobby)).toBe(true);
+  expect(releaseFailedVote(deadline, { ...lobby, state: "running" })).toBe(false);
+  expect(releaseFailedVote(deadline, { ...lobby, countdownEndsAt: "2026-12-21T19:04:11Z" })).toBe(false);
+  expect(releaseFailedVote(deadline, null)).toBe(false);
+  expect(releaseFailedVote(null, { state: "lobby", countdownEndsAt: null })).toBe(false);
 });

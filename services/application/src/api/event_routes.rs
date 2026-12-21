@@ -5,6 +5,26 @@ use super::*;
 
 const MAX_EVENT_BODY_BYTES: usize = 64 * 1024;
 
+// Older clients have no request ID. Only identified writes are safe to replay.
+fn event_write(
+    client: &ActorClient,
+    token: &str,
+    request: Option<Uuid>,
+    name: &str,
+    args: &Value,
+) -> Result<ApiResponse<Value>, ActorError> {
+    match request {
+        Some(id) => client.authenticated_rpc(
+            token,
+            "execute_event_write",
+            &json!({
+                "p_request": id, "p_action": name, "p_args": args,
+            }),
+        ),
+        None => client.authenticated_rpc(token, name, args),
+    }
+}
+
 fn relay_event_rpc(
     result: Result<ApiResponse<Value>, ActorError>,
     not_found_keys: &[&str],
@@ -131,6 +151,17 @@ pub(super) async fn create(State(state): State<ApiState>, request: Request) -> R
     if !params.is_object() {
         return fail(StatusCode::BAD_REQUEST, "body", "invalid");
     }
+    let (request_id, params) = if let Some(raw) = params.get("requestId") {
+        let Some(id) = raw.as_str().and_then(|value| Uuid::parse_str(value).ok()) else {
+            return fail(StatusCode::BAD_REQUEST, "requestId", "invalid");
+        };
+        (
+            Some(id),
+            params.get("params").cloned().unwrap_or(Value::Null),
+        )
+    } else {
+        (None, params)
+    };
     let title = params
         .get("title")
         .and_then(Value::as_str)
@@ -176,6 +207,15 @@ pub(super) async fn create(State(state): State<ApiState>, request: Request) -> R
                 );
             }
             let created = config.actor().and_then(|c| {
+                if request_id.is_some() {
+                    return event_write(
+                        &c,
+                        &token,
+                        request_id,
+                        "create_event_lobby",
+                        &json!({ "p_params": params }),
+                    );
+                }
                 let res = c.authenticated_rpc(
                     &token,
                     "create_event_lobby",
@@ -259,6 +299,9 @@ pub(super) async fn detail(
                 return fail(StatusCode::NOT_FOUND, "event", "unavailable");
             };
             if let Some(ev_obj) = event_row.as_object_mut() {
+                if !config.event_bots {
+                    ev_obj.insert("allow_ai_bots".to_owned(), Value::Bool(false));
+                }
                 if let Some(key) = ev_obj
                     .get("table_profile")
                     .and_then(|v| v.get("key"))
@@ -340,6 +383,9 @@ pub(super) async fn detail(
             };
             // Enrich host & participant display handles while preserving blind-pod privacy.
             if let ApiResponse::Success { data: handle_data } = handle_resp {
+                if handle_data.get("botsOnline") == Some(&Value::Bool(false)) {
+                    event_row["allow_ai_bots"] = Value::Bool(false);
+                }
                 if let (Some(row), Some(deck)) = (
                     event_row.as_object_mut(),
                     handle_data.get("limitedDeck").filter(|v| v.is_object()),
@@ -462,23 +508,6 @@ pub(super) async fn detail(
             // Page from the newest end, then deliver the window in reading order.
             if let Some(rows) = messages.as_array_mut() {
                 rows.reverse();
-                if !rows.is_empty()
-                    && let Ok(ApiResponse::Success { data }) = client.authenticated_rpc(
-                        &token,
-                        "read_event_chat_reactions",
-                        &json!({ "p_event_id": event_id }),
-                    )
-                    && let Some(by_message) = data.get("byMessage").and_then(Value::as_object)
-                {
-                    for row in rows.iter_mut() {
-                        if let Some(obj) = row.as_object_mut()
-                            && let Some(msg_id) = obj.get("id").and_then(Value::as_str)
-                            && let Some(reactions) = by_message.get(msg_id)
-                        {
-                            obj.insert("reactions".to_owned(), reactions.clone());
-                        }
-                    }
-                }
             }
             let match_rows = match client.authenticated_table_get(
                 &token,
@@ -725,22 +754,10 @@ fn enrich_tournament_standings(
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
-        let played = obj
-            .get("matches_played")
-            .and_then(Value::as_i64)
-            .unwrap_or(0);
+        let w = *wins.get(&pid).unwrap_or(&0);
+        let l = *losses.get(&pid).unwrap_or(&0);
+        let d = *draws.get(&pid).unwrap_or(&0);
         let mp = obj.get("match_points").and_then(Value::as_i64).unwrap_or(0);
-        let mut w = *wins.get(&pid).unwrap_or(&0);
-        let mut l = *losses.get(&pid).unwrap_or(&0);
-        let mut d = *draws.get(&pid).unwrap_or(&0);
-        if w == 0 && l == 0 && d == 0 && played > 0 {
-            // Single-match events have no pairings/pod_seats rows; derive W-L-D
-            // from the authoritative match_points / matches_played recorded on
-            // app.event_participant (3 pts = win, 1 pt = draw, 0 pts = loss).
-            w = (mp / 3).min(played);
-            d = (mp % 3).min((played - w).max(0));
-            l = (played - w - d).max(0);
-        }
         let gw = obj.get("game_wins").and_then(Value::as_i64).unwrap_or(0);
         let gl = obj.get("game_losses").and_then(Value::as_i64).unwrap_or(0);
         let seat = obj.get("seat_index").and_then(Value::as_i64).unwrap_or(0);
@@ -797,6 +814,7 @@ fn enrich_tournament_standings(
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct JoinEventBody {
+    request_id: Option<Uuid>,
     #[serde(default)]
     team_ref: Option<String>,
     #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
@@ -829,12 +847,13 @@ pub(super) async fn join(
         .blocking(move |config| {
             relay_event_rpc(
                 config.actor().and_then(|c| {
-                    c.with_lobby_pins(
-                        config.commander_admission.as_deref(),
-                        config.admission.as_deref(),
-                    )
-                    .authenticated_rpc(
+                    event_write(
+                        &c.with_lobby_pins(
+                            config.commander_admission.as_deref(),
+                            config.admission.as_deref(),
+                        ),
                         &token,
+                        input.request_id,
                         "join_event_lobby",
                         &json!({
                             "p_event_id": event_id,
@@ -955,6 +974,13 @@ pub(super) async fn add_bot(
     };
     if input.seat_index.is_some_and(|index| index >= 128) {
         return fail(StatusCode::BAD_REQUEST, "seatIndex", "invalid");
+    }
+    if !state.config.event_bots {
+        return fail(
+            StatusCode::CONFLICT,
+            "event",
+            "Bots are unavailable on this server.",
+        );
     }
     state
         .blocking(move |config| {
@@ -1111,6 +1137,16 @@ pub(super) async fn start(
             {
                 return success(data);
             }
+            if !config.event_bots
+                && data.get("state").and_then(Value::as_str) == Some("preparing")
+                && data.get("hasAi").and_then(Value::as_bool) == Some(true)
+            {
+                return fail(
+                    StatusCode::CONFLICT,
+                    "event",
+                    "Bots are unavailable on this server.",
+                );
+            }
             let Some(format_key) = data
                 .get("formatKey")
                 .and_then(Value::as_str)
@@ -1218,8 +1254,8 @@ impl LaunchError {
             Self::Quota => "Daily Advanced Bot limit reached.",
             Self::BasicQuota => "Basic Bots are cooling down. Try again tomorrow.",
             Self::ActiveMatch => "Finish your active match before starting another.",
-            Self::Opening => "The match is reserved but the game couldn't open. Retry start.",
-            Self::Unavailable => "The table couldn't start. Retry start.",
+            Self::Opening => "The match is reserved but the game couldn't open.",
+            Self::Unavailable => "The table couldn't start.",
         }
     }
 }
@@ -1737,6 +1773,7 @@ pub(super) async fn update_visibility(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TournamentDeck {
+    request_id: Option<Uuid>,
     round: u16,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     revision_id: Uuid,
@@ -1767,8 +1804,10 @@ pub(super) async fn submit_tournament_deck(
         .blocking(move |config| {
             relay_event_rpc(
                 config.actor().and_then(|c| {
-                    c.authenticated_rpc(
+                    event_write(
+                        &c,
                         &token,
+                        input.request_id,
                         "submit_tournament_deck",
                         &json!({
                             "p_event_id": event_id,
@@ -1790,9 +1829,27 @@ pub(super) async fn submit_tournament_deck(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PhantomAction {
+    request_id: Option<Uuid>,
     #[serde(deserialize_with = "crate::identifiers::uuid_list")]
     item_ids: Vec<Uuid>,
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    burn_item_id: Option<Uuid>,
     basics: Option<std::collections::BTreeMap<String, u8>>,
+}
+
+impl PhantomAction {
+    fn valid_selection(&self) -> bool {
+        if self.basics.is_some() {
+            // Pool rows may represent multiple copies. The database checks ownership and quantity.
+            return self.burn_item_id.is_none() && self.item_ids.len() <= 256;
+        }
+        // The locked pack determines the exact number to take and whether to burn.
+        (1..=2).contains(&self.item_ids.len())
+            && (self.item_ids.len() == 1 || self.item_ids[0] != self.item_ids[1])
+            && self
+                .burn_item_id
+                .is_none_or(|id| !self.item_ids.contains(&id))
+    }
 }
 
 pub(super) async fn submit_phantom(
@@ -1808,20 +1865,23 @@ pub(super) async fn submit_phantom(
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    if input.item_ids.len() > 256 || (input.basics.is_none() && input.item_ids.len() != 1) {
+    if !input.valid_selection() {
         return fail(StatusCode::BAD_REQUEST, "itemIds", "invalid");
     }
     state
         .blocking(move |config| {
             relay_event_rpc(
                 config.actor().and_then(|c| {
-                    c.authenticated_rpc(
+                    event_write(
+                        &c,
                         &token,
+                        input.request_id,
                         "submit_phantom_action",
                         &json!({
                             "p_event_id": event_id,
                             "p_item_ids": input.item_ids,
                             "p_basics": input.basics,
+                            "p_burn_item_id": input.burn_item_id,
                         }),
                     )
                 }),
@@ -1881,6 +1941,7 @@ pub(super) async fn select_deck(
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SetReadyBody {
     ready: bool,
+    failed_deadline: Option<String>,
 }
 
 /// `POST /v1/events/{event}/ready`: seated player toggles Ready state (starts the countdown when enough players are seated and all are ready).
@@ -1900,11 +1961,21 @@ pub(super) async fn set_ready(
     };
     state
         .blocking(move |config| {
+            if input.ready && input.failed_deadline.is_some() {
+                return fail(StatusCode::BAD_REQUEST, "ready", "invalid");
+            }
             if input.ready && outdated && !continuing_tournament(config, &token, event_id) {
                 return client_version::reject();
             }
             relay_event_rpc(
                 config.actor().and_then(|c| {
+                    if let Some(deadline) = input.failed_deadline {
+                        return c.authenticated_rpc(
+                            &token,
+                            "release_failed_event_ready",
+                            &json!({ "p_event_id": event_id, "p_deadline": deadline }),
+                        );
+                    }
                     c.with_lobby_pins(
                         config.commander_admission.as_deref(),
                         config.admission.as_deref(),
@@ -2104,6 +2175,7 @@ pub(super) async fn set_lent_decks(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SendMessageBody {
+    request_id: Option<Uuid>,
     body: String,
 }
 
@@ -2125,8 +2197,10 @@ pub(super) async fn send_message(
         .blocking(move |config| {
             relay_event_rpc(
                 config.actor().and_then(|c| {
-                    c.authenticated_rpc(
+                    event_write(
+                        &c,
                         &token,
+                        input.request_id,
                         "send_event_chat_message",
                         &json!({
                             "p_event_id": event_id,
@@ -2142,44 +2216,29 @@ pub(super) async fn send_message(
 }
 
 #[cfg(test)]
-mod tests {
+mod phantom_action_tests {
     use super::*;
 
     #[test]
-    fn enrich_standings_derives_single_match_wld_from_participant_points() {
-        let mut participants = json!([
-            {
-                "id": "p-loser",
-                "seat_index": 0,
-                "matches_played": 1,
-                "match_points": 0,
-                "game_wins": 0,
-                "game_losses": 1,
-                "dropped": false,
-                "final_rank": 2
-            },
-            {
-                "id": "p-winner",
-                "seat_index": 1,
-                "matches_played": 1,
-                "match_points": 3,
-                "game_wins": 1,
-                "game_losses": 0,
-                "dropped": false,
-                "final_rank": 1
-            }
-        ]);
-        enrich_tournament_standings(&mut participants, &json!([]), &json!([]), "completed");
-        let rows = participants.as_array().expect("participants array");
-        let loser = rows.iter().find(|r| r["id"] == "p-loser").unwrap();
-        let winner = rows.iter().find(|r| r["id"] == "p-winner").unwrap();
-        assert_eq!(winner["wins"], 1);
-        assert_eq!(winner["losses"], 0);
-        assert_eq!(winner["draws"], 0);
-        assert_eq!(winner["rank"], 1);
-        assert_eq!(loser["wins"], 0);
-        assert_eq!(loser["losses"], 1);
-        assert_eq!(loser["draws"], 0);
-        assert_eq!(loser["rank"], 2);
+    fn draft_items_are_distinct_but_pool_copies_can_repeat() {
+        let a = "51264d13-d16d-4dbe-8674-4336a642db8d";
+        let b = "938c9651-ef7e-4999-a689-fed41fc8032c";
+        let c = "b7b2aa77-652e-4d81-a267-aacd67ddcdf8";
+        let valid = |body| {
+            serde_json::from_value::<PhantomAction>(body).is_ok_and(|input| input.valid_selection())
+        };
+        assert!(valid(json!({ "itemIds": [a] })));
+        assert!(valid(json!({ "itemIds": [a, b] })));
+        assert!(valid(json!({ "itemIds": [b, a], "burnItemId": c })));
+        assert!(!valid(json!({ "itemIds": [] })));
+        assert!(!valid(json!({ "itemIds": [a, b, c] })));
+        assert!(!valid(json!({ "itemIds": [a, a] })));
+        assert!(!valid(json!({ "itemIds": [a, b], "burnItemId": b })));
+        assert!(!valid(json!({ "itemIds": [a], "burnItemId": "bad" })));
+        assert!(valid(json!({ "itemIds": [a, a], "basics": {} })));
+        assert!(!valid(
+            json!({ "itemIds": [a], "basics": {}, "burnItemId": c })
+        ));
+        assert!(!valid(json!({ "itemIds": vec![a; 257], "basics": {} })));
     }
 }

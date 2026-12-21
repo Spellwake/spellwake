@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState, type ReactElement } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import type { RoomCatalog, RoomMountRequest } from "@spellwake/game-scene";
 import {
   ActionButton,
@@ -7,7 +7,7 @@ import {
   LoadingState,
 } from "@spellwake/ui";
 import type { MatchPreferences } from "../../match/table-panels";
-import type { RoomResolveOptions } from "../../match/scene-rooms";
+import { resolveRoomMountRequest, resolveSceneAssetBaseUrl, type RoomResolveOptions } from "../../match/scene-rooms";
 import { useMatchTableSettings } from "../../match/use-match-table-settings";
 import * as s from "./match.css";
 
@@ -42,10 +42,21 @@ export function RequiredRoom({
   pending?: boolean;
   children: (room: TableRoom) => ReactElement;
 }): ReactElement {
-  const { preferences, catalog, request, query, choice, select } =
+  const { preferences, catalog, request: selected, query, choice, select } =
     useMatchTableSettings(options, !pending);
   const [failure, setFailure] = useState<RoomFailureState | null>(null);
   const [mountKey, setMountKey] = useState(0);
+  const [skipped, setSkipped] = useState<readonly string[]>([]);
+  const request = useMemo(() => {
+    if (!catalog || !choice || !selected || !skipped.includes(selected.manifestUrl)) return selected;
+    const base = resolveSceneAssetBaseUrl();
+    const rooms = catalog.rooms.filter(room => {
+      const candidate = resolveRoomMountRequest(room.id, catalog, base, options);
+      return candidate && !skipped.includes(candidate.manifestUrl);
+    });
+    // A broken asset should never change a stored preference.
+    return resolveRoomMountRequest("auto", { ...catalog, rooms, defaultRoomId: rooms[0]?.id }, base, options) ?? selected;
+  }, [catalog, choice, selected, skipped, options.seed, options.seatCount]);
   const url = request?.manifestUrl;
 
   useEffect(() => {
@@ -78,7 +89,23 @@ export function RequiredRoom({
     activeFailure && !activeFailure.retrying && activeFailure.attempts > MAX_AUTO_ROOM_RETRIES,
   );
 
-  if (pending || activeFailure?.retrying || (query.isFetching && !request)) {
+  useEffect(() => {
+    if (!exhausted || !url) return;
+    if (!skipped.includes(url)) {
+      setSkipped(previous => [...previous, url]);
+      return;
+    }
+    const online = () => {
+      setSkipped([]);
+      setFailure(null);
+      setMountKey(n => n + 1);
+      void query.refetch();
+    };
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, [exhausted, url, skipped, query.refetch]);
+
+  if (pending || (exhausted && url && !skipped.includes(url)) || activeFailure?.retrying || (query.isFetching && !request)) {
     if (loading) return loading;
     return (
       <section className={s.emptyShell} aria-label="Loading room">
@@ -98,19 +125,11 @@ export function RequiredRoom({
           action={
             <div className={s.decisionRow}>
               <ActionButton onClick={onBack}>Back</ActionButton>
-              <ActionButton
-                onClick={() => {
-                  setFailure(null);
-                  setMountKey((n) => n + 1);
-                  void query.refetch();
-                }}
-              >
-                Retry
-              </ActionButton>
               {catalog && pinned && (
                 <ActionButton
                   onClick={() => {
                     void select("auto").then(() => {
+                      setSkipped([]);
                       setFailure(null);
                       setMountKey((n) => n + 1);
                     });

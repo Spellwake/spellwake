@@ -824,6 +824,13 @@
     ]
   },
   {
+    "name": "execute_event_write",
+    "arguments": "p_request uuid, p_action text, p_args jsonb",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "execute_prediction_command",
     "arguments": "p_subject uuid, p_session uuid, p_input jsonb",
     "roles": [
@@ -3181,8 +3188,22 @@
     ]
   },
   {
+    "name": "release_failed_event_ready",
+    "arguments": "p_event_id uuid, p_deadline timestamp with time zone",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "replace_supply_ballot_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_season uuid, p_sets uuid[]",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "report_event_worker",
+    "arguments": "",
     "roles": [
       "service_role"
     ]
@@ -3393,6 +3414,13 @@
   },
   {
     "name": "seed_commander_archenemy",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "seed_commander_profiles",
     "arguments": "",
     "roles": [
       "service_role"
@@ -3625,7 +3653,7 @@
   },
   {
     "name": "submit_phantom_action",
-    "arguments": "p_event_id uuid, p_item_ids uuid[], p_basics jsonb",
+    "arguments": "p_event_id uuid, p_item_ids uuid[], p_basics jsonb, p_burn_item_id uuid",
     "roles": [
       "authenticated"
     ]

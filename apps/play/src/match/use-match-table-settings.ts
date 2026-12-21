@@ -41,6 +41,7 @@ export function useMatchTableSettings({ seed, seatCount }: RoomResolveOptions, e
       query.state.data?.status === "success" ? (match ? 10_000 : Infinity) : 0,
     refetchOnWindowFocus: Boolean(match),
     retry: 3,
+    refetchInterval: ({ state }) => state.status === "error" ? 15_000 : false,
     retryDelay: (attempt) => Math.min(4_000, 600 * 2 ** attempt),
   });
   const catalog = query.data?.status === "success" ? query.data.data : null;

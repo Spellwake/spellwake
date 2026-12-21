@@ -610,6 +610,15 @@ export function buildApiEnvironment(params: {
     }
   }
 
+  // A standalone worker can be declared explicitly. A local stack without
+  // either runner must not offer seats that can never finish preparing.
+  const workerUrl = env["SPELLWAKE_AI_WORKER_URL"]?.trim();
+  const disabled = ["0", "false", "off", "no"].includes(
+    env["SPELLWAKE_AI_ENABLED"]?.trim().toLowerCase() ?? "",
+  );
+  if (disabled || (!hasAiRuntime && !workerUrl)) {
+    setDefault("SPELLWAKE_EVENT_BOTS", "off");
+  }
   return {
     env,
     hasNativeRuntime,

@@ -109,6 +109,7 @@ pub struct ApiConfig {
     ai_worker_token: Option<String>,
     custom_compiler: Arc<crate::custom_cards::CustomCardCompilerPool>,
     codex_vision: Option<Arc<crate::ai_runtime::CodexVisionClient>>,
+    event_bots: bool,
     ai_wake: Option<Arc<tokio::sync::Notify>>,
     ai_runtime: Option<Arc<crate::ai_runtime::AiRuntimeService>>,
     read_cache_enabled: bool,
@@ -199,6 +200,7 @@ impl ApiConfig {
                     .map_err(|_| ActorError::Configuration)?,
             ),
             codex_vision: None,
+            event_bots: true,
             ai_wake: None,
             ai_runtime: None,
             read_cache_enabled: false,
@@ -227,6 +229,8 @@ impl ApiConfig {
             origins,
         )?;
         config.min_play_version = Some(client_version::Version::from_env()?);
+        // A separate worker may serve the table even without a co-located runner.
+        config.event_bots = std::env::var("SPELLWAKE_EVENT_BOTS").as_deref() != Ok("off");
         if std::env::var_os("SPELLWAKE_STRIPE_SECRET_KEY").is_some() {
             config.stripe = Some(StripeConfig::from_env().map_err(|_| ActorError::Configuration)?);
         }

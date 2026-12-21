@@ -3,7 +3,7 @@ import {
   canAttack, canBlock, defenderTax, EMPTY_BLOCK, missingBlockers,
   type AttackDomain, type BlockDomain,
 } from "./combat-draft";
-import { blockPreview, confirmedLines } from "./combat-lines";
+import { blockPreview, combatStrikes, confirmedLines } from "./combat-lines";
 import { combatActions, railActions } from "./combat-actions";
 
 const seat = { kind: "seat" as const, seatId: "ally" };
@@ -81,4 +81,23 @@ test("Ctrl+Z and Back never submit an empty team declaration", () => {
     rail.undo?.();
     expect(calls).toEqual(["undo", "undo"]);
   }
+});
+
+test("combat motion uses defenders and actual blocks, never tentative links", () => {
+  const lines = confirmedLines({
+    attackers: [
+      { attacker: "blocked", defender: seat },
+      { attacker: "flying", defender: seat },
+      { attacker: "wolf", defender: walker },
+    ],
+    blockers: [
+      { blocker: "first", attackers: ["blocked"] },
+      { blocker: "second", attackers: ["blocked"] },
+    ],
+  });
+  expect(combatStrikes([...lines, { from: "card:other", to: "cursor", tone: "preview" }])).toEqual([
+    { attacker: "blocked", target: { card: "first" } },
+    { attacker: "flying", target: { seat: "ally" } },
+    { attacker: "wolf", target: { card: "walker" } },
+  ]);
 });

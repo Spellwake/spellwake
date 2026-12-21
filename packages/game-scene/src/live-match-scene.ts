@@ -5,7 +5,8 @@ import { CardLayers } from "./card-layers";
 import { OpeningRoll, type OpeningDie, type OpeningGesture, type OpeningGrip } from "./opening-roll";
 import { playmatDataMaps } from "./playmat-data-maps";
 import { drainUploads, hasPendingPrograms, preparePrograms, prepareSurfaces } from "./first-table-frame";
-import { handPreviewY } from "./hand-preview";
+import { strikeDelay, strikePose } from "./combat-motion";
+import { handLiftAlpha, handPreviewWidth, handPreviewY } from "./hand-preview";
 import { tableShadowUpdates } from "./table-shadows";
 import { ROOM_SCALE } from "./room-table";
 import { loadWick } from "./wick";
@@ -145,6 +146,8 @@ export type LiveCardFallback = {
 };
 
 export type LiveSceneCard = {
+  /** The travelling inspection face temporarily owns this actor’s slot. */
+  inspecting?: boolean;
   /** Current view's handle, also used for projection and hit testing. */
   key: string;
   /** Presentation-only continuity for known faces when a view rotates handles. */
@@ -297,6 +300,7 @@ export type LiveMatchSceneState = {
   clearBottom?: number | undefined;
   /** Space occupied by the action rail beside the local hand. */
   handRightInset?: number | undefined;
+  handBottomInset?: number | undefined;
   /** Shorter, lower flight when holding a seat button to peek. */
   quickCamera?: boolean | undefined;
   /** Active gameplay event cue for camera choreography. */
@@ -417,6 +421,7 @@ export type LiveMatchSceneHandle = {
   captureScreenshot(
     options?: SceneScreenshotOptions,
   ): SceneResult<SceneScreenshotResult>;
+  playAttacks(strikes: readonly { attacker: string; target: { seat: string } | { card: string } }[]): void;
   getCardWorldPosition(key: string): { x: number; z: number } | null;
   libraryBack(seatId: string): string | undefined;
   openingBack(seatId: string): Promise<string | undefined>;
@@ -759,6 +764,7 @@ type CardActor = {
   sourceGlow: THREE.Mesh;
   raised: boolean;
   hoverAge: number;
+  strike?: { start: number; durationScale: number; x: number; z: number } | undefined;
   stackMesh: THREE.InstancedMesh | null;
   stackCount: number;
   stackFaceDown: boolean;
@@ -2272,15 +2278,10 @@ export function mountLiveMatchScene(
       (isHovered
         ? 0.48
         : handIdx * Math.min(0.008, 0.4 / Math.max(1, handCount)));
-    // Keep preview text readable even when the resting hand is compressed.
-    // The face fills about 41% of a landscape view, including its bottom edge.
+    // Lift from the fan at the same x position, independent of moving seat portraits.
     const handRight = width - (state.handRightInset ?? 0);
     const widthPx = isHovered
-      ? Math.min(
-          Math.max(card.width * 1.65, width * 0.245),
-          height * 0.295,
-          Math.max(1, handRight - 36),
-        )
+      ? handPreviewWidth(card.width, width, height, handRight)
       : card.width;
     const centerX = isHovered
       ? THREE.MathUtils.clamp(
@@ -2291,14 +2292,7 @@ export function mountLiveMatchScene(
       : card.x;
     const heightPx = (widthPx * SLEEVE_HEIGHT) / SLEEVE_WIDTH;
     const centerY = isHovered
-      ? handPreviewY(
-          centerX,
-          Math.min(card.y - (widthPx - card.width) * 0.74, height - heightPx / 2 - 18),
-          widthPx,
-          heightPx,
-          projectedSeats.values(),
-          state.clearTop ?? 0,
-        )
+      ? handPreviewY(card.y, height - (state.handBottomInset ?? 0), heightPx, state.clearTop ?? 0)
       : card.y;
     const mapped = stageToHandLocal(
       centerX,
@@ -2314,7 +2308,7 @@ export function mountLiveMatchScene(
       cardTargetQuaternion(
         "hand",
         actor.faceDown,
-        isHovered ? card.rotateDeg * 0.12 : card.rotateDeg,
+        isHovered ? 0 : card.rotateDeg,
       ),
     );
   }
@@ -2339,6 +2333,7 @@ export function mountLiveMatchScene(
       prev.clearTop === next.clearTop &&
       prev.clearBottom === next.clearBottom &&
       prev.handRightInset === next.handRightInset &&
+      prev.handBottomInset === next.handBottomInset &&
       prev.quickCamera === next.quickCamera &&
       prev.cameraCue === next.cameraCue &&
       prev.cameraTuning === next.cameraTuning &&
@@ -2822,8 +2817,10 @@ export function mountLiveMatchScene(
       const empty = card.zone === "pile" && card.count === 0;
       // Keep the projection for picking, but an empty zone casts no shadow,
       // shows no sleeve or outline, and contributes no physical stack height.
-      if (actor.group.visible !== !empty) {
-        actor.group.visible = !empty;
+      const visible = !empty && !card.inspecting;
+      if (card.zone !== "battlefield" || !visible || reducedMotion) actor.strike = undefined;
+      if (actor.group.visible !== visible) {
+        actor.group.visible = visible;
         layersDirty = true;
       }
       const faceDown =
@@ -2967,11 +2964,8 @@ export function mountLiveMatchScene(
           const mapped = stageToHandLocal(
             dragged.x,
             dragged.y,
-            Math.min(
-              Math.max(card.width * 1.45, state.stage.width * 0.18),
-              state.stage.height * 0.25,
-              state.stage.width * 0.45,
-            ),
+            handPreviewWidth(card.width, state.stage.width, state.stage.height,
+              state.stage.width - (state.handRightInset ?? 0)),
             state.stage,
             activeFovDeg,
             HAND_DEPTH - 0.36,
@@ -3360,21 +3354,33 @@ export function mountLiveMatchScene(
       const isHandActor = actor.group.parent === handGroup;
       let actorMoved = false;
       let poseAlpha = inHand ? handAlpha : alpha;
-      if (inHand && !reducedMotion && actor.hoverAge < .24) {
-        // Ease into the lift. A brief sweep across the lip should barely
-        // nudge each card. The settled size still matches Arena's reading view.
-        const rate = fastMode ? 48 : 32;
-        const elapsed = actor.hoverAge * rate;
-        const step = Math.min(dt, actor.hoverAge === 0 ? 1 / 60 : dt);
-        poseAlpha = 1 - (1 + rate * step / (1 + elapsed)) * Math.exp(-rate * step);
+      if (inHand && !reducedMotion && actor.hoverAge < .10) {
+        const step = actor.hoverAge === 0 ? Math.min(dt, 1 / 60) : dt;
+        poseAlpha = handLiftAlpha(actor.hoverAge, step, actor.raised, fastMode);
         actor.hoverAge += step;
+      } else if (isActivelyDragged && !reducedMotion) {
+        poseAlpha = 1 - Math.exp(-48 * dt);
       }
-      if (reducedMotion || isActivelyDragged || inHand) {
+      const strike = actor.strike;
+      if (strike && actor.zone === "battlefield" && !reducedMotion && actor.group.visible) {
+        const seconds = (now - strike.start) * .001 / strike.durationScale;
+        const { reach, lift } = strikePose(seconds);
+        actor.posVel.set(0, 0, 0);
+        const home = actor.targetPosition;
+        actor.group.position.set(
+          home.x + (strike.x - home.x) * reach,
+          home.y + 1.1 * lift,
+          home.z + (strike.z - home.z) * reach,
+        );
+        if (seconds >= .39) actor.strike = undefined;
+        else animating = true;
+        actorMoved = true;
+      } else if (reducedMotion || isActivelyDragged || inHand) {
         actor.posVel.set(0, 0, 0);
         if (actor.group.position.distanceToSquared(actor.targetPosition) > 1e-5) {
           actor.group.position.lerp(
             actor.targetPosition,
-            isActivelyDragged ? Math.min(1, alpha * 1.4) : poseAlpha,
+            poseAlpha,
           );
           animating = true;
           actorMoved = true;
@@ -4004,6 +4010,34 @@ export function mountLiveMatchScene(
       };
     },
     captureScreenshot,
+    playAttacks(strikes) {
+      if (lifetime.disposed || reducedMotion || !strikes.length) return;
+      const now = performance.now();
+      const durationScale = fastMode ? .55 : 1;
+      for (const [i, { attacker, target }] of strikes.entries()) {
+        const actor = actors.get(attacker);
+        if (!actor?.group.visible || actor.zone !== "battlefield") continue;
+        const point = "card" in target ? getCardWorldPosition(target.card)
+          : seatSealsRig?.getAnchor(target.seat) ?? (() => {
+              const mat = matPoses.find(m => m.seatId === target.seat);
+              if (!mat) return null;
+              const { sealX: x, z } = seatLanes(mat);
+              return { x, z };
+            })();
+        if (!point) continue;
+        const home = actor.targetPosition;
+        // Stop at the near edge of the defender, leaving its identity visible.
+        const distance = Math.hypot(point.x - home.x, point.z - home.z);
+        const reach = 1 - Math.min(.55, actor.targetScale * SLEEVE_WIDTH * .58 / Math.max(distance, .01));
+        actor.strike = {
+          start: now + 1000 * durationScale * strikeDelay(i, strikes.length),
+          durationScale,
+          x: home.x + (point.x - home.x) * reach,
+          z: home.z + (point.z - home.z) * reach,
+        };
+      }
+      scheduleRender();
+    },
     getCardWorldPosition,
     libraryBack,
     openingBack,

@@ -20,9 +20,9 @@ DECLARE
   coin uuid;
   op uuid;
 BEGIN
-  IF has_function_privilege('anon','app.submit_phantom_action(uuid,uuid[],jsonb)','EXECUTE')
+  IF has_function_privilege('anon','app.submit_phantom_action(uuid,uuid[],jsonb,uuid)','EXECUTE')
      OR has_function_privilege('authenticated','app.submit_native_ai_draft_pick(uuid,uuid,uuid[],uuid)','EXECUTE')
-     OR NOT has_function_privilege('authenticated','app.submit_phantom_action(uuid,uuid[],jsonb)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','app.submit_phantom_action(uuid,uuid[],jsonb,uuid)','EXECUTE')
      OR (SELECT count(*) FROM app.collection_wildcard_pool WHERE enabled AND set_code_mode IN ('chaos','mystery'))<>3
     THEN RAISE EXCEPTION 'unexpected phantom permissions or pool'; END IF;
   -- Replaying an existing calendar after a pool change must not add a

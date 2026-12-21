@@ -34,7 +34,7 @@ import type { JoinTableConfirmPayload } from "./JoinTableDialog";
 import { loadWithRetry, preloadRouteChunk, routeLoaders } from "../route-preload";
 import { matchPath } from "./event-paths";
 import { blocksReadiness, lobbyRefreshMs, startAfterCountdown } from "./lobby-countdown";
-import { followLaunch, launchRead } from "./lobby-launch";
+import { followLaunch, launchRead, releaseFailedVote } from "./lobby-launch";
 import type { LobbyDeckOption } from "./TableLobbyView";
 import { TablesBrowserPage } from "./TablesBrowserPage";
 
@@ -130,7 +130,7 @@ export function UnifiedEventLobbyRoute({
   const queryClient = useQueryClient();
   const carryLineup = useSetAtom(tableLineup);
   const setIntro = useSetAtom(tableIntro);
-  const [failedLaunch, setFailedLaunch] = useState<string | null>(null);
+  const [failedLaunch, setFailedLaunch] = useState<{ id: string; deadline: string | null } | null>(null);
 
   const hostParam = searchParams.get("host") === "1";
   const hostFormatParam = searchParams.get("format");
@@ -1129,7 +1129,7 @@ export function UnifiedEventLobbyRoute({
     }
     // Ready, Unready and Stop all write only this seat. Serialize rapid
     // reversals so a late Ready response can never overwrite a later Stop.
-    async function toggleReady(next: boolean) {
+    async function toggleReady(next: boolean, failedDeadline?: string) {
       if (!owner || !services || !parsedTable || launchRef.current) return;
       if (readiness.current) {
         readiness.current.next = next;
@@ -1143,9 +1143,17 @@ export function UnifiedEventLobbyRoute({
       const { signal } = change.controller;
       try {
         const token = await ownerBearer(services, owner);
+        let releaseDeadline = failedDeadline;
         while (!signal.aborted) {
           const requested = change.next;
-          const res = await services.api.setEventReady(token, parsedTable.id, requested, signal);
+          const res = await services.api.setEventReady(
+            token,
+            parsedTable.id,
+            requested,
+            signal,
+            requested ? undefined : releaseDeadline,
+          );
+          releaseDeadline = undefined;
           if (signal.aborted) return;
           if (res.status !== "success") {
             showIssue(extractFailMessage(res, "Could not update ready state."), "ready");
@@ -1239,7 +1247,7 @@ export function UnifiedEventLobbyRoute({
           }
           ownDecks={ownDecks}
           busyAction={sessionMatchId ? "start" : busyAction ?? (readyIntent !== null ? "ready" : null)}
-          launchFailed={failedLaunch === eventId && !sessionMatchId && !polledActiveMatchId}
+          launchFailed={failedLaunch?.id === eventId && !sessionMatchId && !polledActiveMatchId}
           preferredDeckId={parsedTable.isHost ? location.state?.hostDeckId : null}
           findingDeck={deckLibraryQuery.isPending || (hasNextPage && !isFetchNextPageError)}
           sendingMessage={sendingMessage}
@@ -1286,6 +1294,11 @@ export function UnifiedEventLobbyRoute({
             setFailedLaunch(null);
             setBusyAction("start");
             let opened = false;
+            let failed = false;
+            const failedToOpen = () => {
+              failed = true;
+              setFailedLaunch({ id: parsedTable.id, deadline: parsedTable.countdownEndsAt ?? null });
+            };
             try {
               const token = await launchRead(ownerBearer(services, owner), launch.signal);
               const single = parsedTable.tournamentStructure === "single_match";
@@ -1299,17 +1312,21 @@ export function UnifiedEventLobbyRoute({
                     ? AbortSignal.any([launch.signal, AbortSignal.timeout(12_000)])
                     : launch.signal,
                 );
-              const initial = await startAfterCountdown(
-                parsedTable.countdownEndsAt,
-                start,
-                async () => {
-                  const fresh = await launchRead(eventDetailQuery.refetch(), launch.signal);
-                  if (fresh.isError) throw fresh.error;
-                  const event = fresh.data?.event;
-                  return event?.state === "lobby" ? parseTableSummary(event).countdownEndsAt : null;
-                },
-                launch.signal,
-              );
+              // A returning host reads the current reservation before resuming.
+              // The chooser and an already live match are handled by the observer.
+              const initial = parsedTable.state === "running" && single
+                ? { status: "success" as const, data: { preparing: true, state: "running" } }
+                : await startAfterCountdown(
+                    parsedTable.countdownEndsAt,
+                    start,
+                    async () => {
+                      const fresh = await launchRead(eventDetailQuery.refetch(), launch.signal);
+                      if (fresh.isError) throw fresh.error;
+                      const event = fresh.data?.event;
+                      return event?.state === "lobby" ? parseTableSummary(event).countdownEndsAt : null;
+                    },
+                    launch.signal,
+                  );
               if (!initial) return;
               if (single && (initial.status === "error" ||
                   (initial.status === "success" && initial.data.preparing === true))) {
@@ -1351,14 +1368,14 @@ export function UnifiedEventLobbyRoute({
                     await enterTable(startedMatchId, startedGameId, startedContextId);
                     opened = true;
                   } else {
-                    setFailedLaunch(eventId);
+                    failedToOpen();
                     showIssue("The match hasn’t opened yet.");
                   }
                 } else {
                   navigate(`/events/${parsedTable.id}/hub`);
                 }
               } else {
-                setFailedLaunch(eventId);
+                failedToOpen();
                 showIssue(res.status === "error"
                   ? "Couldn’t confirm the table started. Check your connection."
                   : extractFailMessage(res, "Could not start table."));
@@ -1367,13 +1384,26 @@ export function UnifiedEventLobbyRoute({
               }
             } catch {
               if (!launch.signal.aborted) {
-                setFailedLaunch(eventId);
+                failedToOpen();
                 showIssue("Couldn’t reach the table.");
               }
             } finally {
               if (launchRef.current === launch) {
-                launchRef.current = null;
-                if (!opened) setBusyAction(null);
+                let releaseVote = false;
+                // Release only our ready vote on the exact failed countdown.
+                // A committed reservation belongs to the session observer.
+                if (failed && parsedTable.countdownEndsAt && !enteringMatch.current) {
+                  const fresh = await launchRead(eventDetailQuery.refetch(), launch.signal).catch(() => null);
+                  const event = fresh?.data?.event;
+                  releaseVote = !launch.signal.aborted && !fresh?.isError &&
+                    !enteringMatch.current && !readiness.current &&
+                    releaseFailedVote(parsedTable.countdownEndsAt, event ? parseTableSummary(event) : null);
+                }
+                if (launchRef.current === launch) {
+                  launchRef.current = null;
+                  if (!opened) setBusyAction(null);
+                  if (releaseVote && parsedTable.countdownEndsAt) void toggleReady(false, parsedTable.countdownEndsAt);
+                }
               }
             }
           }}
