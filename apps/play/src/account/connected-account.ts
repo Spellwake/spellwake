@@ -241,10 +241,12 @@ export function useConnectedAccountSettings(
   const scryfallArt = useScryfallArtSearch(artQuery);
 
   // Purchases are named from the cosmetic catalogue, which is read in full.
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = catalogue;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = catalogue;
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
+      void fetchNextPage();
+    }
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const names = useMemo(
     () =>
       new Map(
