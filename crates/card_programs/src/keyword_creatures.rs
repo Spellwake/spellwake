@@ -223,7 +223,7 @@ impl Registry {
                             BoundProgram {
                                 key,
                                 scope,
-                                instruction: *program,
+                                instruction: std::sync::Arc::new(*program),
                             },
                         );
                         BindingStatus::Partial {
@@ -419,7 +419,7 @@ impl Registry {
                         BoundProgram {
                             key,
                             scope,
-                            instruction: program,
+                            instruction: std::sync::Arc::new(program),
                         },
                     );
                     BindingStatus::Partial {

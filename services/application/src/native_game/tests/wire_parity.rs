@@ -239,7 +239,7 @@ fn conjure_catalog_and_playing_for_ante_wire_through_opening_candidate() {
     let mut bolt = Program::creature(Some(ManaCost::free()), 2.into(), 2.into(), BTreeSet::new());
     bolt.names = ObjectNames::single(EnglishCardName::new("Lightning Bolt".into()).unwrap());
     let mut catalog = BTreeMap::new();
-    catalog.insert("lightning bolt".to_owned(), bolt);
+    catalog.insert("lightning bolt".to_owned(), Arc::new(bolt));
     candidate.set_conjure_catalog(Arc::new(catalog));
     assert!(candidate.state().has_conjure_program("Lightning Bolt"));
 
