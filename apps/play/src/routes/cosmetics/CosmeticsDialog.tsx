@@ -344,9 +344,6 @@ export function CosmeticsDialog({
       : null;
 
   const checkout = ready?.checkout ?? null;
-  const [confirmListing, setConfirmListing] = useState<string | null>(null);
-  const confirming = !!selected?.kofiListingId && confirmListing === selected.kofiListingId;
-  useEffect(() => setConfirmListing(null), [selected?.kofiListingId]);
   const choose = checkout?.choose;
   useEffect(() => {
     choose?.(selected?.id ?? null);
@@ -467,13 +464,11 @@ export function CosmeticsDialog({
           emphasis="primary"
           pending={checkout.isBusy}
           onClick={() => {
-            if (listing && !confirming) return setConfirmListing(listing);
-            setConfirmListing(null);
             checkout.buy(selected.id, listing);
           }}
         >
           {listing
-            ? confirming ? "I’m 18+ · Continue ↗" : `Unlock on Ko-fi · ${selected.price} ↗`
+            ? `Unlock on Ko-fi · ${selected.price} ↗`
             : selected.price ? `Support to unlock · ${selected.price}` : "Support to unlock"}
         </ActionButton>
       );
@@ -529,7 +524,6 @@ export function CosmeticsDialog({
             {!isAppearance && <WearSeedControls item={selected} />}
             <div
               className={previewFrame}
-              data-confirming={confirming ? "" : undefined}
               {...(stageTiltHandlers ?? {})}
             >
               <div className={s.stageTiltInner}>
@@ -545,11 +539,6 @@ export function CosmeticsDialog({
                       : "None"
                     : ""}
                 </h3>
-                {confirming && (
-                  <p className={s.splitItemSub}>
-                    Use your Spellwake email for automatic delivery. Other addresses get a claim link.
-                  </p>
-                )}
               </div>
               {stageAction && (
                 <div className={s.stageActionRow}>{stageAction}</div>

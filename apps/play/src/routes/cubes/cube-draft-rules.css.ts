@@ -7,6 +7,8 @@ import { shellTokens } from "../../components/shell/shell.css";
  * (`account-modal.css.ts`): stately two-tone split stage (`1060px × 700px`,
  * `41% / 59%`), 34px serif title, spring pill tabs, and `#10131a` showcase.
  */
+const compact = ':root[data-shell="compact"] &';
+
 export const modalShell = style({
   background: "#191d27",
   borderColor: "rgba(255, 255, 255, 0.11)",
@@ -19,6 +21,11 @@ export const modalShell = style({
       width: "min(1060px, 92vw)",
       minWidth: "min(760px, 92vw)",
       height: "min(700px, calc(100dvh - 36PX))",
+    },
+    [compact]: {
+      width: "min(460px, calc(100% - 24px))",
+      minWidth: 0,
+      height: "min(90dvh, 760PX)",
     },
     '&&[data-presentation="drawer"]': {
       width: "100%",
@@ -33,7 +40,7 @@ globalStyle(`${modalShell} > [data-dialog-body]`, {
   flexDirection: "column",
   overflow: "hidden",
   "@media": {
-    "(max-width: 820px)": {
+    "(max-width: 899px)": {
       overflowY: "auto",
     },
   },
@@ -60,9 +67,10 @@ export const modalBody = style({
   display: "grid",
   gridTemplateColumns: "minmax(0, 41%) minmax(0, 59%)",
   "@media": {
-    "(max-width: 820px)": {
+    "(max-width: 899px)": {
+      flex: "none",
       gridTemplateColumns: "minmax(0, 1fr)",
-      gridTemplateRows: "auto minmax(0, 1fr)",
+      gridTemplateRows: "auto auto",
       height: "auto",
       minHeight: 0,
     },
@@ -86,7 +94,7 @@ export const showcaseChamber = style({
   userSelect: "none",
   WebkitUserSelect: "none",
   "@media": {
-    "(max-width: 820px)": {
+    "(max-width: 899px)": {
       borderRight: 0,
       borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
       paddingBlock: "20px",
@@ -120,7 +128,7 @@ export const cubeStage = style({
   display: "grid",
   placeItems: "center",
   "@media": {
-    "(max-width: 820px)": {
+    "(max-width: 899px)": {
       height: "200px",
     },
   },
@@ -198,7 +206,7 @@ export const controlsPane = style({
   boxSizing: "border-box",
   backgroundColor: "#191d27",
   "@media": {
-    "(max-width: 820px)": {
+    "(max-width: 899px)": {
       height: "auto",
       padding: "18px 18px 22px",
     },
@@ -220,7 +228,7 @@ export const title = style({
   letterSpacing: "-0.015em",
   color: shellTokens.ink,
   "@media": {
-    "(max-width: 820px)": {
+    "(max-width: 899px)": {
       fontSize: "26px",
     },
   },

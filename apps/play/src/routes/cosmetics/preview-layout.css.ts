@@ -12,16 +12,6 @@ export const previewFrame = style([
   },
 ]);
 
-globalStyle(`${previewFrame}[data-confirming]`, {
-  "@media": {
-    "(max-width: 820px)": {
-      height: "100%",
-      transform: "scale(0.42)",
-      transformOrigin: "center top",
-    },
-  },
-});
-
 globalStyle(`${previewFrame} ${sleeve3dStage} > div`, {
   contain: "size",
 });

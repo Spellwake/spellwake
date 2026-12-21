@@ -2038,9 +2038,11 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                 </span>
               )}
               {!result && !snapshot.turn && !activeDecision && !previewHand && !source.chooseOpening && !heartbeat.isWarning && (
-                <span className={hud.bottomHudStatus} role="status">
-                  {heartbeat.status === "live" ? "Waiting for opening decisions…" :
-                    heartbeat.status === "ended" ? "Table connection ended" : heartbeat.label}
+                <>
+                  <span className={hud.bottomHudStatus} role="status">
+                    {heartbeat.status === "live" ? "Waiting for opening decisions…" :
+                      heartbeat.status === "ended" ? "Table connection ended" : heartbeat.label}
+                  </span>
                   {heartbeat.status === "ended" && (
                     <ActionButton
                       treatment="compact-form"
@@ -2053,7 +2055,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                       Reconnect
                     </ActionButton>
                   )}
-                </span>
+                </>
               )}
               {source.chooseOpening && !activeDecision && !result && (
                 <DecisionStage

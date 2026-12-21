@@ -13,6 +13,8 @@ export interface EmailCodeEntryProps {
   onResend: () => void;
   /** Seconds remaining in the host's resend window. */
   resendIn: number;
+  /** Disables the resend button (e.g. while Turnstile verification is incomplete). */
+  resendDisabled?: boolean;
   pending?: boolean;
   error?: string;
   inputRef?: Ref<HTMLInputElement>;
@@ -25,6 +27,7 @@ export function EmailCodeEntry({
   onVerify,
   onResend,
   resendIn,
+  resendDisabled = false,
   pending = false,
   error,
   inputRef,
@@ -143,7 +146,11 @@ export function EmailCodeEntry({
       </ActionButton>
       <div className={s.resend}>
         Didn’t get it?{" "}
-        <button type="button" disabled={pending || wait > 0} onClick={onResend}>
+        <button
+          type="button"
+          disabled={pending || wait > 0 || resendDisabled}
+          onClick={onResend}
+        >
           {wait > 0 ? `Resend in ${wait}s` : "Resend"}
         </button>
       </div>

@@ -397,15 +397,16 @@ export function CreatePredictionDialog({
             text: "Couldn’t check the price for this printing.",
           },
         ]
-      : [],
+      : open && price?.state === "unavailable"
+        ? [
+            {
+              id: `prediction-price-unavailable-${card?.printingId ?? "none"}`,
+              tone: "error",
+              text: "Price unavailable for this printing.",
+            },
+          ]
+        : [],
   );
-
-  const activeError =
-    price?.state === "unavailable"
-      ? "Price unavailable for this printing."
-      : touched.date && dateError
-        ? dateError
-        : null;
 
   const { cards } = source;
   const scryfallSets = useScryfallSets();
@@ -709,12 +710,6 @@ export function CreatePredictionDialog({
             <p className={s.createMetaNote}>
               {`Trading closes ${shortDay(utcDay(schedule.closesAt))} · UTC`}
             </p>
-
-            {activeError && (
-              <p className={m.modalError} role="alert">
-                {activeError}
-              </p>
-            )}
 
             <div className={m.splitFooter}>
               <button

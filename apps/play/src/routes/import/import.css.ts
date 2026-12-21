@@ -76,12 +76,6 @@ export const list = style({
   },
 });
 
-export const message = style({
-  margin: 0,
-  font: `500 13.5px/1.35 ${t.font.face}`,
-  color: fieldError,
-});
-
 /** Where a file is dropped or chosen. It lights when a file is held over it. */
 export const drop = style({
   display: "grid",
@@ -108,13 +102,6 @@ export const drop = style({
       transition: `border-color ${m.duration.feedback}s ${cssEase(m.ease.arrive)}, background-color ${m.duration.feedback}s ${cssEase(m.ease.arrive)}`,
     },
   },
-});
-
-export const errorMessage = style({
-  margin: 0,
-  textAlign: "center",
-  font: `500 13.5px/1.35 ${t.font.face}`,
-  color: "#e88b84",
 });
 
 const uploadFloat = keyframes({

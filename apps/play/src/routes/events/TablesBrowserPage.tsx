@@ -1,5 +1,4 @@
 import { formatOption } from "../../data/formats";
-import { useNavigate } from "react-router-dom";
 import {
   memo,
   useCallback,
@@ -155,7 +154,7 @@ const TableRowItem = memo(function TableRowItem({
               onLeaveLobby(table);
             }}
           >
-            Leave
+            {table.isHost ? "Cancel" : "Leave"}
           </ActionButton>
         ) : table.playMode === "collection" ? (
           <span className={s.entryText} data-paid={entryCoins > 0 ? "true" : "false"}>
@@ -268,6 +267,7 @@ function TableInspectorContent({
   onJoin,
   onReturn,
   onLeave,
+  onSpectate,
 }: {
   table: TableSummary;
   formatName: string | null;
@@ -277,8 +277,8 @@ function TableInspectorContent({
   onJoin: (table: TableSummary) => void;
   onReturn: (table: TableSummary) => void;
   onLeave: (table: TableSummary) => void;
+  onSpectate: (table: TableSummary) => void;
 }): ReactElement {
-  const navigate = useNavigate();
   const expiresMs = lobbyExpiryMs(table);
   const entryCoins = totalEntryCoins(table);
   const prizePoolCoins = totalPrizePoolCoins(table);
@@ -362,7 +362,11 @@ function TableInspectorContent({
             ? "Open Play"
             : "Collection Play";
 
-  const canJoin = !blockedByOtherLobby && !isFull;
+  const canSpectate = Boolean(
+    (table.activeMatchId || table.state === "running") &&
+      table.state !== "lobby",
+  );
+  const canJoin = !blockedByOtherLobby && !isFull && table.state === "lobby";
 
   return (
     <div className={s.inspectorBody}>
@@ -491,44 +495,36 @@ function TableInspectorContent({
               {table.isHost ? "Cancel lobby" : "Leave lobby"}
             </ActionButton>
           </>
+        ) : canSpectate ? (
+          <ActionButton
+            emphasis="primary"
+            treatment="form"
+            className={`${stageStyles.primaryPillAction} ${s.ctaButton}`}
+            onClick={() => onSpectate(table)}
+          >
+            <span>Spectate match</span>
+            <ArrowRight className={s.ctaArrow} aria-hidden="true" />
+          </ActionButton>
         ) : (
-          <>
-            {(table.activeMatchId || table.state === "running") && (
-              <ActionButton
-                emphasis="neutral"
-                treatment="form"
-                className={s.fullWidthAction}
-                onClick={() =>
-                  void navigate(
-                    table.activeMatchId
-                      ? `/spectate/${encodeURIComponent(table.activeMatchId)}`
-                      : `/events/${encodeURIComponent(table.id)}`,
-                  )
-                }
-              >
-                Spectate match
-              </ActionButton>
-            )}
-            <ActionButton
-              emphasis="primary"
-              treatment="form"
-              className={`${stageStyles.primaryPillAction} ${s.ctaButton}`}
-              pending={isJoining}
-              disabled={!canJoin}
-              onClick={() => onJoin(table)}
-            >
-              <span>
-                {blockedByOtherLobby
-                  ? "Already in a lobby"
-                  : isFull
-                    ? "Table full"
-                    : table.visibility === "friends_only" || table.visibility === "invite_only"
-                      ? "Join invited table"
-                      : "Join table"}
-              </span>
-              {canJoin && <ArrowRight className={s.ctaArrow} aria-hidden="true" />}
-            </ActionButton>
-          </>
+          <ActionButton
+            emphasis="primary"
+            treatment="form"
+            className={`${stageStyles.primaryPillAction} ${s.ctaButton}`}
+            pending={isJoining}
+            disabled={!canJoin}
+            onClick={() => onJoin(table)}
+          >
+            <span>
+              {blockedByOtherLobby
+                ? "Already in a lobby"
+                : isFull
+                  ? "Table full"
+                  : table.visibility === "friends_only" || table.visibility === "invite_only"
+                    ? "Join invited table"
+                    : "Join table"}
+            </span>
+            {canJoin && <ArrowRight className={s.ctaArrow} aria-hidden="true" />}
+          </ActionButton>
         )}
       </div>
     </div>
@@ -547,6 +543,7 @@ export function TablesBrowserPage({
   onJoinTable,
   onReturnToLobby,
   onLeaveLobby,
+  onSpectateTable,
 }: {
   mode: EventPlayMode;
   tables: readonly TableSummary[];
@@ -559,6 +556,7 @@ export function TablesBrowserPage({
   onJoinTable: (table: TableSummary) => void;
   onReturnToLobby: (table: TableSummary) => void;
   onLeaveLobby: (table: TableSummary) => void;
+  onSpectateTable: (table: TableSummary) => void;
 }): ReactElement {
   const layout = useShellLayout();
   const [query, setQuery] = useQueryStates(TABLE_QUERY_PARSERS, {
@@ -895,6 +893,7 @@ export function TablesBrowserPage({
                   onJoin={onJoinTable}
                   onReturn={onReturnToLobby}
                   onLeave={onLeaveLobby}
+                  onSpectate={onSpectateTable}
                 />
               </InspectorStage>
             )}
@@ -956,6 +955,10 @@ export function TablesBrowserPage({
             onLeave={(t) => {
               setMobileInspectOpen(false);
               onLeaveLobby(t);
+            }}
+            onSpectate={(t) => {
+              setMobileInspectOpen(false);
+              onSpectateTable(t);
             }}
           />
         </Dialog>

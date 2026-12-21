@@ -7,7 +7,7 @@ import {
   type ReactElement,
 } from "react";
 import { Upload } from "@spellwake/ui/icons";
-import { ActionButton, Dialog } from "@spellwake/ui";
+import { ActionButton, Dialog, toast } from "@spellwake/ui";
 import type {
   CustomCardBorderColor,
   CustomCardCompileResult,
@@ -165,8 +165,12 @@ export function ImportCardModal({
   const [phase, setPhase] = useState<"idle" | "reading-vision" | "ready" | "error">("idle");
   const [fileName, setFileName] = useState<string | null>(null);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [staged, setStaged] = useState<ImportedStudioCardPayload | null>(null);
+
+  const failImport = (message: string) => {
+    setPhase("error");
+    toast.error(message, { id: "import-card-error" });
+  };
 
   useEffect(() => {
     return () => {
@@ -182,7 +186,6 @@ export function ImportCardModal({
         if (prev) URL.revokeObjectURL(prev);
         return null;
       });
-      setErrorMsg(null);
       setStaged(null);
       setDragging(false);
     }
@@ -191,7 +194,6 @@ export function ImportCardModal({
   if (!open) return null;
 
   const handleFile = async (file: File) => {
-    setErrorMsg(null);
     setStaged(null);
     setFileName(file.name);
     const lower = file.name.toLowerCase();
@@ -218,8 +220,7 @@ export function ImportCardModal({
           return;
         }
         if (extracted.kind === "invalid") {
-          setErrorMsg(extracted.error);
-          setPhase("error");
+          failImport(extracted.error);
           return;
         }
       }
@@ -244,17 +245,15 @@ export function ImportCardModal({
           fileName: file.name,
         });
         if (!visionRes.ok) {
-          setErrorMsg(visionRes.message);
-          setPhase("error");
+          failImport(visionRes.message);
           return;
         }
         const vision = visionRes.data;
         const firstCard = vision.cards[0];
         if (!firstCard) {
-          setErrorMsg(
+          failImport(
             "Couldn't read card fields from this image. Try a sharper crop or enter the card manually.",
           );
-          setPhase("error");
           return;
         }
         const cropped = await processFaceArtFile(file, firstCard.artCropBox);
@@ -293,13 +292,11 @@ export function ImportCardModal({
         return;
       }
 
-      setErrorMsg("Choose a .png, .jpg, or .webp file.");
-      setPhase("error");
+      failImport("Choose a .png, .jpg, or .webp file.");
     } catch (err) {
-      setErrorMsg(
+      failImport(
         err instanceof Error ? err.message : "Could not read that card file.",
       );
-      setPhase("error");
     }
   };
 
@@ -343,7 +340,7 @@ export function ImportCardModal({
               if (staged) onImport(staged);
             }}
           >
-            Import card
+            Import
           </ActionButton>
         </>
       }
@@ -420,11 +417,6 @@ export function ImportCardModal({
                   : ".png, .jpg, .webp"}
             </p>
           </div>
-          {phase === "error" && errorMsg && (
-            <p className={s.errorMessage} role="alert">
-              {errorMsg}
-            </p>
-          )}
         </div>
       </div>
     </Dialog>

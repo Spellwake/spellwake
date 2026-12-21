@@ -1421,11 +1421,16 @@ export function HostTableDialog({
     <Dialog
       open={open}
       onClose={onClose}
+      busy={submitting}
       title="Create table"
       className={s.hostModalDialog}
       actions={
         <div className={s.hostModalActions}>
-          <ActionButton treatment="compact-form" onClick={onClose}>
+          <ActionButton
+            treatment="compact-form"
+            disabled={submitting}
+            onClick={onClose}
+          >
             Cancel
           </ActionButton>
           <ActionButton
