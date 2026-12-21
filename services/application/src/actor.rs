@@ -165,6 +165,13 @@ impl RequestActor {
     pub(crate) fn ensure_unexpired(&self) -> Result<(), ActorError> {
         ensure_bearer_deadline(self.verified_bearer_expiry)
     }
+    /// Remaining wall-clock seconds before the verified bearer expires.
+    pub(crate) fn remaining_ttl(&self) -> Duration {
+        let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+            return Duration::ZERO;
+        };
+        Duration::from_secs(self.verified_bearer_expiry.saturating_sub(now.as_secs()))
+    }
     /// Compare canonical identity after fresh original-bearer authentication.
     /// Lifecycle remains separately enforced by the actual operation's SQL access check.
     pub(crate) fn same_identity(&self, other: &Self) -> bool {

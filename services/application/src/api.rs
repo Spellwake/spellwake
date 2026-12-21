@@ -68,6 +68,7 @@ mod progression_routes;
 mod quest_reroll_routes;
 mod reconcile_routes;
 mod room_control_routes;
+mod shared_read_cache;
 mod social_routes;
 mod ui_surface_routes;
 
@@ -110,6 +111,7 @@ pub struct ApiConfig {
     codex_vision: Option<Arc<crate::ai_runtime::CodexVisionClient>>,
     ai_wake: Option<Arc<tokio::sync::Notify>>,
     ai_runtime: Option<Arc<crate::ai_runtime::AiRuntimeService>>,
+    read_cache_enabled: bool,
 }
 /// Bundled Tauri desktop/mobile hosts always use these fixed localhost origins.
 const NATIVE_TAURI_ORIGINS: [&str; 2] = ["http://tauri.localhost", "tauri://localhost"];
@@ -199,6 +201,7 @@ impl ApiConfig {
             codex_vision: None,
             ai_wake: None,
             ai_runtime: None,
+            read_cache_enabled: false,
         })
     }
 
@@ -337,7 +340,15 @@ impl ApiConfig {
                     .map_err(|_| ActorError::Configuration)?,
             ));
         }
+        config.read_cache_enabled = true;
         Ok(config)
+    }
+
+    /// Enable or disable the bounded in-process shared-read cache.
+    #[must_use]
+    pub fn with_read_cache(mut self, enabled: bool) -> Self {
+        self.read_cache_enabled = enabled;
+        self
     }
 
     /// Install immutable server-only native view dependencies, without gameplay admission.
@@ -766,9 +777,11 @@ struct ApiState {
     chat_limiter: TableChatLimiter,
     match_presence: match_presence::MatchPresenceTracker,
     sealed_stills: SealedStillCache,
+    read_cache: shared_read_cache::SharedReadCache,
 }
 impl ApiState {
     fn new(config: ApiConfig) -> Self {
+        let read_cache_enabled = config.read_cache_enabled;
         Self {
             config: Arc::new(config),
             permits: Arc::new(Semaphore::new(configured_limit(
@@ -786,6 +799,7 @@ impl ApiState {
             chat_limiter: TableChatLimiter::new(),
             match_presence: match_presence::MatchPresenceTracker::new(),
             sealed_stills: SealedStillCache::new(256),
+            read_cache: shared_read_cache::SharedReadCache::new(read_cache_enabled),
         }
     }
     /// The permit belongs to the actual blocking closure, including after caller cancellation.
