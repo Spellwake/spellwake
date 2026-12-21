@@ -329,7 +329,7 @@ describe("fixed mat geometry", () => {
       const sign = id === seat ? 1 : -1;
       const m = layout.playmats.find((entry) => entry.seatId === id)!;
       for (const [pile, x, y] of [
-        ["graveyard", -9.51, 4.075],
+        ["graveyard", -10.025, 4.59],
         ["library", -6.59, 4.075],
       ] as const) {
         const p = layout.placements.find(
@@ -337,7 +337,7 @@ describe("fixed mat geometry", () => {
         )!;
         expect((p.x - m.x) / unit).toBeCloseTo(sign * x);
         expect((p.y - m.y) / unit).toBeCloseTo(sign * y);
-        const inset = m.height / 2 - sign * (p.y - m.y) - p.width * CARD_RATIO / 2;
+        const inset = m.height / 2 - sign * (p.y - m.y) - p.width * (p.rotate ? 1 : CARD_RATIO) / 2;
         expect(inset / unit).toBeCloseTo(1.1);
       }
       expect(layout.placements.some(p => p.kind === "exile" && p.seatId === id)).toBeFalse();
@@ -388,10 +388,13 @@ describe("fixed mat geometry", () => {
           const { playmats, placements } = layoutTable(game, camera, viewport);
           for (const mat of playmats) {
             const unit = mat.height / 14 * (mat.y > viewport.height / 2 ? 1 : -1);
-            for (const [kind, x] of [["library", -6.59], ["graveyard", -9.51], ["exile", -10.025]] as const) {
+            for (const [kind, x, y] of [
+              ["library", -6.59, 4.075], ["graveyard", -10.025, 4.59], ["exile", -9.59, 4.075],
+            ] as const) {
               const pile = placements.find(p => p.seatId === mat.seatId && p.kind === kind)!;
               expect((pile.x - mat.x) / unit).toBeCloseTo(x, 6);
-              expect((pile.y - mat.y) / unit).toBeCloseTo(4.075, 6);
+              expect((pile.y - mat.y) / unit).toBeCloseTo(y, 6);
+              expect(pile.rotate).toBe(kind === "graveyard" ? -90 * Math.sign(unit) : 0);
             }
           }
         }
@@ -915,25 +918,27 @@ describe("viewer fan", () => {
       .toEqual([shortcuts[2]!.key]);
   });
 
-  test("exile peeks out on each player's left inside the mat, away from the library", () => {
+  test("exile peeks above the library-facing end of each sideways graveyard", () => {
     const { placements, playmats } = layoutTable(testSnapshot, view, stage);
     for (const id of [seat, far]) {
       const marker = placements.find(p => p.kind === "exile" && p.seatId === id)!;
       const grave = placements.find(p => p.kind === "graveyard" && p.seatId === id)!;
       const library = placements.find(p => p.kind === "library" && p.seatId === id)!;
       const sign = id === seat ? 1 : -1;
-      expect(marker.rotate).toBe(90 * sign);
-      expect(marker.y).toBe(grave.y);
+      expect(grave.rotate).toBe(-90 * sign);
+      expect(marker.rotate).toBe(0);
+      expect(marker.y).toBe(library.y);
+      expect(marker.width).toBe(library.width);
       expect(marker.order).toBeLessThan(grave.order);
       const half = marker.width * CARD_RATIO / 2;
       const mat = playmats.find(m => m.seatId === id)!;
       const left = sign * mat.x - mat.width / 2;
       const unit = mat.height / 14;
-      expect(sign * marker.x - half).toBeCloseTo(left + 0.15 * unit);
-      expect(sign * grave.x - grave.width / 2).toBeCloseTo(left + 1.18 * unit);
-      expect(sign * marker.x - half).toBeLessThan(sign * grave.x - grave.width / 2);
-      expect(sign * marker.x + half).toBeCloseTo(sign * grave.x + grave.width / 2);
-      expect(sign * marker.x + half).toBeLessThan(sign * library.x - library.width / 2);
+      expect(sign * grave.x - half).toBeCloseTo(left + 0.15 * unit);
+      expect(sign * marker.x + marker.width / 2).toBeCloseTo(sign * grave.x + half - 0.08 * unit);
+      expect(sign * grave.x + half).toBeLessThan(sign * library.x - library.width / 2);
+      expect(sign * marker.y + half).toBeCloseTo(sign * grave.y + grave.width / 2);
+      expect(sign * marker.y - half).toBeLessThan(sign * grave.y - grave.width / 2);
       expect(marker.count).toBe(id === seat ? 5 : 1);
       expect(marker.object).toBeNull();
     }
