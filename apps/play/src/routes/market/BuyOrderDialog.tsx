@@ -180,11 +180,8 @@ function BidDraft({
       open={open}
       title="Place bid"
       chrome="bare"
-      className={
-        stage === "pick"
-          ? s.splitDialogWide
-          : `${s.splitDialog} ${s.splitDialogNoClose}`
-      }
+      showCloseButton={stage !== "terms"}
+      className={stage === "pick" ? s.splitDialogWide : s.splitDialog}
       busy={pending}
       returnFocusRef={returnFocusRef}
       onClose={() => {
@@ -381,7 +378,9 @@ function BidDraft({
                   pending ||
                   !current ||
                   outOfBand ||
-                  (touched && (unitInvalid || shortOfCoins))
+                  unitInvalid ||
+                  shortOfCoins ||
+                  totalCoins === null
                 }
                 onClick={() => void submit()}
               >

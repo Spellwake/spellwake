@@ -293,23 +293,31 @@ export function CardSearchPane<T extends CardSearchItem>({
             )}
           </div>
         )}
-        {onResetFilters &&
-          (query ||
-            (filters &&
-              (filters.color !== "All" ||
-                filters.type !== "All" ||
-                filters.mana?.value !== "MV"))) && (
+        {onResetFilters && (() => {
+          const hasActiveFilters = Boolean(
+            query ||
+              (filters &&
+                (filters.color !== "All" ||
+                  filters.type !== "All" ||
+                  filters.mana?.value !== "MV")),
+          );
+          return (
             <div className={boardStyle.searchTools}>
               <span>
-                {state === "ready"
+                {hasActiveFilters && state === "ready"
                   ? `${results.length} ${results.length === 1 ? "result" : "results"}`
                   : ""}
               </span>
-              <ActionButton treatment="compact-form" onClick={onResetFilters}>
+              <ActionButton
+                treatment="compact-form"
+                disabled={!hasActiveFilters}
+                onClick={onResetFilters}
+              >
                 Clear filters
               </ActionButton>
             </div>
-          )}
+          );
+        })()}
       </div>
 
       <div

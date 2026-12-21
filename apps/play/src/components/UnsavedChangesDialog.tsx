@@ -37,12 +37,17 @@ export function UnsavedChangesDialog({
       onClose={onClose}
       actions={
         <>
-          <ActionButton treatment="compact-form" onClick={onDiscard}>
+          <ActionButton
+            treatment="compact-form"
+            disabled={isSaving}
+            onClick={onDiscard}
+          >
             Discard
           </ActionButton>
           <ActionButton
             treatment="compact-form"
             emphasis="primary"
+            pending={isSaving}
             disabled={isSaving}
             onClick={onSave}
           >

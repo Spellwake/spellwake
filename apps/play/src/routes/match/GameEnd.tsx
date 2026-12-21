@@ -208,7 +208,13 @@ export function GameEndBand({
                 Retry start
               </ActionButton>
             ) : deck && !deck.cards ? (
-              <span role="status">Reading match deck…</span>
+              <ActionButton
+                className={progress.next}
+                pending
+                disabled
+              >
+                Reading match deck…
+              </ActionButton>
             ) : deck?.cards?.length ? (
               <ActionButton
                 className={progress.next}

@@ -573,17 +573,6 @@ globalStyle(ranges + " button[aria-current=true]", {
 globalStyle(ranges + " button:hover", { background: chrome.hover });
 globalStyle(ranges + " small", { fontSize: type.xs, color: ink.secondary });
 
-export const issue = style({
-  ...surface,
-  position: "absolute",
-  bottom: "calc(100% + 12px)",
-  right: 0,
-  maxWidth: "85%",
-  padding: "8px 14px",
-  fontSize: t.type.sm,
-  color: ink.ivory,
-  "@media": { [small]: { position: "static", maxWidth: "100%", flexBasis: "100%" } },
-});
 export const dock = style({
   ...row,
   ...surface,

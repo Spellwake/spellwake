@@ -608,7 +608,7 @@ await withPlayE2eRuntime(
                 "4 Lightning Bolt (MSC) 806\n2 Goblin Guide\n1 Not A Real Card\n\nSideboard\n1 Krenko, Mob Boss",
               );
             await dialog
-              .getByRole("button", { name: "Import deck", exact: true })
+              .getByRole("button", { name: "Import", exact: true })
               .click();
             await page.waitForURL(
               /\/decks\/00000000-0000-4000-8000-0000000001\d\d$/,
@@ -643,7 +643,7 @@ await withPlayE2eRuntime(
                 ].join("\n"),
               );
             await dialog
-              .getByRole("button", { name: "Import deck", exact: true })
+              .getByRole("button", { name: "Import", exact: true })
               .click();
             await page.waitForURL(
               /\/decks\/00000000-0000-4000-8000-0000000001\d\d$/,
