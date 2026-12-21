@@ -26,7 +26,7 @@ export function useFocusTask(): boolean {
  * - immersive: the screen owns everything and floats its own controls, such as a match.
  */
 export type FrameMode = "browse" | "focus" | "immersive";
-export type FrameHandle = { frame: FrameMode };
+export type FrameHandle = { frame: FrameMode; allowBack?: boolean };
 
 const isFrameHandle = (handle: unknown): handle is FrameHandle =>
   typeof handle === "object" &&
@@ -36,12 +36,17 @@ const isFrameHandle = (handle: unknown): handle is FrameHandle =>
     handle.frame === "focus" ||
     handle.frame === "immersive");
 
-/** The frame mode declared by the deepest matched route. */
-export function useFrameMode(): FrameMode {
+/** The frame handle declared by the deepest matched route. */
+export function useFrameHandle(): FrameHandle {
   const matches = useMatches();
   for (let index = matches.length - 1; index >= 0; index -= 1) {
     const handle = matches[index]?.handle;
-    if (isFrameHandle(handle)) return handle.frame;
+    if (isFrameHandle(handle)) return handle;
   }
-  return "browse";
+  return { frame: "browse" };
+}
+
+/** The frame mode declared by the deepest matched route. */
+export function useFrameMode(): FrameMode {
+  return useFrameHandle().frame;
 }

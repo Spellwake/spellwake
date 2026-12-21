@@ -664,12 +664,19 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           tile.kind === "product" && tile.id === targetId,
       );
       if (exact) return exact;
-      if (purchaseTileId) return null;
+      if (purchaseTileId) {
+        return (
+          ready?.tiles.find(
+            (tile): tile is ProductTile =>
+              tile.kind === "product" && tile.id === purchaseTileId,
+          ) ?? null
+        );
+      }
     }
     return (
       shown.find((tile): tile is ProductTile => tile.kind === "product") ?? null
     );
-  }, [ready?.purchase, params.product, shown]);
+  }, [ready?.purchase, ready?.tiles, params.product, shown]);
 
   const completed = ready?.completed ?? null;
   useEffect(() => {
@@ -731,8 +738,12 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
   useToastFeedback(messages);
   const hasVote =
     ballot?.status === "ready" && ballot.saved.length > 0 && ballot.isOpen;
+  const hasOrphanedUnconfirmedPurchase =
+    ready?.purchase?.stage.kind === "unconfirmed" && selectedProduct === null;
   const showDesktopInspector =
-    !isCompact && ready !== null && selectedProduct !== null;
+    !isCompact &&
+    ready !== null &&
+    (selectedProduct !== null || hasOrphanedUnconfirmedPurchase);
   const selectedShowcase = useSetShowcaseArt(
     selectedProduct?.setCode ?? null,
     showDesktopInspector,
@@ -807,16 +818,6 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
 
   return (
     <section className={s.page} aria-label="Supply" role="region">
-      {ready?.purchase?.stage.kind === "unconfirmed" && !selectedProduct && (
-        <button
-          type="button"
-          className={m.inspectorAction}
-          disabled={ready.purchase.stage.isChecking}
-          onClick={ready.checkPurchase}
-        >
-          Check status
-        </button>
-      )}
       {showBanner && liveBallot && (
         <div ref={bannerRef} className={s.banner}>
           {bannerArtUrl && (
@@ -1071,18 +1072,48 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           )}
         </div>
 
-        {showDesktopInspector && selectedProduct && ready && (
-          <InspectorStage
-            label="Selected product"
-            backdropArtUrl={
-              selectedProduct.keyArtUrl ?? selectedShowcase.artUrl
-            }
-            selectionKey={selectedProduct.id}
-            covered={isFilterOpen}
-          >
-            <SupplyInspector product={selectedProduct} source={ready} />
-          </InspectorStage>
-        )}
+        {showDesktopInspector &&
+          ready &&
+          (selectedProduct || hasOrphanedUnconfirmedPurchase) && (
+            <InspectorStage
+              label="Selected product"
+              backdropArtUrl={
+                selectedProduct?.keyArtUrl ?? selectedShowcase.artUrl
+              }
+              selectionKey={
+                selectedProduct?.id ??
+                ready.purchase?.tileId ??
+                "pending-purchase"
+              }
+              covered={isFilterOpen}
+            >
+              {selectedProduct ? (
+                <SupplyInspector product={selectedProduct} source={ready} />
+              ) : (
+                <div className={m.inspectorBody}>
+                  <div className={m.inspectorHeader}>
+                    <h2 className={m.inspectorTitle}>Pending purchase</h2>
+                  </div>
+                  <div className={m.bidAskCard}>
+                    <p className={m.buyAlert} role="alert">
+                      Purchase not confirmed.
+                    </p>
+                    <button
+                      type="button"
+                      className={m.inspectorAction}
+                      disabled={
+                        ready.purchase?.stage.kind === "unconfirmed" &&
+                        ready.purchase.stage.isChecking
+                      }
+                      onClick={ready.checkPurchase}
+                    >
+                      Check status
+                    </button>
+                  </div>
+                </div>
+              )}
+            </InspectorStage>
+          )}
       </div>
       </div>
       )}
@@ -1113,18 +1144,39 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
         </Dialog>
       )}
 
-      {isCompact && ready && selectedProduct && (
-        <Dialog
-          open={isInspecting || ready.purchase !== null}
-          title={selectedProduct.fullName}
-          onClose={() => {
-            ready.dismissPurchase();
-            setIsInspecting(false);
-          }}
-        >
-          <SupplyInspector product={selectedProduct} source={ready} />
-        </Dialog>
-      )}
+      {isCompact &&
+        ready &&
+        (selectedProduct || hasOrphanedUnconfirmedPurchase) && (
+          <Dialog
+            open={isInspecting || ready.purchase !== null}
+            title={selectedProduct?.fullName ?? "Pending purchase"}
+            onClose={() => {
+              ready.dismissPurchase();
+              setIsInspecting(false);
+            }}
+          >
+            {selectedProduct ? (
+              <SupplyInspector product={selectedProduct} source={ready} />
+            ) : (
+              <div className={m.bidAskCard}>
+                <p className={m.buyAlert} role="alert">
+                  Purchase not confirmed.
+                </p>
+                <button
+                  type="button"
+                  className={m.inspectorAction}
+                  disabled={
+                    ready.purchase?.stage.kind === "unconfirmed" &&
+                    ready.purchase.stage.isChecking
+                  }
+                  onClick={ready.checkPurchase}
+                >
+                  Check status
+                </button>
+              </div>
+            )}
+          </Dialog>
+        )}
 
       {ready?.ballot && (
         <VoteDialog

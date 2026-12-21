@@ -486,9 +486,15 @@ export function MatchSettings({
                   <span className={account.rowIcon}>
                     <Pause aria-hidden="true" size={20} strokeWidth={1.7} />
                   </span>
-                  <span className={account.rowTitle}>Full control</span>
+                  <span className={account.rowCopy}>
+                    <span className={account.rowTitle}>Full control</span>
+                    {fullControl.shortcut && (
+                      <span className={account.rowStatus}>
+                        {fullControl.shortcut}
+                      </span>
+                    )}
+                  </span>
                 </span>
-                <span>{fullControl.shortcut}</span>
                 <SettingSwitch
                   label="Full control"
                   checked={fullControl.enabled}

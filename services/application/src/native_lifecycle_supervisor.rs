@@ -27,7 +27,9 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(1);
-const SCHEDULED_EVENT_SWEEP_INTERVAL: Duration = Duration::from_secs(5);
+const SCHEDULED_EVENT_SWEEP_INTERVAL: Duration = Duration::from_secs(15);
+const IDLE_BACKOFF_TICKS: u32 = 5;
+const MAX_IDLE_POLL_INTERVAL: Duration = Duration::from_secs(4);
 const PAGE_LIMIT: i32 = 32;
 
 /// Configuration for the co-located native lifecycle supervisor.
@@ -140,6 +142,16 @@ pub struct NativeLifecycleTickSummary {
     pub handoffs_delivered: usize,
     pub tournament_matches_launched: usize,
     pub scheduled_swept: bool,
+}
+
+impl NativeLifecycleTickSummary {
+    fn has_activity(&self) -> bool {
+        self.countdowns_started > 0
+            || self.games_opened > 0
+            || self.response_clocks_expired > 0
+            || self.handoffs_delivered > 0
+            || self.tournament_matches_launched > 0
+    }
 }
 
 /// Durable, idempotent background supervisor for validated room countdowns,
@@ -697,27 +709,44 @@ impl NativeLifecycleSupervisor {
         } else {
             self.config.poll_interval
         };
+        let idle_interval = interval
+            .saturating_mul(4)
+            .min(MAX_IDLE_POLL_INTERVAL)
+            .max(interval);
         tracing::info!(
             poll_ms = interval.as_millis() as u64,
+            idle_poll_ms = idle_interval.as_millis() as u64,
             "native lifecycle supervisor started"
         );
-        let mut ticker = tokio::time::interval(interval);
         let mut last_scheduled: Option<Instant> = None;
+        let mut idle_streak: u32 = 0;
         loop {
+            let delay = if idle_streak >= IDLE_BACKOFF_TICKS {
+                idle_interval
+            } else {
+                interval
+            };
             tokio::select! {
                 _ = shutdown.changed() => {
                     if *shutdown.borrow() {
                         break;
                     }
                 }
-                _ = ticker.tick() => {
+                () = tokio::time::sleep(delay) => {
                     let run_scheduled = last_scheduled
                         .is_none_or(|prev| prev.elapsed() >= SCHEDULED_EVENT_SWEEP_INTERVAL);
                     if run_scheduled {
                         last_scheduled = Some(Instant::now());
                     }
                     let svc = Arc::clone(&self);
-                    let _ = tokio::task::spawn_blocking(move || svc.tick_once(run_scheduled)).await;
+                    let had_activity = tokio::task::spawn_blocking(move || svc.tick_once(run_scheduled))
+                        .await
+                        .is_ok_and(|summary| summary.has_activity());
+                    if had_activity {
+                        idle_streak = 0;
+                    } else {
+                        idle_streak = idle_streak.saturating_add(1);
+                    }
                 }
             }
         }

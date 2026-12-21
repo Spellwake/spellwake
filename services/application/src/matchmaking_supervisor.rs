@@ -384,30 +384,52 @@ impl MatchmakingSupervisor {
 
     /// Poll waiting queue entries until `shutdown` signals `true`.
     pub async fn run_supervisor(self: Arc<Self>, mut shutdown: watch::Receiver<bool>) {
-        tracing::info!("matchmaking supervisor started");
-        let mut ticker = tokio::time::interval(self.config.poll_interval);
+        let base_interval = self.config.poll_interval;
+        let idle_interval = base_interval
+            .saturating_mul(3)
+            .min(Duration::from_secs(6))
+            .max(base_interval);
+        tracing::info!(
+            poll_ms = base_interval.as_millis() as u64,
+            idle_poll_ms = idle_interval.as_millis() as u64,
+            "matchmaking supervisor started"
+        );
+        let mut idle_streak: u32 = 0;
         loop {
+            let delay = if idle_streak >= 5 {
+                idle_interval
+            } else {
+                base_interval
+            };
             tokio::select! {
                 _ = shutdown.changed() => {
                     if *shutdown.borrow() {
                         break;
                     }
                 }
-                _ = ticker.tick() => {
+                () = tokio::time::sleep(delay) => {
                     let svc = Arc::clone(&self);
-                    let _ = tokio::task::spawn_blocking(move || {
-                        if let Err(err) = svc.match_once() {
+                    let had_intents = tokio::task::spawn_blocking(move || match svc.match_once() {
+                        Ok(had_work) => had_work,
+                        Err(err) => {
                             tracing::warn!(error = %err, "matchmaking poll cycle failed");
+                            false
                         }
                     })
-                    .await;
+                    .await
+                    .unwrap_or(false);
+                    if had_intents {
+                        idle_streak = 0;
+                    } else {
+                        idle_streak = idle_streak.saturating_add(1);
+                    }
                 }
             }
         }
         tracing::info!("matchmaking supervisor stopped");
     }
 
-    fn match_once(&self) -> Result<(), String> {
+    fn match_once(&self) -> Result<bool, String> {
         let backend_cfg =
             BackendConfig::new(&self.config.supabase_base, &self.config.supabase_secret_key)
                 .map_err(|_| "invalid matchmaking backend config".to_owned())?;
@@ -420,7 +442,7 @@ impl MatchmakingSupervisor {
 
         let intents = read_all_queue_work(&client)?;
         if intents.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
 
         let mut candidates = Vec::new();
@@ -523,7 +545,7 @@ impl MatchmakingSupervisor {
                 }
             }
         }
-        Ok(())
+        Ok(true)
     }
 }
 

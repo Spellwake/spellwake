@@ -85,6 +85,9 @@ export function CustomSetEditorDialog({
     BUILTIN_SET_ICONS.find((entry) => entry.id === builtinIcon) ??
     PICKER_BUILTIN_SET_ICONS[0]!;
   const activeBuiltinPath = activeBuiltinIcon.svgPath;
+  const canSave =
+    name.trim().length > 0 &&
+    code.trim().replace(/[^A-Z0-9]/gi, "").length > 0;
 
   return (
     <Dialog
@@ -99,6 +102,7 @@ export function CustomSetEditorDialog({
           <ActionButton
             treatment="compact-form"
             emphasis="primary"
+            disabled={!canSave}
             onClick={onSave}
           >
             {isEditing ? "Save" : "Create"}

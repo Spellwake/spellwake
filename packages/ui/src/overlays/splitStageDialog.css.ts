@@ -36,6 +36,11 @@ globalStyle(`${dialog} [data-dialog-body]`, {
   overflow: "hidden",
 });
 
+globalStyle(`:root[data-shell="compact"] ${dialog} [data-dialog-body]`, {
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+});
+
 export const grid = style({
   display: "grid",
   gridTemplateColumns: "minmax(0, 44%) minmax(0, 56%)",
@@ -143,9 +148,9 @@ export const stageContent = style({
   alignItems: "center",
   justifyContent: "center",
   width: "100%",
-  height: "332px",
+  minHeight: "332px",
   selectors: {
-    [compact]: { height: "216px" },
+    [compact]: { height: "auto", minHeight: "196px" },
   },
 });
 

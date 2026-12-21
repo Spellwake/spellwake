@@ -476,6 +476,7 @@ export function EntryRoute({
         focusField={focusField}
         turnstileSiteKey={webTurnstileSiteKey}
         turnstileResetNonce={captchaResetNonce}
+        isTurnstileReady={Boolean(captchaToken)}
         onTurnstileToken={(token) => {
           setCaptchaToken(token);
           if (token) setError(null);
@@ -511,6 +512,7 @@ export function EntryRoute({
       focusField={focusField}
       turnstileSiteKey={webTurnstileSiteKey}
       turnstileResetNonce={captchaResetNonce}
+      isTurnstileReady={Boolean(captchaToken)}
       onTurnstileToken={(token) => {
         setCaptchaToken(token);
         if (token) setError(null);

@@ -40,7 +40,7 @@ import {
   useAllowsControlMotion,
 } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
-import { ownerBearer, useDeckLibrary } from "../../data/account";
+import { ownerBearer, useAccountSummary, useDeckLibrary } from "../../data/account";
 import { refreshEconomyQueries } from "../../data/economy-cache";
 import {
   friendlyErrorMessage,
@@ -819,6 +819,7 @@ export function EventsPage(): ReactElement {
       ? { ...accountState.session, accountId: accountState.session.accountId }
       : null;
   const queries = useQueryClient();
+  const { data: accountSummary } = useAccountSummary();
   const decks = useDeckLibrary();
   const {
     hasNextPage: hasMoreDecks,
@@ -1657,6 +1658,11 @@ export function EventsPage(): ReactElement {
         }
         packs={joinTablePacks}
         ownDecks={joinTableDecks}
+        coinBalance={
+          Number.isSafeInteger(Number(accountSummary?.wallet.available))
+            ? Number(accountSummary?.wallet.available)
+            : null
+        }
         joining={isJoining}
         onClose={() => setJoinTargetEvent(null)}
         onOpenDecks={() => {

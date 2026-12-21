@@ -790,7 +790,10 @@ export function CubeBuilderRoute(): ReactElement {
       return { status: "loading" };
     }
     if ((!isNew && detailQuery.isError) || !hydratedCube) {
-      return { status: "unavailable" };
+      return {
+        status: "unavailable",
+        ...(!isNew ? { retry: () => void detailQuery.refetch() } : {}),
+      };
     }
     // The previous result set must not be actionable while the query debounces.
     const searchState = (): "idle" | "loading" | "failed" | "ready" => {

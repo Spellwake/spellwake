@@ -319,6 +319,7 @@ export const searchTools = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
+  minHeight: "38px",
   font: `500 ${t.type.sm}/1.3 ${t.font.face}`,
   color: t.ink.secondary,
 });

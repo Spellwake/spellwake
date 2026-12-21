@@ -293,6 +293,11 @@ export function JoinTableDialog({
                     <span className={s.freeLabel}>Free</span>
                   )}
                 </div>
+                {insufficientCoins && coinBalance !== null && (
+                  <span className={s.dueLabel}>
+                    Not enough coins · {coinBalance.toLocaleString()} available
+                  </span>
+                )}
               </>
             )}
           </div>

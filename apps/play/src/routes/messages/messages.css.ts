@@ -296,6 +296,10 @@ export const head = style([
   },
 ]);
 
+globalStyle(`${sidebarSheet} > ${head}`, {
+  margin: "-8px -12px 0",
+});
+
 export const clearButton = style({
   appearance: "none",
   border: "1px solid rgba(255, 255, 255, 0.12)",
