@@ -1,5 +1,13 @@
 import * as THREE from "three";
 
+// Keep the projected hit area and the visible shader outline in sync.
+const RADIUS = 0.042;
+const ASPECT = 1.39;
+const HALF_WIDTH = 0.415;
+const HALF_HEIGHT = 0.594;
+export const LIP_X = HALF_WIDTH + RADIUS;
+export const LIP_Y = (HALF_HEIGHT + RADIUS) / ASPECT;
+
 /** One recessed sleeve in the mat. Its translucent floor leaves the weave visible. */
 export function createExileMarker(geometry: THREE.PlaneGeometry) {
   const material = new THREE.ShaderMaterial({
@@ -17,8 +25,8 @@ export function createExileMarker(geometry: THREE.PlaneGeometry) {
       varying vec2 point;
       uniform float hover;
       float card(vec2 p) {
-        vec2 q = abs(p * vec2(1.0, 1.39)) - vec2(0.415, 0.594);
-        return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.042;
+        vec2 q = abs(p * vec2(1.0, ${ASPECT})) - vec2(${HALF_WIDTH}, ${HALF_HEIGHT});
+        return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - ${RADIUS};
       }
       void main() {
         float d = card(point);

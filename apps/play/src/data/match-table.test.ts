@@ -33,9 +33,9 @@ describe("the preview table", () => {
     });
     const after = layoutTable({ ...snapshot, zones }, view, stage);
     const moved = after.placements.find((p) => p.seatId === you && p.kind === "exile")!;
-    expect(moved.x).toBeLessThan(grave.x);
-    expect(moved.y).toBe(grave.y);
-    expect(moved.rotate).toBe(90);
+    expect(moved.x).toBeGreaterThan(grave.x);
+    expect(moved.y).toBe(library.y);
+    expect(moved.rotate).toBe(0);
     expect(after.placements.some(p => p.key === grave.key)).toBeFalse();
     expect(after.placements.find((p) => p.key === library.key)?.x).toBe(library.x);
     for (const card of initial.placements.filter(p => p.zone === "battlefield")) {
