@@ -22,7 +22,8 @@ export function useCosmeticCatalogue() {
       return result.data;
     },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    refetchInterval: 15000,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: true,
   });
 }
 /** All pages remain owner-scoped, including incomplete and reversed purchases. */
@@ -45,6 +46,7 @@ export function usePurchaseHistory() {
       return result.data;
     },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    refetchInterval: 5000,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 }
