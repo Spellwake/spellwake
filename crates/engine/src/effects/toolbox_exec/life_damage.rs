@@ -5198,7 +5198,7 @@ impl EffectWindow {
                     let program_opt = self
                         .conjure_overrides
                         .get(&name)
-                        .or_else(|| self.conjure_catalog.get(&name))
+                        .or_else(|| self.conjure_catalog.get(&name).map(std::sync::Arc::as_ref))
                         .cloned()
                         .or_else(|| {
                             self.programs

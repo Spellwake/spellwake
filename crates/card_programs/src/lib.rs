@@ -276,12 +276,16 @@ pub struct Coverage {
 pub struct BoundProgram {
     key: ProgramKey,
     scope: Scope,
-    instruction: Program,
+    instruction: std::sync::Arc<Program>,
 }
 impl BoundProgram {
     /// Immutable guarded definition materialized by this binding.
     pub fn program(&self) -> &Program {
         &self.instruction
+    }
+    /// Shared immutable handle to the compiled card program (zero-copy clone).
+    pub fn shared_program(&self) -> std::sync::Arc<Program> {
+        std::sync::Arc::clone(&self.instruction)
     }
     pub fn key(&self) -> ProgramKey {
         self.key
@@ -1019,7 +1023,7 @@ impl Registry {
                             BoundProgram {
                                 key: def.key,
                                 scope: def.scope,
-                                instruction: def.program,
+                                instruction: std::sync::Arc::new(def.program),
                             },
                         );
                         BindingStatus::Partial {
@@ -1069,14 +1073,14 @@ impl Registry {
         self.bindings.get(id)
     }
     /// Shared printed-name lookup for named-card conjures in matches and audits.
-    pub fn conjure_catalog(&self) -> BTreeMap<String, Program> {
+    pub fn conjure_catalog(&self) -> BTreeMap<String, std::sync::Arc<Program>> {
         let mut catalog = BTreeMap::new();
         for bound in self.bindings.values() {
-            let program = bound.program();
-            for name in program.names.iter() {
+            let shared = bound.shared_program();
+            for name in shared.names.iter() {
                 let key = name.as_str().trim().to_ascii_lowercase();
                 if !key.is_empty() {
-                    catalog.insert(key, program.clone());
+                    catalog.insert(key, std::sync::Arc::clone(&shared));
                 }
             }
         }
@@ -1101,7 +1105,7 @@ impl Registry {
             card,
             owner,
             destination,
-            program: binding.instruction.clone(),
+            program: binding.program().clone(),
         })
     }
 }

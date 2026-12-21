@@ -196,14 +196,14 @@ const KNOWN_CONJURE_CARD_NAMES: &[&str] = &[
     "Forest",
 ];
 
-fn build_conjure_catalog(inventory: Option<&Inventory>) -> Arc<BTreeMap<String, Program>> {
+fn build_conjure_catalog(inventory: Option<&Inventory>) -> Arc<BTreeMap<String, Arc<Program>>> {
     let vocab = probe_vocab();
     let mut map = BTreeMap::new();
     // Synthetic "Gunk" token-card (colorless sorcery, no mana cost, Cycling {4}) referenced by
     // Gunk Slug & Fludge, Gunk Guardian.
     let mut gunk = compile_fixture(&vocab, "Gunk", "Artifact", None, None, None, "Cycling {4}");
     gunk.card_types = [CardType::Sorcery].into_iter().collect();
-    map.insert("gunk".to_owned(), gunk);
+    map.insert("gunk".to_owned(), Arc::new(gunk));
     if let Some(inv) = inventory {
         let wanted: BTreeSet<&str> = KNOWN_CONJURE_CARD_NAMES.iter().copied().collect();
         for card in &inv.cards {
@@ -216,7 +216,7 @@ fn build_conjure_catalog(inventory: Option<&Inventory>) -> Arc<BTreeMap<String, 
             }
             let mut nonland = None;
             if let Ok(prog) = compile_card_program_for_audit(card, inv, &vocab, &mut nonland) {
-                map.insert(key, *prog);
+                map.insert(key, Arc::new(*prog));
             }
         }
     }
@@ -255,8 +255,17 @@ fn build_conjure_catalog(inventory: Option<&Inventory>) -> Arc<BTreeMap<String, 
     ];
     for &(name, tl, mc, oracle) in power_nine {
         let key = name.to_ascii_lowercase();
-        map.entry(key)
-            .or_insert_with(|| compile_fixture(&vocab, name, tl, Some(mc), None, None, oracle));
+        map.entry(key).or_insert_with(|| {
+            Arc::new(compile_fixture(
+                &vocab,
+                name,
+                tl,
+                Some(mc),
+                None,
+                None,
+                oracle,
+            ))
+        });
     }
     Arc::new(map)
 }
@@ -629,7 +638,7 @@ fn build_sandbox_game(
     sandbox: SandboxKind,
     stack_fixture: StackFixtureKind,
     seed_on_battlefield: bool,
-    conjure_catalog: Option<&Arc<BTreeMap<String, Program>>>,
+    conjure_catalog: Option<&Arc<BTreeMap<String, Arc<Program>>>>,
 ) -> Result<(GameState, BTreeSet<CardId>), String> {
     let vocab = probe_vocab();
     let fixtures = sandbox_fixtures();
@@ -3244,7 +3253,7 @@ fn execute_probe_once(
     program: &Program,
     oracle_text: &str,
     type_line: &str,
-    conjure_catalog: Option<&Arc<BTreeMap<String, Program>>>,
+    conjure_catalog: Option<&Arc<BTreeMap<String, Arc<Program>>>>,
 ) -> Result<(GameState, Option<String>), (FailureCategory, String)> {
     let vocab = probe_vocab();
     let sandbox = select_sandbox(program, oracle_text, type_line);
@@ -3382,7 +3391,7 @@ fn probe_compiled_program(
     program: &Program,
     oracle_text: &str,
     type_line: &str,
-    conjure_catalog: Option<&Arc<BTreeMap<String, Program>>>,
+    conjure_catalog: Option<&Arc<BTreeMap<String, Arc<Program>>>>,
 ) -> ProbeOutcome {
     let res = catch_unwind(AssertUnwindSafe(
         || -> Result<(), (FailureCategory, String)> {
@@ -3618,7 +3627,7 @@ fn load_scryfall_jsonl_catalog(path: &Path) -> Vec<ProbeCardEntry> {
 
 fn probe_entry(
     entry: &ProbeCardEntry,
-    conjure_catalog: Option<&Arc<BTreeMap<String, Program>>>,
+    conjure_catalog: Option<&Arc<BTreeMap<String, Arc<Program>>>>,
 ) -> ProbeOutcome {
     let vocab = probe_vocab();
     let compiled: Result<Program, String> = match &entry.source {
@@ -4229,7 +4238,7 @@ fn tier_b_catalog_behavioral_probes_enforce_ratcheting_allowlist() {
     );
     let _ = probe_vocab();
     let _ = sandbox_fixtures();
-    let conjure_catalog: Arc<BTreeMap<String, Program>> = all_entries
+    let conjure_catalog: Arc<BTreeMap<String, Arc<Program>>> = all_entries
         .iter()
         .find_map(|e| match &e.source {
             ProbeCardSource::InventoryIndex { inventory, .. } => {

@@ -296,7 +296,7 @@ pub struct NativeProgramSource {
     meld_results: std::collections::BTreeMap<OracleId, (OracleId, spellwake_content::CatalogFace)>,
     printed_index: printed::PrintedCardIndex,
     conjure_catalog: std::sync::OnceLock<
-        Arc<std::collections::BTreeMap<String, spellwake_engine::program::Program>>,
+        Arc<std::collections::BTreeMap<String, Arc<spellwake_engine::program::Program>>>,
     >,
     vocabulary: Arc<CreatureTypeVocabulary>,
     vocabulary_input: Box<[u8]>,
@@ -543,7 +543,7 @@ impl NativeProgramSource {
     /// Shared pre-validated named-card conjure catalog keyed by lowercase printed card name.
     pub(super) fn conjure_catalog(
         &self,
-    ) -> Arc<std::collections::BTreeMap<String, spellwake_engine::program::Program>> {
+    ) -> Arc<std::collections::BTreeMap<String, Arc<spellwake_engine::program::Program>>> {
         Arc::clone(
             self.conjure_catalog
                 .get_or_init(|| Arc::new(self.registry.conjure_catalog())),
