@@ -252,7 +252,7 @@ impl CatalogueLookup {
         Ok(())
     }
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CatalogueLabels {
     #[serde(deserialize_with = "crate::provider_json::objects")]

@@ -526,32 +526,21 @@ export function UnifiedEventLobbyRoute({
   const tablesListQuery = useQuery({
     queryKey: ["tables-directory", activeMode, owner?.accountId ?? "anon"],
     enabled: canQueryLive && !eventId,
-    refetchInterval: 10_000,
+    refetchInterval: 20_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services) return [];
       const token = await ownerBearer(services, owner);
-      const [lobbyRes, runningRes] = await Promise.all([
-        services.api.listEvents(
-          token,
-          { playMode: activeMode, state: "lobby", limit: 50 },
-          signal,
-        ),
-        services.api.listEvents(
-          token,
-          { playMode: activeMode, state: "running", limit: 25 },
-          signal,
-        ),
-      ]);
-      const lobbyTables =
-        lobbyRes.status === "success"
-          ? lobbyRes.data.events.map(parseTableSummary)
-          : [];
-      const runningTables =
-        runningRes.status === "success"
-          ? runningRes.data.events
-              .map(parseTableSummary)
-              .filter((t) => t.state === "running")
-          : [];
+      const res = await services.api.listEvents(
+        token,
+        { playMode: activeMode, limit: 75 },
+        signal,
+      );
+      if (res.status !== "success") return [];
+      const parsed = res.data.events.map(parseTableSummary);
+      const lobbyTables = parsed.filter((t) => t.state === "lobby");
+      const runningTables = parsed
+        .filter((t) => t.state === "running")
+        .slice(0, 25);
       const seen = new Set(lobbyTables.map((t) => t.id));
       return [
         ...lobbyTables,

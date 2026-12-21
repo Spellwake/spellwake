@@ -190,8 +190,39 @@ pub(super) async fn resolve(State(state): State<ApiState>, request: Request) -> 
     if input.validate().is_err() {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let read_cache = state.read_cache.clone();
     state
         .blocking(move |config| {
+            if read_cache.is_enabled() {
+                let cache_key = shared_read_cache::CardBatchKey::new(
+                    input.definition_ids.clone(),
+                    input.printing_ids.clone(),
+                );
+                if let Some(cached) = read_cache.get_catalogue_resolve(&cache_key) {
+                    if let Err(resp) = read_cache.verify_active_caller(config, &token) {
+                        return resp;
+                    }
+                    return success(cached.as_ref());
+                }
+                let result = config
+                    .actor()
+                    .and_then(|client| client.catalogue(&token, &input));
+                if let Ok(ApiResponse::Success { data }) = &result
+                    && data.cards.len() == input.definition_ids.len()
+                    && data.printings.len() == input.printing_ids.len()
+                    && data
+                        .cards
+                        .iter()
+                        .all(|card| !card.oracle_ref.starts_with("custom:"))
+                    && data
+                        .printings
+                        .iter()
+                        .all(|printing| !printing.external_printing_ref.starts_with("custom:"))
+                {
+                    read_cache.put_catalogue_resolve(cache_key, Arc::new(data.clone()));
+                }
+                return projection(result);
+            }
             projection(
                 config
                     .actor()
