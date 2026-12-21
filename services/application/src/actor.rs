@@ -3,7 +3,9 @@
 //! when called from an asynchronous runtime. No local JWT parse authenticates a caller.
 use crate::{
     ApiResponse,
-    http_transport::{HttpTransport, Origin, read_json_body, sensitive_key},
+    http_transport::{
+        HttpTransport, Origin, read_json_body, read_json_body_bounded, sensitive_key,
+    },
     inventory::InventoryPage,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -24,6 +26,16 @@ fn read_object_response<T: serde::de::DeserializeOwned>(
     response: reqwest::blocking::Response,
 ) -> Result<ApiResponse<T>, ActorError> {
     read_json_body::<crate::provider_json::ObjectResponse<T>>(response)
+        .map(|response| response.0)
+        .map_err(ActorError::caused)
+}
+
+/// Domain-bounded variant for large authenticated object projections (e.g. full supply shop catalog).
+fn read_object_response_bounded<T: serde::de::DeserializeOwned>(
+    response: reqwest::blocking::Response,
+    maximum_bytes: u64,
+) -> Result<ApiResponse<T>, ActorError> {
+    read_json_body_bounded::<crate::provider_json::ObjectResponse<T>>(response, maximum_bytes)
         .map(|response| response.0)
         .map_err(ActorError::caused)
 }
@@ -1294,6 +1306,19 @@ impl ActorClient {
         name: &str,
         payload: &Value,
     ) -> Result<ApiResponse<Value>, ActorError> {
+        self.authenticated_rpc_bounded(bearer, name, payload, 1024 * 1024)
+    }
+
+    /// Domain-bounded variant of [`Self::authenticated_rpc`] for RPCs whose canonical
+    /// response legitimately exceeds the default 1 MiB envelope cap (such as the full set
+    /// supply shop listing).
+    pub(crate) fn authenticated_rpc_bounded(
+        &self,
+        bearer: &str,
+        name: &str,
+        payload: &Value,
+        maximum_bytes: u64,
+    ) -> Result<ApiResponse<Value>, ActorError> {
         parse_claims(bearer, &self.issuer)?;
         let response = self.caller_rpc_raw(bearer, name, payload)?;
         if response.status() == StatusCode::UNAUTHORIZED {
@@ -1323,7 +1348,7 @@ impl ActorClient {
         if !response.status().is_success() {
             return Err(ActorError::Unavailable);
         }
-        let result: ApiResponse<Value> = read_object_response(response)?;
+        let result: ApiResponse<Value> = read_object_response_bounded(response, maximum_bytes)?;
         if let ApiResponse::Fail { data } = &result
             && data.len() == 1
             && data

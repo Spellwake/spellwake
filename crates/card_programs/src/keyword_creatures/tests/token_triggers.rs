@@ -370,7 +370,7 @@ fn debtors_transport_and_visionary_augmenter_create_their_source_specified_token
             .find(|c| c.name == name)
             .unwrap();
         let id = OracleId::try_from(row.oracle_id.clone().unwrap()).unwrap();
-        registry.bindings[&id].instruction.clone()
+        registry.bindings[&id].program().clone()
     };
     scenarios(
         v,

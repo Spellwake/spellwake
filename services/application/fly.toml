@@ -27,5 +27,5 @@ kill_timeout = "30s"
   secret_name = "SPELLWAKE_FLY_PILOT_MANIFEST"
 
 [[vm]]
-  size = "shared-cpu-1x"
-  memory = "1gb"
+  size = "shared-cpu-4x"
+  memory = "8gb"
