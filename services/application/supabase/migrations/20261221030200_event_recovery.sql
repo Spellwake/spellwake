@@ -39,6 +39,7 @@ CREATE TABLE app.event_worker_lease (
   seen_at timestamptz NOT NULL
 );
 ALTER TABLE app.event_worker_lease ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.event_worker_lease FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON app.event_worker_lease FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE FUNCTION app.report_event_worker() RETURNS boolean
@@ -113,6 +114,7 @@ CREATE TABLE app.event_write_receipt (
   PRIMARY KEY (account_id,request_id)
 );
 ALTER TABLE app.event_write_receipt ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.event_write_receipt FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON app.event_write_receipt FROM PUBLIC, anon, authenticated, service_role;
 CREATE INDEX event_write_expiry ON app.event_write_receipt(created_at);
 

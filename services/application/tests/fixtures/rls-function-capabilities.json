@@ -3653,13 +3653,6 @@
   },
   {
     "name": "submit_phantom_action",
-    "arguments": "p_event_id uuid, p_item_ids uuid[], p_basics jsonb",
-    "roles": [
-      "authenticated"
-    ]
-  },
-  {
-    "name": "submit_phantom_action",
     "arguments": "p_event_id uuid, p_item_ids uuid[], p_basics jsonb, p_burn_item_id uuid",
     "roles": [
       "authenticated"
