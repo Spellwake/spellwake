@@ -299,18 +299,24 @@ impl AiRuntimeService {
     /// Execute one synchronous provisioning and active-game discovery pass.
     /// Useful for both the background supervisor loop and integration tests.
     pub fn reconcile_once(self: &Arc<Self>, shutdown: &watch::Receiver<bool>) {
+        let _ = self.reconcile_once_inner(shutdown);
+    }
+
+    fn reconcile_once_inner(self: &Arc<Self>, shutdown: &watch::Receiver<bool>) -> bool {
         let Some(backend) = self.lifecycle_backend.clone() else {
-            return;
+            return false;
         };
         let lifecycle = AiLifecycleClient::new(backend, self.config.runner_label.clone());
+        let mut had_work = false;
 
         match lifecycle.read_binding_work(None, 50) {
             Ok(items) if items.len() > 1 => {
+                had_work = true;
                 // Reconcile pending bots concurrently in bounded batches so a 4-player
                 // pod does not serialize 12+ sequential RPC round-trips on one thread.
                 for batch in items.chunks(6) {
                     if *shutdown.borrow() {
-                        return;
+                        return had_work;
                     }
                     std::thread::scope(|scope| {
                         for item in batch {
@@ -335,9 +341,12 @@ impl AiRuntimeService {
                 }
             }
             Ok(items) => {
+                if !items.is_empty() {
+                    had_work = true;
+                }
                 for item in &items {
                     if *shutdown.borrow() {
-                        return;
+                        return had_work;
                     }
                     if let Err(err) = lifecycle.reconcile_binding(item, &self.registry) {
                         tracing::warn!(binding = %item.id, error = %err, "AI binding reconcile failed");
@@ -351,11 +360,16 @@ impl AiRuntimeService {
 
         // Reconcile AI Booster/Cube Draft picks, Sealed/Limited deckbuilding,
         // and Best-of-3 sideboarding decisions so AI seats have full player parity.
-        self.reconcile_limited_and_sideboard(&lifecycle, shutdown);
+        if self.reconcile_limited_and_sideboard(&lifecycle, shutdown) {
+            had_work = true;
+        }
 
         let Ok(games) = lifecycle.read_active_ai_games(50) else {
-            return;
+            return had_work;
         };
+        if !games.is_empty() {
+            had_work = true;
+        }
         // A private view cannot distinguish another player's opening decision
         // from game end. Retire drivers only from a successful lifecycle scan.
         if let Ok(mut tasks) = self.active_tasks.lock() {
@@ -373,7 +387,7 @@ impl AiRuntimeService {
         }
         for game in games {
             if *shutdown.borrow() {
-                return;
+                return had_work;
             }
             if game.game_state == "reserved" {
                 for seat in &game.ai_seats {
@@ -392,17 +406,22 @@ impl AiRuntimeService {
                 self.ensure_game_driver(game, shutdown.clone());
             }
         }
+        had_work
     }
 
     fn reconcile_limited_and_sideboard(
         &self,
         lifecycle: &AiLifecycleClient,
         shutdown: &watch::Receiver<bool>,
-    ) {
+    ) -> bool {
+        let mut had_work = false;
         if let Ok(draft_items) = lifecycle.read_draft_work(32) {
+            if !draft_items.is_empty() {
+                had_work = true;
+            }
             for item in &draft_items {
                 if *shutdown.borrow() {
-                    return;
+                    return had_work;
                 }
                 let selection = decide_draft_pick(self.provider.as_ref(), item);
                 if !selection.pick_item_ids.is_empty()
@@ -424,9 +443,12 @@ impl AiRuntimeService {
         }
 
         if let Ok(deck_items) = lifecycle.read_deckbuild_work(32) {
+            if !deck_items.is_empty() {
+                had_work = true;
+            }
             for item in &deck_items {
                 if *shutdown.borrow() {
-                    return;
+                    return had_work;
                 }
                 let deck = decide_limited_deckbuild(self.provider.as_ref(), item);
                 if let Err(err) =
@@ -443,9 +465,12 @@ impl AiRuntimeService {
         }
 
         if let Ok(sb_items) = lifecycle.read_between_game_work(32) {
+            if !sb_items.is_empty() {
+                had_work = true;
+            }
             for item in &sb_items {
                 if *shutdown.borrow() {
-                    return;
+                    return had_work;
                 }
                 let plan = decide_sideboarding(self.provider.as_ref(), item);
                 if let Err(err) = lifecycle.submit_between_game_reply(item, &plan) {
@@ -458,28 +483,52 @@ impl AiRuntimeService {
                 }
             }
         }
+        had_work
     }
 
     /// Run the background supervisor loop until `shutdown` signals `true`.
     pub async fn run_supervisor(self: Arc<Self>, mut shutdown: watch::Receiver<bool>) {
-        tracing::info!(runner = %self.config.runner_label, "AI runtime supervisor started");
-        let mut ticker = tokio::time::interval(self.config.poll_interval);
+        let base_interval = self.config.poll_interval;
+        let idle_interval = base_interval
+            .saturating_mul(6)
+            .min(Duration::from_secs(5))
+            .max(base_interval);
+        tracing::info!(
+            runner = %self.config.runner_label,
+            poll_ms = base_interval.as_millis() as u64,
+            idle_poll_ms = idle_interval.as_millis() as u64,
+            "AI runtime supervisor started"
+        );
+        let mut idle_streak: u32 = 0;
         loop {
+            let delay = if idle_streak >= 5 {
+                idle_interval
+            } else {
+                base_interval
+            };
             tokio::select! {
                 _ = shutdown.changed() => {
                     if *shutdown.borrow() {
                         break;
                     }
                 }
-                _ = ticker.tick() => {
+                () = tokio::time::sleep(delay) => {
                     let svc = self.clone();
                     let sd = shutdown.clone();
-                    let _ = tokio::task::spawn_blocking(move || svc.reconcile_once(&sd)).await;
+                    let had_work = tokio::task::spawn_blocking(move || svc.reconcile_once_inner(&sd))
+                        .await
+                        .unwrap_or(false);
+                    if had_work {
+                        idle_streak = 0;
+                    } else {
+                        idle_streak = idle_streak.saturating_add(1);
+                    }
                 }
                 _ = self.wake.notified() => {
+                    idle_streak = 0;
                     let svc = self.clone();
                     let sd = shutdown.clone();
-                    let _ = tokio::task::spawn_blocking(move || svc.reconcile_once(&sd)).await;
+                    let _ = tokio::task::spawn_blocking(move || svc.reconcile_once_inner(&sd)).await;
                 }
             }
         }
