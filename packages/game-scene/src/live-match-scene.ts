@@ -28,7 +28,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { advanceFlame, cardLight, createLightGeometry, usesFlame } from "./playable-rim";
 import { libraryBackStage } from "./library-back";
-import { createExileMarker } from "./exile-marker";
+import { createExileMarker, LIP_X, LIP_Y } from "./exile-marker";
 import {
   CARD_HEIGHT,
   CARD_THICKNESS_SCALE,
@@ -154,7 +154,7 @@ export type LiveSceneCard = {
   kind: "card" | "back" | "library" | "graveyard" | "exile";
   /** Only compress the local depth of cards in crowded battlefield rows. */
   thickness?: number | undefined;
-  /** Upright piles on the same mat share a physical baseline. */
+  /** Group the library, graveyard and exile by their shared physical baseline. */
   pileSeatId?: string | undefined;
   /** Back-row permanents share the library's projected centerline. */
   rearRow?: boolean | undefined;
@@ -2168,15 +2168,16 @@ export function mountLiveMatchScene(
   // Keep the resting row in mat space. Camera movement adjusts the 3D meshes
   // and their projected hit areas together, without restarting card motion.
   const rearFaces: {
-    rowZ: number; faceY: number; halfDepth: number;
+    rowZ: number; faceY: number; halfDepth: number; offsetZ?: number;
     position: THREE.Vector3; target?: THREE.Vector3;
     snap?: boolean;
   }[] = [];
   function alignRearFaces(pose: TablePose | null, syncing = false) {
     for (const face of rearFaces) {
-      const z = pose
+      const center = pose
         ? alignedRowDepth(pose, face.rowZ, BOARD_Y, face.faceY, face.halfDepth)
         : face.rowZ;
+      const z = center + (face.offsetZ ?? 0);
       if (face.target) {
         if (face.target.z === z) continue;
         // On a state change let the card spring to its new target. A camera
@@ -2777,16 +2778,25 @@ export function mountLiveMatchScene(
           exileMarkers.set(card.key, marker);
         }
         const pose = stageToTableWorld(card.x, card.y, card.width, state.stage);
-        marker.position.set(pose.x, 0.1, pose.z);
-        rearFaces.push({
+        marker.position.set(pose.x, card.pileSeatId ? BOARD_Y - 0.024 : 0.1, pose.z);
+        marker.quaternion.copy(cardTargetQuaternion("pile", false, card.rotateDeg));
+        const face = {
           position: marker.position, rowZ: pose.z, faceY: marker.position.y,
           halfDepth: SLEEVE_WIDTH * pose.scale / 2,
-        });
-        marker.quaternion.copy(cardTargetQuaternion("pile", false, card.rotateDeg));
-        // The shader insets its lip by 4.3% on each edge. Match the short
-        // edge of a landscape deck while keeping the recess on the mat.
-        const landscape = Math.abs(card.rotateDeg % 180) === 90;
-        marker.scale.set(SLEEVE_WIDTH * pose.scale * (landscape ? 1 / 0.914 : 1), SLEEVE_HEIGHT * pose.scale, 1);
+        };
+        if (card.pileSeatId) {
+          const { bare } = surfaceFor(card.deck).surface;
+          const width = (bare ? CARD_WIDTH : SLEEVE_WIDTH) * pose.scale;
+          const height = (bare ? CARD_HEIGHT : SLEEVE_HEIGHT) * pose.scale;
+          marker.scale.set(width / (2 * LIP_X), height / (2 * LIP_Y), 1);
+          face.halfDepth = height / 2;
+          pileRows.push({ seatId: card.pileSeatId, kind: "exile", face });
+        } else {
+          // Departed planes and schemes retain their own discard recesses.
+          const landscape = Math.abs(card.rotateDeg % 180) === 90;
+          marker.scale.set(SLEEVE_WIDTH * pose.scale / (landscape ? 2 * LIP_X : 1), SLEEVE_HEIGHT * pose.scale, 1);
+        }
+        rearFaces.push(face);
         continue;
       }
       activeKeys.add(card.key);
@@ -3031,6 +3041,7 @@ export function mountLiveMatchScene(
           };
           rearFaces.push(face);
           if (card.pileSeatId && (card.kind === "graveyard" || card.kind === "library")) {
+            if (surface.bare) face.halfDepth = (tapped ? CARD_WIDTH : CARD_HEIGHT) * mapped.scale / 2;
             pileRows.push({ seatId: card.pileSeatId, kind: card.kind, face });
           }
         }
@@ -3140,7 +3151,10 @@ export function mountLiveMatchScene(
       if (freeLookEnabled && actor.zone === "hand") continue;
       project(key, actor.group, actor.cardWidth / 2, actor.cardHeight / 2, faceOffset(actor.faceDown));
     }
-    for (const [key, marker] of exileMarkers) project(key, marker, 0.5, 0.5, 0);
+    for (const [key, marker] of exileMarkers) {
+      const seatPile = lastCardsByKey.get(key)?.pileSeatId;
+      project(key, marker, seatPile ? LIP_X : 0.5, seatPile ? LIP_Y : 0.5, 0);
+    }
     if (planar) project("plane:die", planar.pivot, 1, 1, 1, true);
     for (const [key, rect] of projectedSeats) rects.set(key, rect);
     onProject(rects);

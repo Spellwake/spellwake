@@ -15,17 +15,23 @@ export type TablePose = {
 
 export type PileRow = {
   seatId: string;
-  kind: "library" | "graveyard";
-  face: { faceY: number };
+  kind: "library" | "graveyard" | "exile";
+  face: { rowZ: number; faceY: number; halfDepth: number; offsetZ?: number };
 };
 
-/** Both stacks rest on the same plane. Use the library as the camera reference
- * for both, so their bases stay flush even when their top cards differ in height. */
+/** Use the library's camera correction for the whole corner. Exile shares the
+ * bottom card's footprint. The sideways graveyard sits flush with its near edge. */
 export function alignPileBases(piles: readonly PileRow[]): void {
   for (const pile of piles) {
-    if (pile.kind !== "graveyard") continue;
+    if (pile.kind === "library") continue;
     const library = piles.find(p => p.seatId === pile.seatId && p.kind === "library");
-    if (library) pile.face.faceY = library.face.faceY;
+    if (!library) continue;
+    const { rowZ, faceY, halfDepth } = library.face;
+    const face = pile.face;
+    face.offsetZ = Math.sign(face.rowZ - rowZ) * (halfDepth - face.halfDepth);
+    face.rowZ = rowZ;
+    face.faceY = faceY;
+    face.halfDepth = halfDepth;
   }
 }
 
