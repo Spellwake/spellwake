@@ -1330,20 +1330,23 @@ function Thread({
         <div className={s.statusBar} role="status">
           <span>You can’t message this player right now.</span>
         </div>
-      ) : source.delivery.state === "unconfirmed" ? (
-        <div className={s.statusBar} role="status">
-          <span>Couldn’t confirm delivery status.</span>
-          <button
-            type="button"
-            className={s.pillPrimary}
-            disabled={source.delivery.isChecking}
-            onClick={source.checkDelivery}
-          >
-            Check delivery
-          </button>
-        </div>
       ) : (
-        <Composer source={source} person={person} />
+        <>
+          {source.delivery.state === "unconfirmed" && (
+            <div className={s.statusBar} role="status">
+              <span>Couldn’t confirm delivery status.</span>
+              <button
+                type="button"
+                className={s.pillPrimary}
+                disabled={source.delivery.isChecking}
+                onClick={source.checkDelivery}
+              >
+                Check delivery
+              </button>
+            </div>
+          )}
+          <Composer source={source} person={person} />
+        </>
       )}
 
       {reportOpen && !person.isDeleted && (
