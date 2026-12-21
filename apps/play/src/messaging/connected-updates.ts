@@ -50,7 +50,7 @@ const formatCoins = (raw: string): string => {
 /** The most pages of updates read: five hundred. */
 const MOST_PAGES = 5;
 /** How often the header learns of new updates. */
-const POLL_MS = 20_000;
+const POLL_MS = 60_000;
 
 /**
  * The account's updates: game invitations, trade offers, accepted trades and
