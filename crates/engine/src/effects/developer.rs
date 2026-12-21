@@ -40,7 +40,7 @@ impl EffectWindow {
                 let program = self
                     .conjure_overrides
                     .get(&key)
-                    .or_else(|| self.conjure_catalog.get(&key))
+                    .or_else(|| self.conjure_catalog.get(&key).map(std::sync::Arc::as_ref))
                     .cloned()
                     .ok_or(EffectError::InconsistentProgram)?;
                 let highest = self

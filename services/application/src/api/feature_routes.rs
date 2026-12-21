@@ -162,12 +162,13 @@ pub(super) async fn set_supply_shop(
         .blocking(move |config| {
             relay_rpc_value(
                 config.actor().and_then(|c| {
-                    c.authenticated_rpc(
+                    c.authenticated_rpc_bounded(
                         &token,
                         "read_set_supply_shop",
                         &json!({
                             "p_set_code": query.set_code,
                         }),
+                        4 * 1024 * 1024,
                     )
                 }),
                 &[],
