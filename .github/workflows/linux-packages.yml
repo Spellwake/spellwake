@@ -13,15 +13,6 @@ on:
         description: Trusted repository application run with a successful Linux artifact (empty selects latest completed main)
         type: string
         required: false
-  pull_request:
-    branches: [staging, main]
-    paths:
-      - .github/workflows/linux-packages.yml
-      - scripts/qualify-linux-package.py
-      - benchmarks/browser-rendering/src/table-overview.ts
-      - benchmarks/browser-rendering/public/play-area.html
-      - apps/play/vite.config.ts
-      - src-tauri/tauri.conf.json
 
 permissions:
   contents: read
