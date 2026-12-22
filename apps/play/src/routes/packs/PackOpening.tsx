@@ -1,10 +1,10 @@
+import { cardTilt } from "../cards/card-tilt";
 import {
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type PointerEvent,
   type ReactElement,
   type RefObject,
 } from "react";
@@ -101,26 +101,16 @@ function PackCardSlot({
   const tiltRef = useRef<HTMLDivElement>(null);
   const [hasSettled, setHasSettled] = useState(reduce || staged);
 
-  const handlePointerMove = (event: PointerEvent<HTMLDivElement>): void => {
-    if (reduce) return;
-    const node = tiltRef.current;
-    if (!node) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-    const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-    node.style.transform = `perspective(900px) rotateX(${(-ny * 10).toFixed(2)}deg) rotateY(${(nx * 12).toFixed(2)}deg) scale(1.045)`;
-  };
-
-  const handlePointerLeave = (): void => {
-    const node = tiltRef.current;
-    if (node) node.style.transform = "";
-  };
-
   const finishText = visibleFinishLabel(card.finish);
-  const foil = isFoilFinish(card.finish);
+  const foilActive = isUp && isFoilFinish(card.finish);
+  // The foil renderer owns pointer motion once this face is up.
+  useLayoutEffect(() => {
+    if ((foilActive || reduce) && tiltRef.current) tiltRef.current.style.transform = "";
+  }, [foilActive, reduce]);
 
   return (
     <motion.li
+      {...(reduce || foilActive ? {} : cardTilt(tiltRef, 1.045))}
       ref={liRef}
       initial={reduce || staged ? false : { opacity: 0, y: 36, scale: 0.94 }}
       animate={{ opacity: isLifted ? 0 : 1, y: 0, scale: 1 }}
@@ -140,8 +130,6 @@ function PackCardSlot({
       <div
         ref={tiltRef}
         className={s.slotTilt}
-        onPointerMove={handlePointerMove}
-        onPointerLeave={handlePointerLeave}
       >
         <motion.button
           type="button"
@@ -197,7 +185,7 @@ function PackCardSlot({
               serialNumber={card.serialNumber}
               borderColor={card.borderColor}
               squareCorners={card.squareCorners}
-              interactiveFoil={isUp && foil}
+              interactiveFoil={foilActive}
               foilIdleMotion="hover-only"
               loading="eager"
             />
@@ -248,23 +236,9 @@ function SealedGrantSlot({
   const tiltRef = useRef<HTMLDivElement>(null);
   const [hasSettled, setHasSettled] = useState(reduce || staged);
 
-  const handlePointerMove = (event: PointerEvent<HTMLDivElement>): void => {
-    if (reduce) return;
-    const node = tiltRef.current;
-    if (!node) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-    const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-    node.style.transform = `perspective(900px) rotateX(${(-ny * 10).toFixed(2)}deg) rotateY(${(nx * 12).toFixed(2)}deg) scale(1.045)`;
-  };
-
-  const handlePointerLeave = (): void => {
-    const node = tiltRef.current;
-    if (node) node.style.transform = "";
-  };
-
   return (
     <motion.li
+      {...(reduce ? {} : cardTilt(tiltRef, 1.045))}
       ref={liRef}
       initial={reduce || staged ? false : { opacity: 0, y: 40, scale: 0.94 }}
       animate={{ opacity: isLifted ? 0 : 1, y: 0, scale: 1 }}
@@ -282,8 +256,6 @@ function SealedGrantSlot({
       <div
         ref={tiltRef}
         className={s.slotTilt}
-        onPointerMove={handlePointerMove}
-        onPointerLeave={handlePointerLeave}
       >
         <button
           type="button"

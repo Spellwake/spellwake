@@ -769,7 +769,7 @@ function EventShowcaseChamber({
             : undefined
         }
         style={{
-          cursor: canZoomCard ? "zoom-in" : undefined,
+          cursor: canZoomCard ? "pointer" : undefined,
           opacity: cardLifted ? 0 : 1,
           pointerEvents: cardLifted ? "none" : undefined,
         }}
