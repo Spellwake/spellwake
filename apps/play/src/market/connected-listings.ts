@@ -645,7 +645,27 @@ export function useConnectedListings(): ListingsSource {
       );
     run.mutate(
       { type: "submit", expected: prior, draft: wantsSubmit },
-      { onSuccess: settle, onError: () => settle(null) },
+      {
+        onSuccess: settle,
+        onError: (error) => {
+          const message =
+            error instanceof Error && error.message.trim()
+              ? error.message
+              : null;
+          if (
+            message &&
+            message !== "Couldn’t reach the server. Try again."
+          ) {
+            setPending((current) =>
+              current
+                ? withStage(current, { kind: "rejected", message })
+                : current,
+            );
+            return;
+          }
+          settle(null);
+        },
+      },
     );
   }, [wantsSubmit, pending, journal, run, settle]);
 

@@ -44,16 +44,13 @@ async fn participant(
     query: PlayerViewRequest,
     page: Option<choice_page::Search>,
 ) -> Response {
+    let cache = state.read_cache.clone();
     let result = state
         .blocking_value(move |config| {
             let started = std::time::Instant::now();
-            let auth = match config.actor() {
-                Ok(auth) => auth,
-                Err(error) => return Err(Box::new(actor_error(error))),
-            };
-            let actor = match auth.resolve(&token) {
+            let actor = match cache.resolve_actor(config, &token) {
                 Ok(actor) => actor,
-                Err(error) => return Err(Box::new(actor_error(error))),
+                Err(response) => return Err(Box::new(response)),
             };
             if actor.account().is_none() {
                 return Err(Box::new(fail(
@@ -74,9 +71,15 @@ async fn participant(
             };
             let authorized = started.elapsed();
             let outcome = runtime.with_human_view(&repository, &actor, &query, |_, _, issued| {
-                // Renew the ORIGINAL bearer after private recovery and issuance.
-                // The shared scope then performs its last complete SQL source check.
-                Ok((issued.into_snapshot(), auth.resolve(&token)))
+                // When the read cache is enabled, `read_native_human_access` inside
+                // `with_human_view` already verified live SQL auth for this request;
+                // avoid duplicating a second PostgREST `read_current_session` round-trip.
+                let fresh = if cache.is_enabled() {
+                    actor.ensure_unexpired().map(|()| actor.clone())
+                } else {
+                    config.actor().and_then(|auth| auth.resolve(&token))
+                };
+                Ok((issued.into_snapshot(), fresh))
             });
             tracing::debug!(
                 auth_ms = authorized.as_millis() as u64,
@@ -142,15 +145,12 @@ pub(super) async fn read_spectator(
         context_id: query.context_id,
     };
     let every_hand = query.every_hand;
+    let cache = state.read_cache.clone();
     let result = state
         .blocking_value(move |config| {
-            let auth = match config.actor() {
-                Ok(auth) => auth,
-                Err(error) => return Err(Box::new(actor_error(error))),
-            };
-            let actor = match auth.resolve(&token) {
+            let actor = match cache.resolve_actor(config, &token) {
                 Ok(actor) => actor,
-                Err(error) => return Err(Box::new(actor_error(error))),
+                Err(response) => return Err(Box::new(response)),
             };
             if actor.account().is_none() {
                 return Err(Box::new(fail(
@@ -170,7 +170,12 @@ pub(super) async fn read_spectator(
                 Err(response) => return Err(response),
             };
             match runtime.with_spectator_view(&repository, &actor, &view_req, every_hand, |snap| {
-                Ok((snap, auth.resolve(&token)))
+                let fresh = if cache.is_enabled() {
+                    actor.ensure_unexpired().map(|()| actor.clone())
+                } else {
+                    config.actor().and_then(|auth| auth.resolve(&token))
+                };
+                Ok((snap, fresh))
             }) {
                 Ok(NativeReadOutcome::Ready((snapshot, fresh))) => {
                     #[derive(Serialize)]

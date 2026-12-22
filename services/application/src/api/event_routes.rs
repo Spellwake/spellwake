@@ -225,33 +225,39 @@ pub(super) async fn detail(
         Ok(v) => v,
         Err(e) => return actor_error(e),
     };
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
             let client = match config.actor() {
                 Ok(c) => c.with_lobby_pins(config.commander_admission.as_deref(), config.admission.as_deref()),
                 Err(e) => return actor_error(e),
             };
-            let actor = match client.resolve(&token) {
+            let actor = match cache.resolve_actor(config, &token) {
                 Ok(a) => a,
-                Err(e) => return actor_error(e),
+                Err(response) => return response,
             };
-            // This authorized RPC also settles a scheduled lobby at its deadline.
-            // Active Commander release/legality pins are attached to `client` so
-            // scheduled Commander backfill always stays aligned with the running release.
-            let handle_resp = match client.authenticated_rpc(
-                &token,
-                "read_event_participant_handles",
-                &json!({ "p_event_id": event_id }),
-            ) {
+            let event_url = format!(
+                "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,table_profile:table_profile_revision_id(key),format_id,commander_bracket,cube_revision_id,cube_revision:cube_revision_id(card_count,cube:cube_id(name,is_commander_cube,default_pack_count,default_pack_size,default_picks_per_pass,min_deck_size,starting_life)),limited_ownership,pack_funding_mode,required_sealed_product_id,required_product:required_sealed_product_id(set_code,title,product_line,physical_model_kind,pack_equivalent_units,set:set_id(name)),required_product_qty,pack_mix,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,system_entry_coins,system_burn_coins,system_house_bonus_coins,system_house_bonus_max_players,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,countdown_ends_at,trophy_title,created_at,started_at,completed_at"
+            );
+            let (handle_res, events_res) = std::thread::scope(|s| {
+                let h = s.spawn(|| {
+                    client.authenticated_rpc(
+                        &token,
+                        "read_event_participant_handles",
+                        &json!({ "p_event_id": event_id }),
+                    )
+                });
+                let e = s.spawn(|| client.authenticated_table_get(&token, &event_url));
+                (
+                    h.join().unwrap_or(Err(ActorError::Unavailable)),
+                    e.join().unwrap_or(Err(ActorError::Unavailable)),
+                )
+            });
+            let handle_resp = match handle_res {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
-            let events = match client.authenticated_table_get(
-                &token,
-                &format!(
-                    "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,table_profile:table_profile_revision_id(key),format_id,commander_bracket,cube_revision_id,cube_revision:cube_revision_id(card_count,cube:cube_id(name,is_commander_cube,default_pack_count,default_pack_size,default_picks_per_pass,min_deck_size,starting_life)),limited_ownership,pack_funding_mode,required_sealed_product_id,required_product:required_sealed_product_id(set_code,title,product_line,physical_model_kind,pack_equivalent_units,set:set_id(name)),required_product_qty,pack_mix,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,system_entry_coins,system_burn_coins,system_house_bonus_coins,system_house_bonus_max_players,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,countdown_ends_at,trophy_title,created_at,started_at,completed_at"
-                ),
-            ) {
+            let events = match events_res {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
@@ -329,12 +335,92 @@ pub(super) async fn detail(
             } else {
                 ""
             };
-            let mut participants = match client.authenticated_table_get(
-                &token,
-                &format!(
-                    "/rest/v1/event_participant?event_id=eq.{event_id}{participant_filter}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,is_emperor,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
-                ),
-            ) {
+            let is_lobby = ev_state == "lobby";
+            let participants_url = format!(
+                "/rest/v1/event_participant?event_id=eq.{event_id}{participant_filter}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,is_emperor,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
+            );
+            let prize_slots_url = format!(
+                "/rest/v1/event_prize_slot?event_id=eq.{event_id}&order=target_rank.asc&select=id,event_id,target_rank,source_kind,asset_definition_id,sealed_product_id,quantity,awarded_participant_id,disposition,created_at,resolved_at,sealed_product:sealed_product_id(id,set_code,title,product_line,physical_model_kind,set:set_id(name)),asset_definition:asset_definition_id(id,kind,sealed_product:sealed_product_id(id,set_code,title,product_line,physical_model_kind,set:set_id(name)),printing:printing_id(id,finish,promo_types,frame_effects,border_color,full_art,square_corners,external_printing_ref,set:set_id(code,name),definition:definition_id(name)))"
+            );
+            let messages_url = format!(
+                "/rest/v1/event_chat_message?event_id=eq.{event_id}&order=created_at.desc,id.desc&limit=100&select=id,sender_account_id,kind,body,created_at"
+            );
+            let match_url = format!(
+                "/rest/v1/match?event_id=eq.{event_id}&order=started_at.desc.nullslast,id.desc&limit=200&select=id,state,event_pairing_id,current_game_id,reserved_game_id"
+            );
+            let pairings_url = format!(
+                "/rest/v1/event_pairing?event_id=eq.{event_id}&order=round_number.asc,table_number.asc&select=id,event_id,round_number,table_number,participant_a_id,participant_b_id,team_a_ref,team_b_ref,is_bye,match_id,state,winner_participant_id,a_game_wins,b_game_wins,is_draw,created_at,completed_at"
+            );
+            let pod_seats_url = format!(
+                "/rest/v1/event_pod_seat?event_id=eq.{event_id}&order=round_number.asc,pod_number.asc,seat_position.asc&select=id,event_id,round_number,pod_number,seat_position,participant_id,match_id,points_awarded,is_final_pod,state,winner_participant_id,is_draw,created_at,completed_at"
+            );
+            let (
+                participants_res,
+                prize_slots_res,
+                lent_decks_res,
+                messages_res,
+                match_rows_res,
+                pairings_res,
+                pod_seats_res,
+            ) = std::thread::scope(|s| {
+                let p = s.spawn(|| client.authenticated_table_get(&token, &participants_url));
+                let pz = s.spawn(|| client.authenticated_table_get(&token, &prize_slots_url));
+                let ld = s.spawn(|| {
+                    match client.authenticated_rpc(
+                        &token,
+                        "read_event_lent_decks_for_event",
+                        &json!({ "p_event_id": event_id }),
+                    ) {
+                        Ok(ApiResponse::Success { data })
+                            if data.get("items").is_some_and(|v| v.is_array()) =>
+                        {
+                            Ok(data.get("items").cloned().unwrap_or_else(|| json!([])))
+                        }
+                        _ => client.authenticated_table_get(
+                            &token,
+                            &format!(
+                                "/rest/v1/event_lent_deck?event_id=eq.{event_id}&select=id,participant_id,deck_id,deck_revision_id,deck:deck_id(name)"
+                            ),
+                        ),
+                    }
+                });
+                let msg = s.spawn(|| client.authenticated_table_get(&token, &messages_url));
+                let mr = s.spawn(|| {
+                    if is_lobby {
+                        Ok(json!([]))
+                    } else {
+                        client.authenticated_table_get(&token, &match_url)
+                    }
+                });
+                let pr = s.spawn(|| {
+                    if is_lobby {
+                        json!([])
+                    } else {
+                        client
+                            .authenticated_table_get(&token, &pairings_url)
+                            .unwrap_or_else(|_| json!([]))
+                    }
+                });
+                let ps = s.spawn(|| {
+                    if is_lobby {
+                        json!([])
+                    } else {
+                        client
+                            .authenticated_table_get(&token, &pod_seats_url)
+                            .unwrap_or_else(|_| json!([]))
+                    }
+                });
+                (
+                    p.join().unwrap_or(Err(ActorError::Unavailable)),
+                    pz.join().unwrap_or(Err(ActorError::Unavailable)),
+                    ld.join().unwrap_or(Err(ActorError::Unavailable)),
+                    msg.join().unwrap_or(Err(ActorError::Unavailable)),
+                    mr.join().unwrap_or(Err(ActorError::Unavailable)),
+                    pr.join().unwrap_or_else(|_| json!([])),
+                    ps.join().unwrap_or_else(|_| json!([])),
+                )
+            });
+            let mut participants = match participants_res {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
@@ -421,41 +507,15 @@ pub(super) async fn detail(
                     }
                 }
             }
-            let prize_slots = match client.authenticated_table_get(
-                &token,
-                &format!(
-                    "/rest/v1/event_prize_slot?event_id=eq.{event_id}&order=target_rank.asc&select=id,event_id,target_rank,source_kind,asset_definition_id,sealed_product_id,quantity,awarded_participant_id,disposition,created_at,resolved_at,sealed_product:sealed_product_id(id,set_code,title,product_line,physical_model_kind,set:set_id(name)),asset_definition:asset_definition_id(id,kind,sealed_product:sealed_product_id(id,set_code,title,product_line,physical_model_kind,set:set_id(name)),printing:printing_id(id,finish,promo_types,frame_effects,border_color,full_art,square_corners,external_printing_ref,set:set_id(code,name),definition:definition_id(name)))"
-                ),
-            ) {
+            let prize_slots = match prize_slots_res {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
-            // Read lent decks via SECURITY DEFINER RPC so human borrowers see lent deck names
-            // without weakening app.deck row-level security.
-            let lent_decks = match client.authenticated_rpc(
-                &token,
-                "read_event_lent_decks_for_event",
-                &json!({ "p_event_id": event_id }),
-            ) {
-                Ok(ApiResponse::Success { data }) if data.get("items").is_some_and(|v| v.is_array()) => {
-                    data.get("items").cloned().unwrap_or_else(|| json!([]))
-                }
-                _ => match client.authenticated_table_get(
-                    &token,
-                    &format!(
-                        "/rest/v1/event_lent_deck?event_id=eq.{event_id}&select=id,participant_id,deck_id,deck_revision_id,deck:deck_id(name)"
-                    ),
-                ) {
-                    Ok(v) => v,
-                    Err(e) => return actor_error(e),
-                },
+            let lent_decks = match lent_decks_res {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
             };
-            let mut messages = match client.authenticated_table_get(
-                &token,
-                &format!(
-                    "/rest/v1/event_chat_message?event_id=eq.{event_id}&order=created_at.desc,id.desc&limit=100&select=id,sender_account_id,kind,body,created_at"
-                ),
-            ) {
+            let mut messages = match messages_res {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
@@ -480,12 +540,7 @@ pub(super) async fn detail(
                     }
                 }
             }
-            let match_rows = match client.authenticated_table_get(
-                &token,
-                &format!(
-                    "/rest/v1/match?event_id=eq.{event_id}&order=started_at.desc.nullslast,id.desc&limit=200&select=id,state,event_pairing_id,current_game_id,reserved_game_id"
-                ),
-            ) {
+            let match_rows = match match_rows_res {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
@@ -507,24 +562,8 @@ pub(super) async fn detail(
                     }
                 }
             }
-            let mut pairings = match client.authenticated_table_get(
-                &token,
-                &format!(
-                    "/rest/v1/event_pairing?event_id=eq.{event_id}&order=round_number.asc,table_number.asc&select=id,event_id,round_number,table_number,participant_a_id,participant_b_id,team_a_ref,team_b_ref,is_bye,match_id,state,winner_participant_id,a_game_wins,b_game_wins,is_draw,created_at,completed_at"
-                ),
-            ) {
-                Ok(v) => v,
-                Err(_) => json!([]),
-            };
-            let mut pod_seats = match client.authenticated_table_get(
-                &token,
-                &format!(
-                    "/rest/v1/event_pod_seat?event_id=eq.{event_id}&order=round_number.asc,pod_number.asc,seat_position.asc&select=id,event_id,round_number,pod_number,seat_position,participant_id,match_id,points_awarded,is_final_pod,state,winner_participant_id,is_draw,created_at,completed_at"
-                ),
-            ) {
-                Ok(v) => v,
-                Err(_) => json!([]),
-            };
+            let mut pairings = pairings_res;
+            let mut pod_seats = pod_seats_res;
             if let Some(rows) = pairings.as_array_mut() {
                 for row in rows {
                     if let Some(obj) = row.as_object_mut()

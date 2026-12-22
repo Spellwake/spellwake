@@ -143,6 +143,7 @@ impl TryFrom<String> for ActorState {
 
 /// Canonical identity snapshot. Not a durable permission to make a later mutation.
 /// No Debug or serialization implementation exposes identity through diagnostics.
+#[derive(Clone)]
 pub struct RequestActor {
     subject: Uuid,
     session: Uuid,

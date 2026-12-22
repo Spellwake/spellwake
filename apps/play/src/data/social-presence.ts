@@ -128,6 +128,12 @@ export function usePresenceHeartbeat(enabled = true): void {
     void send(currentStatus());
 
     const timer = window.setInterval(() => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
       void send(currentStatus());
     }, PRESENCE_HEARTBEAT_MS);
 
