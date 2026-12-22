@@ -20,11 +20,32 @@ struct VerifiedViewCacheKey {
     through_event_sequence: String,
 }
 
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct VerifiedCutKey {
+    checkpoint_id: Uuid,
+    opening_receipt_id: Uuid,
+    state_ref: String,
+    initial_ref: String,
+    program_source_id: String,
+    viewer: Uuid,
+    disclosure: u8,
+    through_event_sequence: String,
+}
+
+#[derive(Clone)]
+struct CachedIssuedView {
+    receipt_id: Uuid,
+    view_ref: NativeArtifactRef,
+    verified: CachedVerifiedView,
+}
+
 /// Bounded in-process cache of verified `(view_ref, state_ref, program_source_id)`
-/// projections. SQL still authorizes every request and selects the winning `view_ref`;
-/// cache hits only avoid re-running identical engine projection + legal-action probing.
+/// projections and immutable SQL-winning live cuts. SQL still authorizes every
+/// request and selects the winning `view_ref`; once a checkpoint's view is issued
+/// by SQL, its `(receipt_id, view_ref)` is immutable for that exact cut.
 pub(super) struct VerifiedViewCache {
     entries: Mutex<lru::LruCache<VerifiedViewCacheKey, CachedVerifiedView>>,
+    by_cut: Mutex<lru::LruCache<VerifiedCutKey, CachedIssuedView>>,
     issuing: Mutex<lru::LruCache<ViewIssuance, IssuanceLock>>,
 }
 
@@ -33,6 +54,7 @@ impl VerifiedViewCache {
         let capacity = std::num::NonZeroUsize::new(16_384).expect("non-zero view cache capacity");
         Self {
             entries: Mutex::new(lru::LruCache::new(capacity)),
+            by_cut: Mutex::new(lru::LruCache::new(capacity)),
             issuing: Mutex::new(lru::LruCache::new(capacity)),
         }
     }
@@ -52,8 +74,21 @@ impl VerifiedViewCache {
             .and_then(|mut guard| guard.get(key).cloned())
     }
 
+    fn get_by_cut(&self, key: &VerifiedCutKey) -> Option<CachedIssuedView> {
+        self.by_cut
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.get(key).cloned())
+    }
+
     fn record(&self, key: VerifiedViewCacheKey, value: CachedVerifiedView) {
         if let Ok(mut guard) = self.entries.lock() {
+            guard.put(key, value);
+        }
+    }
+
+    fn record_cut(&self, key: VerifiedCutKey, value: CachedIssuedView) {
+        if let Ok(mut guard) = self.by_cut.lock() {
             guard.put(key, value);
         }
     }
@@ -282,6 +317,32 @@ impl NativeSourceRepository {
         let basis = frame.checkpoint.basis().clone();
         let viewer = frame.binding.viewer;
         let kind = disclosure(metadata.disclosure);
+        let cut_key = (frame.permit.is_none() && matches!(budget, RecordBudget::Unmetered))
+            .then(|| {
+                cache.map(|(_, program_source_id)| VerifiedCutKey {
+                    checkpoint_id: frame.checkpoint_id,
+                    opening_receipt_id: frame.opening_receipt_id,
+                    state_ref: frame.checkpoint.reference().as_str().to_owned(),
+                    initial_ref: frame.checkpoint.initial_reference().as_str().to_owned(),
+                    program_source_id: program_source_id.to_owned(),
+                    viewer,
+                    disclosure: disclosure_tag(metadata.disclosure),
+                    through_event_sequence: metadata.through_event_sequence.to_string(),
+                })
+            })
+            .flatten();
+        if let (Some((view_cache, _)), Some(key)) = (cache, cut_key.as_ref())
+            && let Some(issued) = view_cache.get_by_cut(key)
+        {
+            let view = RestoredNativeView::from_cached(
+                frame.checkpoint.state(),
+                frame.binding,
+                issued.view_ref,
+                issued.verified,
+            )
+            .map_err(|error| NativeSourceError(Failure::View(error)))?;
+            return Ok((issued.receipt_id, view));
+        }
         // The command response and the revision stream often request the same
         // view concurrently. Serialize that cut *before* consulting SQL, so the
         // second reader sees the winner instead of generating another registry,
@@ -299,6 +360,19 @@ impl NativeSourceRepository {
             gate.lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
         });
+        // Re-check after acquiring the per-cut lock in case the prior waiter just populated it.
+        if let (Some((view_cache, _)), Some(key)) = (cache, cut_key.as_ref())
+            && let Some(issued) = view_cache.get_by_cut(key)
+        {
+            let view = RestoredNativeView::from_cached(
+                frame.checkpoint.state(),
+                frame.binding,
+                issued.view_ref,
+                issued.verified,
+            )
+            .map_err(|error| NativeSourceError(Failure::View(error)))?;
+            return Ok((issued.receipt_id, view));
+        }
         let mut arguments = json!({"p_game":basis.game_id,"p_context":basis.context_id,"p_epoch":basis.epoch,"p_revision":basis.revision,"p_viewer":viewer,"p_disclosure":kind});
         let mut record = self.view_record("read_native_view_source", &arguments, &mut budget)?;
         let (retained, prepared_verified) = if record.is_none() {
@@ -383,6 +457,16 @@ impl NativeSourceRepository {
             if let (Some((view_cache, _)), Some(key)) = (cache, cache_key) {
                 view_cache.record(key, verified.clone());
             }
+            if let (Some((view_cache, _)), Some(key)) = (cache, cut_key) {
+                view_cache.record_cut(
+                    key,
+                    CachedIssuedView {
+                        receipt_id: record.receipt_id,
+                        view_ref: expected.reference().clone(),
+                        verified: verified.clone(),
+                    },
+                );
+            }
             let view = RestoredNativeView::from_cached(
                 source,
                 frame.binding,
@@ -396,6 +480,16 @@ impl NativeSourceRepository {
             && let (Some((view_cache, _)), Some(key)) = (cache, cache_key.as_ref())
             && let Some(cached) = view_cache.get(key)
         {
+            if let (Some((view_cache, _)), Some(cut)) = (cache, cut_key) {
+                view_cache.record_cut(
+                    cut,
+                    CachedIssuedView {
+                        receipt_id: record.receipt_id,
+                        view_ref: expected.reference().clone(),
+                        verified: cached.clone(),
+                    },
+                );
+            }
             let view = RestoredNativeView::from_cached(
                 source,
                 frame.binding,
@@ -438,7 +532,18 @@ impl NativeSourceRepository {
         if frame.permit.is_none()
             && let (Some((view_cache, _)), Some(key)) = (cache, cache_key)
         {
-            view_cache.record(key, view.to_cached());
+            let cached = view.to_cached();
+            view_cache.record(key, cached.clone());
+            if let Some(cut) = cut_key {
+                view_cache.record_cut(
+                    cut,
+                    CachedIssuedView {
+                        receipt_id: record.receipt_id,
+                        view_ref: expected.reference().clone(),
+                        verified: cached,
+                    },
+                );
+            }
         }
         Ok((record.receipt_id, view))
     }
