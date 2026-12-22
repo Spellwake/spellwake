@@ -109,9 +109,15 @@ function invitationBlockedCopy(
 
 import { friendlyFailMessage } from "../../lib/friendly-errors";
 
-function extractFailMessage(res: { status: string; data?: unknown }, fallback: string): string {
+function extractFailMessage(
+  res: { status: string; data?: unknown; message?: string },
+  fallback: string,
+): string {
   if (res.status === "fail") {
     return friendlyFailMessage(res.data, fallback);
+  }
+  if (res.status === "error" && typeof res.message === "string" && res.message.trim()) {
+    return res.message;
   }
   return fallback;
 }
@@ -701,6 +707,21 @@ export function UnifiedEventLobbyRoute({
         void invalidateTables();
         await navigate(`/events/${created}`, { state: { hostDeckId } });
       } else {
+        if (res.status === "error") {
+          const active = await services.api.readMyActiveSession(token).catch(() => null);
+          const recoveredId =
+            active?.status === "success" ? active.data.activeSyncEvent?.eventId : null;
+          if (recoveredId) {
+            setHostSubmitError(null);
+            setHostDialogOpen(false);
+            setHostDeckId(null);
+            setHostInitialFormat(null);
+            setHostInitialCubeId(null);
+            void invalidateTables();
+            await navigate(`/events/${recoveredId}`, { state: { hostDeckId } });
+            return;
+          }
+        }
         const msg = gameModeErrorMessage(
           extractFailMessage(res, "Could not create table."),
         );

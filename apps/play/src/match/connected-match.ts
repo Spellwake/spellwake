@@ -610,7 +610,9 @@ export function useConnectedMatch(
           setConnectionState("ended");
           return;
         }
-        await waitToReconnect(abort.signal, Math.min(5000, 800 * attempt), window);
+        const baseDelay = Math.min(8000, 800 * attempt);
+        const jitteredDelay = Math.max(400, Math.round(baseDelay * (0.5 + Math.random())));
+        await waitToReconnect(abort.signal, jitteredDelay, window);
       }
     };
 

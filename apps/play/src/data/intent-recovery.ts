@@ -6,6 +6,13 @@ import type {
   IntentJournalAction,
 } from "./intent-journal";
 
+export class RejectedIntentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RejectedIntentError";
+  }
+}
+
 export type RecoverableAction<Draft, Command, Errors> =
   | {
       type: "submit";
@@ -29,7 +36,7 @@ export async function recoverIntent<Draft, Command, Errors>(
       action: IntentJournalAction<Command, Errors>,
     ) => Promise<IntentJournal<Command, Errors> | null>;
     /** Clears an unapplied or definitively rejected attempt when its error shape cannot be stored. */
-    abandon?: () => Promise<void>;
+    abandon?: (reason?: "fail" | "error") => Promise<void> | void;
     send: (command: Command) => Promise<ApiResponse<CommandAck>>;
     lookup: (
       command: Command,
@@ -102,11 +109,21 @@ export async function recoverIntent<Draft, Command, Errors>(
           });
           if (settled) return settled;
           // The server confirmed no receipt was recorded; clear the unapplied slot so future saves are not blocked.
-          await options.abandon?.();
+          await options.abandon?.(response.status);
+          if (response.status === "fail") {
+            const detail =
+              response.data && typeof response.data === "object"
+                ? Object.values(response.data as Record<string, unknown>).find(
+                    (v): v is string =>
+                      typeof v === "string" && v.trim().length > 0,
+                  )
+                : null;
+            throw new RejectedIntentError(
+              detail || "Couldn’t save right now. Try again.",
+            );
+          }
           throw new Error(
-            response.status === "error"
-              ? response.message || "Couldn’t save right now. Try again."
-              : "Couldn’t save right now. Try again.",
+            response.message || "Couldn’t save right now. Try again.",
           );
         }
         return observe(disposition.data);
