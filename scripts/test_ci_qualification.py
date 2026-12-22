@@ -168,6 +168,43 @@ class StagingTests(unittest.TestCase):
             with patch.dict(env, change):
                 self.assertNotEqual(expected, key())
 
+    def test_mobile_emulators_verified_requires_protected_staging_and_both_jobs(self):
+        tauri_run = dict(
+            self.run_data,
+            id=88,
+            run_number=10,
+            run_attempt=4,
+            path=".github/workflows/tauri.yml",
+        )
+        jobs = [
+            {"name": "iPhone Safari PWA", "status": "completed", "conclusion": "success"},
+            {"name": "Android Chrome PWA", "status": "completed", "conclusion": "success"},
+        ]
+
+        def get(path):
+            if path == "branches/staging":
+                return self.branch
+            if path.startswith("actions/workflows/tauri.yml/runs?"):
+                return {"workflow_runs": [tauri_run]}
+            if path == "actions/runs/88/jobs?per_page=100&page=1":
+                return {"total_count": len(jobs), "jobs": jobs}
+            raise AssertionError(f"unexpected path {path}")
+
+        self.assertEqual(staging.mobile_emulators_verified("repo", "tree", get), 88)
+        # Missing or skipped emulator job must fail closed.
+        jobs[0]["conclusion"] = "skipped"
+        self.assertIsNone(staging.mobile_emulators_verified("repo", "tree", get))
+        jobs[0]["conclusion"] = "success"
+        # Tree mismatch or unprotected branch fails closed.
+        self.assertIsNone(staging.mobile_emulators_verified("repo", "other-tree", get))
+        self.branch["protected"] = False
+        self.assertIsNone(staging.mobile_emulators_verified("repo", "tree", get))
+        self.branch["protected"] = True
+        # Stale run (>24h) fails closed.
+        old = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+        with patch.dict(tauri_run, {"created_at": old}):
+            self.assertIsNone(staging.mobile_emulators_verified("repo", "tree", get))
+
 
 class RetryTests(unittest.TestCase):
     def setUp(self):
@@ -208,7 +245,9 @@ class RetryTests(unittest.TestCase):
         self.assertTrue(self.eligible())
         self.run_data["run_attempt"] = 2
         self.assertTrue(self.eligible())
-        self.run_data["run_attempt"] = 3
+        self.run_data["run_attempt"] = 4
+        self.assertTrue(self.eligible())
+        self.run_data["run_attempt"] = 5
         self.assertFalse(self.eligible())
         self.run_data["run_attempt"] = 1
         self.latest = dict(self.run_data, run_attempt=2)
@@ -240,14 +279,9 @@ class RetryTests(unittest.TestCase):
 
 
 class ScopeTests(unittest.TestCase):
-    def test_staging_main_and_dispatch_always_run_full_qualification(self):
-        for env in (
-            dict(GITHUB_EVENT_NAME="pull_request", GITHUB_BASE_REF="staging"),
-            dict(GITHUB_EVENT_NAME="pull_request", GITHUB_BASE_REF="main"),
-            dict(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/staging"),
-            dict(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main"),
-            dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/dev"),
-        ):
+    def test_promotion_prs_defer_desktop_bundling_and_mobile_emulators_to_protected_pushes(self):
+        for base_ref, expect_native_check in (("staging", True), ("main", False)):
+            env = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_BASE_REF=base_ref)
             res = scope.compute_scope(env, changed_files=["README.md"])
             self.assertTrue(res["full"], env)
             self.assertTrue(res["rust_workspace"])
@@ -257,9 +291,63 @@ class ScopeTests(unittest.TestCase):
             self.assertTrue(res["api_application"])
             self.assertTrue(res["api_linux_release"])
             self.assertTrue(res["web_validate"])
+            self.assertEqual(res["tauri_native_check"], expect_native_check)
+            self.assertFalse(res["desktop_packages"])
+            self.assertFalse(res["mobile_emulators"])
+
+    def test_release_pushes_and_dispatch_run_desktop_and_scope_mobile_emulators(self):
+        # workflow_dispatch always runs full desktop + mobile emulators.
+        dispatch = scope.compute_scope(
+            dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/dev"),
+            changed_files=["README.md"],
+        )
+        self.assertTrue(dispatch["full"])
+        self.assertTrue(dispatch["desktop_packages"])
+        self.assertTrue(dispatch["mobile_emulators"])
+        self.assertFalse(dispatch["tauri_native_check"])
+
+        # Backend/SQL/version-only staging or main push builds desktop packages, skips mobile emulators.
+        backend_files = [
+            "services/application/src/api.rs",
+            "services/application/supabase/migrations/20261221070000_scale.sql",
+            "src-tauri/tauri.conf.json",
+            "src-tauri/Cargo.toml",
+            "src-tauri/Cargo.lock",
+        ]
+        for ref in ("refs/heads/staging", "refs/heads/main"):
+            env = dict(GITHUB_EVENT_NAME="push", GITHUB_REF=ref)
+            res = scope.compute_scope(env, changed_files=backend_files)
+            self.assertTrue(res["full"])
             self.assertTrue(res["desktop_packages"])
-            self.assertTrue(res["mobile_emulators"])
+            self.assertFalse(res["mobile_emulators"])
             self.assertFalse(res["tauri_native_check"])
+
+            # Unknown diff fails closed to running mobile emulators.
+            unknown = scope.compute_scope(env, changed_files=None)
+            self.assertTrue(unknown["desktop_packages"])
+            self.assertTrue(unknown["mobile_emulators"])
+
+            # Frontend/PWA change runs mobile emulators on staging push and unverified main push.
+            web = scope.compute_scope(env, changed_files=["apps/play/src/App.tsx"])
+            self.assertTrue(web["desktop_packages"])
+            self.assertTrue(web["mobile_emulators"])
+
+        # Main push reuses verified exact-tree staging mobile emulator evidence.
+        reused = scope.compute_scope(
+            dict(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main"),
+            changed_files=["apps/play/src/App.tsx"],
+            staging_mobile_verified=True,
+        )
+        self.assertTrue(reused["desktop_packages"])
+        self.assertFalse(reused["mobile_emulators"])
+
+        # Staging push ignores staging_mobile_verified (staging is the producer).
+        staging_prod = scope.compute_scope(
+            dict(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/staging"),
+            changed_files=["apps/play/src/App.tsx"],
+            staging_mobile_verified=True,
+        )
+        self.assertTrue(staging_prod["mobile_emulators"])
 
     def test_dev_pr_isolates_frontend_backend_engine_and_tauri_changes(self):
         dev_pr = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_BASE_REF="dev")
