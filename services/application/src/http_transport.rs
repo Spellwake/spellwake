@@ -217,7 +217,7 @@ pub(crate) fn standard_client(
         .redirect(Policy::none())
         .retry(reqwest::retry::never())
         .no_proxy()
-        .pool_max_idle_per_host(64)
+        .pool_max_idle_per_host(256)
         .pool_idle_timeout(Duration::from_secs(90))
         .tcp_keepalive(Duration::from_secs(30))
         .connect_timeout(Duration::from_secs(10).min(timeout))

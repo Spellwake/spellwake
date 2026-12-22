@@ -421,6 +421,21 @@ impl NativeGameRuntime {
             IssuedNativeHumanView<'_>,
         ) -> Result<T, NativeSourceError>,
     ) -> Result<NativeReadOutcome<T>, NativeSourceError> {
+        self.with_human_view_options(repository, actor, request, false, compose)
+    }
+
+    pub(crate) fn with_human_view_options<T>(
+        &self,
+        repository: &NativeSourceRepository,
+        actor: &RequestActor,
+        request: &PlayerViewRequest,
+        skip_post_refresh: bool,
+        compose: impl FnOnce(
+            &NativeHumanAccess,
+            &RecoveredNativeGame,
+            IssuedNativeHumanView<'_>,
+        ) -> Result<T, NativeSourceError>,
+    ) -> Result<NativeReadOutcome<T>, NativeSourceError> {
         request.validate().map_err(|_| invalid())?;
         let access = match repository.human_access(actor, request.game_id, request.context_id)? {
             NativeHumanAccessOutcome::Granted(access) => access,
@@ -485,9 +500,12 @@ impl NativeGameRuntime {
         let composed = compose(&access, &recovered, issued);
         #[cfg(test)]
         self.observe_delivery(TestDeliveryStage::Refresh, repository, &recovered);
-        // Issuance/cache is not an authorization lease. Recheck after all private
-        // artifact reads and projection, before returning any public snapshot.
-        if let Some(outcome) = Self::refresh(repository, actor, request, &access, Some(&recovered))?
+        // Issuance/cache is not an authorization lease. When post-refresh is enabled
+        // (default for strict delivery verification), recheck live SQL access after
+        // artifact reads and projection before returning any public snapshot.
+        if !skip_post_refresh
+            && let Some(outcome) =
+                Self::refresh(repository, actor, request, &access, Some(&recovered))?
         {
             return Ok(NativeReadOutcome::Refused(outcome));
         }

@@ -3,11 +3,8 @@
 //! invalid, expired, or unregistered tokens are never served cached payloads.
 use super::*;
 use crate::catalogue::{CardSummary, PrintingSummary};
-use sha2::{Digest, Sha256};
 use std::num::NonZeroUsize;
 
-const VERIFIED_TOKEN_CAPACITY: usize = 32_768;
-const VERIFIED_TOKEN_TTL: Duration = Duration::from_secs(30);
 const SUPPLY_SHOP_FRESH_TTL: Duration = Duration::from_secs(60);
 const SUPPLY_SHOP_STALE_TTL: Duration = Duration::from_secs(600);
 const CARD_ITEM_CAPACITY: usize = 32_768;
@@ -15,11 +12,14 @@ const CARD_ITEM_TTL: Duration = Duration::from_secs(600);
 const SHARED_JSON_CAPACITY: usize = 512;
 const PRESENCE_DEDUP_CAPACITY: usize = 32_768;
 const PRESENCE_DEDUP_TTL: Duration = Duration::from_secs(45);
+const PRESENTATION_CACHE_CAPACITY: usize = 8_192;
+const PRESENTATION_CACHE_TTL: Duration = Duration::from_secs(120);
 
-type VerifiedActorCache = Arc<Mutex<lru::LruCache<[u8; 32], (Instant, RequestActor)>>>;
 type JsonItemCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, Value)>>>;
 type SharedJsonCache = Arc<Mutex<lru::LruCache<String, (Instant, Value)>>>;
 type PresenceDedupCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, crate::social::PresenceStatus)>>>;
+type PresentationCache =
+    Arc<Mutex<lru::LruCache<Uuid, (Instant, Vec<Uuid>, crate::player_wire::PlayerPresentation)>>>;
 type CardSummaryCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, CardSummary)>>>;
 type PrintingSummaryCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, PrintingSummary)>>>;
 
@@ -38,7 +38,7 @@ pub(super) enum SupplyShopLookup {
 #[derive(Clone)]
 pub(super) struct SharedReadCache {
     enabled: bool,
-    verified_tokens: VerifiedActorCache,
+    verified_tokens: Option<crate::actor::VerifiedActorCache>,
     supply_shop: Arc<Mutex<Option<SupplyShopEntry>>>,
     supply_shop_fill: Arc<Mutex<()>>,
     metadata_printings: JsonItemCache,
@@ -47,17 +47,26 @@ pub(super) struct SharedReadCache {
     catalogue_printings: PrintingSummaryCache,
     shared_json: SharedJsonCache,
     presence_writes: PresenceDedupCache,
+    match_presentations: PresentationCache,
 }
 
 impl SharedReadCache {
-    pub(super) fn new(enabled: bool) -> Self {
-        let token_cap = NonZeroUsize::new(VERIFIED_TOKEN_CAPACITY).unwrap_or(NonZeroUsize::MIN);
+    pub(super) fn new(
+        enabled: bool,
+        verified_tokens: Option<crate::actor::VerifiedActorCache>,
+    ) -> Self {
         let item_cap = NonZeroUsize::new(CARD_ITEM_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         let json_cap = NonZeroUsize::new(SHARED_JSON_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         let presence_cap = NonZeroUsize::new(PRESENCE_DEDUP_CAPACITY).unwrap_or(NonZeroUsize::MIN);
+        let presentation_cap =
+            NonZeroUsize::new(PRESENTATION_CACHE_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         Self {
             enabled,
-            verified_tokens: Arc::new(Mutex::new(lru::LruCache::new(token_cap))),
+            verified_tokens: if enabled {
+                Some(verified_tokens.unwrap_or_else(crate::actor::VerifiedActorCache::new))
+            } else {
+                None
+            },
             supply_shop: Arc::new(Mutex::new(None)),
             supply_shop_fill: Arc::new(Mutex::new(())),
             metadata_printings: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
@@ -66,44 +75,46 @@ impl SharedReadCache {
             catalogue_printings: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             shared_json: Arc::new(Mutex::new(lru::LruCache::new(json_cap))),
             presence_writes: Arc::new(Mutex::new(lru::LruCache::new(presence_cap))),
+            match_presentations: Arc::new(Mutex::new(lru::LruCache::new(presentation_cap))),
         }
     }
 
     #[cfg(test)]
     pub(super) fn disabled() -> Self {
-        Self::new(false)
+        Self::new(false, None)
     }
 
     pub(super) fn is_enabled(&self) -> bool {
         self.enabled
     }
 
-    /// Resolve and memoize a verified `RequestActor` for at most 30 seconds
+    pub(super) fn record_actor(&self, token: &str, actor: &RequestActor) {
+        if let Some(cache) = &self.verified_tokens {
+            cache.put(token, actor);
+        }
+    }
+
+    pub(super) fn invalidate_token(&self, token: &str) {
+        if let Some(cache) = &self.verified_tokens {
+            cache.invalidate(token);
+        }
+    }
+
+    /// Resolve and memoize a verified `RequestActor` for at most 60 seconds
     /// (never past the verified JWT expiry), returning typed `ActorError`.
     pub(super) fn resolve_actor_result(
         &self,
         config: &ApiConfig,
         token: &str,
     ) -> Result<RequestActor, ActorError> {
-        let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
-        let now = Instant::now();
-        if self.enabled
-            && let Ok(mut guard) = self.verified_tokens.lock()
-            && let Some((expires_at, actor)) = guard.get(&digest)
+        if let Some(cache) = &self.verified_tokens
+            && let Some(actor) = cache.get(token)
         {
-            if *expires_at > now && actor.ensure_unexpired().is_ok() {
-                return Ok(actor.clone());
-            }
-            guard.pop(&digest);
+            return Ok(actor);
         }
         let actor = config.actor()?.resolve(token)?;
-        if self.enabled && actor.account().is_some() && actor.ensure_unexpired().is_ok() {
-            let ttl = actor.remaining_ttl().min(VERIFIED_TOKEN_TTL);
-            if !ttl.is_zero()
-                && let Ok(mut guard) = self.verified_tokens.lock()
-            {
-                guard.put(digest, (Instant::now() + ttl, actor.clone()));
-            }
+        if let Some(cache) = &self.verified_tokens {
+            cache.put(token, &actor);
         }
         Ok(actor)
     }
@@ -302,6 +313,48 @@ impl SharedReadCache {
             guard.pop(&account_id);
         } else {
             guard.put(account_id, (Instant::now() + PRESENCE_DEDUP_TTL, status));
+        }
+    }
+
+    pub(super) fn get_match_presentation(
+        &self,
+        match_id: Uuid,
+        roster: &[Uuid],
+    ) -> Option<crate::player_wire::PlayerPresentation> {
+        if !self.enabled {
+            return None;
+        }
+        let now = Instant::now();
+        let Ok(mut guard) = self.match_presentations.lock() else {
+            return None;
+        };
+        if let Some((expires_at, cached_roster, presentation)) = guard.get(&match_id) {
+            if *expires_at > now && cached_roster.as_slice() == roster {
+                return Some(presentation.clone());
+            }
+            guard.pop(&match_id);
+        }
+        None
+    }
+
+    pub(super) fn put_match_presentation(
+        &self,
+        match_id: Uuid,
+        roster: Vec<Uuid>,
+        presentation: crate::player_wire::PlayerPresentation,
+    ) {
+        if !self.enabled {
+            return;
+        }
+        if let Ok(mut guard) = self.match_presentations.lock() {
+            guard.put(
+                match_id,
+                (
+                    Instant::now() + PRESENTATION_CACHE_TTL,
+                    roster,
+                    presentation,
+                ),
+            );
         }
     }
 }

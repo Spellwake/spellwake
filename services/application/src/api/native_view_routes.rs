@@ -70,17 +70,23 @@ async fn participant(
                 Err(response) => return Err(response),
             };
             let authorized = started.elapsed();
-            let outcome = runtime.with_human_view(&repository, &actor, &query, |_, _, issued| {
-                // When the read cache is enabled, `read_native_human_access` inside
-                // `with_human_view` already verified live SQL auth for this request;
-                // avoid duplicating a second PostgREST `read_current_session` round-trip.
-                let fresh = if cache.is_enabled() {
-                    actor.ensure_unexpired().map(|()| actor.clone())
-                } else {
-                    config.actor().and_then(|auth| auth.resolve(&token))
-                };
-                Ok((issued.into_snapshot(), fresh))
-            });
+            let outcome = runtime.with_human_view_options(
+                &repository,
+                &actor,
+                &query,
+                cache.is_enabled(),
+                |_, _, issued| {
+                    // When the read cache is enabled, `read_native_human_access` inside
+                    // `with_human_view_options` already verified live SQL auth for this request;
+                    // avoid duplicating a second PostgREST `read_current_session` round-trip.
+                    let fresh = if cache.is_enabled() {
+                        actor.ensure_unexpired().map(|()| actor.clone())
+                    } else {
+                        config.actor().and_then(|auth| auth.resolve(&token))
+                    };
+                    Ok((issued.into_snapshot(), fresh))
+                },
+            );
             tracing::debug!(
                 auth_ms = authorized.as_millis() as u64,
                 view_ms = started.elapsed().saturating_sub(authorized).as_millis() as u64,

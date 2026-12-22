@@ -30,7 +30,7 @@ pub(super) struct VerifiedViewCache {
 
 impl VerifiedViewCache {
     pub(super) fn new() -> Self {
-        let capacity = std::num::NonZeroUsize::new(4096).expect("non-zero view cache capacity");
+        let capacity = std::num::NonZeroUsize::new(16_384).expect("non-zero view cache capacity");
         Self {
             entries: Mutex::new(lru::LruCache::new(capacity)),
             issuing: Mutex::new(lru::LruCache::new(capacity)),
