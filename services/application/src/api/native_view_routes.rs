@@ -70,6 +70,31 @@ async fn participant(
                 Err(response) => return Err(response),
             };
             let authorized = started.elapsed();
+            if runtime.is_ram_live_enabled()
+                && let Ok(Some(ram)) = runtime.ram_human_view(
+                    &repository,
+                    config.native_host_owner.as_ref(),
+                    &actor,
+                    query.game_id,
+                    query.context_id,
+                )
+            {
+                #[derive(Serialize)]
+                struct View {
+                    snapshot: Box<crate::player_wire::PlayerSnapshot>,
+                }
+                let response = match page {
+                    Some(search) => match search.resolve(&ram.snapshot) {
+                        Some(result) => success(result),
+                        None => fail(StatusCode::CONFLICT, "decision", "unavailable"),
+                    },
+                    None => success(View {
+                        snapshot: Box::new(participant_snapshot(ram.snapshot)),
+                    }),
+                };
+                let fresh = actor.ensure_unexpired().map(|()| actor.clone());
+                return native_delivery_routes::guard(&actor, fresh, response);
+            }
             let outcome = runtime.with_human_view_options(
                 &repository,
                 &actor,

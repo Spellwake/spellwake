@@ -63,7 +63,7 @@ pub use view_runtime::{
 };
 pub(crate) use view_runtime::{
     ControllerStepPreview, NativeHistoryRead, NativeReadOutcome, NativeReadRefusal,
-    NativeReplayRead,
+    NativeReplayRead, RamCommandOutcome,
 };
 pub(crate) use view_runtime::{
     OpenGameOutcome, open_commander_game_with_runtime, open_custom_playtest_game_with_runtime,

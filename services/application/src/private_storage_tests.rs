@@ -97,3 +97,44 @@ fn source_objects_absence_proof_rejects_ambiguous_codes_and_keeps_http_status_ru
         assert_eq!(mock.finish().len(), 3);
     }
 }
+
+#[test]
+fn retain_new_bytes_fast_skips_readback_on_2xx_and_verifies_on_409() {
+    let key = format!("native/{}.json", "b".repeat(64));
+    let payload = br#"{"hello":"world"}"#;
+
+    let upload_path = format!("/storage/v1/object/evidence/{key}");
+    // 2xx POST skips redundant GET readback (only bucket check + POST = 2 requests).
+    let mock_ok = Mock::new(vec![
+        Step::get(
+            "/storage/v1/bucket/evidence".into(),
+            200,
+            br#"{"id":"evidence","public":false}"#.to_vec(),
+        ),
+        Step::json(&upload_path, json!({"Key": format!("evidence/{key}")})),
+    ]);
+    retain_new_bytes_fast(&backend(&mock_ok), "evidence", &key, payload).unwrap();
+    assert_eq!(mock_ok.finish().len(), 2);
+
+    // 409 conflict falls back to authenticated exact-byte SHA-256 readback (3 requests).
+    let mut conflict = Step::json(
+        &upload_path,
+        json!({"statusCode": "409", "error": "Duplicate"}),
+    );
+    conflict.status = 409;
+    let mock_conflict = Mock::new(vec![
+        Step::get(
+            "/storage/v1/bucket/evidence".into(),
+            200,
+            br#"{"id":"evidence","public":false}"#.to_vec(),
+        ),
+        conflict,
+        Step::get(
+            format!("/storage/v1/object/authenticated/evidence/{key}"),
+            200,
+            payload.to_vec(),
+        ),
+    ]);
+    retain_new_bytes_fast(&backend(&mock_conflict), "evidence", &key, payload).unwrap();
+    assert_eq!(mock_conflict.finish().len(), 3);
+}

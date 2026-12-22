@@ -700,7 +700,7 @@ impl NativeGameRuntime {
         Ok(committed)
     }
 
-    fn refill_entropy_best_effort(
+    pub(super) fn refill_entropy_best_effort(
         &self,
         repository: &NativeSourceRepository,
         owner: &NativeHostOwner,

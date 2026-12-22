@@ -4,7 +4,7 @@ use crate::{
     commands::CommandDisposition,
     native_game::{
         NativeGameRuntime, NativeHumanAccessOutcome, NativeReadOutcome, NativeSourceRepository,
-        legal_surface::MAX_CAST_BATCH_TAPS,
+        RamCommandOutcome, legal_surface::MAX_CAST_BATCH_TAPS,
     },
     player_wire::{
         MAX_PLAYER_WIRE_BYTES, PlayerBasis, PlayerCommand, PlayerCommandAck, PlayerReceipt,
@@ -103,6 +103,24 @@ pub(super) async fn execute(
                 Err(_) => return unavailable(),
             };
             let repository = NativeSourceRepository::new(backend.clone());
+            if let (Some(runtime), Some(owner)) = (&config.native_views, &config.native_host_owner)
+                && runtime.is_ram_live_enabled()
+            {
+                match runtime.ram_command_current(&repository, &actor, owner, &original, wants_view)
+                {
+                    Ok(RamCommandOutcome::Handled { response, snapshot }) => {
+                        return reply_ram_command(response, snapshot);
+                    }
+                    Ok(RamCommandOutcome::Unavailable) => {
+                        return fail(StatusCode::NOT_FOUND, "game", "unavailable");
+                    }
+                    Ok(RamCommandOutcome::NotRamEligible) => {}
+                    Err(error) => {
+                        tracing::warn!(game = %game, error = ?error, "ram_command_current failed");
+                        return unavailable();
+                    }
+                }
+            }
             if !read_cache.is_enabled() {
                 match repository.human_original(&actor, &original) {
                     Ok(Some(response)) => {
@@ -229,6 +247,23 @@ pub(super) async fn execute_batch(
                 Err(_) => return unavailable(),
             };
             let repository = NativeSourceRepository::new(backend);
+            if let (Some(runtime), Some(owner)) = (&config.native_views, &config.native_host_owner)
+                && runtime.is_ram_live_enabled()
+            {
+                match runtime.ram_cast_batch(&repository, &actor, owner, &commands, wants_view) {
+                    Ok(RamCommandOutcome::Handled { response, snapshot }) => {
+                        return reply_ram_command(response, snapshot);
+                    }
+                    Ok(RamCommandOutcome::Unavailable) => {
+                        return fail(StatusCode::NOT_FOUND, "game", "unavailable");
+                    }
+                    Ok(RamCommandOutcome::NotRamEligible) => {}
+                    Err(error) => {
+                        tracing::warn!(game = %game, error = ?error, "ram_cast_batch failed");
+                        return unavailable();
+                    }
+                }
+            }
             let first = &commands[0];
             let Some(query) = cast_batch_receipt_query(&commands) else {
                 return fail(StatusCode::BAD_REQUEST, "basis", "invalid");
@@ -374,6 +409,33 @@ fn valid_cast_batch_request(commands: &[PlayerCommand], game: Uuid) -> bool {
         }
     }
     true
+}
+
+fn reply_ram_command(
+    response: ApiResponse<PlayerCommandAck>,
+    snapshot: Option<Box<PlayerSnapshot>>,
+) -> Response {
+    if let (ApiResponse::Success { data: ack }, Some(snapshot)) = (&response, snapshot) {
+        let payload = ApiResponse::Success {
+            data: PlayerCommandWithView {
+                request_id: ack.request_id,
+                actor_seat_id: ack.actor_seat_id,
+                basis: ack.basis.clone(),
+                snapshot: Box::new(native_view_routes::participant_snapshot(*snapshot)),
+            },
+        };
+        if let Ok(body) = serde_json::to_vec(&payload)
+            && body.len() <= MAX_PLAYER_WIRE_BYTES
+        {
+            return (
+                StatusCode::ACCEPTED,
+                [(header::CONTENT_TYPE, "application/json")],
+                body,
+            )
+                .into_response();
+        }
+    }
+    reply(response)
 }
 
 #[allow(clippy::too_many_arguments)]
