@@ -654,25 +654,71 @@ await withPlayE2eRuntime(
                 turn: { ...combat.turn!, step: "combat-damage" },
                 combat: { attackers: [{ attacker, defender }] },
               };
-              await page.evaluate(detail => {
-                window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail }));
-              }, streamPayload());
-              const moved = ({ attacker, home, returning }: {
-                attacker: string;
-                home: { x: number; y: number; width: number; height: number };
-                returning: boolean;
-              }) => {
-                const source = document.querySelector(`[data-anchor="card:${attacker}"] > button`);
-                if (!source) return false;
-                const r = source.getBoundingClientRect();
-                const distance = Math.hypot(
-                  r.x - home.x + (r.width - home.width) / 2,
-                  r.y - home.y + (r.height - home.height) / 2,
-                );
-                return returning ? distance < home.height * .65 : distance > home.height;
-              };
-              await page.waitForFunction(moved, { attacker, home, returning: false }, { timeout: 5000 });
-              await page.waitForFunction(moved, { attacker, home, returning: true }, { timeout: 3500 });
+              await page.evaluate(
+                ({ detail, attacker, home }) =>
+                  new Promise<void>((resolve, reject) => {
+                    const anchor = document.querySelector(`[data-anchor="card:${attacker}"]`);
+                    const source = anchor?.querySelector("button");
+                    if (!anchor || !source) {
+                      reject(new Error("Attack source disappeared"));
+                      return;
+                    }
+                    let sawLunge = false;
+                    let maxDistance = 0;
+                    let rafId = 0;
+                    const started = performance.now();
+                    const timeoutMs = 20_000;
+
+                    const cleanup = () => {
+                      observer.disconnect();
+                      if (rafId) cancelAnimationFrame(rafId);
+                    };
+
+                    const sample = () => {
+                      const r = source.getBoundingClientRect();
+                      const distance = Math.hypot(
+                        r.x - home.x + (r.width - home.width) / 2,
+                        r.y - home.y + (r.height - home.height) / 2,
+                      );
+                      if (distance > maxDistance) maxDistance = distance;
+                      if (!sawLunge && distance > home.height) {
+                        sawLunge = true;
+                      }
+                      if (sawLunge && distance < home.height * 0.65) {
+                        cleanup();
+                        resolve();
+                        return true;
+                      }
+                      if (performance.now() - started > timeoutMs) {
+                        cleanup();
+                        reject(
+                          new Error(
+                            `Combat lunge timed out (sawLunge=${sawLunge}, maxDistance=${maxDistance.toFixed(1)}, threshold=${home.height.toFixed(1)})`,
+                          ),
+                        );
+                        return true;
+                      }
+                      return false;
+                    };
+
+                    const observer = new MutationObserver(() => {
+                      sample();
+                    });
+                    observer.observe(anchor, { attributes: true, attributeFilter: ["style"] });
+
+                    const tick = () => {
+                      if (!sample()) {
+                        rafId = requestAnimationFrame(tick);
+                      }
+                    };
+                    rafId = requestAnimationFrame(tick);
+
+                    // Dispatch synchronously after installing observers so slow
+                    // software-rendered frames cannot miss the lunge peak.
+                    window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail }));
+                  }),
+                { detail: streamPayload(), attacker, home },
+              );
             } finally {
               currentView = SNAPSHOT;
             }
