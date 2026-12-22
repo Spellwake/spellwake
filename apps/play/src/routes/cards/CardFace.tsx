@@ -1,3 +1,5 @@
+import { cardTilt } from "./card-tilt";
+import { grip, tiltSurface } from "./card-interaction.css";
 import {
   Component,
   lazy,
@@ -375,7 +377,7 @@ export function CardFace({
   ]);
   useEffect(() => {
     if (wantsInteractiveStage || !isFoil) {
-      setHoverContainer(null);
+      setHoverContainer(wantsInteractiveStage ? faceRef.current : null);
       setIsHovered(false);
       return;
     }
@@ -397,39 +399,10 @@ export function CardFace({
     };
   }, [wantsInteractiveStage, isFoil]);
 
-  const handleCssTiltMove = wantsCssTilt
-    ? (event: PointerEvent<HTMLSpanElement>) => {
-        const el = faceRef.current;
-        if (!el || (event.pointerType === "touch" && !el.closest("[data-zoom-card]"))) return;
-        if (
-          typeof window !== "undefined" &&
-          window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ) {
-          return;
-        }
-        const rect = el.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) return;
-        const nx = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1));
-        const ny = Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height) * 2 - 1));
-        const rx = (-ny * 10).toFixed(2);
-        const ry = (nx * 12).toFixed(2);
-        el.style.transition = "transform 70ms ease-out";
-        el.style.transform = `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg) scale3d(1.02,1.02,1.02)`;
-      }
-    : undefined;
-  const handleCssTiltLeave = wantsCssTilt
-    ? () => {
-        const el = faceRef.current;
-        if (!el) return;
-        el.style.transition = "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)";
-        el.style.transform = "";
-      }
-    : undefined;
-
-  return (
+  const face = (
     <span
       ref={faceRef}
-      className={s.face}
+      className={wantsInteractiveStage ? `${s.face} ${grip}` : s.face}
       data-card-face=""
       data-foil={foilId}
       data-border={borderColor ?? undefined}
@@ -437,8 +410,7 @@ export function CardFace({
       data-interactive-stage={
         stageReady && wantsInteractiveStage ? "true" : undefined
       }
-      onPointerMove={handleCssTiltMove}
-      onPointerLeave={handleCssTiltLeave}
+      style={wantsCssTilt ? { pointerEvents: "none" } : undefined}
     >
       {source && state !== "failed" && (
         <img
@@ -500,7 +472,7 @@ export function CardFace({
               {...(borderColor ? { borderColor } : {})}
               {...(squareCorners ? { squareCorners } : {})}
               {...(foilIdleMotion ? { idleMotion: foilIdleMotion } : {})}
-              {...(wantsHoverFoilStage ? { pointerTarget: hoverContainer } : {})}
+              pointerTarget={hoverContainer}
               onReady={() => setStageReady(true)}
             />
           </Suspense>
@@ -572,6 +544,12 @@ export function CardFace({
           </span>
         </span>
       )}
+    </span>
+  );
+  if (!wantsCssTilt) return face;
+  return (
+    <span className={`${tiltSurface} ${grip}`} data-card-tilt="" {...cardTilt(faceRef)}>
+      {face}
     </span>
   );
 }

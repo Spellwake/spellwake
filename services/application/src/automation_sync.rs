@@ -15,9 +15,9 @@ use crate::{
         AutomatedReleasePhase, IncomingReleaseScheduleInput, evaluate_automated_release_phase,
     },
     policy::PrintRunSupplyTier,
-    price_collector::{CollectorConfig, PriceCollector},
+    price_collector::{CollectorConfig, CollectorError, PriceCollector},
 };
-use chrono::{NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use flate2::read::GzDecoder;
 use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde_json::{Value, json};
@@ -93,31 +93,64 @@ fn fetch_json(client: &reqwest::blocking::Client, url: &str) -> Result<Value, St
         .map_err(|_| "upstream_json_decode_error".to_owned())
 }
 
+fn daily_prices_extraction_ready(slot: NaiveDate, now: DateTime<Utc>) -> bool {
+    slot.and_hms_opt(13, 0, 0)
+        .is_some_and(|ready| now >= ready.and_utc())
+}
+
+fn run_daily_prices_sync<FCollect, FExtract, FNow>(
+    today: NaiveDate,
+    collect: FCollect,
+    mut extract: FExtract,
+    now: FNow,
+) -> Result<Option<String>, String>
+where
+    FCollect: FnOnce(NaiveDate) -> Result<(), CollectorError>,
+    FExtract: FnMut(NaiveDate) -> Result<bool, CollectorError>,
+    FNow: FnOnce() -> DateTime<Utc>,
+{
+    collect(today).map_err(|err| {
+        let tag = err.safe_tag();
+        tracing::error!(error = %err, tag = %tag, "daily_prices collect_slot failed");
+        format!("price_collect_slot_failed:{tag}")
+    })?;
+    if !daily_prices_extraction_ready(today, now()) {
+        tracing::info!(
+            slot = %today,
+            "daily_prices slot established; deferring extraction until 13:00 UTC"
+        );
+        return Ok(Some(format!("{}:collected", today.format("%Y-%m-%d"))));
+    }
+    for _ in 0..MAX_EXTRACTION_PASSES {
+        let more = extract(today).map_err(|err| {
+            let tag = err.safe_tag();
+            tracing::error!(error = %err, tag = %tag, "daily_prices extract_slot failed");
+            format!("price_extract_slot_failed:{tag}")
+        })?;
+        if !more {
+            break;
+        }
+    }
+    Ok(Some(today.format("%Y-%m-%d").to_string()))
+}
+
 fn sync_daily_prices() -> Result<Option<String>, String> {
     let cfg = CollectorConfig::from_env().map_err(|_| "price_collector_unconfigured".to_owned())?;
     let collector =
         PriceCollector::new(cfg).map_err(|_| "price_collector_init_failed".to_owned())?;
     let today = Utc::now().date_naive();
-    // Prune any orphaned `source-*` directories from prior aborted runs before downloading.
-    collector.prune_source_stages();
-    let collect_result = collector.collect_slot(today);
-    collector.prune_source_stages();
-    collect_result.map_err(|err| {
-        let tag = err.safe_tag();
-        tracing::error!(error = %err, tag = %tag, "daily_prices collect_slot failed");
-        format!("price_collect_slot_failed:{tag}")
-    })?;
-    for _ in 0..MAX_EXTRACTION_PASSES {
-        let report = collector.extract_slot(today).map_err(|err| {
-            let tag = err.safe_tag();
-            tracing::error!(error = %err, tag = %tag, "daily_prices extract_slot failed");
-            format!("price_extract_slot_failed:{tag}")
-        })?;
-        if !report.more {
-            break;
-        }
-    }
-    Ok(Some(today.format("%Y-%m-%d").to_string()))
+    run_daily_prices_sync(
+        today,
+        |slot| {
+            // Prune any orphaned `source-*` directories from prior aborted runs before downloading.
+            collector.prune_source_stages();
+            let collect_result = collector.collect_slot(slot);
+            collector.prune_source_stages();
+            collect_result.map(|_| ())
+        },
+        |slot| collector.extract_slot(slot).map(|report| report.more),
+        Utc::now,
+    )
 }
 
 const ALLOWED_DEFAULT_CARDS_PREFIX: &str = "https://data.scryfall.io/default-cards/";
@@ -4372,5 +4405,84 @@ mod tests {
             .expect("Demonic Tutor def");
         assert_eq!(tutor_def["isGameChanger"], json!(true));
         assert_eq!(tutor_def["edhrecRank"], json!(12));
+    }
+
+    #[test]
+    fn daily_prices_defers_extraction_before_1300_utc_and_drains_after() {
+        let slot = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+        let before_cutoff = slot.and_hms_opt(12, 59, 59).unwrap().and_utc();
+        let at_cutoff = slot.and_hms_opt(13, 0, 0).unwrap().and_utc();
+        let after_cutoff = slot.and_hms_opt(13, 5, 0).unwrap().and_utc();
+
+        assert!(!daily_prices_extraction_ready(slot, before_cutoff));
+        assert!(daily_prices_extraction_ready(slot, at_cutoff));
+        assert!(daily_prices_extraction_ready(slot, after_cutoff));
+
+        // During the 12:00-12:59 UTC acquisition window, collect succeeds and extraction is deferred.
+        let mut collected = 0usize;
+        let mut extracted = 0usize;
+        let pre = run_daily_prices_sync(
+            slot,
+            |s| {
+                assert_eq!(s, slot);
+                collected += 1;
+                Ok(())
+            },
+            |_| {
+                extracted += 1;
+                Ok(false)
+            },
+            || before_cutoff,
+        );
+        assert_eq!(pre, Ok(Some("2026-12-22:collected".to_owned())));
+        assert_eq!(collected, 1);
+        assert_eq!(extracted, 0);
+
+        // At/after 13:00 UTC, collect runs (idempotent) and extraction drains across pages.
+        let mut collected_post = 0usize;
+        let mut extracted_post = 0usize;
+        let post = run_daily_prices_sync(
+            slot,
+            |s| {
+                assert_eq!(s, slot);
+                collected_post += 1;
+                Ok(())
+            },
+            |s| {
+                assert_eq!(s, slot);
+                extracted_post += 1;
+                Ok(extracted_post < 3)
+            },
+            || at_cutoff,
+        );
+        assert_eq!(post, Ok(Some("2026-12-22".to_owned())));
+        assert_eq!(collected_post, 1);
+        assert_eq!(extracted_post, 3);
+
+        // Extraction errors after 13:00 UTC surface with their safe diagnostic tag.
+        let err = run_daily_prices_sync(
+            slot,
+            |_| Ok(()),
+            |_| Err(CollectorError::Backend),
+            || after_cutoff,
+        );
+        assert_eq!(err, Err("price_extract_slot_failed:backend".to_owned()));
+
+        // Collection errors fail immediately without invoking extraction.
+        let mut extract_called = false;
+        let collect_err = run_daily_prices_sync(
+            slot,
+            |_| Err(CollectorError::NotDue),
+            |_| {
+                extract_called = true;
+                Ok(false)
+            },
+            || after_cutoff,
+        );
+        assert_eq!(
+            collect_err,
+            Err("price_collect_slot_failed:not_due".to_owned())
+        );
+        assert!(!extract_called);
     }
 }

@@ -15,7 +15,9 @@ import {
   type NeonInkColor,
   type PatternFoilKind,
 } from "../../cosmetics/card-foils";
-import { CardFace, type ArtState } from "./CardFace";
+import type { ArtState } from "./CardFace";
+import { CardPreviewFace } from "./CardPreviewFace";
+import { grip } from "./card-interaction.css";
 import {
   CardZoomOverlay,
   computeCardZoomOrigin,
@@ -143,22 +145,12 @@ export function CardPreviewStage({
       ? (backName ?? faceNames.back ?? name)
       : faceNames.front;
 
-  const [displayedUrl, setDisplayedUrl] = useState(activeUrl);
-  const [displayedName, setDisplayedName] = useState(activeName);
-  const [flipPhase, setFlipPhase] = useState<"idle" | "out" | "prep" | "in">(
-    "idle",
-  );
   const [isZoomed, setIsZoomed] = useState(false);
   const [isLifted, setIsLifted] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState<CardZoomOrigin | null>(null);
-  const prevFlippedRef = useRef(effectiveFlipped);
-  const prevCardKeyRef = useRef(cardKey);
-  const flippingRef = useRef(false);
-  const latestPropsRef = useRef({ activeUrl, activeName });
-  latestPropsRef.current = { activeUrl, activeName };
   const canZoom =
     (zoomable ?? (interactiveFoil && size !== "dialog")) &&
-    Boolean(displayedUrl);
+    Boolean(activeUrl);
 
   const setFlippedState = (next: boolean): void => {
     const nextStep = zoomRotationStep(layout, typeLine, next);
@@ -190,18 +182,9 @@ export function CardPreviewStage({
   };
 
   useEffect(() => {
-    if (!flippingRef.current && prevFlippedRef.current === effectiveFlipped) {
-      setDisplayedUrl(activeUrl);
-      setDisplayedName(activeName);
-    }
-  }, [activeUrl, activeName]);
-
-  useEffect(() => {
-    if (!flippingRef.current && prevFlippedRef.current === effectiveFlipped) {
-      setIsZoomed(false);
-      setIsLifted(false);
-    }
-  }, [canZoom, url]);
+    setIsZoomed(false);
+    setIsLifted(false);
+  }, [canZoom, cardKey]);
 
   const zoomRotation = resolveZoomCardRotation({
     rotation: effectiveRotation || undefined,
@@ -234,74 +217,6 @@ export function CardPreviewStage({
     }
   };
 
-  useEffect(() => {
-    const cardChanged = prevCardKeyRef.current !== cardKey;
-    prevCardKeyRef.current = cardKey;
-    if (cardChanged) {
-      prevFlippedRef.current = effectiveFlipped;
-      flippingRef.current = false;
-      setFlipPhase("idle");
-      setDisplayedUrl(latestPropsRef.current.activeUrl);
-      setDisplayedName(latestPropsRef.current.activeName);
-      return;
-    }
-    if (prevFlippedRef.current === effectiveFlipped) return;
-    prevFlippedRef.current = effectiveFlipped;
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (prefersReduced) {
-      setDisplayedUrl(latestPropsRef.current.activeUrl);
-      setDisplayedName(latestPropsRef.current.activeName);
-      return;
-    }
-
-    flippingRef.current = true;
-    setFlipPhase("out");
-    let rafId: number | null = null;
-    const midTimer = window.setTimeout(() => {
-      setDisplayedUrl(latestPropsRef.current.activeUrl);
-      setDisplayedName(latestPropsRef.current.activeName);
-      setFlipPhase("prep");
-      rafId = window.requestAnimationFrame(() => {
-        rafId = window.requestAnimationFrame(() => {
-          setFlipPhase("in");
-        });
-      });
-    }, 155);
-    const endTimer = window.setTimeout(() => {
-      flippingRef.current = false;
-      setFlipPhase("idle");
-      setDisplayedUrl(latestPropsRef.current.activeUrl);
-      setDisplayedName(latestPropsRef.current.activeName);
-    }, 390);
-    return () => {
-      window.clearTimeout(midTimer);
-      window.clearTimeout(endTimer);
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
-      flippingRef.current = false;
-      setFlipPhase("idle");
-    };
-  }, [effectiveFlipped, url, resolvedBackUrl]);
-
-  const flipStyle =
-    flipPhase === "out"
-      ? {
-          transform: "perspective(1200px) rotateY(90deg) scale(1.03)",
-          transition: "transform 150ms cubic-bezier(0.4, 0, 1, 1)",
-        }
-      : flipPhase === "prep"
-        ? {
-            transform: "perspective(1200px) rotateY(-90deg) scale(1.03)",
-            transition: "none",
-          }
-        : flipPhase === "in"
-          ? {
-              transform: "perspective(1200px) rotateY(0deg) scale(1)",
-              transition: "transform 190ms cubic-bezier(0, 0, 0.2, 1)",
-            }
-          : undefined;
-
   return (
     <div
       className={
@@ -314,39 +229,39 @@ export function CardPreviewStage({
     >
       <div
         ref={frameRef}
-        className={s.frame}
+        className={canZoom || interactiveFoil ? `${s.frame} ${grip}` : s.frame}
         data-size={size !== "default" ? size : undefined}
         data-rotation={effectiveRotation || undefined}
         data-zoomable={canZoom ? "true" : undefined}
         data-lifted={isLifted ? "true" : undefined}
         role={canZoom ? "button" : undefined}
         tabIndex={canZoom ? 0 : undefined}
-        aria-label={canZoom ? `Inspect ${displayedName}` : undefined}
+        aria-label={canZoom ? `Inspect ${activeName}` : undefined}
         onClick={canZoom ? openZoom : undefined}
         onKeyDown={canZoom ? handleFrameKeyDown : undefined}
       >
-        <div className={s.flipper} style={flipStyle}>
-          <CardFace
-            url={displayedUrl}
-            name={displayedName}
-            finish={finish}
-            setCode={setCode}
-            layout={layout}
-            collectorNumber={collectorNumber}
-            promoTypes={promoTypes}
-            neonColor={neonColor}
-            patternKind={patternKind}
-            serialNumber={serialNumber}
-            borderColor={borderColor}
-            squareCorners={squareCorners}
-            interactiveFoil={interactiveFoil}
-            hideFinishTag={hideFinishTag}
-            reportStatus={reportStatus}
-            pending={pending}
-            loading="eager"
-            {...(onStateChange ? { onStateChange } : {})}
-          />
-        </div>
+        <CardPreviewFace
+          key={cardKey}
+          flipped={effectiveFlipped}
+          url={activeUrl}
+          name={activeName}
+          finish={finish}
+          setCode={setCode}
+          layout={layout}
+          collectorNumber={collectorNumber}
+          promoTypes={promoTypes}
+          neonColor={neonColor}
+          patternKind={patternKind}
+          serialNumber={serialNumber}
+          borderColor={borderColor}
+          squareCorners={squareCorners}
+          interactiveFoil={interactiveFoil}
+          hideFinishTag={hideFinishTag}
+          reportStatus={reportStatus}
+          pending={pending}
+          loading="eager"
+          {...(onStateChange ? { onStateChange } : {})}
+        />
       </div>
       {showControls && (hasBackFace || rotationStep !== null) && (
         <div className={s.controlsRow}>
@@ -382,7 +297,7 @@ export function CardPreviewStage({
         card={
           isZoomed
             ? {
-                url: hasBackFace ? url : displayedUrl,
+                url: hasBackFace ? url : activeUrl,
                 backUrl: resolvedBackUrl,
                 name,
                 backName,
