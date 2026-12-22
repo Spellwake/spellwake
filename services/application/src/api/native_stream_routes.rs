@@ -240,49 +240,69 @@ fn prepare(
         .ok_or_else(unavailable_failure)?;
     let repository = delivery::repository(config, "spellwake-native-stream")?;
     let result = runtime
-        .with_human_view(&repository, &actor, scope, |access, recovered, issued| {
-            let composed = (|| {
-                let prior = previous(&repository, access, prior)?;
-                let cursor = repository
-                    .issue_human_snapshot_cursor(&issued)
-                    .map_err(|_| unavailable_failure())?;
-                cursor
-                    .validate_current(access)
-                    .map_err(|_| unavailable_failure())?;
-                let public = cursor.cursor();
-                if let Some(prior) = prior {
-                    public
-                        .validate_progress_from(&prior.cursor())
-                        .map_err(|_| cursor_failure())?;
-                }
-                if public.basis != issued.view().snapshot().basis
-                    || public.through_event_sequence
-                        != issued.view().snapshot().through_event_sequence
-                {
-                    return Err(unavailable_failure());
-                }
-                let roster: Vec<_> = recovered
-                    .source()
-                    .controllers()
-                    .map(|(seat, _, _)| seat)
-                    .collect();
-                // All expensive native/View/cursor IO precedes this coherent current observation.
-                let appearance = presentation(&repository, &actor, access, &roster, &free(config))?;
-                let frame = PlayerStreamFrame::Snapshot {
-                    snapshot: Box::new(native_view_routes::participant_snapshot(
-                        issued.into_snapshot(),
-                    )),
-                    cursor: public,
-                    presentation: appearance,
-                };
-                // Before headers, validate the actual complete record's serialized bound.
-                encode(&frame)?;
-                Ok((frame, access.clone(), roster, cursor))
-            })();
-            // Even a composition refusal renews the original bearer. The shared scope
-            // performs complete native access renewal AFTER this real Auth observation.
-            Ok((composed, fresh_actor(config, read_cache, token, &actor)))
-        })
+        .with_human_view_options(
+            &repository,
+            &actor,
+            scope,
+            read_cache.is_enabled(),
+            |access, recovered, issued| {
+                let composed = (|| {
+                    let prior = previous(&repository, access, prior)?;
+                    let cursor = repository
+                        .issue_human_snapshot_cursor(&issued)
+                        .map_err(|_| unavailable_failure())?;
+                    cursor
+                        .validate_current(access)
+                        .map_err(|_| unavailable_failure())?;
+                    let public = cursor.cursor();
+                    if let Some(prior) = prior {
+                        public
+                            .validate_progress_from(&prior.cursor())
+                            .map_err(|_| cursor_failure())?;
+                    }
+                    if public.basis != issued.view().snapshot().basis
+                        || public.through_event_sequence
+                            != issued.view().snapshot().through_event_sequence
+                    {
+                        return Err(unavailable_failure());
+                    }
+                    let roster: Vec<_> = recovered
+                        .source()
+                        .controllers()
+                        .map(|(seat, _, _)| seat)
+                        .collect();
+                    // All expensive native/View/cursor IO precedes this coherent current observation.
+                    let appearance = match read_cache
+                        .get_match_presentation(access.match_id(), &roster)
+                    {
+                        Some(cached) => cached,
+                        None => {
+                            let fresh =
+                                presentation(&repository, &actor, access, &roster, &free(config))?;
+                            read_cache.put_match_presentation(
+                                access.match_id(),
+                                roster.clone(),
+                                fresh.clone(),
+                            );
+                            fresh
+                        }
+                    };
+                    let frame = PlayerStreamFrame::Snapshot {
+                        snapshot: Box::new(native_view_routes::participant_snapshot(
+                            issued.into_snapshot(),
+                        )),
+                        cursor: public,
+                        presentation: appearance,
+                    };
+                    // Before headers, validate the actual complete record's serialized bound.
+                    encode(&frame)?;
+                    Ok((frame, access.clone(), roster, cursor))
+                })();
+                // Even a composition refusal renews the original bearer. The shared scope
+                // performs complete native access renewal AFTER this real Auth observation.
+                Ok((composed, fresh_actor(config, read_cache, token, &actor)))
+            },
+        )
         .map_err(|_| unavailable_failure())?;
     match result {
         NativeReadOutcome::Refused(reason) => Err(Box::new(delivery::refusal(reason))),

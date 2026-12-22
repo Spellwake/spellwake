@@ -398,11 +398,17 @@ fn reply_with_optional_view(
         game_id: ack.basis.game_id,
         context_id: ack.basis.context_id,
     };
-    let outcome = runtime.with_human_view(repository, actor, &query, |_, _, issued| {
-        let snapshot = native_view_routes::participant_snapshot(issued.into_snapshot());
-        let fresh = read_cache.resolve_actor_result(config, token);
-        Ok((snapshot, fresh))
-    });
+    let outcome = runtime.with_human_view_options(
+        repository,
+        actor,
+        &query,
+        read_cache.is_enabled(),
+        |_, _, issued| {
+            let snapshot = native_view_routes::participant_snapshot(issued.into_snapshot());
+            let fresh = read_cache.resolve_actor_result(config, token);
+            Ok((snapshot, fresh))
+        },
+    );
     if let Ok(NativeReadOutcome::Ready((snapshot, fresh))) = outcome
         && native_delivery_routes::verified_actor(actor, fresh).is_ok()
     {

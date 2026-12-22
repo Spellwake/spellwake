@@ -113,6 +113,7 @@ pub struct ApiConfig {
     ai_wake: Option<Arc<tokio::sync::Notify>>,
     ai_runtime: Option<Arc<crate::ai_runtime::AiRuntimeService>>,
     read_cache_enabled: bool,
+    verified_actors: Option<crate::actor::VerifiedActorCache>,
 }
 /// Bundled Tauri desktop/mobile hosts always use these fixed localhost origins.
 const NATIVE_TAURI_ORIGINS: [&str; 2] = ["http://tauri.localhost", "tauri://localhost"];
@@ -204,6 +205,7 @@ impl ApiConfig {
             ai_wake: None,
             ai_runtime: None,
             read_cache_enabled: false,
+            verified_actors: None,
         })
     }
 
@@ -345,6 +347,7 @@ impl ApiConfig {
             ));
         }
         config.read_cache_enabled = true;
+        config.verified_actors = Some(crate::actor::VerifiedActorCache::new());
         Ok(config)
     }
 
@@ -352,6 +355,7 @@ impl ApiConfig {
     #[must_use]
     pub fn with_read_cache(mut self, enabled: bool) -> Self {
         self.read_cache_enabled = enabled;
+        self.verified_actors = enabled.then(crate::actor::VerifiedActorCache::new);
         self
     }
 
@@ -486,6 +490,14 @@ impl ApiConfig {
     }
 
     fn actor(&self) -> Result<ActorClient, ActorError> {
+        let client = self.actor_uncached()?;
+        Ok(match &self.verified_actors {
+            Some(cache) => client.with_verified_cache(cache.clone()),
+            None => client,
+        })
+    }
+
+    fn actor_uncached(&self) -> Result<ActorClient, ActorError> {
         ActorClient::new(ActorConfig::with_timeout(
             &self.base,
             &self.public_key,
@@ -506,11 +518,11 @@ impl ApiConfig {
     }
 }
 
-const DEFAULT_MAX_CONCURRENT_REQUESTS: usize = 1024;
-const DEFAULT_MAX_CONCURRENT_STREAMS: usize = 4096;
+const DEFAULT_MAX_CONCURRENT_REQUESTS: usize = 2048;
+const DEFAULT_MAX_CONCURRENT_STREAMS: usize = 16_384;
 const DEFAULT_MAX_STREAMS_PER_ACCOUNT: usize = 8;
 const MAX_RATE_LIMIT_BUCKETS: usize = 65_536;
-const PERMIT_WAIT_TIMEOUT: Duration = Duration::from_millis(50);
+const PERMIT_WAIT_TIMEOUT: Duration = Duration::from_millis(250);
 
 fn configured_limit(name: &str, default: usize) -> usize {
     std::env::var(name)
@@ -786,6 +798,7 @@ struct ApiState {
 impl ApiState {
     fn new(config: ApiConfig) -> Self {
         let read_cache_enabled = config.read_cache_enabled;
+        let verified_actors = config.verified_actors.clone();
         Self {
             config: Arc::new(config),
             permits: Arc::new(Semaphore::new(configured_limit(
@@ -803,7 +816,10 @@ impl ApiState {
             chat_limiter: TableChatLimiter::new(),
             match_presence: match_presence::MatchPresenceTracker::new(),
             sealed_stills: SealedStillCache::new(256),
-            read_cache: shared_read_cache::SharedReadCache::new(read_cache_enabled),
+            read_cache: shared_read_cache::SharedReadCache::new(
+                read_cache_enabled,
+                verified_actors,
+            ),
         }
     }
     /// The permit belongs to the actual blocking closure, including after caller cancellation.
@@ -1822,13 +1838,23 @@ async fn session(State(state): State<ApiState>, request: Request) -> Response {
         Ok(v) => v,
         Err(e) => return actor_error(e),
     };
+    let cache = state.read_cache.clone();
     state
-        .blocking(
-            move |config| match config.actor().and_then(|client| client.resolve(&token)) {
-                Ok(actor) => success(SessionOutput::from(actor)),
-                Err(e) => actor_error(e),
-            },
-        )
+        .blocking(move |config| {
+            match config
+                .actor_uncached()
+                .and_then(|client| client.resolve(&token))
+            {
+                Ok(actor) => {
+                    cache.record_actor(&token, &actor);
+                    success(SessionOutput::from(actor))
+                }
+                Err(e) => {
+                    cache.invalidate_token(&token);
+                    actor_error(e)
+                }
+            }
+        })
         .await
 }
 #[derive(Deserialize)]
@@ -1870,9 +1896,13 @@ async fn register(State(state): State<ApiState>, request: Request) -> Response {
     {
         return fail(StatusCode::BAD_REQUEST, "username", "invalid");
     }
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            let actor = match config.actor().and_then(|client| client.resolve(&token)) {
+            let actor = match config
+                .actor_uncached()
+                .and_then(|client| client.resolve(&token))
+            {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
@@ -1902,6 +1932,7 @@ async fn register(State(state): State<ApiState>, request: Request) -> Response {
                     if !data.account_id.is_nil()
                         && actor.account().is_none_or(|id| id == data.account_id) =>
                 {
+                    cache.invalidate_token(&token);
                     success(data)
                 }
                 Ok(ApiResponse::Fail { data }) if data.len() == 1 => {

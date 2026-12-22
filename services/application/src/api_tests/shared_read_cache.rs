@@ -523,3 +523,103 @@ async fn presence_deduplicates_unchanged_heartbeats_and_flushes_transitions_and_
 
     assert_eq!(backend.finish().len(), 5);
 }
+
+#[tokio::test]
+async fn actor_client_reuses_verified_session_across_routes_and_session_refreshes_live() {
+    let (token, session) = active_identity();
+    let account_id = session["data"]["accountId"].as_str().unwrap().to_owned();
+
+    let empty_quests = json!({
+        "status": "success",
+        "data": {
+            "accountId": account_id,
+            "utcDay": "2026-12-22",
+            "daily": null,
+            "items": [],
+            "nextCursor": null
+        }
+    });
+    let empty_matches = json!({
+        "status": "success",
+        "data": {
+            "accountId": account_id,
+            "items": [],
+            "nextCursor": null
+        }
+    });
+
+    let backend = Mock::new(vec![
+        // 1. /v1/quests resolves session once via ActorClient + reads quests
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
+        caller_step("/rest/v1/rpc/read_my_quests", &token, empty_quests),
+        // 2. /v1/matches reuses cached verified session (0 read_current_session!)
+        caller_step("/rest/v1/rpc/read_my_matches", &token, empty_matches),
+        // 3. Explicit GET /v1/session always reads fresh from DB and invalidates on 401
+        caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token,
+            json!({"status":"fail","data":{"session":"unauthorized"}}),
+        ),
+        // 4. Subsequent /v1/quests after invalidation must re-check DB and reject 401
+        caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token,
+            json!({"status":"fail","data":{"session":"unauthorized"}}),
+        ),
+    ]);
+
+    let app = router(config(&backend.base).with_read_cache(true));
+
+    let r1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/quests")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r1.status(), StatusCode::OK);
+
+    let r2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/matches")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r2.status(), StatusCode::OK);
+
+    let r3 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/session")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r3.status(), StatusCode::UNAUTHORIZED);
+
+    let r4 = app
+        .oneshot(
+            Request::builder()
+                .uri("/v1/quests")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r4.status(), StatusCode::UNAUTHORIZED);
+
+    assert_eq!(backend.finish().len(), 5);
+}
