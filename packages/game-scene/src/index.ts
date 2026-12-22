@@ -33,7 +33,32 @@ export {
   type TabletopMicroDetailSet,
 } from "./micro-detail-maps";
 
-export type { SceneEffectEvent, TablePoint, VfxImpactTier } from "./vfx";
+export type {
+  BoardWipeVariant,
+  ImpactSeam,
+  SceneEffectEvent,
+  TablePoint,
+  VfxImpactTier,
+} from "./vfx";
+export {
+  strikeDelay,
+  strikeProfile,
+  strikeSchedule,
+  strikeTier,
+  type StrikeProfile,
+  type StrikeScheduleEntry,
+  type StrikeTier,
+} from "./combat-motion";
+
+export {
+  DEPARTURE_ACCENT,
+  DEPARTURE_DURATION,
+  DEPARTURE_SWEEP_SECONDS,
+  departureSchedule,
+  departureStagger,
+  type DepartureKind,
+  type DepartureTiming,
+} from "./card-departure";
 
 export type {
   TabletopDeckBoxColor,
@@ -60,6 +85,7 @@ export {
   type LiveCardFallback,
   type LiveCardRim,
   type LiveDraggedCard,
+  type LiveDepartureItem,
   type LiveMatchCosmeticsUpdate,
   type LiveMatchSceneHandle,
   type LiveMatchSceneOptions,

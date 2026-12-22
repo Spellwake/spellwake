@@ -88,13 +88,31 @@ pub(super) async fn presence(State(state): State<ApiState>, input: Request) -> R
         Ok(body) => body,
         Err(_) => return private(fail(StatusCode::BAD_REQUEST, "body", "invalid")),
     };
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            projection(
-                config
-                    .actor()
-                    .and_then(|client| client.report_presence(&token, body.status)),
-            )
+            if cache.is_enabled() && body.status != PresenceStatus::Offline {
+                match cache.resolve_actor(config, &token) {
+                    Ok(actor) => {
+                        if let Some(account_id) = actor.account()
+                            && cache.is_recent_presence(account_id, body.status)
+                        {
+                            return private(success(json!({
+                                "accountId": account_id,
+                                "status": body.status,
+                            })));
+                        }
+                    }
+                    Err(resp) => return private(resp),
+                }
+            }
+            let result = config
+                .actor()
+                .and_then(|client| client.report_presence(&token, body.status));
+            if let Ok(ApiResponse::Success { ref data }) = result {
+                cache.record_presence(data.account_id, data.status);
+            }
+            projection(result)
         })
         .await
 }

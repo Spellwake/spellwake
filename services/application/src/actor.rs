@@ -12,14 +12,75 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::{StatusCode, header::HeaderValue};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     fmt,
-    sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    num::NonZeroUsize,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use uuid::Uuid;
 
 const MAX_BEARER: usize = 16 * 1024;
+const VERIFIED_ACTOR_CACHE_CAPACITY: usize = 32_768;
+const VERIFIED_ACTOR_CACHE_TTL: Duration = Duration::from_secs(60);
+
+type VerifiedActorEntries = Arc<Mutex<lru::LruCache<[u8; 32], (Instant, RequestActor)>>>;
+
+/// Process-wide bounded cache of recently verified active `RequestActor` values,
+/// keyed by SHA-256 of the raw bearer token. Entries are strictly bounded by both
+/// `VERIFIED_ACTOR_CACHE_TTL` and the verified JWT `exp` claim, and invalidated
+/// immediately on account registration or deletion transitions.
+#[derive(Clone)]
+pub(crate) struct VerifiedActorCache {
+    entries: VerifiedActorEntries,
+}
+
+impl VerifiedActorCache {
+    pub(crate) fn new() -> Self {
+        let cap = NonZeroUsize::new(VERIFIED_ACTOR_CACHE_CAPACITY).unwrap_or(NonZeroUsize::MIN);
+        Self {
+            entries: Arc::new(Mutex::new(lru::LruCache::new(cap))),
+        }
+    }
+
+    pub(crate) fn get(&self, bearer: &str) -> Option<RequestActor> {
+        let digest: [u8; 32] = Sha256::digest(bearer.as_bytes()).into();
+        let now = Instant::now();
+        let mut guard = self.entries.lock().ok()?;
+        if let Some((expires_at, actor)) = guard.get(&digest) {
+            if *expires_at > now && actor.ensure_unexpired().is_ok() {
+                return Some(actor.clone());
+            }
+            guard.pop(&digest);
+        }
+        None
+    }
+
+    pub(crate) fn put(&self, bearer: &str, actor: &RequestActor) {
+        if actor.account().is_none()
+            || actor.state() != ActorState::Active
+            || actor.ensure_unexpired().is_err()
+        {
+            return;
+        }
+        let ttl = actor.remaining_ttl().min(VERIFIED_ACTOR_CACHE_TTL);
+        if ttl.is_zero() {
+            return;
+        }
+        let digest: [u8; 32] = Sha256::digest(bearer.as_bytes()).into();
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.put(digest, (Instant::now() + ttl, actor.clone()));
+        }
+    }
+
+    pub(crate) fn invalidate(&self, bearer: &str) {
+        let digest: [u8; 32] = Sha256::digest(bearer.as_bytes()).into();
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.pop(&digest);
+        }
+    }
+}
 
 /// Every caller read projects an object. Lists inside those projections have their own decoders.
 fn read_object_response<T: serde::de::DeserializeOwned>(
@@ -243,6 +304,7 @@ pub struct ActorClient {
     issuer: String,
     commander_pins: Option<(Uuid, Uuid)>,
     constructed_pins: Option<(Uuid, Uuid)>,
+    verified_cache: Option<VerifiedActorCache>,
 }
 impl ActorClient {
     pub fn new(config: ActorConfig) -> Result<Self, ActorError> {
@@ -257,14 +319,30 @@ impl ActorClient {
             issuer: config.issuer,
             commander_pins: None,
             constructed_pins: None,
+            verified_cache: None,
         })
     }
+    pub(crate) fn with_verified_cache(mut self, cache: VerifiedActorCache) -> Self {
+        self.verified_cache = Some(cache);
+        self
+    }
     pub fn resolve(&self, original_bearer: &str) -> Result<RequestActor, ActorError> {
+        if let Some(cache) = &self.verified_cache
+            && let Some(actor) = cache.get(original_bearer)
+        {
+            return Ok(actor);
+        }
         let local = parse_claims(original_bearer, &self.issuer)?;
         let response = self.caller_rpc(original_bearer, "read_current_session", &json!({}))?;
         let response: ApiResponse<SessionWire> = read_object_response(response)?;
         match response {
-            ApiResponse::Success { data } => data.into_actor(local),
+            ApiResponse::Success { data } => {
+                let actor = data.into_actor(local)?;
+                if let Some(cache) = &self.verified_cache {
+                    cache.put(original_bearer, &actor);
+                }
+                Ok(actor)
+            }
             ApiResponse::Fail { data }
                 if data.len() == 1 && data.get("session").is_some_and(|v| v == "unauthorized") =>
             {

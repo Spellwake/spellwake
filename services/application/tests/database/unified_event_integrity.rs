@@ -545,6 +545,7 @@ async fn trade_restricted_host_rules_bot_eats_prize_and_retired_forfeit_payout()
         "expected seated host entry_hold_id for prizeFeePerPlayerCoins"
     );
 
+    c.query_one("SELECT app.report_event_worker()", &[]).await?;
     set_auth_claims(&c, mature_sub).await?;
     let added_bot: Value = c
         .query_one(

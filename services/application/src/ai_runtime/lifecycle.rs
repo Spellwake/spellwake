@@ -231,6 +231,12 @@ impl AiLifecycleClient {
         }
     }
 
+    pub(crate) fn report_progress(&self) {
+        if let Err(error) = self.backend.rpc::<bool>("report_event_worker", &json!({})) {
+            tracing::debug!(?error, "event worker lease unavailable");
+        }
+    }
+
     /// Fetch one bounded page of pending AI binding work.
     pub(crate) fn read_binding_work(
         &self,

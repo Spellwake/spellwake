@@ -388,7 +388,7 @@ export const docHeading = style({
 export const lead = style({
   margin: "12px 0 0",
   fontFamily: shellTokens.sans,
-  fontSize: t.type.sm,
+  fontSize: t.document.body,
   lineHeight: 1.62,
   color: t.color.muted,
 });

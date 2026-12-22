@@ -30,13 +30,17 @@ async fn request_inner(state: ApiState, input: Request) -> Response {
     if command.validate().is_err() {
         return fail(StatusCode::BAD_REQUEST, "request", "invalid");
     }
+    let cache = state.read_cache.clone();
     state.blocking(move |config| {
-        let actor=match config.actor().and_then(|client|client.resolve(&token)) { Ok(actor)=>actor,Err(error)=>return actor_error(error) };
+        let actor=match config.actor_uncached().and_then(|client|client.resolve(&token)) { Ok(actor)=>actor,Err(error)=>return actor_error(error) };
         let Some(account)=actor.account() else { return fail(StatusCode::CONFLICT,"account","unavailable"); };
         let backend=match backend(config) { Ok(backend)=>backend,Err(_)=>return unavailable() };
         let response:Result<ApiResponse<CommandAck>,_>=backend.rpc("request_account_deletion_command",&json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":command.request_id,"p_status_key_hash":command.status_key_hash}));
         match response {
-            Ok(ApiResponse::Success{data:ack}) if ack.resource_id==account=>(StatusCode::ACCEPTED,Json(ApiResponse::Success{data:ack})).into_response(),
+            Ok(ApiResponse::Success{data:ack}) if ack.resource_id==account=>{
+                cache.invalidate_token(&token);
+                (StatusCode::ACCEPTED,Json(ApiResponse::Success{data:ack})).into_response()
+            }
             Ok(ApiResponse::Fail{data}) if data==BTreeMap::from([("session".into(),"unauthorized".into())])=>fail(StatusCode::UNAUTHORIZED,"session","unauthorized"),
             Ok(ApiResponse::Fail{data}) if data.len()==1=>match data.iter().next().map(|(key,value)|(key.as_str(),value.as_str())) {
                 Some(("request",reason @ ("invalid"|"conflict")))=>fail(StatusCode::CONFLICT,"request",reason),

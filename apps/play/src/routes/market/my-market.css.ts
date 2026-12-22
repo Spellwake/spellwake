@@ -88,7 +88,7 @@ const tableHeadBase = {
   gap: "14px",
   padding: "13px 28px",
   borderBottom: `1px solid ${rowDivider}`,
-  font: `600 12.5px/1.2 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
   letterSpacing: "0.08em",
   textTransform: "uppercase",
   color: muted,
@@ -102,7 +102,7 @@ export const tableHeadSell = style({
       gridTemplateColumns: compactSellCols,
       gap: "10px",
       padding: "12px 16px",
-      fontSize: "11.5px",
+      fontSize: t.type.xs,
     },
   },
 });
@@ -115,7 +115,7 @@ export const tableHeadBuy = style({
       gridTemplateColumns: compactSellCols,
       gap: "10px",
       padding: "12px 16px",
-      fontSize: "11.5px",
+      fontSize: t.type.xs,
     },
   },
 });
@@ -128,7 +128,7 @@ export const tableHeadPred = style({
       gridTemplateColumns: compactPredCols,
       gap: "10px",
       padding: "12px 16px",
-      fontSize: "11.5px",
+      fontSize: t.type.xs,
     },
   },
 });
@@ -149,7 +149,7 @@ const rowBase = {
   minHeight: "74px",
   padding: "10px 28px",
   borderBottom: `1px solid ${rowDivider}`,
-  font: `500 15.5px/1.3 ${t.font.face}`,
+  font: `500 ${t.type.md}/1.3 ${t.font.face}`,
   color: brightInk,
   transition: "background-color 120ms ease",
   selectors: {
@@ -167,7 +167,7 @@ export const rowSell = style({
       gap: "10px",
       minHeight: "64px",
       padding: "10px 16px",
-      fontSize: "14px",
+      fontSize: t.type.sm,
     },
   },
 });
@@ -181,7 +181,7 @@ export const rowBuy = style({
       gap: "10px",
       minHeight: "64px",
       padding: "10px 16px",
-      fontSize: "14px",
+      fontSize: t.type.sm,
     },
   },
 });
@@ -195,7 +195,7 @@ export const rowPred = style({
       gap: "10px",
       minHeight: "64px",
       padding: "10px 16px",
-      fontSize: "14px",
+      fontSize: t.type.sm,
     },
   },
 });
@@ -277,7 +277,7 @@ export const itemSub = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "6px",
-  fontSize: "13px",
+  fontSize: t.type.xs,
   fontWeight: 400,
   color: muted,
   whiteSpace: "nowrap",
@@ -295,14 +295,14 @@ export const coinCol = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "flex-end",
-  fontSize: "15px",
+  fontSize: t.type.sm,
   fontWeight: 600,
   color: brightInk,
   fontVariantNumeric: "lining-nums tabular-nums",
 });
 
 globalStyle(`${coinCol} > span`, {
-  fontSize: "15px",
+  fontSize: t.type.sm,
   gap: "0.34em",
   lineHeight: 1,
 });
@@ -313,7 +313,7 @@ globalStyle(`${coinCol} img`, {
 });
 
 export const sideCol = style({
-  fontSize: "14.5px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   color: "#ded8cb",
 });
@@ -331,7 +331,7 @@ export const quietState = style({
   height: "100%",
   minHeight: "220px",
   padding: "24px",
-  font: `500 16px/1.4 ${t.font.face}`,
+  font: `500 ${t.type.md}/1.4 ${t.font.face}`,
   color: muted,
   textAlign: "center",
   selectors: {
@@ -348,24 +348,39 @@ export const quietState = style({
 });
 
 export const statusWon = style({
-  fontSize: "13px",
+  fontSize: t.type.sm,
   fontWeight: 600,
   color: "#7dd89b",
   whiteSpace: "nowrap",
+  "@container": {
+    "my-listings (inline-size < 46rem)": {
+      fontSize: t.type.xs,
+    },
+  },
 });
 
 export const statusLost = style({
-  fontSize: "13px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   color: "#e28d8d",
   whiteSpace: "nowrap",
+  "@container": {
+    "my-listings (inline-size < 46rem)": {
+      fontSize: t.type.xs,
+    },
+  },
 });
 
 export const statusMuted = style({
-  fontSize: "13px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   color: muted,
   whiteSpace: "nowrap",
+  "@container": {
+    "my-listings (inline-size < 46rem)": {
+      fontSize: t.type.xs,
+    },
+  },
 });
 
 export const inlineCoin = style({

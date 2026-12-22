@@ -13,8 +13,8 @@ export const root = style({
 
 export const icon = style({
   display: "block",
-  width: "16px",
-  height: "16px",
+  width: "20px",
+  height: "20px",
   objectFit: "contain",
   objectPosition: "center",
   flexShrink: 0,
@@ -22,8 +22,8 @@ export const icon = style({
   opacity: 0.88,
   selectors: {
     '&[data-size="sm"]': {
-      width: "14px",
-      height: "14px",
+      width: "17px",
+      height: "17px",
     },
   },
 });
@@ -36,7 +36,7 @@ export const label = style({
 });
 
 export const fallbackCode = style({
-  font: `600 11.5px/1 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
   letterSpacing: "0.06em",
   color: "#efe9d8",
   opacity: 0.82,

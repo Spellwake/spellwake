@@ -428,6 +428,13 @@
     ]
   },
   {
+    "name": "commit_native_ram_batch",
+    "arguments": "p_game uuid, p_owner text, p_epoch numeric, p_steps jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "commit_patreon_refresh",
     "arguments": "p_request uuid, p_ticket jsonb, p_proof jsonb",
     "roles": [
@@ -821,6 +828,13 @@
     "arguments": "p_subject uuid, p_session uuid, p_input jsonb",
     "roles": [
       "service_role"
+    ]
+  },
+  {
+    "name": "execute_event_write",
+    "arguments": "p_request uuid, p_action text, p_args jsonb",
+    "roles": [
+      "authenticated"
     ]
   },
   {
@@ -3181,8 +3195,22 @@
     ]
   },
   {
+    "name": "release_failed_event_ready",
+    "arguments": "p_event_id uuid, p_deadline timestamp with time zone",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "replace_supply_ballot_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_season uuid, p_sets uuid[]",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "report_event_worker",
+    "arguments": "",
     "roles": [
       "service_role"
     ]
@@ -3393,6 +3421,13 @@
   },
   {
     "name": "seed_commander_archenemy",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "seed_commander_profiles",
     "arguments": "",
     "roles": [
       "service_role"
@@ -3625,7 +3660,7 @@
   },
   {
     "name": "submit_phantom_action",
-    "arguments": "p_event_id uuid, p_item_ids uuid[], p_basics jsonb",
+    "arguments": "p_event_id uuid, p_item_ids uuid[], p_basics jsonb, p_burn_item_id uuid",
     "roles": [
       "authenticated"
     ]

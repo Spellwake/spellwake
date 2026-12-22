@@ -475,6 +475,74 @@ impl NativeCheckpoint {
             knowledge,
         )
     }
+
+    /// Advance a checkpoint entirely in memory for RAM-authoritative live matches
+    /// without performing per-move Storage uploads or reads. Computes the exact
+    /// content-addressed `input_ref` and `State` manifest bytes so deferred batch
+    /// flushes produce bit-identical durable checkpoints.
+    pub(crate) fn append_in_memory(
+        &self,
+        input_bytes: &[u8],
+        kind: NativeCheckpointInput,
+        viewer: Uuid,
+    ) -> Result<(NativeArtifactRef, Self), NativeCheckpointError> {
+        if input_bytes.len() > input_codec::MAX_RECORD_BYTES {
+            return Err(NativeCheckpointError::Invalid);
+        }
+        let input_ref = NativeArtifactRef::for_bytes(
+            self.manifest.basis.game_id,
+            self.manifest.basis.context_id,
+            NativeArtifactRole::Input,
+            input_bytes,
+        )?;
+        let binding = self.binding(viewer)?;
+        let (manifest_kind, candidate) = match kind {
+            NativeCheckpointInput::Player => (
+                Kind::Player,
+                restore_input(self.state(), binding, input_bytes)?
+                    .into_parts()
+                    .3,
+            ),
+            NativeCheckpointInput::Entropy => (
+                Kind::Entropy,
+                restore_entropy(self.state(), binding, input_bytes)?,
+            ),
+            NativeCheckpointInput::ResponseTimeout => (
+                Kind::ResponseTimeout,
+                restore_response_timeout(self.state(), binding, input_bytes)?,
+            ),
+        };
+        let binding = NativeBinding::new(
+            self.manifest.basis.context_id,
+            candidate.state().basis().clone(),
+            self.roster.clone(),
+            viewer,
+        )?;
+        let basis = binding.public_basis;
+        if !next_basis(&self.manifest.basis, &basis) {
+            return Err(NativeCheckpointError::Invalid);
+        }
+        let activity = self.activity.advance(self.state(), &candidate)?;
+        let mut knowledge = self.knowledge.clone();
+        knowledge.advance(self.state(), &candidate);
+        let next = Self::seal(
+            Manifest {
+                version: manifest_kind.version().into(),
+                initial_ref: self.manifest.initial_ref.clone(),
+                basis,
+                kind: manifest_kind,
+                parent_ref: Some(self.reference.clone()),
+                input_ref: Some(input_ref.clone()),
+                viewer_seat_id: Some(viewer),
+            },
+            candidate,
+            self.roster.clone(),
+            self.provenance.clone(),
+            activity,
+            knowledge,
+        )?;
+        Ok((input_ref, next))
+    }
 }
 fn next_basis(prior: &PlayerBasis, next: &PlayerBasis) -> bool {
     prior.game_id == next.game_id

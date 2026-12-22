@@ -1,0 +1,457 @@
+/**
+ * Match sound engine for Spellwake.
+ *
+ * Every cue is real recorded tabletop foley (Kenney CC0 1.0 packs: Casino
+ * Audio, Impact Sounds and RPG Audio; Freesound CC0 1.0 paper-tear, match
+ * and burning-paper recordings), trimmed, layered and levelled to sit in one
+ * dry, close room. Cues without their own dedicated foley yet are
+ * deliberately silent rather than filled with placeholder sound design.
+ */
+import {
+  departureSchedule,
+  strikeTier,
+  type BoardWipeVariant,
+  type DepartureKind,
+  type DepartureTiming,
+  type VfxImpactTier,
+} from "@spellwake/game-scene";
+import bounceUrl from "./audio/card-bounce.wav";
+import burn1Url from "./audio/card-burn-1.wav";
+import burn2Url from "./audio/card-burn-2.wav";
+import rip1Url from "./audio/card-rip-1.wav";
+import rip2Url from "./audio/card-rip-2.wav";
+import tuckUrl from "./audio/card-tuck.wav";
+import strikeHeavy1Url from "./audio/combat-strike-heavy-1.wav";
+import strikeHeavy2Url from "./audio/combat-strike-heavy-2.wav";
+import strikeLight1Url from "./audio/combat-strike-light-1.wav";
+import strikeLight2Url from "./audio/combat-strike-light-2.wav";
+import strikeMedium1Url from "./audio/combat-strike-medium-1.wav";
+import strikeMedium2Url from "./audio/combat-strike-medium-2.wav";
+import swishUrl from "./audio/combat-swish.wav";
+import drawWavUrl from "./audio/draw.wav";
+import playWavUrl from "./audio/play.wav";
+import shuffleWavUrl from "./audio/shuffle.wav";
+import tapWavUrl from "./audio/tap.wav";
+
+export type MatchSoundCue =
+  | { kind: "shuffle"; delay?: number }
+  | { kind: "draw"; delay?: number }
+  | { kind: "play"; tier?: VfxImpactTier; isLand?: boolean; delay?: number }
+  | { kind: "tap"; isMana?: boolean; quieter?: boolean; delay?: number }
+  | { kind: "spell-cast"; isAbility?: boolean; colorHex?: number; delay?: number }
+  | { kind: "stack-resolve"; delay?: number }
+  | { kind: "counterspell"; delay?: number }
+  | { kind: "attack-declare"; delay?: number }
+  | {
+      kind: "combat-strike";
+      power?: number;
+      /** Seconds until contact (the hit-stop frame), not until launch. */
+      delay?: number;
+      /** Position in the attack wave; varies take, pitch and level. */
+      index?: number;
+      /** Unblocked strike into the defending player's seat. */
+      seat?: boolean;
+    }
+  | { kind: "damage-hit"; amount?: number; delay?: number }
+  | { kind: "life-gain"; amount?: number; delay?: number }
+  | ({ kind: "card-destroy"; tier?: VfxImpactTier } & DepartureCueTiming)
+  | ({ kind: "card-exile"; tier?: VfxImpactTier } & DepartureCueTiming)
+  | ({ kind: "card-bounce" } & DepartureCueTiming)
+  | ({ kind: "card-tuck" } & DepartureCueTiming)
+  | ({ kind: "board-wipe"; variant: BoardWipeVariant } & DepartureCueTiming)
+  | { kind: "turn-start"; isViewer: boolean; delay?: number }
+  | { kind: "dice-roll"; delay?: number }
+  | { kind: "coin-flip"; delay?: number }
+  | { kind: "game-end"; outcome: "victory" | "defeat"; delay?: number };
+
+/**
+ * Timing shared with the scene's departures. Pass the scene's own timeline
+ * (`playDepartures`) when available; otherwise `count` cards follow the
+ * standard sweep at `speed` (0.55 in Spike Fast Mode).
+ */
+export type DepartureCueTiming = {
+  delay?: number;
+  count?: number;
+  speed?: number;
+  departures?: readonly DepartureTiming[];
+};
+
+export interface MatchAudioEngine {
+  setVolume(volume: number): void;
+  play(cue: MatchSoundCue): void;
+  close(): void;
+}
+
+export type MatchSampleId =
+  | "draw"
+  | "play"
+  | "tap"
+  | "shuffle"
+  | "strike-light-1"
+  | "strike-light-2"
+  | "strike-medium-1"
+  | "strike-medium-2"
+  | "strike-heavy-1"
+  | "strike-heavy-2"
+  | "swish"
+  | "rip-1"
+  | "rip-2"
+  | "burn-1"
+  | "burn-2"
+  | "bounce"
+  | "tuck";
+
+export const MATCH_SAMPLE_URLS: Record<MatchSampleId, string> = {
+  draw: drawWavUrl,
+  play: playWavUrl,
+  tap: tapWavUrl,
+  shuffle: shuffleWavUrl,
+  "strike-light-1": strikeLight1Url,
+  "strike-light-2": strikeLight2Url,
+  "strike-medium-1": strikeMedium1Url,
+  "strike-medium-2": strikeMedium2Url,
+  "strike-heavy-1": strikeHeavy1Url,
+  "strike-heavy-2": strikeHeavy2Url,
+  swish: swishUrl,
+  "rip-1": rip1Url,
+  "rip-2": rip2Url,
+  "burn-1": burn1Url,
+  "burn-2": burn2Url,
+  bounce: bounceUrl,
+  tuck: tuckUrl,
+};
+
+const SAMPLE_GAIN: Record<MatchSampleId, number> = {
+  draw: 0.6,
+  play: 0.64,
+  tap: 0.5,
+  shuffle: 0.56,
+  "strike-light-1": 0.58,
+  "strike-light-2": 0.58,
+  "strike-medium-1": 0.62,
+  "strike-medium-2": 0.62,
+  "strike-heavy-1": 0.66,
+  "strike-heavy-2": 0.66,
+  swish: 0.36,
+  "rip-1": 0.54,
+  "rip-2": 0.54,
+  "burn-1": 0.52,
+  "burn-2": 0.52,
+  bounce: 0.48,
+  tuck: 0.54,
+};
+
+/** The swish file peaks this long after it starts, so it rushes into contact. */
+export const SWISH_LEAD_SECONDS = 0.141;
+/** The rip files open on the tear's first bite; the main rip peaks mid-zip. */
+export const RIP_LEAD_SECONDS = 0;
+/** The burn files open on the ignition flare. */
+export const BURN_LEAD_SECONDS = 0.003;
+/** The bounce file opens on the card leaving the felt. */
+export const BOUNCE_LEAD_SECONDS = 0.004;
+/** The tuck file flicks over, then sets down on the deck this far in. */
+export const TUCK_LAND_SECONDS = 0.3;
+
+const DEPARTURE_LEAD: Record<DepartureKind, number> = {
+  rip: RIP_LEAD_SECONDS,
+  burn: BURN_LEAD_SECONDS,
+  hand: BOUNCE_LEAD_SECONDS,
+  library: TUCK_LAND_SECONDS,
+};
+const MAX_DEPARTURE_VOICES = 6;
+
+/** One scheduled sample playback. */
+export type MatchVoice = {
+  sample: MatchSampleId;
+  /** Seconds from the cue until the sample starts. */
+  delay: number;
+  gain: number;
+  rate: number;
+};
+
+const COOLDOWN_MS: Partial<Record<MatchSoundCue["kind"], number>> = {
+  shuffle: 480,
+  draw: 85,
+  play: 80,
+  tap: 75,
+};
+
+// Fixed detune ladder so simultaneous strikes in a wave never phase.
+const WAVE_DETUNE = [1, 0.962, 1.036, 0.978, 1.02, 0.95];
+
+function departureKindFor(cue: MatchSoundCue): DepartureKind {
+  switch (cue.kind) {
+    case "card-exile":
+      return "burn";
+    case "card-bounce":
+      return "hand";
+    case "card-tuck":
+      return "library";
+    case "board-wipe":
+      return cue.variant === "exile" ? "burn" : cue.variant === "bounce" ? "hand" : "rip";
+    default:
+      return "rip";
+  }
+}
+
+function clampVolume(volume: number): number {
+  if (!Number.isFinite(volume)) return 0;
+  return Math.min(1, Math.max(0, volume));
+}
+
+/**
+ * Pure cue-to-voice mapping. The engine plays exactly these voices; offline
+ * renders can mix the same list to stay frame-accurate with the scene.
+ */
+export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.random): MatchVoice[] {
+  const delay = Math.max(0, cue.delay ?? 0);
+  const jitter = (span: number) => 1 + (rand() * 2 - 1) * span;
+  const voice = (sample: MatchSampleId, gain = 1, rate = 1, at = delay): MatchVoice => ({
+    sample,
+    delay: Math.max(0, at),
+    gain: SAMPLE_GAIN[sample] * gain,
+    rate,
+  });
+
+  switch (cue.kind) {
+    case "shuffle":
+      return [voice("shuffle", 1, jitter(0.015))];
+    case "draw":
+      return [voice("draw", 1, jitter(0.03))];
+    case "play": {
+      const heavy = cue.tier === "heavy" || cue.tier === "epic";
+      return [voice("play", heavy ? 1.05 : 0.92, heavy ? 0.94 * jitter(0.02) : jitter(0.03))];
+    }
+    case "tap":
+      return [voice("tap", cue.quieter ? 0.55 : 1, jitter(0.035))];
+    case "combat-strike": {
+      const power = Math.max(1, Number.isFinite(cue.power) ? cue.power! : 2);
+      const index = Math.max(0, Math.floor(cue.index ?? 0));
+      const tier = strikeTier(power);
+      const take = (index % 2) + 1;
+      const base = tier === "heavy" ? 5 : tier === "medium" ? 3 : 1;
+      // Within a tier, a bigger body drops the pitch a touch.
+      const weight = Math.max(0.93, 1 - 0.012 * (power - base));
+      const rate = WAVE_DETUNE[index % WAVE_DETUNE.length]! * weight * jitter(0.012);
+      const level = (cue.seat ? 1.08 : 1) * jitter(0.05) / (1 + 0.07 * Math.min(index, 4));
+      const strike = voice(`strike-${tier}-${take}` as MatchSampleId, level, rate);
+      const lead = delay - SWISH_LEAD_SECONDS;
+      if (lead < 0) return [strike];
+      const whip = tier === "heavy" ? 1 : tier === "medium" ? 0.8 : 0.6;
+      return [voice("swish", whip * level, rate * jitter(0.02), lead), strike];
+    }
+    // Pending dedicated foley passes: intentionally silent for now.
+    case "spell-cast":
+    case "stack-resolve":
+    case "counterspell":
+    case "attack-declare":
+    case "damage-hit":
+    case "life-gain":
+    case "turn-start":
+    case "dice-roll":
+    case "coin-flip":
+    case "game-end":
+      return [];
+    case "card-destroy":
+    case "card-exile":
+    case "card-bounce":
+    case "card-tuck":
+    case "board-wipe": {
+      // One real take per card on its own tear, ignition, lift or landing.
+      const timeline =
+        cue.departures ??
+        departureSchedule(
+          Array.from({ length: Math.max(1, Math.floor(cue.count ?? 1)) }, () => departureKindFor(cue)),
+          cue.speed ?? 1,
+        );
+      const voices: MatchVoice[] = [];
+      const total = timeline.length;
+      if (total === 0) return voices;
+      // Stacked takes sit together through the bus compressor, not on top of it.
+      const group = total > 1 ? 1.35 / Math.sqrt(total) : 1;
+      const first = rand() < 0.5 ? 0 : 1;
+      for (let index = 0; index < Math.min(total, MAX_DEPARTURE_VOICES); index++) {
+        const entry = timeline[index]!;
+        const take = (((index + first) % 2) + 1) as 1 | 2;
+        const rate = WAVE_DETUNE[index % WAVE_DETUNE.length]! * jitter(0.015);
+        const level = group * (1 - 0.04 * index) * jitter(0.05);
+        const at = delay + entry.accent - DEPARTURE_LEAD[entry.kind];
+        const sample: MatchSampleId =
+          entry.kind === "rip"
+            ? (`rip-${take}` as const)
+            : entry.kind === "burn"
+              ? (`burn-${take}` as const)
+              : entry.kind === "hand"
+                ? "bounce"
+                : "tuck";
+        voices.push(voice(sample, level, rate, at));
+        // Single-card multi-piece rip adds a subtle secondary tear as the cross-seam zips.
+        if (total === 1 && entry.kind === "rip") {
+          const secondTake = (take === 1 ? 2 : 1) as 1 | 2;
+          const speed = Math.max(0.2, Math.min(2, cue.speed ?? 1));
+          voices.push(voice(`rip-${secondTake}` as const, level * 0.48, rate * 1.08 * jitter(0.02), at + 0.15 * speed));
+        }
+      }
+      return voices;
+    }
+  }
+}
+
+export function createMatchAudioEngine(): MatchAudioEngine {
+  if (typeof window === "undefined" || typeof AudioContext === "undefined") {
+    return {
+      setVolume() {},
+      play() {},
+      close() {},
+    };
+  }
+
+  let ctx: AudioContext | null = null;
+  let master: GainNode | null = null;
+  let bus: AudioNode | null = null;
+  const buffers: Partial<Record<MatchSampleId, AudioBuffer | null>> = {};
+  const inflight: Partial<Record<MatchSampleId, Promise<AudioBuffer | null>>> = {};
+  let preloaded = false;
+  let disposed = false;
+  let currentVolume = 0;
+  const lastPlayed = new Map<string, number>();
+
+  function loadSample(audioCtx: AudioContext, id: MatchSampleId): Promise<AudioBuffer | null> {
+    if (buffers[id] !== undefined) return Promise.resolve(buffers[id] ?? null);
+    const existing = inflight[id];
+    if (existing) return existing;
+    if (typeof fetch === "undefined") return Promise.resolve(null);
+    const promise = fetch(MATCH_SAMPLE_URLS[id])
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((data) => (data && !disposed ? audioCtx.decodeAudioData(data) : null))
+      .then((decoded) => {
+        buffers[id] = decoded;
+        return decoded;
+      })
+      .catch(() => {
+        buffers[id] = null;
+        return null;
+      });
+    inflight[id] = promise;
+    return promise;
+  }
+
+  function ensureContext(): AudioContext | null {
+    if (disposed) return null;
+    if (ctx && ctx.state !== "closed") return ctx;
+    try {
+      ctx = new AudioContext({ latencyHint: "interactive" });
+      const gain = ctx.createGain();
+      gain.gain.value = document.hidden ? 0 : currentVolume;
+      if (typeof ctx.createDynamicsCompressor === "function") {
+        // Glue for stacked strikes in a wave; transparent for single cues.
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -12;
+        comp.knee.value = 10;
+        comp.ratio.value = 4;
+        comp.attack.value = 0.004;
+        comp.release.value = 0.14;
+        comp.connect(gain);
+        bus = comp;
+      } else {
+        bus = gain;
+      }
+      gain.connect(ctx.destination);
+      master = gain;
+      if (!preloaded) {
+        preloaded = true;
+        for (const id of Object.keys(MATCH_SAMPLE_URLS) as MatchSampleId[]) {
+          void loadSample(ctx, id);
+        }
+      }
+      return ctx;
+    } catch {
+      return null;
+    }
+  }
+
+  const unlock = () => {
+    if (disposed || currentVolume <= 0) return;
+    const audioCtx = ensureContext();
+    if (audioCtx && audioCtx.state === "suspended") {
+      void audioCtx.resume().catch(() => {});
+    }
+  };
+
+  const onVisibility = () => {
+    if (!ctx || !master) return;
+    master.gain.setTargetAtTime(document.hidden ? 0 : currentVolume, ctx.currentTime, 0.015);
+  };
+
+  const unlockEvents = ["pointerdown", "keydown", "touchend"] as const;
+  for (const event of unlockEvents) {
+    window.addEventListener(event, unlock, true);
+  }
+  document.addEventListener("visibilitychange", onVisibility);
+
+  function schedule(audioCtx: AudioContext, dest: AudioNode, voice: MatchVoice): void {
+    const requestedAt = performance.now();
+    const fire = (buffer: AudioBuffer | null) => {
+      if (!buffer || disposed || document.hidden || audioCtx.state !== "running") return;
+      // A late decode keeps the original timeline; it never drifts off the hit.
+      const late = (performance.now() - requestedAt) / 1000;
+      if (late > voice.delay + 0.05) return;
+      const src = audioCtx.createBufferSource();
+      const level = audioCtx.createGain();
+      src.buffer = buffer;
+      src.playbackRate.value = voice.rate;
+      level.gain.value = voice.gain;
+      src.connect(level).connect(dest);
+      src.start(audioCtx.currentTime + Math.max(0, voice.delay - late));
+    };
+
+    const cached = buffers[voice.sample];
+    if (cached !== undefined) {
+      fire(cached);
+    } else {
+      void loadSample(audioCtx, voice.sample).then(fire);
+    }
+  }
+
+  return {
+    setVolume(volume: number) {
+      currentVolume = clampVolume(volume);
+      if (currentVolume > 0 && !ctx) {
+        ensureContext();
+      }
+      if (ctx && master && !document.hidden) {
+        master.gain.setTargetAtTime(currentVolume, ctx.currentTime, 0.012);
+      }
+    },
+    play(cue: MatchSoundCue) {
+      if (disposed || currentVolume <= 0 || document.hidden) return;
+      const voices = matchCueVoices(cue);
+      if (voices.length === 0) return;
+      const audioCtx = ensureContext();
+      if (!audioCtx || !bus || audioCtx.state !== "running") return;
+
+      const cooldown = COOLDOWN_MS[cue.kind];
+      if (cooldown) {
+        const now = performance.now();
+        const prev = lastPlayed.get(cue.kind) ?? -Infinity;
+        if (now - prev < cooldown) return;
+        lastPlayed.set(cue.kind, now);
+      }
+      for (const voice of voices) schedule(audioCtx, bus, voice);
+    },
+    close() {
+      if (disposed) return;
+      disposed = true;
+      for (const event of unlockEvents) {
+        window.removeEventListener(event, unlock, true);
+      }
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (ctx && ctx.state !== "closed") {
+        void ctx.close().catch(() => {});
+      }
+      ctx = null;
+      master = null;
+      bus = null;
+    },
+  };
+}

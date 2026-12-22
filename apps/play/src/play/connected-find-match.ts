@@ -31,7 +31,7 @@ export type Found =
 
 /** Total tries at readying the seat of a found match (handles 4-player cEDH revision contention). */
 const READY_ATTEMPTS = 8;
-const AVAILABILITY_INTERVAL = 45_000;
+const AVAILABILITY_STALE_MS = 5 * 60_000;
 
 /**
  * Finding a match for one of the account's decks. The search is a queue entry
@@ -70,9 +70,9 @@ export function useConnectedFindMatch(
   const profiles = useQuery({
     queryKey: ["table-profiles", owner?.accountId, owner?.sessionId],
     enabled: !!owner && !!services,
-    // A policy flip can make whole profiles available or unavailable.
-    refetchOnMount: "always",
-    refetchInterval: AVAILABILITY_INTERVAL,
+    // Policy descriptors rarely change and are invalidated immediately on enqueue rejection.
+    staleTime: AVAILABILITY_STALE_MS,
+    refetchInterval: false,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({ signal }) => {
       if (!owner || !services) throw new Error("Sign in to play.");
@@ -95,20 +95,9 @@ export function useConnectedFindMatch(
       queryOptions({
         queryKey: ["profile-configurations", owner?.accountId, profile.id],
         enabled: !!owner && !!services,
-        // A shared profile can also gain or lose a length without disappearing.
-        // Only poll descriptors relevant to this deck, not every format.
-        staleTime: (query) =>
-          query.state.data?.[1].some(
-            (item) => item.formatId === saved?.format.id,
-          )
-            ? AVAILABILITY_INTERVAL
-            : Infinity,
-        refetchInterval: (query) =>
-          query.state.data?.[1].some(
-            (item) => item.formatId === saved?.format.id,
-          )
-            ? AVAILABILITY_INTERVAL
-            : false,
+        // Descriptors rarely change and are invalidated immediately on enqueue rejection.
+        staleTime: AVAILABILITY_STALE_MS,
+        refetchInterval: false,
         retry: READ_ATTEMPTS - 1,
         queryFn: async ({ signal }: { signal: AbortSignal }) => {
           if (!owner || !services) throw new Error("Sign in to play.");

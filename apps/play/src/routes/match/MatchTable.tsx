@@ -65,6 +65,7 @@ import { wearTierOf } from "../../cosmetics/wear-effects";
 import { playmatEffectIdOf, usePlaymatEffectSeeds } from "../../cosmetics/playmat-effects";
 import { hasAnchorListeners, notifyAnchorsChanged } from "./anchors";
 import { useTableGestures } from "./use-table-gestures";
+import { useMatchFeedback } from "./use-match-feedback";
 import { BoardSeatCrest } from "./BoardSeatCrest";
 import type { CardMark } from "./combat";
 import type { MatchSeatBadge } from "./MatchLoadingScreen";
@@ -331,6 +332,12 @@ export function MatchTable({
   cameraCue = "idle",
   cameraTuning = null,
   fastMode = false,
+  feedbackSnapshot,
+  stagedMana = 0,
+  feedbackActive = true,
+  audible = true,
+  effectsVolume = 0,
+  outcome = null,
   cosmeticsOverride = null,
   roomRequest,
   onRoomFailure,
@@ -408,6 +415,18 @@ export function MatchTable({
   cameraTuning?: LiveCameraTuning | null;
   /** Spike Fast Mode: accelerates card travel, camera transitions, and VFX durations. */
   fastMode?: boolean;
+  /** Authoritative snapshot used for diffing animation/audio cues (defaults to `snapshot`). */
+  feedbackSnapshot?: PlayerSnapshot | undefined;
+  /** Number of locally staged mana taps waiting to commit. */
+  stagedMana?: number | undefined;
+  /** Whether live transition animations should fire. */
+  feedbackActive?: boolean | undefined;
+  /** Whether sound effects should be audible. */
+  audible?: boolean | undefined;
+  /** Effective sound effects volume in [0, 1]. */
+  effectsVolume?: number | undefined;
+  /** Terminal outcome for match-end audio feedback. */
+  outcome?: "victory" | "defeat" | null | undefined;
   /** Optional incremental cosmetics override (hot-swapped via `setCosmetics` with zero WebGL teardown). */
   cosmeticsOverride?: LiveMatchCosmeticsUpdate | null;
   roomRequest: RoomMountRequest;
@@ -1217,31 +1236,16 @@ export function MatchTable({
     freeLook,
   ]);
 
-  // Taps can also be attacks or costs. Mana feedback follows actual pool gains.
-  const prevBattlefieldRef = useRef<Map<string, number> | null>(null);
-  useEffect(() => {
-    const handle = sceneRef.current;
-    const prev = prevBattlefieldRef.current;
-    const next = new Map<string, number>();
-    const bf = snapshot.zones.find((z) => z.zoneType === "battlefield");
-    if (bf && bf.visibility !== "hidden") {
-      const byHandle = new Map(
-        snapshot.visibleObjects.map((obj) => [obj.handle, obj]),
-      );
-      for (const id of bf.objects) {
-        const obj = byHandle.get(id);
-        if (!obj || obj.identity.kind !== "known") continue;
-        const face = JSON.stringify([obj.ownerSeatId, obj.identity.characteristics.name]);
-        const count = (next.get(face) ?? 0) + 1;
-        next.set(face, count);
-        if (handle && prev && count > (prev.get(face) ?? 0)) {
-          const at = handle.getCardWorldPosition(id);
-          if (at) handle.triggerEffect({ kind: "card-play", at, impactTier: "subtle" });
-        }
-      }
-    }
-    prevBattlefieldRef.current = next;
-  }, [snapshot]);
+  useMatchFeedback({
+    snapshot: feedbackSnapshot ?? snapshot,
+    sceneRef,
+    stagedMana,
+    active: feedbackActive,
+    audible,
+    volume: effectsVolume,
+    fastMode,
+    outcome,
+  });
 
   const viewerSeat = snapshot.viewerSeatId;
   const latestProjected =

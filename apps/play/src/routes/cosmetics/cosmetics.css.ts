@@ -272,13 +272,13 @@ export const splitCaption = style({
 });
 export const splitItemName = style({
   margin: 0,
-  minHeight: "22px",
-  font: `500 18px/1.25 ${shellTokens.serif}`,
+  minHeight: "26px",
+  font: `500 ${t.type.lg}/1.25 ${shellTokens.serif}`,
   color: "#fff3d2",
 });
 export const splitItemSub = style({
   margin: 0,
-  font: `400 13.5px/1.4 ${shellTokens.sans}`,
+  font: `400 ${t.type.sm}/1.4 ${shellTokens.sans}`,
   color: "rgba(210, 206, 196, 0.68)",
 });
 export const stageActionRow = style({
@@ -294,10 +294,10 @@ const stagePillBase = {
   justifyContent: "center",
   gap: "8px",
   minWidth: "184px",
-  height: "42px",
+  height: t.size.compact,
   padding: "0 22px",
   borderRadius: "999px",
-  font: `500 14.5px/1 ${shellTokens.sans}`,
+  font: `500 ${t.type.md}/1 ${shellTokens.sans}`,
 } as const;
 export const stageActionButton = style({
   ...stagePillBase,
@@ -324,11 +324,11 @@ export const stageBuyButton = style({
   selectors: {
     "&&": {
       minWidth: "184px",
-      minHeight: "42px",
-      height: "42px",
+      minHeight: t.size.compact,
+      height: t.size.compact,
       padding: "0 22px",
       borderRadius: "999px",
-      fontSize: "14.5px",
+      fontSize: t.type.md,
     },
   },
 });
@@ -339,8 +339,8 @@ export const defaultStatus = style({
   color: "rgba(238, 231, 219, 0.82)",
 });
 globalStyle(`${defaultStatus} svg`, {
-  width: "15px",
-  height: "15px",
+  width: "18px",
+  height: "18px",
   color: "#f2deb0",
   strokeWidth: 2.3,
 });
@@ -348,24 +348,24 @@ export const stageStatusPill = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  minHeight: "38px",
+  minHeight: t.size.compactAction,
   padding: "0 18px",
   borderRadius: "999px",
   border: "1px solid rgba(242, 222, 176, 0.34)",
   background: "rgba(38, 33, 24, 0.56)",
   color: "#f2deb0",
-  font: `500 13px/1 ${shellTokens.sans}`,
+  font: `500 ${t.type.sm}/1 ${shellTokens.sans}`,
 });
 export const splitBadge = style({
   display: "inline-flex",
   alignItems: "center",
-  padding: "4px 10px",
+  padding: "5px 12px",
   borderRadius: "999px",
   background: "rgba(16, 20, 29, 0.76)",
   border: "1px solid rgba(242, 222, 176, 0.36)",
   backdropFilter: "blur(8px)",
   color: "#f2deb0",
-  font: `500 12px/1 ${shellTokens.sans}`,
+  font: `500 ${t.type.xs}/1 ${shellTokens.sans}`,
   letterSpacing: "0.02em",
 });
 export const splitPane = style({
@@ -387,12 +387,12 @@ export const splitHeader = style({
 });
 export const splitHeading = style({
   margin: 0,
-  font: `500 24px/1.15 ${shellTokens.serif}`,
+  font: `500 ${t.type.display}/1.15 ${shellTokens.serif}`,
   color: "#f4eee2",
 });
 export const splitSubheading = style({
   margin: 0,
-  font: `400 14px/1.3 ${shellTokens.sans}`,
+  font: `400 ${t.type.sm}/1.3 ${shellTokens.sans}`,
   color: "rgba(210, 206, 196, 0.62)",
 });
 
@@ -417,13 +417,13 @@ export const categoryPill = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  minHeight: "40px",
-  padding: "0 17px",
+  minHeight: t.size.compactAction,
+  padding: "0 16px",
   borderRadius: "999px",
   border: "1px solid rgba(255, 255, 255, 0.11)",
   background: "rgba(255, 255, 255, 0.03)",
   color: "rgba(226, 224, 214, 0.8)",
-  font: `500 15px/1 ${shellTokens.sans}`,
+  font: `500 ${t.type.sm}/1 ${shellTokens.sans}`,
   cursor: "pointer",
   transition: "color 150ms ease, background-color 150ms ease, border-color 150ms ease",
   selectors: {
@@ -468,13 +468,13 @@ export const effectsTrigger = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "6px",
-  minHeight: "40px",
+  minHeight: t.size.compactAction,
   padding: "0 16px",
   borderRadius: "999px",
   border: "1px solid rgba(255, 255, 255, 0.11)",
   background: "rgba(255, 255, 255, 0.03)",
   color: "rgba(226, 224, 214, 0.82)",
-  font: `500 15px/1 ${shellTokens.sans}`,
+  font: `500 ${t.type.sm}/1 ${shellTokens.sans}`,
   cursor: "pointer",
   transition: "color 150ms ease, background-color 150ms ease, border-color 150ms ease",
   selectors: {
@@ -523,13 +523,13 @@ export const splitTab = style({
   appearance: "none",
   display: "inline-flex",
   alignItems: "center",
-  minHeight: "34px",
-  padding: "0 12px",
+  minHeight: t.size.compactAction,
+  padding: "0 14px",
   border: 0,
   borderRadius: "8px",
   background: "rgba(255, 255, 255, 0.035)",
   color: "rgba(226, 224, 214, 0.72)",
-  font: `500 14px/1 ${shellTokens.sans}`,
+  font: `500 ${t.type.sm}/1 ${shellTokens.sans}`,
   cursor: "pointer",
   transition: "color 160ms ease, background-color 160ms ease",
   selectors: {
@@ -629,7 +629,7 @@ export const tileBody = style({
 });
 export const tileName = style({
   maxWidth: "100%",
-  fontSize: "13px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   lineHeight: 1.25,
   display: "-webkit-box",
@@ -641,7 +641,7 @@ export const tileName = style({
   color: "#eee7db",
 });
 export const tilePrice = style({
-  fontSize: "12px",
+  fontSize: t.type.xs,
   color: "rgba(233, 220, 192, 0.74)",
 });
 /** The tick on the active deck default. */
@@ -667,7 +667,7 @@ export const empty = style({
   alignItems: "center",
   minHeight: "210px",
   margin: 0,
-  font: `400 17px/1.35 ${t.font.face}`,
+  font: `400 ${t.type.sm}/1.35 ${t.font.face}`,
   color: "rgba(216, 205, 185, 0.72)",
   selectors: {
     "&::before": {
@@ -943,15 +943,15 @@ export const seedButton = style({
   appearance: "none",
   display: "inline-flex",
   alignItems: "center",
-  gap: "5px",
-  height: "28px",
-  padding: "0 10px",
+  gap: "6px",
+  height: "34px",
+  padding: "0 12px",
   borderRadius: "999px",
   border: "1px solid rgba(255, 255, 255, 0.14)",
   background: "rgba(14, 17, 24, 0.56)",
   backdropFilter: "blur(8px)",
   color: "rgba(246, 242, 232, 0.72)",
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   cursor: "pointer",
   transition: "border-color 140ms ease, background-color 140ms ease, color 140ms ease",
@@ -964,7 +964,7 @@ export const seedButton = style({
     "&:focus-visible": focus,
   },
 });
-globalStyle(`${seedButton} svg`, { width: "12px", height: "12px", opacity: 0.85 });
+globalStyle(`${seedButton} svg`, { width: "14px", height: "14px", opacity: 0.85 });
 
 export const ownedFooter = style({
   gridColumn: "1 / -1",
@@ -982,7 +982,7 @@ export const browseAllButton = style({
   alignItems: "center",
   justifyContent: "center",
   gap: "10px",
-  height: "44px",
+  height: t.size.compact,
   padding: "0 24px",
   borderRadius: "999px",
   border: "1px solid rgba(242, 222, 176, 0.36)",
@@ -991,7 +991,7 @@ export const browseAllButton = style({
   boxShadow:
     "inset 0 1px 0 rgba(255, 246, 222, 0.2), 0 8px 22px rgba(0, 0, 0, 0.34), 0 0 18px rgba(212, 179, 106, 0.08)",
   color: "#fff3d2",
-  font: `600 14px/1 ${shellTokens.sans}`,
+  font: `600 ${t.type.sm}/1 ${shellTokens.sans}`,
   letterSpacing: "0.01em",
   cursor: "pointer",
   transition:

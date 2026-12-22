@@ -43,9 +43,9 @@ globalStyle(`${topLayerHost} [data-sonner-toast]`, {
 export const toast = style({
   display: "flex",
   alignItems: "center",
-  gap: "10px",
-  padding: "13px 16px",
-  borderRadius: "12px",
+  gap: "12px",
+  padding: "16px 20px",
+  borderRadius: "14px",
   border: "1px solid rgba(255, 255, 255, 0.12)",
   background: "rgba(22, 26, 36, 0.9)",
   backdropFilter: "blur(20px) saturate(145%)",
@@ -54,7 +54,7 @@ export const toast = style({
     "inset 0 1px 0 rgba(250, 238, 214, 0.12), 0 18px 46px rgba(0, 0, 0, 0.56)",
   color: "#f4efe4",
   fontFamily: t.font.face,
-  fontSize: "14px",
+  fontSize: t.type.md,
   fontWeight: 500,
   lineHeight: 1.38,
   userSelect: "none",
@@ -68,7 +68,7 @@ export const title = style({
 
 export const description = style({
   color: "#b8b2a5",
-  fontSize: "13px",
+  fontSize: t.type.sm,
 });
 
 export const success = style({
@@ -88,8 +88,8 @@ export const closeButton = style({
   marginLeft: "auto",
   display: "grid",
   placeItems: "center",
-  width: "24px",
-  height: "24px",
+  width: "28px",
+  height: "28px",
   padding: 0,
   borderRadius: "6px",
   border: 0,
@@ -114,10 +114,10 @@ globalStyle(
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
-    width: "24px",
-    height: "24px",
+    width: "28px",
+    height: "28px",
     padding: 0,
-    borderRadius: "6px",
+    borderRadius: "7px",
     border: "none",
     borderColor: "transparent",
     background: "transparent",
@@ -142,15 +142,15 @@ globalStyle(`${topLayerHost} [data-sonner-toast] [data-close-button] svg`, {
   display: "block",
   color: "currentColor",
   stroke: "currentColor",
-  width: "14px",
-  height: "14px",
+  width: "16px",
+  height: "16px",
 });
 
 globalStyle(`${topLayerHost} [data-sonner-toast] [data-content]`, {
   display: "flex",
   flexDirection: "column",
   justifyContent: "center",
-  gap: "2px",
+  gap: "3px",
   flex: 1,
   minWidth: 0,
 });
@@ -159,15 +159,15 @@ globalStyle(`${topLayerHost} [data-sonner-toast] [data-icon]`, {
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  width: "18px",
-  height: "18px",
+  width: "22px",
+  height: "22px",
   flexShrink: 0,
   lineHeight: 0,
 });
 globalStyle(`${topLayerHost} [data-sonner-toast] [data-icon] svg`, {
   display: "block",
-  width: "18px",
-  height: "18px",
+  width: "22px",
+  height: "22px",
 });
 globalStyle(`${topLayerHost} [data-sonner-toast][data-type="success"] [data-icon]`, {
   color: "#8cd4a0",

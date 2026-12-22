@@ -392,6 +392,37 @@ pub(crate) fn retain_new_bytes(
     upload_and_verify_bytes(backend, bucket, key, bytes)
 }
 
+/// Fast create-only write for content-addressed RAM-batch flushes.
+/// Trusts an explicit 2xx Storage POST acknowledgement without a redundant GET
+/// readback, falling back to full SHA-256 readback verification on any non-2xx
+/// or transport ambiguity (including HTTP 409 already-exists).
+pub(crate) fn retain_new_bytes_fast(
+    backend: &BackendClient,
+    bucket: &str,
+    key: &str,
+    bytes: &[u8],
+) -> Result<(), StorageError> {
+    private_bucket(backend, bucket)?;
+    let sent = backend
+        .request(Method::POST, object_url(backend, bucket, key, false)?)?
+        .header("Content-Type", "application/json")
+        .header("x-upsert", "false")
+        .body(bytes.to_vec())
+        .send();
+    let failure = upload_failure(sent);
+    if failure.is_none() {
+        return Ok(());
+    }
+    tracing::warn!(
+        event = "upload_ack_unconfirmed",
+        "private storage fast upload ack unconfirmed; verifying readback"
+    );
+    if !existing(backend, bucket, key, bytes)? {
+        return Err(failure.unwrap_or(StorageError::Contract));
+    }
+    Ok(())
+}
+
 fn upload_and_verify_bytes(
     backend: &BackendClient,
     bucket: &str,

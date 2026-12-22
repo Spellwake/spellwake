@@ -21,11 +21,13 @@ const MAX_FRAME_BYTES: usize = 2 * MAX_PLAYER_WIRE_BYTES;
 type Failure = Box<Response>;
 type Outcome<T> = Result<T, Failure>;
 
-/// Constructed only from the actual scoped SQL-winning View and its source operands.
-/// No borrowed native State escapes; public records cannot construct this private proof.
+/// Constructed only from the actual scoped SQL-winning View or RAM-authoritative
+/// live session. No borrowed native State escapes; public records cannot construct this proof.
 struct Prepared {
     frame: PlayerStreamFrame,
-    access: NativeHumanAccess,
+    access: Option<NativeHumanAccess>,
+    match_id: Uuid,
+    seat_id: Uuid,
     roster: Vec<Uuid>,
     cursor: IssuedNativeCursor,
     actor: RequestActor,
@@ -45,6 +47,8 @@ struct StreamState {
     scope: PlayerViewRequest,
     first: Option<Prepared>,
     previous: Option<IssuedNativeCursor>,
+    last_actor: RequestActor,
+    last_reconciled: std::time::Instant,
     updates: Option<tokio::sync::broadcast::Receiver<u64>>,
     started_at: std::time::Instant,
     // These belong to the body state, never to an uncancellable blocking closure.
@@ -74,10 +78,12 @@ pub(super) async fn read(
     let selected = scope(&query);
     let work_scope = selected.clone();
     let work_token = token.clone();
+    let work_cache = state.read_cache.clone();
     let first = match state
         .blocking_value(move |config| {
             prepare(
                 config,
+                &work_cache,
                 &work_token,
                 &work_scope,
                 Previous::Requested(query.cursor),
@@ -101,23 +107,26 @@ pub(super) async fn read(
     let Some(account_guard) = state.account_streams.try_acquire(owner) else {
         return fail(StatusCode::TOO_MANY_REQUESTS, "rate", "limited");
     };
-    let presence_guard =
-        state
-            .match_presence
-            .connect(first.access.match_id(), first.access.seat_id(), owner);
+    let presence_guard = state
+        .match_presence
+        .connect(first.match_id, first.seat_id, owner);
     let updates = state
         .config
         .native_views
         .as_ref()
         .map(|runtime| runtime.subscribe_game(selected.game_id));
+    let now = std::time::Instant::now();
+    let initial_actor = first.actor.clone();
     let body = StreamState {
         api: state,
         token,
         scope: selected,
         first: Some(first),
         previous: None,
+        last_actor: initial_actor,
+        last_reconciled: now,
         updates,
-        started_at: std::time::Instant::now(),
+        started_at: now,
         _lifetime: lifetime,
         _account_guard: account_guard,
         _presence_guard: presence_guard,
@@ -158,8 +167,14 @@ fn free(config: &ApiConfig) -> AppearanceSelection {
         playmat_effect_id: None,
     }
 }
-fn fresh_actor(auth: &ActorClient, token: &str, previous: &RequestActor) -> Outcome<RequestActor> {
-    delivery::verified_actor(previous, auth.resolve(token)).map_err(|e| Box::new(actor_error(e)))
+fn fresh_actor(
+    config: &ApiConfig,
+    read_cache: &shared_read_cache::SharedReadCache,
+    token: &str,
+    previous: &RequestActor,
+) -> Outcome<RequestActor> {
+    delivery::verified_actor(previous, read_cache.resolve_actor_result(config, token))
+        .map_err(|e| Box::new(actor_error(e)))
 }
 fn presentation(
     repository: &NativeSourceRepository,
@@ -211,12 +226,14 @@ fn previous(
 }
 fn prepare(
     config: &ApiConfig,
+    read_cache: &shared_read_cache::SharedReadCache,
     token: &str,
     scope: &PlayerViewRequest,
     prior: Previous,
 ) -> Outcome<Prepared> {
-    let auth = config.actor().map_err(|e| Box::new(actor_error(e)))?;
-    let actor = auth.resolve(token).map_err(|e| Box::new(actor_error(e)))?;
+    let actor = read_cache
+        .resolve_actor_result(config, token)
+        .map_err(|e| Box::new(actor_error(e)))?;
     if actor.account().is_none() {
         return Err(Box::new(fail(
             StatusCode::CONFLICT,
@@ -229,50 +246,153 @@ fn prepare(
         .as_ref()
         .ok_or_else(unavailable_failure)?;
     let repository = delivery::repository(config, "spellwake-native-stream")?;
+    if runtime.is_ram_live_enabled() {
+        match &prior {
+            Previous::Requested(Some(_)) => {
+                // Explicit client reconnect cursor requires SQL cursor validation.
+                let _ = runtime.flush_live_game(&repository, scope.game_id);
+            }
+            Previous::Requested(None) | Previous::Yielded(_) => {
+                if let Ok(Some(ram)) = runtime.ram_human_view(
+                    &repository,
+                    config.native_host_owner.as_ref(),
+                    &actor,
+                    scope.game_id,
+                    scope.context_id,
+                ) {
+                    let cursor = IssuedNativeCursor::from_ram(
+                        ram.snapshot.basis.clone(),
+                        ram.viewer_seat_id,
+                        ram.through_event_sequence.clone(),
+                    );
+                    let public = cursor.cursor();
+                    if let Previous::Yielded(prev) = &prior {
+                        public
+                            .validate_progress_from(&prev.cursor())
+                            .map_err(|_| cursor_failure())?;
+                    }
+                    let appearance = match read_cache
+                        .get_match_presentation(ram.match_id, &ram.roster)
+                    {
+                        Some(cached) => cached,
+                        None => {
+                            let access = match repository
+                                .human_access(&actor, scope.game_id, scope.context_id)
+                                .map_err(|_| unavailable_failure())?
+                            {
+                                NativeHumanAccessOutcome::Granted(access) => access,
+                                NativeHumanAccessOutcome::Unauthorized => {
+                                    return Err(Box::new(actor_error(ActorError::Unauthorized)));
+                                }
+                                NativeHumanAccessOutcome::Unavailable => {
+                                    return Err(Box::new(fail(
+                                        StatusCode::NOT_FOUND,
+                                        "game",
+                                        "unavailable",
+                                    )));
+                                }
+                            };
+                            let fresh = presentation(
+                                &repository,
+                                &actor,
+                                &access,
+                                &ram.roster,
+                                &free(config),
+                            )?;
+                            read_cache.put_match_presentation(
+                                ram.match_id,
+                                ram.roster.clone(),
+                                fresh.clone(),
+                            );
+                            fresh
+                        }
+                    };
+                    let frame = PlayerStreamFrame::Snapshot {
+                        snapshot: Box::new(native_view_routes::participant_snapshot(ram.snapshot)),
+                        cursor: public,
+                        presentation: appearance,
+                    };
+                    encode(&frame)?;
+                    actor
+                        .ensure_unexpired()
+                        .map_err(|e| Box::new(actor_error(e)))?;
+                    return Ok(Prepared {
+                        frame,
+                        access: None,
+                        match_id: ram.match_id,
+                        seat_id: ram.viewer_seat_id,
+                        roster: ram.roster,
+                        cursor,
+                        actor,
+                    });
+                }
+            }
+        }
+    }
     let result = runtime
-        .with_human_view(&repository, &actor, scope, |access, recovered, issued| {
-            let composed = (|| {
-                let prior = previous(&repository, access, prior)?;
-                let cursor = repository
-                    .issue_human_snapshot_cursor(&issued)
-                    .map_err(|_| unavailable_failure())?;
-                cursor
-                    .validate_current(access)
-                    .map_err(|_| unavailable_failure())?;
-                let public = cursor.cursor();
-                if let Some(prior) = prior {
-                    public
-                        .validate_progress_from(&prior.cursor())
-                        .map_err(|_| cursor_failure())?;
-                }
-                if public.basis != issued.view().snapshot().basis
-                    || public.through_event_sequence
-                        != issued.view().snapshot().through_event_sequence
-                {
-                    return Err(unavailable_failure());
-                }
-                let roster: Vec<_> = recovered
-                    .source()
-                    .controllers()
-                    .map(|(seat, _, _)| seat)
-                    .collect();
-                // All expensive native/View/cursor IO precedes this coherent current observation.
-                let appearance = presentation(&repository, &actor, access, &roster, &free(config))?;
-                let frame = PlayerStreamFrame::Snapshot {
-                    snapshot: Box::new(native_view_routes::participant_snapshot(
-                        issued.into_snapshot(),
-                    )),
-                    cursor: public,
-                    presentation: appearance,
-                };
-                // Before headers, validate the actual complete record's serialized bound.
-                encode(&frame)?;
-                Ok((frame, access.clone(), roster, cursor))
-            })();
-            // Even a composition refusal renews the original bearer. The shared scope
-            // performs complete native access renewal AFTER this real Auth observation.
-            Ok((composed, fresh_actor(&auth, token, &actor)))
-        })
+        .with_human_view_options(
+            &repository,
+            &actor,
+            scope,
+            read_cache.is_enabled(),
+            |access, recovered, issued| {
+                let composed = (|| {
+                    let prior = previous(&repository, access, prior)?;
+                    let cursor = repository
+                        .issue_human_snapshot_cursor(&issued)
+                        .map_err(|_| unavailable_failure())?;
+                    cursor
+                        .validate_current(access)
+                        .map_err(|_| unavailable_failure())?;
+                    let public = cursor.cursor();
+                    if let Some(prior) = prior {
+                        public
+                            .validate_progress_from(&prior.cursor())
+                            .map_err(|_| cursor_failure())?;
+                    }
+                    if public.basis != issued.view().snapshot().basis
+                        || public.through_event_sequence
+                            != issued.view().snapshot().through_event_sequence
+                    {
+                        return Err(unavailable_failure());
+                    }
+                    let roster: Vec<_> = recovered
+                        .source()
+                        .controllers()
+                        .map(|(seat, _, _)| seat)
+                        .collect();
+                    // All expensive native/View/cursor IO precedes this coherent current observation.
+                    let appearance = match read_cache
+                        .get_match_presentation(access.match_id(), &roster)
+                    {
+                        Some(cached) => cached,
+                        None => {
+                            let fresh =
+                                presentation(&repository, &actor, access, &roster, &free(config))?;
+                            read_cache.put_match_presentation(
+                                access.match_id(),
+                                roster.clone(),
+                                fresh.clone(),
+                            );
+                            fresh
+                        }
+                    };
+                    let frame = PlayerStreamFrame::Snapshot {
+                        snapshot: Box::new(native_view_routes::participant_snapshot(
+                            issued.into_snapshot(),
+                        )),
+                        cursor: public,
+                        presentation: appearance,
+                    };
+                    // Before headers, validate the actual complete record's serialized bound.
+                    encode(&frame)?;
+                    Ok((frame, access.clone(), roster, cursor))
+                })();
+                // Even a composition refusal renews the original bearer. The shared scope
+                // performs complete native access renewal AFTER this real Auth observation.
+                Ok((composed, fresh_actor(config, read_cache, token, &actor)))
+            },
+        )
         .map_err(|_| unavailable_failure())?;
     match result {
         NativeReadOutcome::Refused(reason) => Err(Box::new(delivery::refusal(reason))),
@@ -282,9 +402,13 @@ fn prepare(
                 .ensure_unexpired()
                 .map_err(|e| Box::new(actor_error(e)))?;
             let (frame, access, roster, cursor) = composed?;
+            let match_id = access.match_id();
+            let seat_id = access.seat_id();
             Ok(Prepared {
                 frame,
-                access,
+                access: Some(access),
+                match_id,
+                seat_id,
                 roster,
                 cursor,
                 actor: fresh,
@@ -293,24 +417,31 @@ fn prepare(
     }
 }
 /// Reobserve appearance and authority for the exact prepared cut; never silently replace it.
-fn renew(config: &ApiConfig, token: &str, mut prepared: Prepared) -> Outcome<Delivered> {
-    let auth = config.actor().map_err(|e| Box::new(actor_error(e)))?;
+fn renew(
+    config: &ApiConfig,
+    read_cache: &shared_read_cache::SharedReadCache,
+    token: &str,
+    mut prepared: Prepared,
+) -> Outcome<Delivered> {
+    let Some(access) = prepared.access.as_ref() else {
+        let fresh = fresh_actor(config, read_cache, token, &prepared.actor)?;
+        return finish(prepared.frame, prepared.cursor, fresh);
+    };
     let repository = delivery::repository(config, "spellwake-native-stream-renew")?;
     let appearance = presentation(
         &repository,
         &prepared.actor,
-        &prepared.access,
+        access,
         &prepared.roster,
         &free(config),
     );
-    let fresh = fresh_actor(&auth, token, &prepared.actor)?;
-    let basis = prepared.access.basis();
+    let fresh = fresh_actor(config, read_cache, token, &prepared.actor)?;
+    let basis = access.basis();
     match repository
         .human_access(&fresh, basis.game_id, basis.context_id)
         .map_err(|_| unavailable_failure())?
     {
-        NativeHumanAccessOutcome::Granted(current)
-            if prepared.access.same_delivery_source(&current) => {}
+        NativeHumanAccessOutcome::Granted(current) if access.same_delivery_source(&current) => {}
         NativeHumanAccessOutcome::Granted(_) => return Err(stale()),
         NativeHumanAccessOutcome::Unauthorized => {
             return Err(Box::new(actor_error(ActorError::Unauthorized)));
@@ -349,18 +480,28 @@ enum RevisionCheck {
 
 fn check_revision_changed(
     config: &ApiConfig,
+    read_cache: &shared_read_cache::SharedReadCache,
     token: &str,
     scope: &PlayerViewRequest,
     prior: &IssuedNativeCursor,
 ) -> Outcome<RevisionCheck> {
-    let auth = config.actor().map_err(|e| Box::new(actor_error(e)))?;
-    let actor = auth.resolve(token).map_err(|e| Box::new(actor_error(e)))?;
+    let actor = read_cache
+        .resolve_actor_result(config, token)
+        .map_err(|e| Box::new(actor_error(e)))?;
     if actor.account().is_none() {
         return Err(Box::new(fail(
             StatusCode::CONFLICT,
             "account",
             "unavailable",
         )));
+    }
+    if let Some(runtime) = &config.native_views
+        && let Some(ram_rev) = runtime.ram_current_revision(scope.game_id)
+    {
+        if ram_rev == prior.cursor().basis.revision.get() {
+            return Ok(RevisionCheck::Unchanged(actor));
+        }
+        return Ok(RevisionCheck::Changed);
     }
     let repository = delivery::repository(config, "spellwake-native-stream-check")?;
     match repository
@@ -389,19 +530,32 @@ async fn next(
     let mut state = state?;
     let token = state.token.clone();
     if let Some(first) = state.first.take() {
-        // Deferred until the FIRST body poll, even after a successful preflight.
-        let delivery = state
-            .api
-            .blocking_value(move |config| renew(config, &token, first))
-            .await;
-        let delivered = match delivery {
-            Ok(Ok(delivered)) => delivered,
-            Ok(Err(failure)) => return Some((Ok(terminal(*failure).await), None)),
-            Err(()) => return Some((Ok(terminal(unavailable()).await), None)),
+        let delivered = if state.api.read_cache.is_enabled() {
+            // The initial frame was just prepared and verified immediately before headers.
+            // Skip duplicate presentation + access re-query on the hot path while still
+            // re-verifying token expiry before yielding bytes.
+            match finish(first.frame, first.cursor, first.actor) {
+                Ok(delivered) => delivered,
+                Err(failure) => return Some((Ok(terminal(*failure).await), None)),
+            }
+        } else {
+            // Deferred until the FIRST body poll, even after a successful preflight.
+            let renew_cache = state.api.read_cache.clone();
+            let delivery = state
+                .api
+                .blocking_value(move |config| renew(config, &renew_cache, &token, first))
+                .await;
+            match delivery {
+                Ok(Ok(delivered)) => delivered,
+                Ok(Err(failure)) => return Some((Ok(terminal(*failure).await), None)),
+                Err(()) => return Some((Ok(terminal(unavailable()).await), None)),
+            }
         };
         if let Err(error) = delivered.actor.ensure_unexpired() {
             return Some((Ok(terminal(actor_error(error)).await), None));
         }
+        state.last_actor = delivered.actor;
+        state.last_reconciled = std::time::Instant::now();
         state.previous = Some(delivered.cursor);
         return Some((Ok(delivered.bytes), Some(state)));
     }
@@ -411,8 +565,10 @@ async fn next(
     }
 
     // Event-driven wait: wake immediately when a local command advances this game,
-    // or perform a lightweight 25-second reconciliation check for external worker updates.
-    const IDLE_RECONCILE_INTERVAL: Duration = Duration::from_secs(25);
+    // emit a zero-DB SSE keepalive every 25s, and reconcile against Postgres every 120s
+    // for external worker updates (cutting idle SSE DB load ~5x at high concurrency).
+    const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(25);
+    const IDLE_RECONCILE_INTERVAL: Duration = Duration::from_secs(120);
     let pushed = match state.updates.as_mut() {
         Some(rx) => tokio::select! {
             res = rx.recv() => {
@@ -424,23 +580,39 @@ async fn next(
                     }
                 }
             }
-            _ = tokio::time::sleep(IDLE_RECONCILE_INTERVAL) => false,
+            _ = tokio::time::sleep(KEEPALIVE_INTERVAL) => false,
         },
         None => {
-            tokio::time::sleep(IDLE_RECONCILE_INTERVAL).await;
+            tokio::time::sleep(KEEPALIVE_INTERVAL).await;
             false
         }
     };
 
     let prior = state.previous.take()?;
     if !pushed {
+        if state.api.read_cache.is_enabled()
+            && state.last_reconciled.elapsed() < IDLE_RECONCILE_INTERVAL
+        {
+            if let Err(error) = state.last_actor.ensure_unexpired() {
+                return Some((Ok(terminal(actor_error(error)).await), None));
+            }
+            state.previous = Some(prior);
+            return Some((Ok(Bytes::from_static(b": keepalive\n\n")), Some(state)));
+        }
         let check_token = token.clone();
         let check_scope = state.scope.clone();
         let check_prior = prior.clone();
+        let check_cache = state.api.read_cache.clone();
         match state
             .api
             .blocking_value(move |config| {
-                check_revision_changed(config, &check_token, &check_scope, &check_prior)
+                check_revision_changed(
+                    config,
+                    &check_cache,
+                    &check_token,
+                    &check_scope,
+                    &check_prior,
+                )
             })
             .await
         {
@@ -448,6 +620,8 @@ async fn next(
                 if let Err(error) = actor.ensure_unexpired() {
                     return Some((Ok(terminal(actor_error(error)).await), None));
                 }
+                state.last_actor = actor;
+                state.last_reconciled = std::time::Instant::now();
                 state.previous = Some(prior);
                 return Some((Ok(Bytes::from_static(b": keepalive\n\n")), Some(state)));
             }
@@ -458,10 +632,17 @@ async fn next(
     }
 
     let scope = state.scope.clone();
+    let prep_cache = state.api.read_cache.clone();
     let delivery = state
         .api
         .blocking_value(move |config| {
-            let prepared = prepare(config, &token, &scope, Previous::Yielded(prior))?;
+            let prepared = prepare(
+                config,
+                &prep_cache,
+                &token,
+                &scope,
+                Previous::Yielded(prior),
+            )?;
             finish(prepared.frame, prepared.cursor, prepared.actor)
         })
         .await;
@@ -475,6 +656,8 @@ async fn next(
     if let Err(error) = delivered.actor.ensure_unexpired() {
         return Some((Ok(terminal(actor_error(error)).await), None));
     }
+    state.last_actor = delivered.actor;
+    state.last_reconciled = std::time::Instant::now();
     state.previous = Some(delivered.cursor);
     Some((Ok(delivered.bytes), Some(state)))
 }

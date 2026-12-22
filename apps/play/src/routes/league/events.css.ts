@@ -190,14 +190,14 @@ export const bannerCopy = style({
 
 export const bannerTitle = style({
   margin: 0,
-  font: `500 24px/1.18 ${shellTokens.serif}`,
+  font: `500 ${t.type.xl}/1.18 ${shellTokens.serif}`,
   letterSpacing: "-0.01em",
   color: ink,
 });
 
 export const bannerDetail = style({
   margin: 0,
-  fontSize: "15px",
+  fontSize: t.type.sm,
   color: muted,
   display: "flex",
   flexWrap: "wrap",
@@ -220,7 +220,7 @@ export const countdownPill = style({
   justifyContent: "center",
   gap: "12px",
   minWidth: "232px",
-  height: "44px",
+  height: "48px",
   padding: "0 20px",
   borderRadius: t.radius.pill,
   border: `1px solid ${edge}`,
@@ -232,7 +232,7 @@ export const countdownPill = style({
 });
 
 export const countdownLabel = style({
-  fontSize: "11px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   letterSpacing: "0.06em",
   textTransform: "uppercase",
@@ -244,7 +244,7 @@ export const countdownUnits = style({
   display: "inline-flex",
   alignItems: "baseline",
   gap: "6px",
-  fontSize: "16px",
+  fontSize: t.type.md,
   fontWeight: 600,
   color: "#f6f2e9",
 });
@@ -256,7 +256,7 @@ export const countdownUnit = style({
 });
 
 export const countdownSuffix = style({
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   color: muted,
 });
@@ -288,8 +288,8 @@ export const navIconBtn = style({
   appearance: "none",
   padding: 0,
   margin: 0,
-  width: "36px",
-  height: "36px",
+  width: t.size.compactAction,
+  height: t.size.compactAction,
   borderRadius: "999px",
   border: `1px solid ${edge}`,
   backgroundColor: t.glass.control,
@@ -317,15 +317,15 @@ export const navIconBtn = style({
 
 export const todayBtn = style({
   appearance: "none",
-  height: "36px",
-  padding: "0 16px",
+  height: t.size.compactAction,
+  padding: "0 18px",
   borderRadius: "999px",
   border: `1px solid ${edge}`,
   backgroundColor: t.glass.control,
   backdropFilter: t.glass.blurControl,
   WebkitBackdropFilter: t.glass.blurControl,
   color: ink,
-  font: `500 14px/1 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
   cursor: "pointer",
   transition: "border-color 140ms ease, color 140ms ease, background-color 140ms ease",
   selectors: {
@@ -343,8 +343,8 @@ export const todayBtn = style({
 
 export const weekRangeSlot = style({
   position: "relative",
-  minWidth: "172px",
-  height: "28px",
+  minWidth: "196px",
+  height: "34px",
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
@@ -381,7 +381,7 @@ export const inlineCoinImg = style({
 });
 
 export const tzLabel = style({
-  fontSize: "14px",
+  fontSize: t.type.sm,
   color: muted,
 });
 
@@ -472,7 +472,7 @@ export const dayHeader = style({
 });
 
 export const dayName = style({
-  fontSize: "13px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   letterSpacing: "0.07em",
   textTransform: "uppercase",
@@ -485,7 +485,7 @@ export const dayName = style({
 });
 
 export const dayDate = style({
-  fontSize: "17px",
+  fontSize: t.type.md,
   fontWeight: 600,
   fontVariantNumeric: "tabular-nums",
   color: ink,
@@ -511,7 +511,7 @@ export const dayEmpty = style({
   alignItems: "center",
   margin: 0,
   textAlign: "center",
-  fontSize: "12px",
+  fontSize: t.type.xs,
   color: "rgba(179, 171, 156, 0.42)",
   padding: "12px 0",
   selectors: {
@@ -529,7 +529,7 @@ export const dayEmpty = style({
 export const eventCell = style({
   appearance: "none",
   width: "100%",
-  minHeight: "116px",
+  minHeight: "124px",
   textAlign: "left",
   display: "flex",
   flexDirection: "column",
@@ -597,7 +597,7 @@ export const eventCellTop = style({
 });
 
 export const eventTime = style({
-  fontSize: "13px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   fontVariantNumeric: "tabular-nums",
   color: muted,
@@ -613,7 +613,7 @@ export const eventLiveDot = style({
 });
 
 export const eventEnteredTag = style({
-  fontSize: "11px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   letterSpacing: "0.04em",
   textTransform: "uppercase",
@@ -621,7 +621,7 @@ export const eventEnteredTag = style({
 });
 
 export const eventTitle = style({
-  fontSize: "15px",
+  fontSize: t.type.md,
   fontWeight: 600,
   lineHeight: 1.26,
   color: ink,
@@ -638,7 +638,7 @@ export const eventMeta = style({
   alignItems: "center",
   gap: "5px",
   flexWrap: "wrap",
-  fontSize: "13px",
+  fontSize: t.type.sm,
   color: muted,
   selectors: {
     [`${eventCell}[data-state="open"] &`]: {
@@ -707,14 +707,14 @@ export const modalHead = style({
 
 export const modalTitle = style({
   margin: 0,
-  font: `500 26px/1.15 ${shellTokens.serif}`,
+  font: `500 ${t.type.display}/1.15 ${shellTokens.serif}`,
   letterSpacing: "-0.01em",
   color: ink,
 });
 
 export const modalSubtitle = style({
   margin: 0,
-  fontSize: "14px",
+  fontSize: t.type.sm,
   color: muted,
 });
 
@@ -734,7 +734,7 @@ export const summaryRow = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
-  fontSize: "14px",
+  fontSize: t.type.sm,
   color: muted,
 });
 
@@ -755,7 +755,7 @@ export const summaryTotalRow = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
-  fontSize: "15px",
+  fontSize: t.type.md,
   fontWeight: 600,
   color: ink,
 });
@@ -767,7 +767,7 @@ export const modalSection = style({
 });
 
 export const modalSectionLabel = style({
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   color: muted,
 });
@@ -785,13 +785,13 @@ export const modalFooter = style({
 export const modalPrimaryBtn = style({
   appearance: "none",
   minWidth: "232px",
-  height: "44px",
+  height: "48px",
   padding: "0 20px",
   borderRadius: t.radius.pill,
   border: 0,
   backgroundColor: t.ink.ivory,
   color: t.ink.inverse,
-  font: `600 ${t.type.sm}/1 ${t.font.face}`,
+  font: `600 ${t.type.md}/1 ${t.font.face}`,
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",

@@ -37,14 +37,34 @@ async fn read(state: ApiState, request: Request, seasons: bool) -> Response {
     if !(1..=100).contains(&limit) || query.after.is_some_and(|id| id.is_nil()) {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
+            if seasons {
+                let cache_key = format!("seasons:{:?}:{limit}", query.after);
+                if let Some(mut cached) = cache.get_shared_json(&cache_key) {
+                    let account_id = match cache.verify_active_caller_account(config, &token) {
+                        Ok(id) => id,
+                        Err(resp) => return resp,
+                    };
+                    cached["accountId"] = json!(account_id);
+                    return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                        .into_response();
+                }
+            }
             let client = match config.actor() {
                 Ok(client) => client,
                 Err(error) => return actor_error(error),
             };
             if seasons {
-                economy_routes::projection(client.seasons(&token, query.after, limit), None)
+                let result = client.seasons(&token, query.after, limit);
+                if let Ok(ApiResponse::Success { ref data }) = result
+                    && let Ok(value) = serde_json::to_value(data)
+                {
+                    let cache_key = format!("seasons:{:?}:{limit}", query.after);
+                    cache.put_shared_json(cache_key, value, Duration::from_secs(120));
+                }
+                economy_routes::projection(result, None)
             } else {
                 economy_routes::projection(client.quests(&token, query.after, limit), None)
             }

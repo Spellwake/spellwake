@@ -1,11 +1,10 @@
-import type { ReactElement } from "react";
+import { useEffect, type ReactElement } from "react";
 import {
   isRouteErrorResponse,
   useNavigate,
   useRouteError,
 } from "react-router-dom";
 import { ActionButton, EmptyState } from "@spellwake/ui";
-import { RefreshCw } from "@spellwake/ui/icons";
 
 /**
  * Root React Router error boundary so uncaught render or route errors present
@@ -14,6 +13,28 @@ import { RefreshCw } from "@spellwake/ui/icons";
 export function RouteErrorBoundary(): ReactElement {
   const error = useRouteError();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    // A new deployment can retire an old chunk. React.lazy caches its
+    // rejection. Only refresh for that case, once per route per minute.
+    if (!(error instanceof Error) ||
+        !/loading chunk|dynamically imported module|importing a module script|preload css/i.test(error.message)) return;
+    const restore = () => {
+      if (!navigator.onLine) return;
+      try {
+        const key = "spellwake.chunk-recovery";
+        const last = JSON.parse(sessionStorage.getItem(key) ?? "null");
+        if (last?.path === location.pathname && Date.now() - last.time < 60_000) return;
+        sessionStorage.setItem(key, JSON.stringify({ path: location.pathname, time: Date.now() }));
+        location.reload();
+      } catch {
+        // Storage is required for the reload guard.
+      }
+    };
+    window.addEventListener("online", restore);
+    restore();
+    return () => window.removeEventListener("online", restore);
+  }, [error]);
 
   let title = "Something went wrong";
   let detail: string | null = null;
@@ -52,14 +73,6 @@ export function RouteErrorBoundary(): ReactElement {
                 flexWrap: "wrap",
               }}
             >
-              <ActionButton
-                treatment="compact-form"
-                emphasis="primary"
-                icon={<RefreshCw />}
-                onClick={() => window.location.reload()}
-              >
-                Reload
-              </ActionButton>
               <ActionButton
                 treatment="compact-form"
                 onClick={() => void navigate("/collection/decks", { replace: true })}

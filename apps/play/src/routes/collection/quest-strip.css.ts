@@ -67,7 +67,7 @@ export const headerRule = style({
 
 export const heading = style({
   fontFamily: t.font.display,
-  fontSize: "12.5px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   letterSpacing: "0.24em",
   textTransform: "uppercase",
@@ -144,7 +144,7 @@ export const crestGlyph = style({
 export const notice = style({
   margin: 0,
   fontFamily: t.font.face,
-  fontSize: "13.5px",
+  fontSize: t.type.sm,
   lineHeight: 1.25,
   color: t.color.gold,
   textAlign: "center",

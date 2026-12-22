@@ -3812,6 +3812,44 @@ export class ApplicationApi {
     );
   }
 
+  // Bind ambiguous replies to the original write, including a second click
+  // after an outage. Store only a fingerprint, never the token or payload.
+  private readonly pendingEvents = new Map<string, { id: string; until: number }>();
+
+  private async eventWrite<T>(
+    path: string, bearer: string, schema: z.ZodType<T>, input: object, signal?: AbortSignal,
+  ): Promise<ApiResponse<T>> {
+    const bytes = new TextEncoder().encode(JSON.stringify([bearer, path, input]));
+    const key = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))).join("-");
+    const now = Date.now();
+    for (const [entry, value] of this.pendingEvents) {
+      if (value.until <= now) this.pendingEvents.delete(entry);
+    }
+    const pending = this.pendingEvents.get(key);
+    const write = pending ?? { id: crypto.randomUUID(), until: now + 3600_000 };
+    this.pendingEvents.set(key, write);
+    // An older server must reject this shape before it can create anything.
+    const payload = path === "/v1/events"
+      ? { params: input, requestId: write.id } : { ...input, requestId: write.id };
+    const send = () => this.request(path, bearer, schema, payload, signal);
+    let result = await send();
+    const firstReply = !pending && result.status !== "error";
+    if (result.status === "error" && !signal?.aborted) {
+      // The database serializes this ID and returns any committed receipt.
+      result = await send();
+    }
+    if (result.status !== "error" && this.pendingEvents.get(key) === write) {
+      this.pendingEvents.delete(key);
+    }
+    if (firstReply && result.status === "fail" && !signal?.aborted &&
+        (path === "/v1/events" ? result.data.title === "required" : result.data.body === "invalid")) {
+      // Legacy parsers reject the envelope before dispatch. Never repeat a
+      // legacy request after a timeout or an ambiguous response.
+      return this.request(path, bearer, schema, input, signal);
+    }
+    return result;
+  }
+
   /** Create a new unified player-hosted event lobby. */
   createEventLobby(
     bearer: string,
@@ -3824,23 +3862,24 @@ export class ApplicationApi {
       inviteCode: z.string().nullable().optional(),
       lobbyExpiresAt: z.string().nullable().optional(),
     });
-    return this.request("/v1/events", bearer, ackSchema, params, signal);
+    return this.eventWrite("/v1/events", bearer, ackSchema, params, signal);
   }
 
   submitPhantomAction(
     bearer: string,
     eventId: string,
-    itemIds: string[],
-    basics?: Record<string, number>,
+    action:
+      | { itemIds: string[]; burnItemId?: string; basics?: never }
+      | { itemIds: string[]; basics: Record<string, number>; burnItemId?: never },
   ) {
-    return this.request(
+    return this.eventWrite(
       `/v1/events/${encodeURIComponent(eventId)}/phantom`,
       bearer,
       z.union([
-        z.object({ pickedCount: z.number() }),
+        z.object({ pickedCount: z.number(), burnedCount: z.number() }),
         z.object({ deckRevisionId: identifierSchema }),
       ]),
-      { itemIds, basics },
+      action,
     );
   }
 
@@ -3851,7 +3890,7 @@ export class ApplicationApi {
     basics: Record<string, number>;
     sideBasics: Record<string, number>;
   }) {
-    return this.request(
+    return this.eventWrite(
       `/v1/events/${encodeURIComponent(eventId)}/between-rounds`,
       bearer,
       z.object({ deckRevisionId: identifierSchema }),
@@ -4002,7 +4041,7 @@ export class ApplicationApi {
         data: { event: "invalid" },
       });
     }
-    return this.request(
+    return this.eventWrite(
       `/v1/events/${encodeURIComponent(eventId)}/join`,
       bearer,
       ackSchema,
@@ -4183,6 +4222,7 @@ export class ApplicationApi {
     eventId: string,
     ready: boolean,
     signal?: AbortSignal,
+    failedDeadline?: string,
   ) {
     const ackSchema = z.strictObject({
       eventId: identifierSchema,
@@ -4199,7 +4239,7 @@ export class ApplicationApi {
       `/v1/events/${encodeURIComponent(eventId)}/ready`,
       bearer,
       ackSchema,
-      { ready },
+      { ready, failedDeadline },
       signal,
     );
   }
@@ -4328,7 +4368,7 @@ export class ApplicationApi {
         data: { event: "invalid" },
       });
     }
-    return this.request(
+    return this.eventWrite(
       `/v1/events/${encodeURIComponent(eventId)}/messages`,
       bearer,
       ackSchema,

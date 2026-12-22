@@ -70,17 +70,48 @@ async fn participant(
                 Err(response) => return Err(response),
             };
             let authorized = started.elapsed();
-            let outcome = runtime.with_human_view(&repository, &actor, &query, |_, _, issued| {
-                // When the read cache is enabled, `read_native_human_access` inside
-                // `with_human_view` already verified live SQL auth for this request;
-                // avoid duplicating a second PostgREST `read_current_session` round-trip.
-                let fresh = if cache.is_enabled() {
-                    actor.ensure_unexpired().map(|()| actor.clone())
-                } else {
-                    config.actor().and_then(|auth| auth.resolve(&token))
+            if runtime.is_ram_live_enabled()
+                && let Ok(Some(ram)) = runtime.ram_human_view(
+                    &repository,
+                    config.native_host_owner.as_ref(),
+                    &actor,
+                    query.game_id,
+                    query.context_id,
+                )
+            {
+                #[derive(Serialize)]
+                struct View {
+                    snapshot: Box<crate::player_wire::PlayerSnapshot>,
+                }
+                let response = match page {
+                    Some(search) => match search.resolve(&ram.snapshot) {
+                        Some(result) => success(result),
+                        None => fail(StatusCode::CONFLICT, "decision", "unavailable"),
+                    },
+                    None => success(View {
+                        snapshot: Box::new(participant_snapshot(ram.snapshot)),
+                    }),
                 };
-                Ok((issued.into_snapshot(), fresh))
-            });
+                let fresh = actor.ensure_unexpired().map(|()| actor.clone());
+                return native_delivery_routes::guard(&actor, fresh, response);
+            }
+            let outcome = runtime.with_human_view_options(
+                &repository,
+                &actor,
+                &query,
+                cache.is_enabled(),
+                |_, _, issued| {
+                    // When the read cache is enabled, `read_native_human_access` inside
+                    // `with_human_view_options` already verified live SQL auth for this request;
+                    // avoid duplicating a second PostgREST `read_current_session` round-trip.
+                    let fresh = if cache.is_enabled() {
+                        actor.ensure_unexpired().map(|()| actor.clone())
+                    } else {
+                        config.actor().and_then(|auth| auth.resolve(&token))
+                    };
+                    Ok((issued.into_snapshot(), fresh))
+                },
+            );
             tracing::debug!(
                 auth_ms = authorized.as_millis() as u64,
                 view_ms = started.elapsed().saturating_sub(authorized).as_millis() as u64,

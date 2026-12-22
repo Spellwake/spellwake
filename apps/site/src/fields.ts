@@ -52,14 +52,26 @@ export function ribbonRanges(mark: HTMLImageElement) {
   return { rows, paths };
 }
 
-export function contours(frame: HTMLImageElement, w = 900) {
+export type ContourData = {
+  w: number;
+  h: number;
+  dx: Float32Array;
+  dy: Float32Array;
+  seeds: Int32Array;
+  light: Float32Array;
+};
+
+const contourCache = new WeakMap<HTMLImageElement, ContourData>();
+
+export function contours(frame: HTMLImageElement, w = 900): ContourData {
   const h = Math.round((w * frame.naturalHeight) / frame.naturalWidth);
   const count = w * h,
     img = pixels(frame, w, h).data;
   const light = new Float32Array(count),
     dx = new Float32Array(count),
     dy = new Float32Array(count);
-  const seeds: number[] = [];
+  const rawSeeds = new Int32Array(count * 2);
+  let seedCount = 0;
   for (let i = 0; i < count; i++)
     light[i] = (img[4 * i] * 0.27 + img[4 * i + 1] * 0.64 + img[4 * i + 2] * 0.09) / 255;
   for (let y = 1; y < h - 1; y++) {
@@ -81,11 +93,20 @@ export function contours(frame: HTMLImageElement, w = 900) {
       const g = Math.sqrt(x * x + v * v) + 0.00001;
       dx[i] = -v / g;
       dy[i] = x / g;
-      if (g > 0.17) seeds.push(i);
-      if (g > 1.1) seeds.push(i);
+      if (g > 0.17) rawSeeds[seedCount++] = i;
+      if (g > 1.1) rawSeeds[seedCount++] = i;
     }
   }
-  return { w, h, dx, dy, seeds, light };
+  return { w, h, dx, dy, seeds: rawSeeds.subarray(0, seedCount), light };
+}
+
+export function cachedContours(frame: HTMLImageElement, w = 640): ContourData {
+  let cached = contourCache.get(frame);
+  if (!cached || cached.w !== w) {
+    cached = contours(frame, w);
+    contourCache.set(frame, cached);
+  }
+  return cached;
 }
 
 // Keep even coverage for the interactive burn, independent of the opening.
@@ -115,24 +136,33 @@ export function particleSeeds() {
 
 // Rasterize the live controls at their measured positions, so the escaping
 // sparks can trace the type and borders before the HTML becomes interactive.
+// Use a compact per-control scratch canvas instead of allocating a full-viewport surface.
 function labelTargets(result: Float32Array) {
   const w = innerWidth,
     h = innerHeight;
   const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  ctx.strokeStyle = ctx.fillStyle = "#fff";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
   const random = generator(125);
-  const points: number[][] = [];
+  const points: number[] = [];
   for (const el of document.querySelectorAll<HTMLElement>(
     ".brand,.tools .action,#menu,#sound,#advance,.progress button",
   )) {
     const rect = el.getBoundingClientRect();
-    if (!rect.width) continue;
+    if (!rect.width || !rect.height) continue;
     const { left: x, top: y, width, height } = rect;
+    const ox = Math.floor(x);
+    const oy = Math.floor(y);
+    const rw = Math.ceil(x + width) - ox;
+    const rh = Math.ceil(y + height) - oy;
+    if (rw <= 0 || rh <= 0) continue;
+    if (canvas.width < rw) canvas.width = rw;
+    if (canvas.height < rh) canvas.height = rh;
+    ctx.clearRect(0, 0, rw, rh);
+    ctx.save();
+    ctx.translate(-ox, -oy);
+    ctx.strokeStyle = ctx.fillStyle = "#fff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
     const style = getComputedStyle(el);
     const cy = y + height / 2;
     if (el.matches(".action")) {
@@ -175,14 +205,21 @@ function labelTargets(result: Float32Array) {
         ctx.restore();
       }
     }
-    const rw = Math.ceil(width),
-      rh = Math.ceil(height),
-      mask = ctx.getImageData(x, y, rw, rh).data;
-    for (let i = 0; i < rw * rh; i++)
-      if (mask[i * 4 + 3] > 64) points.push([(x + (i % rw) - w / 2) / h, (y + Math.floor(i / rw)) / h - 0.5]);
+    ctx.restore();
+    const mask = ctx.getImageData(0, 0, rw, rh).data;
+    for (let i = 0; i < rw * rh; i++) {
+      if (mask[i * 4 + 3] > 64) {
+        points.push((ox + (i % rw) - w / 2) / h, (oy + Math.floor(i / rw)) / h - 0.5);
+      }
+    }
   }
-  for (let i = 0; i < labelCount * 2; i++)
-    result.set(points[Math.floor(random() * points.length)] ?? [0, 0], i * 4);
+  const pairCount = points.length / 2;
+  for (let i = 0; i < labelCount * 2; i++) {
+    const pick = pairCount > 0 ? Math.floor(random() * pairCount) * 2 : -1;
+    const base = i * 4;
+    result[base] = pick >= 0 ? points[pick] : 0;
+    result[base + 1] = pick >= 0 ? points[pick + 1] : 0;
+  }
 }
 
 export function projectedHeight(aspect: number, ratio: number) {
@@ -192,7 +229,7 @@ export function projectedHeight(aspect: number, ratio: number) {
 // Route each fan of the burst to nearby edges in the visible crop. Store the
 // tangent too, so a moving spark can turn into a brush stroke on arrival.
 export function openingTargets(frame: HTMLImageElement, strands: Float32Array) {
-  const { w, h, seeds, dx, dy } = contours(frame, 640);
+  const { w, h, seeds, dx, dy } = cachedContours(frame, 640);
   const result = new Float32Array(count * 8);
   const sectors = Array.from({ length: 32 }, (): number[] => []);
   const tau = 2 * Math.PI;
@@ -204,7 +241,8 @@ export function openingTargets(frame: HTMLImageElement, strands: Float32Array) {
   const height = projectedHeight(aspect, ratio);
   const width = height * ratio;
   const random = generator(194);
-  for (const i of seeds) {
+  for (let idx = 0; idx < seeds.length; idx++) {
+    const i = seeds[idx];
     const x = (((i % w) + 0.5) / w - 0.5) * width;
     const y = ((Math.floor(i / w) + 0.5) / h - 0.5) * height;
     if (Math.abs(x) < aspect / 2 && Math.abs(y) < 0.5) sector(Math.atan2(y, x / aspect)).push(i);
