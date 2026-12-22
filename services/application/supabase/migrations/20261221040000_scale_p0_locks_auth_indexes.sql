@@ -376,7 +376,6 @@ END $$;
 
 REVOKE ALL ON FUNCTION app.quote_packs_readonly(uuid, integer)
   FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
-GRANT EXECUTE ON FUNCTION app.quote_packs_readonly(uuid, integer) TO service_role;
 
 CREATE OR REPLACE FUNCTION app.read_my_pack_quote(p_recipe uuid, p_quantity integer)
 RETURNS jsonb
@@ -419,7 +418,7 @@ GRANT EXECUTE ON FUNCTION app.read_my_pack_quote(uuid, integer) TO authenticated
 CREATE OR REPLACE FUNCTION app.read_my_inventory_page(p_after uuid, p_limit integer)
 RETURNS jsonb
 LANGUAGE plpgsql
-STABLE SECURITY DEFINER
+STABLE SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE

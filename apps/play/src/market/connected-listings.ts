@@ -14,6 +14,7 @@ import {
 } from "../data/card-metadata-adapter";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
+import { RejectedIntentError } from "../data/intent-recovery";
 import { useMarketListings, usePackProducts } from "../data/economy-queries";
 import { friendlyErrorMessage, friendlyFailMessage } from "../lib/friendly-errors";
 import { useAllSets } from "./connected-supply";
@@ -648,17 +649,13 @@ export function useConnectedListings(): ListingsSource {
       {
         onSuccess: settle,
         onError: (error) => {
-          const message =
-            error instanceof Error && error.message.trim()
-              ? error.message
-              : null;
-          if (
-            message &&
-            message !== "Couldn’t reach the server. Try again."
-          ) {
+          if (error instanceof RejectedIntentError && error.message.trim()) {
             setPending((current) =>
               current
-                ? withStage(current, { kind: "rejected", message })
+                ? withStage(current, {
+                    kind: "rejected",
+                    message: error.message,
+                  })
                 : current,
             );
             return;
