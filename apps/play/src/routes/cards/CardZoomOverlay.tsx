@@ -14,7 +14,9 @@ import {
   type PatternFoilKind,
 } from "../../cosmetics/card-foils";
 import { motionLanguage as m } from "../../lib/motion";
-import { CardFace } from "./CardFace";
+import { CardPreviewFace } from "./CardPreviewFace";
+import { grip, tiltSurface } from "./card-interaction.css";
+import { cardTilt } from "./card-tilt";
 import * as s from "./card-zoom-overlay.css";
 
 /** The CSS angle 270° is a counterclockwise quarter turn. Reverse the arrow on reset. */
@@ -673,8 +675,9 @@ export function CardZoomOverlay({
       portal={portal}
       portalTarget={portalTarget}
     >
-      {card && !card.url && fallback ? fallback : card && (
+      {card && (
         <ZoomCardFace
+          fallback={fallback}
           card={{
             ...card,
             backUrl: resolvedBackUrl,
@@ -688,7 +691,8 @@ export function CardZoomOverlay({
 }
 
 /** The interactive printing shared by menu zoom and the table inspector. */
-export function ZoomCardFace({ card }: { card: CardZoomCard }): ReactElement {
+export function ZoomCardFace({ card, fallback }: { card: CardZoomCard; fallback?: ReactNode }): ReactElement {
+  const fallbackRef = useRef<HTMLDivElement>(null);
   const effectiveRotation = resolveZoomCardRotation(card);
   const resolvedBackUrl =
     card.backUrl ??
@@ -703,98 +707,23 @@ export function ZoomCardFace({ card }: { card: CardZoomCard }): ReactElement {
     ? (card.backName ?? faceNames.back ?? card.name)
     : faceNames.front;
 
-  const [displayedUrl, setDisplayedUrl] = useState(activeUrl);
-  const [displayedName, setDisplayedName] = useState(activeName);
-  const [flipPhase, setFlipPhase] = useState<"idle" | "out" | "prep" | "in">(
-    "idle",
-  );
-  const prevFlippedRef = useRef(isFlipped);
-  const prevCardKeyRef = useRef(`${card.url ?? ""}|${resolvedBackUrl ?? ""}`);
-  const flippingRef = useRef(false);
-  const latestRef = useRef({ activeUrl, activeName });
-  latestRef.current = { activeUrl, activeName };
-
-  useEffect(() => {
-    if (!flippingRef.current && prevFlippedRef.current === isFlipped) {
-      setDisplayedUrl(activeUrl);
-      setDisplayedName(activeName);
-    }
-  }, [activeUrl, activeName]);
-
-  useEffect(() => {
-    const nextCardKey = `${card.url ?? ""}|${resolvedBackUrl ?? ""}`;
-    const cardSwitched = prevCardKeyRef.current !== nextCardKey;
-    prevCardKeyRef.current = nextCardKey;
-    if (prevFlippedRef.current === isFlipped) return;
-    prevFlippedRef.current = isFlipped;
-
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (prefersReduced || cardSwitched) {
-      setDisplayedUrl(latestRef.current.activeUrl);
-      setDisplayedName(latestRef.current.activeName);
-      setFlipPhase("idle");
-      return;
-    }
-
-    flippingRef.current = true;
-    setFlipPhase("out");
-    let rafId: number | null = null;
-    const midTimer = window.setTimeout(() => {
-      setDisplayedUrl(latestRef.current.activeUrl);
-      setDisplayedName(latestRef.current.activeName);
-      setFlipPhase("prep");
-      rafId = window.requestAnimationFrame(() => {
-        rafId = window.requestAnimationFrame(() => {
-          setFlipPhase("in");
-        });
-      });
-    }, 155);
-    const endTimer = window.setTimeout(() => {
-      flippingRef.current = false;
-      setFlipPhase("idle");
-      setDisplayedUrl(latestRef.current.activeUrl);
-      setDisplayedName(latestRef.current.activeName);
-    }, 390);
-    return () => {
-      window.clearTimeout(midTimer);
-      window.clearTimeout(endTimer);
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
-      flippingRef.current = false;
-      setFlipPhase("idle");
-    };
-  }, [isFlipped, card.url, resolvedBackUrl]);
-
-  const flipStyle =
-    flipPhase === "out"
-      ? {
-          transform: "perspective(1200px) rotateY(90deg) scale(1.03)",
-          transition: "transform 150ms cubic-bezier(0.4, 0, 1, 1)",
-        }
-      : flipPhase === "prep"
-        ? {
-            transform: "perspective(1200px) rotateY(-90deg) scale(1.03)",
-            transition: "none",
-          }
-        : flipPhase === "in"
-          ? {
-              transform: "perspective(1200px) rotateY(0deg) scale(1)",
-              transition: "transform 190ms cubic-bezier(0, 0, 0.2, 1)",
-            }
-          : undefined;
-
   return (
     <div
-      className={s.cardFrame}
+      className={`${s.cardFrame} ${grip}`}
       data-zoom-card=""
-      style={{ touchAction: "none" }}
+      style={{ touchAction: !activeUrl && fallback ? "pan-y" : "none" }}
       data-rotation={effectiveRotation || undefined}
     >
-      <div className={s.cardFlipper} style={flipStyle}>
-        <CardFace
-          url={displayedUrl}
-          name={displayedName}
+      {!activeUrl && fallback ? (
+        <div className={tiltSurface} data-card-tilt="" {...cardTilt(fallbackRef)}>
+          <div ref={fallbackRef} data-card-face="">{fallback}</div>
+        </div>
+      ) : (
+        <CardPreviewFace
+          key={`${card.url ?? ""}|${resolvedBackUrl ?? ""}`}
+          flipped={isFlipped}
+          url={activeUrl}
+          name={activeName}
           finish={card.finish}
           setCode={card.setCode}
           collectorNumber={card.collectorNumber}
@@ -809,7 +738,7 @@ export function ZoomCardFace({ card }: { card: CardZoomCard }): ReactElement {
           hideFinishTag
           loading="eager"
         />
-      </div>
+      )}
     </div>
   );
 }

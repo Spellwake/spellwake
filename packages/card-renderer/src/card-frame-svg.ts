@@ -275,7 +275,7 @@ export interface CardFaceFrameInput {
   collectorNote?: string | null;
   /** Structured MTG M15/Retro collector metadata (auto-parsed from `collectorNote` if omitted). */
   collector?: CardCollectorMetadata | null;
-  /** Suppress the bottom collector fine print (e.g., for constructed stack/trigger ability cards). */
+  /** Hide collector fine print. Modern cards retain any supplied illustration credit. */
   hideCollectorFooter?: boolean;
   /** Optional 24x24 SVG path for a custom set symbol (tinted by card rarity). */
   setSymbolPath?: string | null;
@@ -1705,6 +1705,10 @@ function renderArtistBrush(x: number, y: number, width: number, height: number, 
     </svg>`;
 }
 
+function omitFooter(input: CardFaceFrameInput): boolean {
+  return !!input.hideCollectorFooter && !(input.frameStyle === "modern" && input.face.artist?.trim());
+}
+
 function renderCollectorFooter(
   input: CardFaceFrameInput,
   g: Pick<CompositedFrameGeometry, "footerInk" | "footerMuted" | "isRetroTypography" | "hasHeaderShadow">,
@@ -1768,7 +1772,7 @@ function renderCollectorFooter(
   const line1Text = `${line1Number}   ${c.rarityCode}`;
   const setLangText = `${c.setCode} \u2022 ${c.language}`;
   const setLangWidth = measureCardTextWidth(setLangText, 24.5, "collector");
-  const brushX = 67 + setLangWidth + 10;
+  const brushX = input.hideCollectorFooter ? 67 : 67 + setLangWidth + 10;
   const brushW = 28;
   const brushH = 14;
   const artistX = brushX + brushW + 8;
@@ -1791,6 +1795,7 @@ function renderCollectorFooter(
     <text x="${artistX.toFixed(1)}" y="${line2Y}" font-family="${CARD_FONT_FAMILIES.smallCaps}" font-size="26" font-weight="700" letter-spacing="0.3" fill="${g.footerInk}">${escapeXml(c.artist)}</text>`
     : "";
 
+  if (input.hideCollectorFooter) return artistCreditSvg;
   return `<g>
     <text x="67" y="${line1Y}" font-family="${CARD_FONT_FAMILIES.collector}" font-size="26" font-weight="500" letter-spacing="0.45" fill="${g.footerInk}">${escapeXml(line1Text)}</text>
     <text x="67" y="${line2Y}" font-family="${CARD_FONT_FAMILIES.collector}" font-size="24.5" font-weight="500" letter-spacing="0.4" fill="${g.footerInk}">${escapeXml(setLangText)}</text>
@@ -4002,7 +4007,7 @@ function renderCompositedCardFaceSvg(
       }).join("")
     : "";
   const cFooter = resolveCollectorFields(input);
-  const portraitFooterSvg = input.hideCollectorFooter
+  const portraitFooterSvg = omitFooter(input)
     ? ""
     : isScheme
       ? `<g>
@@ -4417,7 +4422,7 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
   ${badgeSvg}
 
   <!-- Collector Footer -->
-  ${input.hideCollectorFooter
+  ${omitFooter(input)
     ? ""
     : renderCollectorFooter(
         input,

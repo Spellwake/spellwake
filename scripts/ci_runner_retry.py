@@ -21,7 +21,7 @@ def eligible(event, repo, get=get):
             and run["path"] == ".github/workflows/tauri.yml"
             and run["event"] in ("push", "pull_request")
             and run["status"] == "completed" and run["conclusion"] == "failure"
-            and 1 <= run["run_attempt"] < 3):
+            and 1 <= run["run_attempt"] < 5):
         return False
     if run["event"] == "pull_request":
         prs = run["pull_requests"]
