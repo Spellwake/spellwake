@@ -28,7 +28,7 @@ export function useSocialStatus(personId: string | null, enabled: boolean) {
     ],
     enabled: enabled && owner !== null && services !== null,
     placeholderData: keepPreviousData,
-    retry: 2,
+    retry: false,
     queryFn: async ({ signal }) => {
       if (!owner || !services) throw new Error("Sign in to load Messages.");
       const result = await readForOwner(
@@ -41,8 +41,8 @@ export function useSocialStatus(personId: string | null, enabled: boolean) {
         throw new Error("Message status could not be loaded.");
       return result.data;
     },
-    refetchInterval: enabled ? 45_000 : false,
-    refetchOnWindowFocus: true,
+    refetchInterval: enabled ? 90_000 : false,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -51,6 +51,7 @@ export function useSocialPeople(
   kind: "directory" | "threads",
   query: string,
   enabled: boolean,
+  pollMs = 45_000,
 ) {
   const { state, services, isCurrentSession } = useAccount();
   const owner =
@@ -74,7 +75,7 @@ export function useSocialPeople(
         socialDirectoryQuerySchema.safeParse(query).success),
     initialPageParam: null as string | null,
     placeholderData: keepPreviousData,
-    retry: 2,
+    retry: false,
     queryFn: async ({ signal, pageParam }) => {
       if (!owner || !services) throw new Error("Sign in to load Messages.");
       const result = await readForOwner(
@@ -105,11 +106,11 @@ export function useSocialPeople(
       !enabled
         ? false
         : state.status === "error"
-          ? 15_000
+          ? 30_000
           : kind === "threads"
-            ? 45_000
+            ? pollMs
             : false,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 }
 
