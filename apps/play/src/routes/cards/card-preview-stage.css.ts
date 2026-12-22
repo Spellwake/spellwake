@@ -46,9 +46,6 @@ export const frame = style({
     },
   },
   selectors: {
-    '&[data-zoomable="true"]': {
-      cursor: "grab",
-    },
     '&[data-zoomable="true"]:focus-visible': {
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "6px",
@@ -77,14 +74,6 @@ export const frame = style({
       transform: "rotate(-90deg) scale(0.76)",
     },
   },
-});
-
-/** Inner Y-axis 3D flip wrapper, decoupled from outer Z-rotation so Battles flip and rotate simultaneously. */
-export const flipper = style({
-  position: "relative",
-  width: "100%",
-  height: "100%",
-  transformStyle: "preserve-3d",
 });
 
 /** Quiet obsidian-glass Flip / Rotate pill row beneath the preview stage when enabled. */

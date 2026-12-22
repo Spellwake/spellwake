@@ -75,6 +75,59 @@ def evidence(repo, tree, key, get=api, workflow="rust.yml"):
     return None
 
 
+MOBILE_EMULATOR_JOBS = frozenset({"iPhone Safari PWA", "Android Chrome PWA"})
+
+
+def mobile_emulators_verified(repo, tree, get=api):
+    """Return the protected staging tauri.yml run ID if both mobile emulator jobs succeeded for tree."""
+    stage = get("branches/staging")
+    if stage.get("protected") is not True or stage["commit"]["commit"]["tree"]["sha"] != tree:
+        return None
+    sha = stage["commit"]["sha"]
+    runs = get(
+        f"actions/workflows/tauri.yml/runs?event=push&branch=staging&head_sha={sha}&per_page=10"
+    ).get("workflow_runs", [])
+    candidates = [
+        run
+        for run in runs
+        if run.get("repository", {}).get("full_name") == repo
+        and run.get("head_repository", {}).get("full_name") == repo
+        and run.get("head_branch") == "staging"
+        and run.get("head_sha") == sha
+        and run.get("path") == ".github/workflows/tauri.yml"
+        and run.get("event") == "push"
+        and run.get("status") == "completed"
+        and run.get("conclusion") == "success"
+    ]
+    if not candidates:
+        return None
+    run = max(candidates, key=lambda item: (item.get("run_number", 0), item.get("id", 0)))
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
+    if not (timedelta(0) <= age <= timedelta(hours=24)):
+        return None
+    passed = set()
+    page = 1
+    seen = 0
+    while True:
+        resp = get(f"actions/runs/{run['id']}/jobs?per_page=100&page={page}")
+        jobs = resp.get("jobs", [])
+        for job in jobs:
+            if (
+                job.get("name") in MOBILE_EMULATOR_JOBS
+                and job.get("status") == "completed"
+                and job.get("conclusion") == "success"
+            ):
+                passed.add(job["name"])
+        if passed == MOBILE_EMULATOR_JOBS:
+            return run["id"]
+        seen += len(jobs)
+        total = resp.get("total_count")
+        if not jobs or len(jobs) < 100 or (isinstance(total, int) and seen >= total):
+            break
+        page += 1
+    return None
+
+
 def decide(env, shard, require_shards=()):
     event, ref = env["GITHUB_EVENT_NAME"], env["GITHUB_REF"]
     repo = env["GITHUB_REPOSITORY"]

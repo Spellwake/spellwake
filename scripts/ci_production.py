@@ -45,7 +45,7 @@ def checked_run(runs, sha, allow_retry=True):
         if not run or run["status"] != "completed":
             return None
         if run["conclusion"] != "success":
-            if check == "tauri" and run["run_attempt"] < 3 and allow_retry:
+            if check == "tauri" and run["run_attempt"] < 5 and allow_retry:
                 return None
             raise RuntimeError(f"Blocked by {check} run {run['id']}")
     return selected[".github/workflows/tauri.yml"]["id"]

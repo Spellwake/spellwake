@@ -69,6 +69,7 @@ jobs:
           SPELLWAKE_RELEASE_ASSETS: "true"
         run: bun run --cwd apps/play prepare-assets
       - name: Install Playwright Chromium for browser E2E suites
+        timeout-minutes: 10
         run: bunx playwright install --with-deps chromium
       - name: Validate test registry and Rules Engine benchmarks
         run: python3 scripts/rules_benchmarks.py --list
