@@ -4301,8 +4301,9 @@ export function mountLiveMatchScene(
     boardShadowCheckNeeded = true;
   }
 
+  let departureNonce = 0;
   function departureSeed(key: string): number {
-    let h = 0x811c9dc5;
+    let h = (0x811c9dc5 ^ Math.imul(++departureNonce, 0x9e3779b9) ^ Math.floor(Math.random() * 0x100000000)) >>> 0;
     for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
     return h >>> 0;
   }

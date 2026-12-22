@@ -74,23 +74,24 @@ describe("CardDepartures", () => {
     mgr.dispose();
   });
 
-  test("a rip starts as the flat card, tears progressively, peels apart and cleans up", () => {
+  test("a rip starts as the flat card, tears progressively into 3-4 pieces, peels apart and cleans up", () => {
     const mgr = new CardDepartures();
     const baseline = mgr.group.children.length;
     mgr.start({ kind: "rip", sheet: sheet(), delay: 0, seed: 7 }, 0);
     const group = mgr.group.children.at(-1) as THREE.Group;
-    const halves = group.children as THREE.Mesh[];
-    expect(halves.length).toBe(2);
+    const pieces = group.children as THREE.Mesh[];
+    expect(pieces.length).toBeGreaterThanOrEqual(3);
+    expect(pieces.length).toBeLessThanOrEqual(4);
     // Frame zero: the exact card pose, flat and untorn.
     expect(group.position.y).toBeCloseTo(0.2);
 
     // During the lift nothing is torn yet.
     run(mgr, 0, 100);
-    const z0 = (halves[0]!.geometry.getAttribute("position") as THREE.BufferAttribute).getZ(0);
-    // Mid-zip: the halves still meet ahead of the tip and are already apart behind it.
-    run(mgr, 100, 1000 * (DEPARTURE_ACCENT.rip + 0.25));
-    const posA = halves[0]!.geometry.getAttribute("position") as THREE.BufferAttribute;
-    const posB = halves[1]!.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const z0 = (pieces[0]!.geometry.getAttribute("position") as THREE.BufferAttribute).getZ(0);
+    // Mid-zip: pieces still meet ahead of the tip and are already apart behind it.
+    run(mgr, 100, 1000 * (DEPARTURE_ACCENT.rip + 0.2));
+    const posA = pieces[0]!.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const posB = pieces[pieces.length - 1]!.geometry.getAttribute("position") as THREE.BufferAttribute;
     let same = 0;
     let apart = 0;
     for (let i = 0; i < posA.count; i++) {
@@ -102,17 +103,40 @@ describe("CardDepartures", () => {
     expect(apart).toBeGreaterThan(0);
     expect(posA.getZ(0)).not.toBe(z0);
 
-    // After the tear the halves curl away and scraps fly.
+    // After the tears the pieces curl away and scraps fly.
     let scraps = 0;
-    run(mgr, 1000 * (DEPARTURE_ACCENT.rip + 0.25), 900, () => {
+    run(mgr, 1000 * (DEPARTURE_ACCENT.rip + 0.2), 950, () => {
       const shreds = mgr.group.children.find((c) => c instanceof THREE.InstancedMesh) as THREE.InstancedMesh;
       scraps = Math.max(scraps, shreds.count);
     });
     expect(scraps).toBeGreaterThan(4);
 
-    run(mgr, 900, 4000);
+    run(mgr, 950, 4000);
     expect(mgr.hasActive).toBe(false);
     expect(mgr.group.children.length).toBe(baseline);
+    mgr.dispose();
+  });
+
+  test("different seeds produce randomized 3-4 piece rips and varied burn patterns", () => {
+    const mgr = new CardDepartures();
+    const pieceCounts = new Set<number>();
+    const burnSignatures = new Set<string>();
+    for (let seed = 1; seed <= 24; seed++) {
+      mgr.start({ kind: "rip", sheet: sheet(), delay: 0, seed }, 0);
+      const ripGroup = mgr.group.children.at(-1) as THREE.Group;
+      pieceCounts.add(ripGroup.children.length);
+      mgr.clear();
+
+      mgr.start({ kind: "burn", sheet: sheet(), delay: 0, seed }, 0);
+      const burnGroup = mgr.group.children.at(-1) as THREE.Group;
+      const mesh = burnGroup.children[0] as THREE.Mesh;
+      const aBurn = mesh.geometry.getAttribute("aBurn") as THREE.BufferAttribute;
+      burnSignatures.add(`${aBurn.getX(0).toFixed(2)}:${aBurn.getX(Math.floor(aBurn.count / 2)).toFixed(2)}:${aBurn.getX(aBurn.count - 1).toFixed(2)}`);
+      mgr.clear();
+    }
+    expect(pieceCounts.has(3)).toBe(true);
+    expect(pieceCounts.has(4)).toBe(true);
+    expect(burnSignatures.size).toBeGreaterThanOrEqual(8);
     mgr.dispose();
   });
 

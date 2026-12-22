@@ -77,9 +77,11 @@ export function departureSchedule(kinds: readonly DepartureKind[], speed = 1): D
 
 /** Seconds the card takes to clear the table (lift ends, tear begins). */
 const RIP_LIFT = DEPARTURE_ACCENT.rip;
-const RIP_TEAR = 0.42;
-const RIP_TEAR_END = RIP_LIFT + RIP_TEAR;
-const RIP_FADE_START = 1.08;
+const RIP_TEAR = 0.34;
+const RIP_TEAR2_START = RIP_LIFT + 0.14;
+const RIP_TEAR2 = 0.32;
+const RIP_TEAR_END = RIP_TEAR2_START + RIP_TEAR2;
+const RIP_FADE_START = 1.12;
 const BURN_IGNITE = DEPARTURE_ACCENT.burn;
 const BURN_SWEEP = 1.12;
 const BURN_END = BURN_IGNITE + BURN_SWEEP;
@@ -154,6 +156,14 @@ uniform vec4 uSwJag;
 uniform vec4 uSwFreq;
 uniform vec3 uSwPhase;
 uniform float uSwTip;
+uniform float uSwHalf2;
+uniform vec2 uSwP02;
+uniform vec2 uSwDir2;
+uniform float uSwLen2;
+uniform vec4 uSwJag2;
+uniform vec4 uSwFreq2;
+uniform vec3 uSwPhase2;
+uniform float uSwTip2;
 uniform float uSwBurn;
 uniform vec2 uSwHalfSize;
 uniform float uSwCorner;
@@ -179,17 +189,30 @@ float swRoundRect(vec2 p, vec2 h, float r) {
   vec2 q = abs(p) - h + r;
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
-// x: progress along the tear (0..1), y: signed distance from the jagged seam.
-vec2 swTear(vec2 p) {
-  vec2 rel = p - uSwP0;
-  float s = dot(rel, uSwDir) / uSwLen;
-  vec2 n = vec2(-uSwDir.y, uSwDir.x);
-  float jag = uSwJag.x * sin(6.2831853 * uSwFreq.x * s + uSwPhase.x)
-            + uSwJag.y * sin(6.2831853 * uSwFreq.y * s + uSwPhase.y)
-            + uSwJag.z * sin(6.2831853 * uSwFreq.z * s + uSwPhase.z);
-  float fine = uSwJag.w * (swNoise1(s * 70.0 + uSwFreq.w) - 0.5)
-             + uSwJag.w * 0.6 * (swNoise1(s * 210.0 + uSwFreq.w * 1.7) - 0.5);
-  return vec2(s, dot(rel, n) - jag - fine);
+// x: progress along a tear (0..1), y: signed distance from the jagged seam.
+vec2 swEvalTear(vec2 p, vec2 p0, vec2 dir, float len, vec4 jag, vec4 freq, vec3 phase) {
+  vec2 rel = p - p0;
+  float s = dot(rel, dir) / len;
+  vec2 n = vec2(-dir.y, dir.x);
+  float wave = jag.x * sin(6.2831853 * freq.x * s + phase.x)
+             + jag.y * sin(6.2831853 * freq.y * s + phase.y)
+             + jag.z * sin(6.2831853 * freq.z * s + phase.z);
+  float fine = jag.w * (swNoise1(s * 70.0 + freq.w) - 0.5)
+             + jag.w * 0.6 * (swNoise1(s * 210.0 + freq.w * 1.7) - 0.5);
+  return vec2(s, dot(rel, n) - wave - fine);
+}
+// Evaluates one tear constraint; returns -1.0 to signal discard, else paper-core weight.
+float swCheckSeam(vec2 sd, float halfSign, float tip, float fineSeed) {
+  float torn = step(sd.x, tip);
+  float side = halfSign * sd.y;
+  float fibre = torn * 0.024 * pow(swNoise1(sd.x * 260.0 + halfSign * 17.0 + fineSeed), 3.0);
+  if (side < -fibre) return -1.0;
+  float coreW = 0.02 + 0.03 * swNoise1(sd.x * 34.0 + halfSign * 5.0 + fineSeed);
+  float core = torn * (1.0 - smoothstep(coreW * 0.5, coreW, side));
+  float ahead = sd.x - tip;
+  core = max(core, (1.0 - torn) * (1.0 - smoothstep(0.0, 0.06, ahead))
+    * (1.0 - smoothstep(0.0, 0.007, abs(sd.y))) * 0.75);
+  return core;
 }
 // Discards paper that is gone; returns the fresh paper-core weight.
 float swPaperMask(out float burnB) {
@@ -197,18 +220,18 @@ float swPaperMask(out float burnB) {
   if (swRoundRect(vSwLocal, uSwHalfSize, uSwCorner) > 0.0) discard;
   float core = 0.0;
   if (uSwMode > 0.5) {
-    vec2 sd = swTear(vSwLocal);
-    float torn = step(sd.x, uSwTip);
-    float side = uSwHalf * sd.y;
-    // Loose fibres hang a hair over the fresh edge of each torn half.
-    float fibre = torn * 0.024 * pow(swNoise1(sd.x * 260.0 + uSwHalf * 17.0 + uSwFreq.w), 3.0);
-    if (side < -fibre) discard;
-    float coreW = 0.02 + 0.03 * swNoise1(sd.x * 34.0 + uSwHalf * 5.0 + uSwFreq.w);
-    core = torn * (1.0 - smoothstep(coreW * 0.5, coreW, side));
-    // Stress whitening just ahead of the running tear.
-    float ahead = sd.x - uSwTip;
-    core = max(core, (1.0 - torn) * (1.0 - smoothstep(0.0, 0.06, ahead))
-      * (1.0 - smoothstep(0.0, 0.007, abs(sd.y))) * 0.75);
+    if (abs(uSwHalf) > 0.5) {
+      vec2 sd1 = swEvalTear(vSwLocal, uSwP0, uSwDir, uSwLen, uSwJag, uSwFreq, uSwPhase);
+      float c1 = swCheckSeam(sd1, uSwHalf, uSwTip, uSwFreq.w);
+      if (c1 < 0.0) discard;
+      core = max(core, c1);
+    }
+    if (abs(uSwHalf2) > 0.5) {
+      vec2 sd2 = swEvalTear(vSwLocal, uSwP02, uSwDir2, uSwLen2, uSwJag2, uSwFreq2, uSwPhase2);
+      float c2 = swCheckSeam(sd2, uSwHalf2, uSwTip2, uSwFreq2.w);
+      if (c2 < 0.0) discard;
+      core = max(core, c2);
+    }
   }
   if (uSwBurn > -1.0) {
     burnB = vSwBurn + 0.05 * (swNoise2(vSwLocal * 5.5) - 0.5)
@@ -301,6 +324,14 @@ type PaperUniforms = {
   uSwFreq: THREE.IUniform<THREE.Vector4>;
   uSwPhase: THREE.IUniform<THREE.Vector3>;
   uSwTip: THREE.IUniform<number>;
+  uSwHalf2: THREE.IUniform<number>;
+  uSwP02: THREE.IUniform<THREE.Vector2>;
+  uSwDir2: THREE.IUniform<THREE.Vector2>;
+  uSwLen2: THREE.IUniform<number>;
+  uSwJag2: THREE.IUniform<THREE.Vector4>;
+  uSwFreq2: THREE.IUniform<THREE.Vector4>;
+  uSwPhase2: THREE.IUniform<THREE.Vector3>;
+  uSwTip2: THREE.IUniform<number>;
   uSwBurn: THREE.IUniform<number>;
   uSwHalfSize: THREE.IUniform<THREE.Vector2>;
   uSwCorner: THREE.IUniform<number>;
@@ -317,7 +348,7 @@ type PaperUniforms = {
 function paperUniforms(placeholder: THREE.Texture): PaperUniforms {
   return {
     uSwMode: { value: 0 },
-    uSwHalf: { value: 1 },
+    uSwHalf: { value: 0 },
     uSwP0: { value: new THREE.Vector2() },
     uSwDir: { value: new THREE.Vector2(0, -1) },
     uSwLen: { value: 1 },
@@ -325,6 +356,14 @@ function paperUniforms(placeholder: THREE.Texture): PaperUniforms {
     uSwFreq: { value: new THREE.Vector4(1, 2, 3, 0) },
     uSwPhase: { value: new THREE.Vector3() },
     uSwTip: { value: -1 },
+    uSwHalf2: { value: 0 },
+    uSwP02: { value: new THREE.Vector2() },
+    uSwDir2: { value: new THREE.Vector2(1, 0) },
+    uSwLen2: { value: 1 },
+    uSwJag2: { value: new THREE.Vector4() },
+    uSwFreq2: { value: new THREE.Vector4(1, 2, 3, 0) },
+    uSwPhase2: { value: new THREE.Vector3() },
+    uSwTip2: { value: -1 },
     uSwBurn: { value: -2 },
     uSwHalfSize: { value: new THREE.Vector2(1, 1) },
     uSwCorner: { value: 0.12 },
@@ -829,7 +868,23 @@ type Tear = {
   phase: [number, number, number];
 };
 
-type RipHalf = Sheet & { sign: 1 | -1; pivotX: number; pivotY: number; twist: number; yaw: number; phase: number };
+type RipPiece = Sheet & {
+  sign1: -1 | 0 | 1;
+  sign2: -1 | 0 | 1;
+  pivotX: number;
+  pivotY: number;
+  outX: number;
+  outY: number;
+  twistAxisX: number;
+  twistAxisY: number;
+  twist: number;
+  yaw: number;
+  peel1: number;
+  peel2: number;
+  travelMul: number;
+  riseMul: number;
+  phase: number;
+};
 
 type RipDeparture = {
   kind: "rip";
@@ -842,15 +897,19 @@ type RipDeparture = {
   halfW: number;
   halfH: number;
   rest: Float32Array;
-  s: Float32Array;
-  d: Float32Array;
-  tear: Tear;
-  halves: [RipHalf, RipHalf];
+  s1: Float32Array;
+  d1: Float32Array;
+  s2: Float32Array;
+  d2: Float32Array;
+  tear1: Tear;
+  tear2: Tear;
+  pieces: RipPiece[];
   border: THREE.Color;
   back: THREE.Color;
   rand: () => number;
   fibreClock: number;
-  burst: boolean;
+  burst1: boolean;
+  burst2: boolean;
   density: number;
 };
 
@@ -864,8 +923,8 @@ type BurnDeparture = {
   zSign: number;
   rest: Float32Array;
   field: Float32Array;
-  dirX: number;
-  dirY: number;
+  gradX: Float32Array;
+  gradY: Float32Array;
   sheet: Sheet;
   rand: () => number;
   flameAcc: number;
@@ -894,9 +953,13 @@ type Departure = RipDeparture | BurnDeparture | GlideDeparture;
 
 function seededRandom(seed: number): () => number {
   let state = (seed >>> 0) || 0x9e3779b9;
+  // Avalanche small/sequential seeds so the very first draw is well-distributed.
+  state = Math.imul(state ^ (state >>> 16), 0x85ebca6b) >>> 0;
+  state = Math.imul(state ^ (state >>> 13), 0xc2b2ae35) >>> 0;
+  state = (state ^ (state >>> 16)) >>> 0;
   return () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return state / 4294967296;
+    return ((state ^ (state >>> 15)) >>> 0) / 4294967296;
   };
 }
 
@@ -947,10 +1010,10 @@ function tearJag(tear: Tear, s: number): number {
   );
 }
 
-/** How far the tear has run (0..1, overshooting past the far edge). */
-function tearTip(t: number): number {
-  if (t <= RIP_LIFT) return -0.06;
-  const u = clamp01((t - RIP_LIFT) / RIP_TEAR);
+/** How far a tear has run (0..1, overshooting past the far edge). */
+function tearTip(t: number, start = RIP_LIFT, duration = RIP_TEAR): number {
+  if (t <= start) return -0.06;
+  const u = clamp01((t - start) / duration);
   // A sharp first bite, then a steady run that eases out at the far edge.
   return -0.06 + 1.24 * (0.4 * u + 0.6 * u * u * (3 - 2 * u));
 }
@@ -1190,80 +1253,216 @@ export class CardDepartures {
     return this.scratchV.y >= 0 ? 1 : -1;
   }
 
+  private makeTear(startX: number, startY: number, endX: number, endY: number, rand: () => number, jagScale = 1): Tear {
+    const len = Math.hypot(endX - startX, endY - startY);
+    const tx = (endX - startX) / len;
+    const ty = (endY - startY) / len;
+    return {
+      p0x: startX,
+      p0y: startY,
+      tx,
+      ty,
+      nx: -ty,
+      ny: tx,
+      len,
+      amp: [
+        (0.055 + rand() * 0.04) * jagScale,
+        (0.024 + rand() * 0.018) * jagScale,
+        (0.01 + rand() * 0.007) * jagScale,
+      ],
+      freq: [1.2 + rand() * 0.8, 3.5 + rand() * 1.5, 9 + rand() * 4],
+      phase: [rand() * 6.283, rand() * 6.283, rand() * 6.283],
+    };
+  }
+
   private createRip(source: DepartureSheet, startAt: number, speed: number, seed: number, density: number): RipDeparture {
     const rand = seededRandom(seed);
     const halfW = source.width / 2;
     const halfH = source.height / 2;
-    // A diagonal seam from one long edge to the other, entering just off the card.
-    const fromTop = rand() < 0.5;
-    const x0 = (rand() - 0.5) * source.width * 0.26;
-    const lean = (rand() < 0.5 ? -1 : 1) * source.width * (0.16 + rand() * 0.14);
-    const x1 = THREE.MathUtils.clamp(x0 + lean, -halfW * 0.62, halfW * 0.62);
-    const yA = halfH + 0.06;
-    const startX = fromTop ? x0 : x1;
-    const startY = fromTop ? yA : -yA;
-    const endX = fromTop ? x1 : x0;
-    const endY = fromTop ? -yA : yA;
-    const len = Math.hypot(endX - startX, endY - startY);
-    const tx = (endX - startX) / len;
-    const ty = (endY - startY) / len;
-    const tear: Tear = {
-      p0x: startX, p0y: startY, tx, ty, nx: -ty, ny: tx, len,
-      amp: [0.07 + rand() * 0.05, 0.03 + rand() * 0.02, 0.012 + rand() * 0.008],
-      freq: [1.2 + rand() * 0.8, 3.5 + rand() * 1.5, 9 + rand() * 4],
-      phase: [rand() * 6.283, rand() * 6.283, rand() * 6.283],
+    const pad = 0.08;
+    const makeVertical = (centerX: number, spread: number, jagScale = 1): Tear => {
+      const fromTop = rand() < 0.5;
+      const x0 = THREE.MathUtils.clamp(centerX + (rand() - 0.5) * spread, -halfW * 0.68, halfW * 0.68);
+      const lean = (rand() < 0.5 ? -1 : 1) * source.width * (0.08 + rand() * 0.14);
+      const x1 = THREE.MathUtils.clamp(x0 + lean, -halfW * 0.7, halfW * 0.7);
+      const yA = halfH + pad;
+      return this.makeTear(fromTop ? x0 : x1, fromTop ? yA : -yA, fromTop ? x1 : x0, fromTop ? -yA : yA, rand, jagScale);
     };
-    const fineSeed = rand() * 100;
+    const makeHorizontal = (centerY: number, spread: number, jagScale = 1): Tear => {
+      const fromLeft = rand() < 0.5;
+      const y0 = THREE.MathUtils.clamp(centerY + (rand() - 0.5) * spread, -halfH * 0.62, halfH * 0.62);
+      const lean = (rand() < 0.5 ? -1 : 1) * source.height * (0.08 + rand() * 0.14);
+      const y1 = THREE.MathUtils.clamp(y0 + lean, -halfH * 0.66, halfH * 0.66);
+      const xA = halfW + pad;
+      return this.makeTear(fromLeft ? -xA : xA, fromLeft ? y0 : y1, fromLeft ? xA : -xA, fromLeft ? y1 : y0, rand, jagScale);
+    };
+
+    const pattern = rand();
+    let tear1: Tear;
+    let tear2: Tear;
+    let specs: Array<{ sign1: -1 | 0 | 1; sign2: -1 | 0 | 1 }>;
+    if (pattern < 0.48) {
+      // Cross-rip into 4 irregular jagged pieces.
+      const vertFirst = rand() < 0.65;
+      tear1 = vertFirst ? makeVertical(0, source.width * 0.28) : makeHorizontal(0, source.height * 0.28);
+      tear2 = vertFirst ? makeHorizontal(0, source.height * 0.34) : makeVertical(0, source.width * 0.34);
+      specs = [
+        { sign1: 1, sign2: 1 },
+        { sign1: 1, sign2: -1 },
+        { sign1: -1, sign2: 1 },
+        { sign1: -1, sign2: -1 },
+      ];
+    } else if (pattern < 0.82) {
+      // T-split into 3 irregular pieces (one whole half + one half torn in two).
+      const vertFirst = rand() < 0.6;
+      tear1 = vertFirst ? makeVertical(0, source.width * 0.24) : makeHorizontal(0, source.height * 0.24);
+      tear2 = vertFirst ? makeHorizontal(0, source.height * 0.34) : makeVertical(0, source.width * 0.34);
+      const cutSide: 1 | -1 = rand() < 0.5 ? 1 : -1;
+      const wholeSide: 1 | -1 = cutSide === 1 ? -1 : 1;
+      specs = [
+        { sign1: wholeSide, sign2: 0 },
+        { sign1: cutSide, sign2: 1 },
+        { sign1: cutSide, sign2: -1 },
+      ];
+    } else {
+      // Three jagged strips via two separated non-crossing slanted tears.
+      const verticalStrips = rand() < 0.55;
+      if (verticalStrips) {
+        const yA = halfH + pad;
+        const fromTop1 = rand() < 0.5;
+        const fromTop2 = rand() < 0.5;
+        const ax0 = -halfW * (0.28 + rand() * 0.14);
+        const ax1 = -halfW * (0.24 + rand() * 0.16);
+        const bx0 = halfW * (0.24 + rand() * 0.16);
+        const bx1 = halfW * (0.28 + rand() * 0.14);
+        tear1 = this.makeTear(fromTop1 ? ax0 : ax1, fromTop1 ? yA : -yA, fromTop1 ? ax1 : ax0, fromTop1 ? -yA : yA, rand, 0.72);
+        tear2 = this.makeTear(fromTop2 ? bx0 : bx1, fromTop2 ? yA : -yA, fromTop2 ? bx1 : bx0, fromTop2 ? -yA : yA, rand, 0.72);
+      } else {
+        const xA = halfW + pad;
+        const fromLeft1 = rand() < 0.5;
+        const fromLeft2 = rand() < 0.5;
+        const ay0 = -halfH * (0.28 + rand() * 0.14);
+        const ay1 = -halfH * (0.24 + rand() * 0.16);
+        const by0 = halfH * (0.24 + rand() * 0.16);
+        const by1 = halfH * (0.28 + rand() * 0.14);
+        tear1 = this.makeTear(fromLeft1 ? -xA : xA, fromLeft1 ? ay0 : ay1, fromLeft1 ? xA : -xA, fromLeft1 ? ay1 : ay0, rand, 0.72);
+        tear2 = this.makeTear(fromLeft2 ? -xA : xA, fromLeft2 ? by0 : by1, fromLeft2 ? xA : -xA, fromLeft2 ? by1 : by0, rand, 0.72);
+      }
+      // Orient each strip relative to the card center (0, 0).
+      const s1Mid: 1 | -1 = -tear1.p0x * tear1.nx - tear1.p0y * tear1.ny >= 0 ? 1 : -1;
+      const s2Mid: 1 | -1 = -tear2.p0x * tear2.nx - tear2.p0y * tear2.ny >= 0 ? 1 : -1;
+      specs = [
+        { sign1: (s1Mid === 1 ? -1 : 1) as -1 | 1, sign2: 0 },
+        { sign1: s1Mid, sign2: s2Mid },
+        { sign1: 0, sign2: (s2Mid === 1 ? -1 : 1) as -1 | 1 },
+      ];
+    }
+
+    const fineSeed1 = rand() * 100;
+    const fineSeed2 = rand() * 100;
     const group = this.placeGroup(source);
-    const halves = ([1, -1] as const).map((sign) => {
+    const pieces: RipPiece[] = specs.map(({ sign1, sign2 }) => {
       const sheet = this.createSheet(source.faceMap ?? this.placeholder, source.width, source.height);
       this.dressSheet(sheet, source);
       const u = sheet.uniforms;
       u.uSwMode.value = 1;
-      u.uSwHalf.value = sign;
-      u.uSwP0.value.set(tear.p0x, tear.p0y);
-      u.uSwDir.value.set(tear.tx, tear.ty);
-      u.uSwLen.value = tear.len;
-      u.uSwJag.value.set(tear.amp[0], tear.amp[1], tear.amp[2], 0.018);
-      u.uSwFreq.value.set(tear.freq[0], tear.freq[1], tear.freq[2], fineSeed);
-      u.uSwPhase.value.set(tear.phase[0], tear.phase[1], tear.phase[2]);
+      u.uSwHalf.value = sign1;
+      u.uSwP0.value.set(tear1.p0x, tear1.p0y);
+      u.uSwDir.value.set(tear1.tx, tear1.ty);
+      u.uSwLen.value = tear1.len;
+      u.uSwJag.value.set(tear1.amp[0], tear1.amp[1], tear1.amp[2], 0.018);
+      u.uSwFreq.value.set(tear1.freq[0], tear1.freq[1], tear1.freq[2], fineSeed1);
+      u.uSwPhase.value.set(tear1.phase[0], tear1.phase[1], tear1.phase[2]);
       u.uSwTip.value = -0.06;
+      u.uSwHalf2.value = sign2;
+      u.uSwP02.value.set(tear2.p0x, tear2.p0y);
+      u.uSwDir2.value.set(tear2.tx, tear2.ty);
+      u.uSwLen2.value = tear2.len;
+      u.uSwJag2.value.set(tear2.amp[0], tear2.amp[1], tear2.amp[2], 0.018);
+      u.uSwFreq2.value.set(tear2.freq[0], tear2.freq[1], tear2.freq[2], fineSeed2);
+      u.uSwPhase2.value.set(tear2.phase[0], tear2.phase[1], tear2.phase[2]);
+      u.uSwTip2.value = -0.06;
       group.add(sheet.mesh);
       return {
         ...sheet,
-        sign,
+        sign1,
+        sign2,
         pivotX: 0,
         pivotY: 0,
-        twist: (0.48 + rand() * 0.24) * (sign > 0 ? 1 : 0.8),
-        yaw: 0.2 + rand() * 0.16,
+        outX: 0,
+        outY: 0,
+        twistAxisX: tear1.tx,
+        twistAxisY: tear1.ty,
+        twist: (0.48 + rand() * 0.34) * (rand() < 0.5 ? 1 : -1),
+        yaw: (0.22 + rand() * 0.24) * (rand() < 0.5 ? 1 : -1),
+        peel1: 0.16 + rand() * 0.22,
+        peel2: 0.14 + rand() * 0.2,
+        travelMul: 0.8 + rand() * 0.45,
+        riseMul: 0.72 + rand() * 0.52,
         phase: rand() * 6.283,
-      } satisfies RipHalf;
-    }) as [RipHalf, RipHalf];
-    const pos = halves[0].geometry.getAttribute("position") as THREE.BufferAttribute;
+      } satisfies RipPiece;
+    });
+
+    const pos = pieces[0]!.geometry.getAttribute("position") as THREE.BufferAttribute;
     const rest = Float32Array.from(pos.array as Float32Array);
     const n = pos.count;
-    const s = new Float32Array(n);
-    const d = new Float32Array(n);
-    let ax = 0, ay = 0, an = 0, bx = 0, by = 0, bn = 0;
+    const s1 = new Float32Array(n);
+    const d1 = new Float32Array(n);
+    const s2 = new Float32Array(n);
+    const d2 = new Float32Array(n);
+    const sumX = new Float32Array(pieces.length);
+    const sumY = new Float32Array(pieces.length);
+    const cnt = new Int32Array(pieces.length);
     for (let i = 0; i < n; i++) {
       const px = rest[i * 3]!;
       const py = rest[i * 3 + 1]!;
-      const rx = px - tear.p0x;
-      const ry = py - tear.p0y;
-      const along = (rx * tear.tx + ry * tear.ty) / tear.len;
-      const dist = rx * tear.nx + ry * tear.ny - tearJag(tear, along);
-      s[i] = along;
-      d[i] = dist;
-      if (dist >= 0) {
-        ax += px; ay += py; an++;
-      } else {
-        bx += px; by += py; bn++;
+      const rx1 = px - tear1.p0x;
+      const ry1 = py - tear1.p0y;
+      const a1 = (rx1 * tear1.tx + ry1 * tear1.ty) / tear1.len;
+      const dist1 = rx1 * tear1.nx + ry1 * tear1.ny - tearJag(tear1, a1);
+      s1[i] = a1;
+      d1[i] = dist1;
+
+      const rx2 = px - tear2.p0x;
+      const ry2 = py - tear2.p0y;
+      const a2 = (rx2 * tear2.tx + ry2 * tear2.ty) / tear2.len;
+      const dist2 = rx2 * tear2.nx + ry2 * tear2.ny - tearJag(tear2, a2);
+      s2[i] = a2;
+      d2[i] = dist2;
+
+      for (let p = 0; p < pieces.length; p++) {
+        const piece = pieces[p]!;
+        if (piece.sign1 !== 0 && piece.sign1 * dist1 < 0) continue;
+        if (piece.sign2 !== 0 && piece.sign2 * dist2 < 0) continue;
+        sumX[p]! += px;
+        sumY[p]! += py;
+        cnt[p]!++;
       }
     }
-    halves[0].pivotX = ax / Math.max(1, an);
-    halves[0].pivotY = ay / Math.max(1, an);
-    halves[1].pivotX = bx / Math.max(1, bn);
-    halves[1].pivotY = by / Math.max(1, bn);
+    for (let p = 0; p < pieces.length; p++) {
+      const piece = pieces[p]!;
+      const k = Math.max(1, cnt[p]!);
+      piece.pivotX = sumX[p]! / k;
+      piece.pivotY = sumY[p]! / k;
+      let ox = piece.pivotX;
+      let oy = piece.pivotY;
+      let olen = Math.hypot(ox, oy);
+      if (olen < 0.25) {
+        // Center strip: drift gently off-axis with a random tilt so it separates cleanly.
+        const ang = rand() * 6.283;
+        ox = Math.cos(ang);
+        oy = Math.sin(ang);
+        olen = 1;
+        piece.travelMul *= 0.42;
+        piece.riseMul *= 1.15;
+      }
+      piece.outX = ox / olen;
+      piece.outY = oy / olen;
+      // Peel/twist about an axis perpendicular to the outward drift direction.
+      piece.twistAxisX = -piece.outY;
+      piece.twistAxisY = piece.outX;
+    }
+
     return {
       kind: "rip",
       startAt,
@@ -1275,15 +1474,19 @@ export class CardDepartures {
       halfW,
       halfH,
       rest,
-      s,
-      d,
-      tear,
-      halves,
+      s1,
+      d1,
+      s2,
+      d2,
+      tear1,
+      tear2,
+      pieces,
       border: source.border.clone(),
       back: source.backTint.clone(),
       rand,
       fibreClock: 0,
-      burst: false,
+      burst1: false,
+      burst2: false,
       density,
     };
   }
@@ -1300,31 +1503,89 @@ export class CardDepartures {
     const n = pos.count;
     const halfW = source.width / 2;
     const halfH = source.height / 2;
-    // Ignite at a lower corner and sweep diagonally with an organic, wavy front.
-    const cx = (rand() < 0.5 ? -1 : 1) * halfW * 0.92;
-    const cy = (rand() < 0.65 ? -1 : 1) * halfH * 0.92;
-    const angle = Math.atan2(-cy, -cx) + (rand() - 0.5) * 0.5;
-    const dirX = Math.cos(angle);
-    const dirY = Math.sin(angle);
     const ox = rand() * 40;
     const oy = rand() * 40;
+    const warpFreq = 0.75 + rand() * 0.45;
+    const warpAmp = 0.72 + rand() * 0.36;
+    const mode = Math.floor(rand() * 5);
+
+    // Pre-pick randomized origin parameters for the selected burn pattern.
+    const cornerX = (rand() < 0.5 ? -1 : 1) * halfW * 0.94;
+    const cornerY = (rand() < 0.5 ? -1 : 1) * halfH * 0.94;
+    const cornerAngle = Math.atan2(-cornerY, -cornerX) + (rand() - 0.5) * 0.55;
+    const sideSign = rand() < 0.5 ? -1 : 1;
+    const edgeSkew = (rand() - 0.5) * 0.45;
+    const spotX = (rand() - 0.5) * halfW * 0.95;
+    const spotY = (rand() - 0.5) * halfH * 0.95;
+
     const raw = new Float32Array(n);
     let lo = Infinity;
     let hi = -Infinity;
     for (let i = 0; i < n; i++) {
-      const x = rest[i * 3]! - cx;
-      const y = rest[i * 3 + 1]! - cy;
-      const planar = x * dirX + y * dirY;
-      const radial = Math.hypot(x, y);
+      const px = rest[i * 3]!;
+      const py = rest[i * 3 + 1]!;
       const warp =
-        0.55 * (noise2(rest[i * 3]! * 0.9 + ox, rest[i * 3 + 1]! * 0.9 + oy) - 0.5) +
-        0.25 * (noise2(rest[i * 3]! * 2.1 + oy, rest[i * 3 + 1]! * 2.1 + ox) - 0.5);
-      raw[i] = 0.6 * planar + 0.4 * radial + warp * 0.9;
+        0.55 * (noise2(px * warpFreq + ox, py * warpFreq + oy) - 0.5) +
+        0.25 * (noise2(px * 2.1 + oy, py * 2.1 + ox) - 0.5);
+      let base: number;
+      if (mode === 0) {
+        // Any of the 4 corners sweeping diagonally across.
+        const x = px - cornerX;
+        const y = py - cornerY;
+        const planar = x * Math.cos(cornerAngle) + y * Math.sin(cornerAngle);
+        const radial = Math.hypot(x, y);
+        base = 0.6 * planar + 0.4 * radial;
+      } else if (mode === 1) {
+        // Left or right long edge sweeping horizontally across.
+        base = (px - sideSign * halfW) * -sideSign + py * edgeSkew;
+      } else if (mode === 2) {
+        // Bottom or top short edge sweeping lengthwise.
+        base = (py - sideSign * halfH) * -sideSign + px * edgeSkew;
+      } else if (mode === 3) {
+        // Two opposite corners igniting together and burning inward to meet.
+        const dA = Math.hypot(px - cornerX, py - cornerY);
+        const dB = Math.hypot(px + cornerX, py + cornerY);
+        base = Math.min(dA, dB);
+      } else {
+        // Off-center interior ignition burning radially outward.
+        base = Math.hypot((px - spotX) * 1.15, py - spotY);
+      }
+      raw[i] = base + warp * warpAmp;
       lo = Math.min(lo, raw[i]!);
       hi = Math.max(hi, raw[i]!);
     }
     const field = new Float32Array(n);
-    for (let i = 0; i < n; i++) field[i] = (raw[i]! - lo) / (hi - lo);
+    const span = Math.max(1e-4, hi - lo);
+    for (let i = 0; i < n; i++) field[i] = (raw[i]! - lo) / span;
+
+    // Local burn-front gradient per vertex so every pattern curls away from its own flame edge.
+    const cols = SHEET_SEG_X + 1;
+    const rows = SHEET_SEG_Y + 1;
+    const gradX = new Float32Array(n);
+    const gradY = new Float32Array(n);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        const cL = Math.max(0, c - 1);
+        const cR = Math.min(cols - 1, c + 1);
+        const rU = Math.max(0, r - 1);
+        const rD = Math.min(rows - 1, r + 1);
+        const iL = r * cols + cL;
+        const iR = r * cols + cR;
+        const iU = rU * cols + c;
+        const iD = rD * cols + c;
+        const dx = rest[iR * 3]! - rest[iL * 3]!;
+        const dy = rest[iD * 3 + 1]! - rest[iU * 3 + 1]!;
+        const gx = Math.abs(dx) > 1e-5 ? (field[iR]! - field[iL]!) / dx : 0;
+        const gy = Math.abs(dy) > 1e-5 ? (field[iD]! - field[iU]!) / dy : 0;
+        const glen = Math.hypot(gx, gy);
+        if (glen > 1e-4) {
+          gradX[i] = gx / glen;
+          gradY[i] = gy / glen;
+        }
+      }
+    }
+
     const burnAttr = sheet.geometry.getAttribute("aBurn") as THREE.BufferAttribute;
     (burnAttr.array as Float32Array).set(field);
     burnAttr.needsUpdate = true;
@@ -1338,8 +1599,8 @@ export class CardDepartures {
       zSign: this.localUpSign(source.quaternion),
       rest,
       field,
-      dirX,
-      dirY,
+      gradX,
+      gradY,
       sheet,
       rand,
       flameAcc: 0,
@@ -1363,76 +1624,98 @@ export class CardDepartures {
     if (t < 0) return false;
     const lift = 0.2 * easeOutCubic(t / RIP_LIFT);
     fx.group.position.copy(fx.base).addScaledVector(WORLD_UP, lift * fx.scale);
-    const flex = smooth(0, RIP_LIFT + 0.05, t) * (1 - smooth(RIP_TEAR_END, RIP_TEAR_END + 0.3, t));
-    const tip = tearTip(t);
+    const flex = smooth(0, RIP_LIFT + 0.05, t) * (1 - smooth(RIP_TEAR_END, RIP_TEAR_END + 0.28, t));
+    const tip1 = tearTip(t, RIP_LIFT, RIP_TEAR);
+    const tip2 = tearTip(t, RIP_TEAR2_START, RIP_TEAR2);
     const sepT = Math.max(0, t - RIP_TEAR_END);
     const k = sepT / (duration - RIP_TEAR_END);
     const fade = smooth(RIP_FADE_START, duration, t);
-    for (const half of fx.halves) {
-      this.deformHalf(fx, half, flex, tip, k, sepT);
-      half.uniforms.uSwTip.value = tip;
-      half.uniforms.uSwFade.value = fade;
-      half.material.opacity = 1 - fade;
+    for (const piece of fx.pieces) {
+      this.deformPiece(fx, piece, flex, tip1, tip2, k, sepT);
+      piece.uniforms.uSwTip.value = tip1;
+      piece.uniforms.uSwTip2.value = tip2;
+      piece.uniforms.uSwFade.value = fade;
+      piece.material.opacity = 1 - fade;
     }
     fx.group.updateMatrixWorld(true);
-    // Fibres spit from the running tear tip; scraps burst as it breaks through.
-    if (tip > 0 && tip < 1) {
+    // Fibres spit from whichever tear tip is actively running; scraps burst on breakthrough.
+    if ((tip1 > 0 && tip1 < 1) || (tip2 > 0 && tip2 < 1)) {
       fx.fibreClock += dt;
-      while (fx.fibreClock > 0.03) {
-        fx.fibreClock -= 0.03;
-        if (fx.rand() < 0.75 * fx.density) this.spawnScrap(fx, tip, true);
+      while (fx.fibreClock > 0.026) {
+        fx.fibreClock -= 0.026;
+        if (tip1 > 0 && tip1 < 1 && fx.rand() < 0.72 * fx.density) this.spawnScrap(fx, fx.tear1, tip1, true);
+        if (tip2 > 0 && tip2 < 1 && fx.rand() < 0.72 * fx.density) this.spawnScrap(fx, fx.tear2, tip2, true);
       }
     }
-    if (!fx.burst && t >= RIP_TEAR_END) {
-      fx.burst = true;
-      const count = Math.max(5, Math.round(13 * fx.density));
-      for (let i = 0; i < count; i++) this.spawnScrap(fx, fx.rand(), false);
+    if (!fx.burst1 && t >= RIP_LIFT + RIP_TEAR) {
+      fx.burst1 = true;
+      const count = Math.max(3, Math.round(7 * fx.density));
+      for (let i = 0; i < count; i++) this.spawnScrap(fx, fx.tear1, fx.rand(), false);
+    }
+    if (!fx.burst2 && t >= RIP_TEAR_END) {
+      fx.burst2 = true;
+      const count = Math.max(4, Math.round(9 * fx.density));
+      for (let i = 0; i < count; i++) this.spawnScrap(fx, fx.tear2, fx.rand(), false);
     }
     return false;
   }
 
-  private deformHalf(fx: RipDeparture, half: RipHalf, flex: number, tip: number, k: number, sepT: number): void {
-    const pos = half.geometry.getAttribute("position") as THREE.BufferAttribute;
+  private deformPiece(
+    fx: RipDeparture,
+    piece: RipPiece,
+    flex: number,
+    tip1: number,
+    tip2: number,
+    k: number,
+    sepT: number,
+  ): void {
+    const pos = piece.geometry.getAttribute("position") as THREE.BufferAttribute;
     const arr = pos.array as Float32Array;
-    const { rest, s: S, d: D, tear, halfW, halfH, zSign } = fx;
-    const sign = half.sign;
-    const ek = easeOutCubic(k * 1.6);
+    const { rest, s1: S1, d1: D1, s2: S2, d2: D2, tear1, tear2, halfW, halfH, zSign } = fx;
+    const { sign1, sign2, pivotX, pivotY } = piece;
+    const ek = easeOutCubic(k * 1.55);
     const curl = smooth(0, 0.7, k);
-    // Rigid peel: the fresh edge rises (twist about the seam), halves splay apart.
-    const flutter = 0.12 * Math.sin(sepT * 10.5 + half.phase) * smooth(0, 0.3, k);
-    const twist = -sign * (half.twist * ek + flutter) * zSign;
-    const yaw = sign * (half.yaw * ek + 0.05 * Math.sin(sepT * 6.3 + half.phase * 1.3) * smooth(0, 0.4, k));
-    this.scratchQ.setFromAxisAngle(this.scratchV.set(tear.tx, tear.ty, 0), twist);
+    const flutter = 0.14 * Math.sin(sepT * 10.5 + piece.phase) * smooth(0, 0.3, k);
+    const twist = (piece.twist * ek + flutter) * zSign;
+    const yaw = piece.yaw * ek + 0.06 * Math.sin(sepT * 6.3 + piece.phase * 1.3) * smooth(0, 0.4, k);
+    this.scratchQ.setFromAxisAngle(this.scratchV.set(piece.twistAxisX, piece.twistAxisY, 0), twist);
     this.scratchQ2.setFromAxisAngle(this.scratchV2.set(0, 0, 1), yaw);
     this.scratchQ.premultiply(this.scratchQ2);
     const m = this.scratchM.makeRotationFromQuaternion(this.scratchQ).elements;
-    const travel = sign * (0.62 * ek + 0.3 * k);
-    const rise = zSign * (0.62 * (1 - Math.exp(-3.4 * k)) - 0.38 * k * k);
-    const tX = tear.nx * travel;
-    const tY = tear.ny * travel;
-    const { pivotX, pivotY } = half;
-    const peelSide = sign > 0 ? 0.34 : 0.15;
+    const travel = (0.66 * ek + 0.34 * k) * piece.travelMul;
+    const rise = zSign * (0.64 * (1 - Math.exp(-3.4 * k)) - 0.4 * k * k) * piece.riseMul;
+    const tX = piece.outX * travel;
+    const tY = piece.outY * travel;
     for (let i = 0, n = pos.count; i < n; i++) {
       let x = rest[i * 3]!;
       let y = rest[i * 3 + 1]!;
-      const s = S[i]!;
-      const d = D[i]!;
       const ax = x / halfW;
       const ay = y / halfH;
       let z = flex * (0.09 * (1 - ax * ax) + 0.045 * ax * ay);
-      const ad = Math.min(1, Math.abs(d) / halfW);
-      const o = tip - s;
-      if (o > 0) {
-        // The halves part mostly out of plane: the torn white edges show,
-        // not a wide slot of mat.
-        const gap = sign * 0.075 * Math.pow(o, 1.2);
-        x += tear.nx * gap;
-        y += tear.ny * gap;
-        z += peelSide * Math.pow(o, 1.5) * (0.55 + 0.45 * ad) + 0.05 * (1 - Math.exp(-o * 9)) * Math.exp(-Math.abs(d) / 0.28);
+      if (sign1 !== 0) {
+        const o1 = tip1 - S1[i]!;
+        if (o1 > 0) {
+          const ad1 = Math.min(1, Math.abs(D1[i]!) / halfW);
+          const gap1 = sign1 * 0.068 * Math.pow(o1, 1.2);
+          x += tear1.nx * gap1;
+          y += tear1.ny * gap1;
+          z += piece.peel1 * Math.pow(o1, 1.45) * (0.55 + 0.45 * ad1) + 0.045 * (1 - Math.exp(-o1 * 9)) * Math.exp(-Math.abs(D1[i]!) / 0.28);
+        }
+      }
+      if (sign2 !== 0) {
+        const o2 = tip2 - S2[i]!;
+        if (o2 > 0) {
+          const ad2 = Math.min(1, Math.abs(D2[i]!) / halfH);
+          const gap2 = sign2 * 0.064 * Math.pow(o2, 1.2);
+          x += tear2.nx * gap2;
+          y += tear2.ny * gap2;
+          z += piece.peel2 * Math.pow(o2, 1.45) * (0.55 + 0.45 * ad2) + 0.04 * (1 - Math.exp(-o2 * 9)) * Math.exp(-Math.abs(D2[i]!) / 0.28);
+        }
       }
       if (k > 0) {
-        const along = 2 * s - 1;
-        z += curl * (0.38 * ad * ad + 0.12 * along * along);
+        const rx = (x - pivotX) / halfW;
+        const ry = (y - pivotY) / halfH;
+        z += curl * (0.34 * rx * rx + 0.26 * ry * ry);
         const px = x - pivotX;
         const py = y - pivotY;
         const pz = z * zSign;
@@ -1449,12 +1732,11 @@ export class CardDepartures {
       arr[i * 3 + 2] = z * zSign;
     }
     pos.needsUpdate = true;
-    half.geometry.computeVertexNormals();
-    half.geometry.computeBoundingSphere();
+    piece.geometry.computeVertexNormals();
+    piece.geometry.computeBoundingSphere();
   }
 
-  private spawnScrap(fx: RipDeparture, s: number, fibre: boolean): void {
-    const { tear } = fx;
+  private spawnScrap(fx: RipDeparture, tear: Tear, s: number, fibre: boolean): void {
     const along = THREE.MathUtils.clamp(s, 0, 1);
     const jag = tearJag(tear, along);
     const lx = tear.p0x + tear.tx * tear.len * along + tear.nx * jag;
@@ -1502,11 +1784,10 @@ export class CardDepartures {
     if (!fx.gone) {
       const pos = sheet.geometry.getAttribute("position") as THREE.BufferAttribute;
       const arr = pos.array as Float32Array;
-      const { rest, field, zSign } = fx;
+      const { rest, field, gradX, gradY, zSign } = fx;
       for (let i = 0, n = pos.count; i < n; i++) {
         const b = field[i]! - front;
-        // Heat lifts and curls the stock just ahead of the flame; the burnt
-        // edge keeps rolling over toward the fire.
+        // Heat lifts and curls the stock just ahead of the flame along its local gradient.
         let lift: number;
         if (b > 0) {
           const w = Math.max(0, 1 - b / 0.24);
@@ -1514,8 +1795,8 @@ export class CardDepartures {
         } else {
           lift = 0.3 + 1.2 * -b;
         }
-        const x = rest[i * 3]! - fx.dirX * lift * 0.45;
-        const y = rest[i * 3 + 1]! - fx.dirY * lift * 0.45;
+        const x = rest[i * 3]! - gradX[i]! * lift * 0.42;
+        const y = rest[i * 3 + 1]! - gradY[i]! * lift * 0.42;
         const ripple = 0.025 * Math.sin(rest[i * 3]! * 3.1 + rest[i * 3 + 1]! * 2.3 + t * 2) * fx.activity;
         arr[i * 3] = x;
         arr[i * 3 + 1] = y;
@@ -1558,12 +1839,13 @@ export class CardDepartures {
     const front = fx.sheet.uniforms.uSwBurn.value;
     const rate = fx.activity * fx.density;
     const s = fx.scale;
-    const pick = (lo: number, hi: number): THREE.Vector3 | null => {
+    const pick = (lo: number, hi: number): { pos: THREE.Vector3; idx: number } | null => {
       for (let tries = 0; tries < 6; tries++) {
-        const i = fx.candidates[Math.floor(fx.rand() * candidates)]!;
-        const b = fx.field[i]! - front;
+        const idx = fx.candidates[Math.floor(fx.rand() * candidates)]!;
+        const b = fx.field[idx]! - front;
         if (b < lo || b > hi) continue;
-        return fx.group.localToWorld(this.scratchV.set(arr[i * 3]!, arr[i * 3 + 1]!, arr[i * 3 + 2]!));
+        const pos = fx.group.localToWorld(this.scratchV.set(arr[idx * 3]!, arr[idx * 3 + 1]!, arr[idx * 3 + 2]!));
+        return { pos, idx };
       }
       return null;
     };
@@ -1571,16 +1853,19 @@ export class CardDepartures {
     fx.flameAcc += dt * 165 * rate * tail;
     while (fx.flameAcc >= 1) {
       fx.flameAcc -= 1;
-      // Born on the unburnt lip just ahead of the edge and carried with it,
-      // so the fire hugs the curling cardstock rather than hanging in empty air.
-      const p = pick(0, 0.045);
-      if (!p) continue;
+      // Born on the unburnt lip just ahead of the edge and carried along the
+      // local burn gradient, so flames hug every edge even on dual/radial burns.
+      const hit = pick(0, 0.045);
+      if (!hit) continue;
+      const { pos: p, idx } = hit;
+      const gDir = this.scratchV2.set(fx.gradX[idx]!, fx.gradY[idx]!, 0).transformDirection(fx.group.matrixWorld);
+      const drift = 0.75 * s;
       const h = (0.38 + fx.rand() * 0.4) * s;
       this.flames.spawn(
         p.x, p.y, p.z,
-        fx.frontVel.x + (fx.rand() - 0.5) * 0.06,
+        gDir.x * drift + (fx.rand() - 0.5) * 0.06,
         0.18 + fx.rand() * 0.22,
-        fx.frontVel.z + (fx.rand() - 0.5) * 0.06,
+        gDir.z * drift + (fx.rand() - 0.5) * 0.06,
         h * (0.95 + fx.rand() * 0.35), h,
         0.16 + fx.rand() * 0.11, fx.rand(),
       );
@@ -1588,8 +1873,9 @@ export class CardDepartures {
     fx.smokeAcc += dt * 14 * rate;
     while (fx.smokeAcc >= 1) {
       fx.smokeAcc -= 1;
-      const p = pick(-0.07, -0.005);
-      if (!p) continue;
+      const hit = pick(-0.07, -0.005);
+      if (!hit) continue;
+      const p = hit.pos;
       const size = (0.4 + fx.rand() * 0.3) * s;
       this.smoke.spawn(
         p.x, p.y + 0.3 * s, p.z,
@@ -1601,8 +1887,9 @@ export class CardDepartures {
     fx.emberAcc += dt * 34 * rate;
     while (fx.emberAcc >= 1) {
       fx.emberAcc -= 1;
-      const p = pick(-0.03, 0.02);
-      if (!p) continue;
+      const hit = pick(-0.03, 0.02);
+      if (!hit) continue;
+      const p = hit.pos;
       const size = (0.035 + fx.rand() * 0.04) * s;
       this.embers.spawn(
         p.x, p.y + 0.04, p.z,
@@ -1694,7 +1981,7 @@ export class CardDepartures {
 
   private retire(fx: Departure): void {
     if (fx.kind === "rip") {
-      for (const half of fx.halves) this.disposeSheet(half);
+      for (const piece of fx.pieces) this.disposeSheet(piece);
       fx.group.removeFromParent();
     } else if (fx.kind === "burn") {
       this.disposeSheet(fx.sheet);

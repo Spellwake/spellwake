@@ -122,23 +122,23 @@ export const MATCH_SAMPLE_URLS: Record<MatchSampleId, string> = {
 };
 
 const SAMPLE_GAIN: Record<MatchSampleId, number> = {
-  draw: 0.78,
-  play: 0.82,
-  tap: 0.66,
-  shuffle: 0.72,
-  "strike-light-1": 0.8,
-  "strike-light-2": 0.8,
-  "strike-medium-1": 0.84,
-  "strike-medium-2": 0.84,
-  "strike-heavy-1": 0.88,
-  "strike-heavy-2": 0.88,
-  swish: 0.5,
-  "rip-1": 0.86,
-  "rip-2": 0.86,
-  "burn-1": 0.84,
-  "burn-2": 0.84,
-  bounce: 0.74,
-  tuck: 0.78,
+  draw: 0.6,
+  play: 0.64,
+  tap: 0.5,
+  shuffle: 0.56,
+  "strike-light-1": 0.58,
+  "strike-light-2": 0.58,
+  "strike-medium-1": 0.62,
+  "strike-medium-2": 0.62,
+  "strike-heavy-1": 0.66,
+  "strike-heavy-2": 0.66,
+  swish: 0.36,
+  "rip-1": 0.54,
+  "rip-2": 0.54,
+  "burn-1": 0.52,
+  "burn-2": 0.52,
+  bounce: 0.48,
+  tuck: 0.54,
 };
 
 /** The swish file peaks this long after it starts, so it rushes into contact. */
@@ -285,6 +285,12 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
                 ? "bounce"
                 : "tuck";
         voices.push(voice(sample, level, rate, at));
+        // Single-card multi-piece rip adds a subtle secondary tear as the cross-seam zips.
+        if (total === 1 && entry.kind === "rip") {
+          const secondTake = (take === 1 ? 2 : 1) as 1 | 2;
+          const speed = Math.max(0.2, Math.min(2, cue.speed ?? 1));
+          voices.push(voice(`rip-${secondTake}` as const, level * 0.48, rate * 1.08 * jitter(0.02), at + 0.15 * speed));
+        }
       }
       return voices;
     }
