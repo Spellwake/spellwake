@@ -955,6 +955,10 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     objectsIn(zoneByType.viewerHand).length > 0;
   const hasOpeningHand = Boolean(openingHand || previewHand);
   const presentingHand = hasOpeningHand && tableView.kind === "seat" && tableView.seatId === snapshot.viewerSeatId;
+  const audible = source.connectionState === "live" && !watching &&
+    (tableReady || (dealing && !!deal && presentingHand));
+  const feedbackOutcome: "victory" | "defeat" | null =
+    result?.outcome === "won" ? "victory" : result?.outcome === "lost" ? "defeat" : null;
   // Capture the equipped back once while the dice are still on the table.
   // Start the deal during the final stretch of the pullback.
   useEffect(() => {
@@ -973,20 +977,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   const attacks = useMemo(() => new Set((combat.ui?.lines ?? combat.confirmed)
     .filter((line) => line.tone === "copper")
     .map((line) => line.from.slice(5))), [combat.ui, combat.confirmed]);
-  const lastStep = useRef(snapshot.turn?.step);
-  useLayoutEffect(() => {
-    const prior = lastStep.current;
-    lastStep.current = snapshot.turn?.step;
-    if (snapshot.turn?.step !== "combat-damage" || prior === "combat-damage") return;
-    const scene = sceneHandleRef.current;
-    if (!scene) return;
-    for (const line of combat.confirmed) {
-      if (line.tone !== "gold" || !line.to.startsWith("card:")) continue;
-      const from = scene.getCardWorldPosition(line.to.slice(5));
-      const to = scene.getCardWorldPosition(line.from.slice(5));
-      if (from && to) scene.triggerEffect({ kind: "combat-strike", from, to });
-    }
-  }, [combat.confirmed, snapshot.turn?.step]);
 
   const battlefieldObjects = useMemo(
     () =>
@@ -1878,6 +1868,10 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           ),
           table: {
             prepared,
+            stagedMana: plan?.length ?? 0,
+            feedbackActive: live.connectionState === "live",
+            audible,
+            outcome: feedbackOutcome,
             openingFrame: openingFrame && !previewView,
             marks: marked
               ? new Map([[marked, "gold" as const]])

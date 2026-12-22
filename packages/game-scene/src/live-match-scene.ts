@@ -5,7 +5,14 @@ import { CardLayers } from "./card-layers";
 import { OpeningRoll, type OpeningDie, type OpeningGesture, type OpeningGrip } from "./opening-roll";
 import { playmatDataMaps } from "./playmat-data-maps";
 import { drainUploads, hasPendingPrograms, preparePrograms, prepareSurfaces } from "./first-table-frame";
-import { strikeDelay, strikePose } from "./combat-motion";
+import {
+  edgeClearance,
+  recoilPose,
+  strikePose,
+  strikeSchedule,
+  thumpOffset,
+  type StrikeProfile,
+} from "./combat-motion";
 import { handLiftAlpha, handPreviewWidth, handPreviewY } from "./hand-preview";
 import { tableShadowUpdates } from "./table-shadows";
 import { ROOM_SCALE } from "./room-table";
@@ -96,7 +103,15 @@ import {
 import { loadBakedRoom, type LoadedRoomInstance } from "./room-loader";
 import { ISLAND_HORIZON } from "./room-effects";
 import { createTabletopMicroDetailSet } from "./micro-detail-maps";
-import { SceneVfxManager, type SceneEffectEvent } from "./vfx";
+import { SceneVfxManager, type ImpactSeam, type SceneEffectEvent } from "./vfx";
+import {
+  CardDepartures,
+  departureSchedule,
+  type DepartureGlide,
+  type DepartureKind,
+  type DepartureSheet,
+  type DepartureTiming,
+} from "./card-departure";
 import {
   PATREON_SLEEVE_CONFIGS,
   PREMIUM_SLEEVE_CONFIGS,
@@ -397,6 +412,14 @@ export type LiveMatchSceneOptions = {
   signal?: AbortSignal;
 };
 
+export type LiveDepartureItem = {
+  /** Scene card key (object handle) that just left the battlefield. */
+  key: string;
+  kind: DepartureKind;
+  /** Owner seat: the hand or library the card returns to. */
+  seatId?: string | undefined;
+};
+
 export type LiveMatchSceneHandle = {
   update(state: LiveMatchSceneState): void;
   /** Hot-swap equipped cosmetics (sleeves, playmats, effects, deck box, dice) without tearing down WebGL. */
@@ -421,8 +444,24 @@ export type LiveMatchSceneHandle = {
   captureScreenshot(
     options?: SceneScreenshotOptions,
   ): SceneResult<SceneScreenshotResult>;
-  playAttacks(strikes: readonly { attacker: string; target: { seat: string } | { card: string } }[]): void;
+  playAttacks(
+    strikes: readonly {
+      attacker: string;
+      target: { seat: string } | { card: string };
+      power?: number | undefined;
+    }[],
+  ): void;
   getCardWorldPosition(key: string): { x: number; z: number } | null;
+  /**
+   * Animate battlefield cards that left in the latest update: `rip` (to the
+   * graveyard), `burn` (exile), `hand` or `library`. Cards sweep across the
+   * table in a short stagger. Returns the exact timeline in sweep order so
+   * audio can land on each tear, ignition, lift and landing.
+   */
+  playDepartures(items: readonly LiveDepartureItem[]): DepartureTiming[];
+  getLibraryWorldPosition(seatId: string): { x: number; y: number; z: number } | null;
+  getSeatWorldPosition(seatId: string): { x: number; z: number } | null;
+  getTableCenter(): { x: number; z: number };
   libraryBack(seatId: string): string | undefined;
   openingBack(seatId: string): Promise<string | undefined>;
   prepareFace(url: string): void;
@@ -746,6 +785,47 @@ function applyCardScale({ group, currentScale, thickness }: CardActor) {
   group.scale.set(currentScale, currentScale, currentScale * thickness);
 }
 
+const strikeAxis = new THREE.Vector3();
+const strikeTilt = new THREE.Quaternion();
+const cardAxisX = new THREE.Vector3();
+const cardAxisY = new THREE.Vector3();
+
+/** Half of a flat card's footprint measured along a horizontal direction. */
+function cardHalfExtent(actor: CardActor, dirX: number, dirZ: number): number {
+  cardAxisX.set(1, 0, 0).applyQuaternion(actor.targetQuaternion);
+  cardAxisY.set(0, 1, 0).applyQuaternion(actor.targetQuaternion);
+  const width = actor.cardWidth * actor.targetScale;
+  const height = actor.cardHeight * actor.targetScale;
+  return (
+    Math.abs(cardAxisX.x * dirX + cardAxisX.z * dirZ) * width / 2 +
+    Math.abs(cardAxisY.x * dirX + cardAxisY.z * dirZ) * height / 2
+  );
+}
+
+/**
+ * Pose a battlefield card along a strike line. `along` and `lift` are in card
+ * widths; positive `pitch` dips the edge facing along the strike direction.
+ */
+function placeStrikeActor(
+  actor: CardActor,
+  motion: { dirX: number; dirZ: number; unit: number; halfAlong: number },
+  along: number,
+  lift: number,
+  pitch: number,
+): void {
+  const home = actor.targetPosition;
+  const height = Math.max(lift, edgeClearance(motion.halfAlong, pitch)) * motion.unit;
+  actor.group.position.set(
+    home.x + motion.dirX * along * motion.unit,
+    home.y + height,
+    home.z + motion.dirZ * along * motion.unit,
+  );
+  // up x dir: a positive turn about it lowers the leading edge.
+  strikeAxis.set(motion.dirZ, 0, -motion.dirX);
+  strikeTilt.setFromAxisAngle(strikeAxis, pitch);
+  actor.group.quaternion.copy(actor.targetQuaternion).premultiply(strikeTilt);
+}
+
 type CardActor = {
   key: string;
   zone: LiveSceneCard["zone"];
@@ -764,7 +844,29 @@ type CardActor = {
   sourceGlow: THREE.Mesh;
   raised: boolean;
   hoverAge: number;
-  strike?: { start: number; durationScale: number; x: number; z: number } | undefined;
+  /** Live combat strike. Times in ms on the frame clock; lengths in world units. */
+  strike?: {
+    start: number;
+    /** Frame-clock ms of the hit-stop contact. */
+    contactAt?: number | undefined;
+    speed: number;
+    profile: StrikeProfile;
+    dirX: number;
+    dirZ: number;
+    distance: number;
+    unit: number;
+    halfAlong: number;
+  } | undefined;
+  /** Defender reaction released after the attacker's hit-stop. */
+  recoil?: {
+    start: number;
+    speed: number;
+    profile: StrikeProfile;
+    dirX: number;
+    dirZ: number;
+    unit: number;
+    halfAlong: number;
+  } | undefined;
   stackMesh: THREE.InstancedMesh | null;
   stackCount: number;
   stackFaceDown: boolean;
@@ -894,6 +996,13 @@ export function mountLiveMatchScene(
 
   const vfx = new SceneVfxManager();
   boardGroup.add(vfx.group);
+  boardGroup.add(vfx.lights);
+  // Card departures (rip, burn, return home). Fire lights mount dark with the
+  // board so a burn never changes the light count or relinks a program.
+  const departures = new CardDepartures();
+  departures.configure({ floorY: BOARD_Y });
+  boardGroup.add(departures.group);
+  boardGroup.add(departures.lights);
 
   // Studio tabletop lighting tuned so card art and rules text stay crisp without washout.
   const hemiLight = new THREE.HemisphereLight(0xfff7e7, 0x1c2028, 0.85);
@@ -916,7 +1025,7 @@ export function mountLiveMatchScene(
   // Static room geometry and transient additive VFX never cast board shadows.
   const updateShadow = tableShadowUpdates(
     scene,
-    new Set<THREE.Object3D>([camera, roomContainer, vfx.group]),
+    new Set<THREE.Object3D>([camera, roomContainer, vfx.group, vfx.lights]),
   );
   let boardShadowCheckNeeded = true;
   let handOnlySync = false;
@@ -1045,6 +1154,12 @@ export function mountLiveMatchScene(
   let shakeAge = 0;
   let shakeDuration = 0;
   let shakeStrength = 0;
+  const pendingImpulses: { delay: number; strength: number; duration: number }[] = [];
+  // Directional camera thumps keyed to strike contact (frame-clock ms).
+  const thumps: { start: number; strength: number; dirX: number; dirZ: number }[] = [];
+  // Strike contacts waiting for their frame (frame-clock ms).
+  const pendingImpacts: { at: number; seam: ImpactSeam; thump: number }[] = [];
+  const recentCardPositions = new Map<string, { x: number; z: number }>();
   let latestState: LiveMatchSceneState | null = null;
   let openingRoll: OpeningRoll | null = null;
   let reveal: {
@@ -1131,6 +1246,23 @@ export function mountLiveMatchScene(
   const urlPending = new Map<string, Promise<THREE.Texture | null>>();
   const fallbackTextures = new Map<string, THREE.Texture>();
   const actors = new Map<string, CardActor>();
+  // Battlefield actors that left in the latest update. They stay exactly as
+  // they were (pose, tap, face, sleeve) until feedback claims them for a
+  // departure in the same task; unclaimed ones go before the next frame.
+  const leaving = new Map<string, { actor: CardActor; card: LiveSceneCard | undefined }>();
+  type HeldDeparture = {
+    actor: CardActor;
+    card: LiveSceneCard | undefined;
+    item: LiveDepartureItem;
+    at: number;
+    density: number;
+    seed: number;
+  };
+  // Claimed cards keep their real mesh until their turn in the sweep (or
+  // until a combat hit lands), then hand over to the departure.
+  const heldDepartures: HeldDeparture[] = [];
+  // Real actors still drawn outside `actors`: held and gliding home.
+  const departing = new Set<CardActor>();
   const markerGeometry = new THREE.PlaneGeometry(1, 1);
   const exileMarkers = new Map<string, ReturnType<typeof createExileMarker>>();
   const seatPlaymatGroup = new THREE.Group();
@@ -2443,6 +2575,8 @@ export function mountLiveMatchScene(
       reducedMotion,
       fastMode,
     });
+    departures.configure({ fastMode });
+    if (reducedMotion) cancelDepartures();
     tabletopProps.configure({ reducedMotion, fastMode });
     const die = state.planarDie;
     if (die) {
@@ -2742,6 +2876,7 @@ export function mountLiveMatchScene(
       actors.set(key, retained);
     }
     lastHandIndexByKey.clear();
+    const previousCards = new Map(lastCardsByKey);
     lastCardsByKey.clear();
     let handCount = 0;
     for (const card of state.cards) {
@@ -2818,7 +2953,10 @@ export function mountLiveMatchScene(
       // Keep the projection for picking, but an empty zone casts no shadow,
       // shows no sleeve or outline, and contributes no physical stack height.
       const visible = !empty && !card.inspecting;
-      if (card.zone !== "battlefield" || !visible || reducedMotion) actor.strike = undefined;
+      if (card.zone !== "battlefield" || !visible || reducedMotion) {
+        actor.strike = undefined;
+        actor.recoil = undefined;
+      }
       if (actor.group.visible !== visible) {
         actor.group.visible = visible;
         layersDirty = true;
@@ -3074,13 +3212,30 @@ export function mountLiveMatchScene(
     }
     for (const [key, actor] of actors) {
       if (activeKeys.has(key)) continue;
-      disposeActor(actor);
+      if (actor.zone !== "hand") {
+        recentCardPositions.set(key, {
+          x: actor.targetPosition.x,
+          z: actor.targetPosition.z,
+        });
+        while (recentCardPositions.size > 128) {
+          const oldest = recentCardPositions.keys().next().value;
+          if (oldest === undefined) break;
+          recentCardPositions.delete(oldest);
+        }
+      }
       actors.delete(key);
       layersDirty = true;
+      if (actor.zone === "battlefield" && actor.initialized && actor.group.visible && !reducedMotion) {
+        const stale = leaving.get(key);
+        if (stale) disposeActor(stale.actor);
+        leaving.set(key, { actor, card: previousCards.get(key) });
+        continue;
+      }
+      disposeActor(actor);
     }
     if (layersDirty) {
       materialsChanged = true;
-      cardLayers.rebuild(actors.values());
+      rebuildLayers();
     }
 
     scheduleRender();
@@ -3217,6 +3372,7 @@ export function mountLiveMatchScene(
 
   function renderFrame(now: number): void {
     rafId = 0;
+    if (!lifetime.disposed) flushLeaving();
     if (lifetime.disposed || waitingForRoom || linkingMaterials) return;
 
     const roomSignal = roomLoadAbort?.signal;
@@ -3286,15 +3442,63 @@ export function mountLiveMatchScene(
       boardMoved = true;
     }
 
+    if (pendingImpulses.length > 0 && !reducedMotion) {
+      for (let i = pendingImpulses.length - 1; i >= 0; i--) {
+        const queued = pendingImpulses[i]!;
+        queued.delay -= dt;
+        if (queued.delay <= 0) {
+          triggerCameraImpulse(queued.strength, queued.duration);
+          pendingImpulses.splice(i, 1);
+        } else {
+          animating = true;
+        }
+      }
+    }
+
     let shakeX = 0;
     let shakeY = 0;
+    for (let i = pendingImpacts.length - 1; i >= 0; i--) {
+      const pending = pendingImpacts[i]!;
+      if (now < pending.at) {
+        animating = true;
+        continue;
+      }
+      pendingImpacts.splice(i, 1);
+      vfx.impact(pending.seam);
+      if (!reducedMotion && !freeLookEnabled && pending.thump > 0) {
+        thumps.push({
+          start: pending.at,
+          strength: pending.thump * (fastMode ? 0.6 : 1),
+          dirX: pending.seam.dir.x,
+          dirZ: pending.seam.dir.z,
+        });
+      }
+    }
+    if (thumps.length > 0) {
+      for (let i = thumps.length - 1; i >= 0; i--) {
+        const thump = thumps[i]!;
+        const seconds = (now - thump.start) * 0.001;
+        if (seconds >= 0.42 || reducedMotion || freeLookEnabled) {
+          thumps.splice(i, 1);
+          cameraMoved = true;
+          continue;
+        }
+        animating = true;
+        if (seconds <= 0) continue;
+        // Dip toward the table and lean a touch along the blow.
+        const offset = thumpOffset(seconds, thump.strength);
+        shakeY -= offset;
+        shakeX += offset * 0.3 * thump.dirX;
+        cameraMoved = true;
+      }
+    }
     if (shakeDuration > 0 && shakeAge < shakeDuration && !reducedMotion) {
       shakeAge += dt;
       const u = Math.min(1, shakeAge / shakeDuration);
       const decay = Math.pow(1 - u, 2);
       const freq = 42;
-      shakeX = Math.sin(shakeAge * freq) * shakeStrength * decay;
-      shakeY = Math.cos(shakeAge * freq * 1.37) * shakeStrength * 0.65 * decay;
+      shakeX += Math.sin(shakeAge * freq) * shakeStrength * decay;
+      shakeY += Math.cos(shakeAge * freq * 1.37) * shakeStrength * 0.65 * decay;
       cameraMoved = true;
       if (u < 1) {
         animating = true;
@@ -3362,18 +3566,36 @@ export function mountLiveMatchScene(
         poseAlpha = 1 - Math.exp(-48 * dt);
       }
       const strike = actor.strike;
+      const recoil = actor.recoil;
       if (strike && actor.zone === "battlefield" && !reducedMotion && actor.group.visible) {
-        const seconds = (now - strike.start) * .001 / strike.durationScale;
-        const { reach, lift } = strikePose(seconds);
+        // The real lit card mesh flies the whole strike: no stand-in quad.
+        const seconds = (now - strike.start) * 0.001 / strike.speed;
+        const pose = strikePose(seconds, strike.profile, {
+          distance: strike.distance / strike.unit,
+          halfAlong: strike.halfAlong,
+        });
         actor.posVel.set(0, 0, 0);
-        const home = actor.targetPosition;
-        actor.group.position.set(
-          home.x + (strike.x - home.x) * reach,
-          home.y + 1.1 * lift,
-          home.z + (strike.z - home.z) * reach,
-        );
-        if (seconds >= .39) actor.strike = undefined;
-        else animating = true;
+        if (pose.done) {
+          actor.group.position.copy(actor.targetPosition);
+          actor.group.quaternion.copy(actor.targetQuaternion);
+          actor.strike = undefined;
+        } else {
+          placeStrikeActor(actor, strike, pose.along, pose.lift, pose.pitch);
+          animating = true;
+        }
+        actorMoved = true;
+      } else if (recoil && actor.zone === "battlefield" && !reducedMotion && actor.group.visible) {
+        const seconds = (now - recoil.start) * 0.001 / recoil.speed;
+        const pose = recoilPose(seconds, recoil.profile, recoil.halfAlong);
+        actor.posVel.set(0, 0, 0);
+        if (pose.done) {
+          actor.group.position.copy(actor.targetPosition);
+          actor.group.quaternion.copy(actor.targetQuaternion);
+          actor.recoil = undefined;
+        } else {
+          placeStrikeActor(actor, recoil, pose.push, pose.lift, pose.pitch);
+          animating = true;
+        }
         actorMoved = true;
       } else if (reducedMotion || isActivelyDragged || inHand) {
         actor.posVel.set(0, 0, 0);
@@ -3453,6 +3675,24 @@ export function mountLiveMatchScene(
     if (vfx.hasActive) {
       vfx.step(dt);
       if (vfx.hasActive) animating = true;
+    }
+
+    if (heldDepartures.length > 0) {
+      for (let i = heldDepartures.length - 1; i >= 0; i--) {
+        const held = heldDepartures[i]!;
+        stepHeldCombat(held.actor, now);
+        if (now >= held.at) {
+          heldDepartures.splice(i, 1);
+          beginDeparture(held);
+        }
+      }
+      animating = true;
+      boardMoved = true;
+    }
+    if (departures.hasActive) {
+      departures.step(now, dt);
+      animating = true;
+      boardMoved = true;
     }
 
     collectorLight.uTime.value = reducedMotion ? 0 : now * 0.001;
@@ -3763,10 +4003,396 @@ export function mountLiveMatchScene(
     }
   }
 
+  /**
+   * Smack each attacker's real card into its defender (or the defending seat).
+   * Timing comes from `strikeSchedule`, the same table the audio reads, so
+   * the light, sparks, camera thump and slap all land on the contact frame.
+   */
+  function playAttacks(
+    strikes: readonly {
+      attacker: string;
+      target: { seat: string } | { card: string };
+      power?: number | undefined;
+    }[],
+  ): void {
+    if (lifetime.disposed || reducedMotion || !strikes.length) return;
+    const now = performance.now();
+    const speed = fastMode ? 0.55 : 1;
+    const schedule = strikeSchedule(strikes.map(({ power }) => power ?? 2), speed);
+    for (const [i, { attacker, target }] of strikes.entries()) {
+      const entry = schedule[i]!;
+      const { profile } = entry;
+      // A card that dies in this same update still lands its blow (or takes
+      // it) before its departure begins.
+      const actor = actors.get(attacker) ?? leaving.get(attacker)?.actor;
+      if (!actor?.group.visible || actor.zone !== "battlefield") continue;
+      const defender = "card" in target ? actors.get(target.card) ?? leaving.get(target.card)?.actor : undefined;
+      const point =
+        "card" in target ? getCardWorldPosition(target.card) : getSeatWorldPosition(target.seat);
+      if (!point) continue;
+      const home = actor.targetPosition;
+      const gap = Math.hypot(point.x - home.x, point.z - home.z);
+      if (gap < 1e-3) continue;
+      const dirX = (point.x - home.x) / gap;
+      const dirZ = (point.z - home.z) / gap;
+      const unit = actor.cardWidth * actor.targetScale;
+      const half = cardHalfExtent(actor, dirX, dirZ);
+      const reach = half * Math.cos(profile.strikePitch);
+      const tangentHalf = cardHalfExtent(actor, -dirZ, dirX);
+      const struck =
+        defender?.group.visible && defender.zone === "battlefield" ? defender : undefined;
+      // The leading edge stops a hair over the defender's near edge; a seat
+      // strike pulls up just short of the player's seal.
+      const stop = struck
+        ? cardHalfExtent(struck, dirX, dirZ) + reach - 0.08 * unit
+        : reach + 0.45 * unit;
+      const distance = Math.max(0, gap - stop);
+      actor.strike = {
+        start: now + entry.launch * 1000,
+        contactAt: now + entry.contact * 1000,
+        speed,
+        profile,
+        dirX,
+        dirZ,
+        distance,
+        unit,
+        halfAlong: half / unit,
+      };
+      const span = 2 * Math.min(tangentHalf, struck ? cardHalfExtent(struck, -dirZ, dirX) : tangentHalf) * 0.9;
+      pendingImpacts.push({
+        at: now + entry.contact * 1000,
+        seam: {
+          at: {
+            x: home.x + dirX * (distance + reach),
+            y: home.y + 0.03 * unit,
+            z: home.z + dirZ * (distance + reach),
+          },
+          dir: { x: dirX, z: dirZ },
+          span,
+          flash: Math.min(1, profile.flash * (struck ? 1 : 1.1)),
+          sparks: profile.sparks,
+        },
+        thump: profile.camera * (struck ? 1 : 1.25),
+      });
+      if (struck) {
+        const defenderUnit = struck.cardWidth * struck.targetScale;
+        struck.recoil = {
+          start: now + entry.release * 1000,
+          speed,
+          profile,
+          dirX,
+          dirZ,
+          unit: defenderUnit,
+          halfAlong: cardHalfExtent(struck, dirX, dirZ) / defenderUnit,
+        };
+      }
+    }
+    scheduleRender();
+  }
+
+  function rebuildLayers(): void {
+    cardLayers.rebuild(departing.size > 0 ? [...actors.values(), ...departing] : actors.values());
+  }
+
+  /** Unclaimed leavers simply go, exactly as before departures existed. */
+  function flushLeaving(): void {
+    if (leaving.size === 0) return;
+    for (const { actor } of leaving.values()) disposeActor(actor);
+    leaving.clear();
+  }
+
+  function cancelDepartures(): void {
+    flushLeaving();
+    for (const held of heldDepartures.splice(0)) {
+      departing.delete(held.actor);
+      disposeActor(held.actor);
+    }
+    departures.clear();
+    rebuildLayers();
+  }
+
+  /** Keep a held card's in-flight strike or recoil moving until it departs. */
+  function stepHeldCombat(actor: CardActor, now: number): void {
+    const strike = actor.strike;
+    const recoil = actor.recoil;
+    if (strike && !reducedMotion) {
+      const pose = strikePose((now - strike.start) * 0.001 / strike.speed, strike.profile, {
+        distance: strike.distance / strike.unit,
+        halfAlong: strike.halfAlong,
+      });
+      if (pose.done) {
+        actor.group.position.copy(actor.targetPosition);
+        actor.group.quaternion.copy(actor.targetQuaternion);
+        actor.strike = undefined;
+      } else {
+        placeStrikeActor(actor, strike, pose.along, pose.lift, pose.pitch);
+      }
+    } else if (recoil && !reducedMotion) {
+      const pose = recoilPose((now - recoil.start) * 0.001 / recoil.speed, recoil.profile, recoil.halfAlong);
+      if (pose.done) {
+        actor.group.position.copy(actor.targetPosition);
+        actor.group.quaternion.copy(actor.targetQuaternion);
+        actor.recoil = undefined;
+      } else {
+        placeStrikeActor(actor, recoil, pose.push, pose.lift, pose.pitch);
+      }
+    }
+  }
+
+  /** Seconds until a dying card's blow lands (or it takes one). */
+  function combatWait(actor: CardActor, now: number): number {
+    if (actor.recoil) return Math.max(0, actor.recoil.start - now) / 1000 + 0.16 * actor.recoil.speed;
+    if (actor.strike?.contactAt !== undefined) {
+      return Math.max(0, actor.strike.contactAt - now) / 1000 + 0.1 * actor.strike.speed;
+    }
+    return 0;
+  }
+
+  function materialColor(material: THREE.Material | THREE.Material[] | undefined): THREE.Color | null {
+    const m = Array.isArray(material) ? material[0] : material;
+    return m && "color" in m && m.color instanceof THREE.Color ? m.color : null;
+  }
+
+  function materialMap(material: THREE.Material | THREE.Material[] | undefined): THREE.Texture | null {
+    const m = Array.isArray(material) ? material[0] : material;
+    return m && "map" in m && m.map instanceof THREE.Texture ? m.map : null;
+  }
+
+  /** The card exactly as it lies: pose, tap, scale, face art and sleeve. */
+  function sheetFor(actor: CardActor, card: LiveSceneCard | undefined): DepartureSheet {
+    const { bare } = surfaceFor(card?.deck).surface;
+    const width = bare ? CARD_WIDTH : SLEEVE_WIDTH;
+    const height = bare ? CARD_HEIGHT : SLEEVE_HEIGHT;
+    const backMaterial = actor.backLayer?.material;
+    const backMap = materialMap(backMaterial);
+    const backTint = materialColor(backMaterial)?.clone() ?? new THREE.Color(0xffffff);
+    const border = materialColor(actor.layers[0]?.material)?.clone() ?? new THREE.Color(0xd8d0be);
+    const faceDown = actor.faceDown;
+    return {
+      position: actor.group.position.clone(),
+      quaternion: actor.group.quaternion.clone(),
+      scale: actor.currentScale,
+      width,
+      height,
+      faceWidth: faceDown ? width : CARD_WIDTH,
+      faceHeight: faceDown ? height : CARD_HEIGHT,
+      corner: bare ? 0.12 : 0.14,
+      faceMap: faceDown ? backMap : actor.faceMaterial.map,
+      faceTint: faceDown ? backTint.clone() : actor.faceMaterial.color.clone(),
+      backMap,
+      backTint,
+      border,
+    };
+  }
+
+  const exitNdc = new THREE.Vector3();
+  const exitRay = new THREE.Vector3();
+  /** Point just past the screen edge toward a seat's hand, raised off the table. */
+  function handExit(seatId: string | undefined, from: THREE.Vector3): { position: THREE.Vector3; viewer: boolean; dirX: number; dirZ: number } {
+    const mat = seatId ? matPoses.find((m) => m.seatId === seatId) : undefined;
+    const viewerSeat = latestState?.playmats?.find((p) => p.isViewer)?.seatId;
+    const viewer = !seatId || seatId === viewerSeat || !mat;
+    camera.updateMatrixWorld();
+    exitNdc.set(mat ? mat.cx : from.x, BOARD_Y, mat ? mat.cz : from.z).project(camera);
+    let dx = exitNdc.x;
+    let dy = exitNdc.y;
+    if (viewer || Math.hypot(dx, dy) < 0.05) {
+      dx = THREE.MathUtils.clamp(dx * 0.3, -0.3, 0.3);
+      dy = -1;
+    }
+    const k = 1.32 / Math.max(Math.abs(dx), Math.abs(dy));
+    exitRay.set(dx * k, dy * k, 0.5).unproject(camera).sub(camera.position).normalize();
+    const plane = from.y + (viewer ? 4.6 : 2.4);
+    let t = exitRay.y !== 0 ? (plane - camera.position.y) / exitRay.y : -1;
+    if (!(t > 0)) t = camera.position.distanceTo(from) * 0.6;
+    const position = camera.position.clone().addScaledVector(exitRay, t);
+    const hx = position.x - from.x;
+    const hz = position.z - from.z;
+    const len = Math.hypot(hx, hz) || 1;
+    return { position, viewer, dirX: hx / len, dirZ: hz / len };
+  }
+
+  function libraryActor(seatId: string | undefined): CardActor | undefined {
+    if (!seatId) return undefined;
+    for (const [key, card] of lastCardsByKey) {
+      if (card.kind === "library" && card.pileSeatId === seatId && (card.count ?? 0) > 0) {
+        const actor = actors.get(key);
+        if (actor?.group.visible) return actor;
+      }
+    }
+    return undefined;
+  }
+
+  function glideFor(held: HeldDeparture): DepartureGlide {
+    const { actor, card, item } = held;
+    const from = {
+      position: actor.group.position.clone(),
+      quaternion: actor.group.quaternion.clone(),
+      scale: actor.currentScale,
+    };
+    const rotation = card?.rotateDeg ?? 0;
+    const tapped = Math.abs(rotation % 180) > 45;
+    const untapped = cardTargetQuaternion("battlefield", actor.faceDown, tapped ? rotation - 90 : rotation);
+    const release = () => {
+      if (!departing.delete(actor)) return;
+      disposeActor(actor);
+      rebuildLayers();
+      boardShadowCheckNeeded = true;
+      scheduleRender();
+    };
+    const library = item.kind === "library" ? libraryActor(item.seatId) : undefined;
+    if (library) {
+      // The real back must be there to turn upward as the card flips.
+      if (actor.backLayer) actor.backLayer.visible = true;
+      if (actor.backingLayer) actor.backingLayer.visible = true;
+      const to = {
+        position: library.group.position.clone().add(new THREE.Vector3(0, 0.004, 0)),
+        quaternion: library.group.quaternion.clone(),
+        scale: library.currentScale,
+      };
+      const distance = Math.hypot(to.position.x - from.position.x, to.position.z - from.position.z);
+      return {
+        group: actor.group,
+        thickness: actor.thickness,
+        from,
+        to,
+        untapped,
+        flip: !actor.faceDown,
+        arc: (0.8 + 0.05 * distance) * from.scale,
+        release,
+      };
+    }
+    const exit = handExit(item.seatId, from.position);
+    let quaternion: THREE.Quaternion;
+    if (exit.viewer) {
+      // Turn the face up toward the player as it slides into the hand.
+      quaternion = untapped.clone().slerp(camera.quaternion, 0.62);
+    } else {
+      const axis = new THREE.Vector3(exit.dirZ, 0, -exit.dirX);
+      quaternion = new THREE.Quaternion().setFromAxisAngle(axis, -0.55).multiply(untapped);
+    }
+    return {
+      group: actor.group,
+      thickness: actor.thickness,
+      from,
+      to: { position: exit.position, quaternion, scale: from.scale },
+      untapped,
+      flip: false,
+      arc: 1.1 * from.scale,
+      release,
+    };
+  }
+
+  function beginDeparture(held: HeldDeparture): void {
+    const { actor, card, item } = held;
+    actor.strike = undefined;
+    actor.recoil = undefined;
+    actor.rimMesh.visible = false;
+    actor.sourceGlow.visible = false;
+    if (item.kind === "rip" || item.kind === "burn") {
+      departures.start({ kind: item.kind, sheet: sheetFor(actor, card), delay: 0, seed: held.seed }, held.at, held.density);
+      departing.delete(actor);
+      disposeActor(actor);
+      rebuildLayers();
+    } else {
+      departures.start({ kind: item.kind, glide: glideFor(held), delay: 0, seed: held.seed }, held.at, held.density);
+      rebuildLayers();
+    }
+    boardShadowCheckNeeded = true;
+  }
+
+  function departureSeed(key: string): number {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
+    return h >>> 0;
+  }
+
+  function playDepartures(items: readonly LiveDepartureItem[]): DepartureTiming[] {
+    if (lifetime.disposed || items.length === 0) return [];
+    const claimed: { actor: CardActor; card: LiveSceneCard | undefined; item: LiveDepartureItem }[] = [];
+    for (const item of items) {
+      const held = leaving.get(item.key);
+      if (!held) continue;
+      leaving.delete(item.key);
+      if (reducedMotion) {
+        disposeActor(held.actor);
+        continue;
+      }
+      claimed.push({ ...held, item });
+    }
+    if (claimed.length === 0) return [];
+    // Sweep left to right across the table, near row first within a column.
+    claimed.sort(
+      (a, b) =>
+        a.actor.group.position.x - b.actor.group.position.x ||
+        b.actor.group.position.z - a.actor.group.position.z,
+    );
+    const now = performance.now();
+    const speed = departures.speed;
+    const schedule = departureSchedule(claimed.map(({ item }) => item.kind), speed);
+    const density = (activeProfile.vfxEnabled ? 1 : 0.35) / Math.sqrt(claimed.length);
+    const timings = claimed.map(({ actor, card, item }, i) => {
+      const base = schedule[i]!;
+      const start = Math.max(base.start, combatWait(actor, now));
+      const shift = start - base.start;
+      heldDepartures.push({
+        actor,
+        card,
+        item,
+        at: now + start * 1000,
+        density,
+        seed: departureSeed(item.key),
+      });
+      departing.add(actor);
+      return { kind: base.kind, start, accent: base.accent + shift, end: base.end + shift };
+    });
+    rebuildLayers();
+    scheduleRender();
+    return timings;
+  }
+
   function getCardWorldPosition(key: string): { x: number; z: number } | null {
     const actor = actors.get(key);
-    if (!actor || actor.zone === "hand") return null;
-    return { x: actor.targetPosition.x, z: actor.targetPosition.z };
+    if (actor && actor.zone !== "hand") {
+      return { x: actor.targetPosition.x, z: actor.targetPosition.z };
+    }
+    return recentCardPositions.get(key) ?? null;
+  }
+
+  function getLibraryWorldPosition(seatId: string): { x: number; y: number; z: number } | null {
+    for (const [key, card] of lastCardsByKey) {
+      if (card.kind === "library" && card.pileSeatId === seatId) {
+        const actor = actors.get(key);
+        if (actor) {
+          return {
+            x: actor.targetPosition.x,
+            y: actor.targetPosition.y + 0.12,
+            z: actor.targetPosition.z,
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  function getSeatWorldPosition(seatId: string): { x: number; z: number } | null {
+    const anchor = seatSealsRig?.getAnchor(seatId);
+    if (anchor) return { x: anchor.x, z: anchor.z };
+    const mat = matPoses.find((m) => m.seatId === seatId);
+    if (!mat) return null;
+    const { sealX: x, z } = seatLanes(mat);
+    return { x, z };
+  }
+
+  function getTableCenter(): { x: number; z: number } {
+    if (matPoses.length === 0) return { x: 0, z: 0 };
+    let sx = 0;
+    let sz = 0;
+    for (const mat of matPoses) {
+      sx += mat.cx;
+      sz += mat.cz;
+    }
+    return { x: sx / matPoses.length, z: sz / matPoses.length };
   }
 
   const onContextLost = (event: Event): void => {
@@ -3831,8 +4457,20 @@ export function mountLiveMatchScene(
       actor.group.removeFromParent();
       if (actor.stackMesh) actor.stackMesh.dispose();
     }
+    departures.dispose();
+    for (const actor of [...departing, ...[...leaving.values()].map((held) => held.actor)]) {
+      actor.releaseFoil?.();
+      actor.group.removeFromParent();
+    }
+    departing.clear();
+    leaving.clear();
+    heldDepartures.length = 0;
     cardLayers.dispose();
     actors.clear();
+    recentCardPositions.clear();
+    pendingImpulses.length = 0;
+    thumps.length = 0;
+    pendingImpacts.length = 0;
     for (const geo of ownedGeometries) geo.dispose();
     for (const mat of ownedMaterials) mat.dispose();
     for (const tex of ownedTextures) tex.dispose();
@@ -3905,8 +4543,15 @@ export function mountLiveMatchScene(
     scheduleRender();
   }
 
-  function triggerCameraImpulse(strength: number, duration: number): void {
+  function triggerCameraImpulse(strength: number, duration: number, delay = 0): void {
     if (reducedMotion || freeLookEnabled) return;
+    if (delay > 0) {
+      const scaledDelay = fastMode ? delay * 0.5 : delay;
+      if (pendingImpulses.length < 24) {
+        pendingImpulses.push({ delay: scaledDelay, strength, duration });
+      }
+      return;
+    }
     const scale = fastMode ? 0.45 : 1;
     shakeStrength = Math.max(shakeStrength, strength * scale);
     shakeDuration = Math.max(shakeDuration, duration * scale);
@@ -3954,15 +4599,38 @@ export function mountLiveMatchScene(
     },
     triggerEffect(event: SceneEffectEvent): boolean {
       const triggered = vfx.trigger(event);
+      const impulseDelay = event.delay ?? 0;
       if (event.kind === "damage-hit") {
         const mag =
           event.amount >= 8 ? 0.34 : event.amount >= 4 ? 0.2 : 0.1;
-        triggerCameraImpulse(mag, event.amount >= 8 ? 0.34 : 0.22);
+        triggerCameraImpulse(mag, event.amount >= 8 ? 0.34 : 0.22, impulseDelay);
       } else if (event.kind === "combat-strike") {
-        const mag = (event.amount ?? 3) >= 5 ? 0.22 : 0.11;
-        triggerCameraImpulse(mag, 0.2);
+        const weight = Math.min(1, Math.max(0, ((event.amount ?? 3) - 1) / 6));
+        const dx = event.to.x - event.from.x;
+        const dz = event.to.z - event.from.z;
+        const len = Math.hypot(dx, dz) || 1;
+        if (!reducedMotion && !freeLookEnabled) {
+          thumps.push({
+            start: performance.now() + 1000 * impulseDelay * (fastMode ? 0.5 : 1),
+            strength: 0.012 + 0.29 * weight ** 1.6,
+            dirX: dx / len,
+            dirZ: dz / len,
+          });
+        }
       } else if (event.kind === "counterspell") {
-        triggerCameraImpulse(0.14, 0.22);
+        triggerCameraImpulse(0.14, 0.22, impulseDelay);
+      } else if (event.kind === "board-wipe") {
+        const mag = event.variant === "bounce" ? 0.26 : 0.4;
+        triggerCameraImpulse(mag, 0.42, impulseDelay);
+      } else if (
+        event.kind === "card-destroy" &&
+        (event.impactTier === "heavy" || event.impactTier === "epic")
+      ) {
+        triggerCameraImpulse(
+          event.impactTier === "epic" ? 0.24 : 0.14,
+          0.22,
+          impulseDelay,
+        );
       } else if (
         event.kind === "card-play" &&
         (event.impactTier === "heavy" || event.impactTier === "epic")
@@ -3970,9 +4638,10 @@ export function mountLiveMatchScene(
         triggerCameraImpulse(
           event.impactTier === "epic" ? 0.28 : 0.16,
           0.26,
+          impulseDelay,
         );
       }
-      if (triggered || shakeDuration > 0) scheduleRender();
+      if (triggered || shakeDuration > 0 || pendingImpulses.length > 0 || thumps.length > 0) scheduleRender();
       return triggered;
     },
     rollDice(seedValue?: number): number {
@@ -4010,35 +4679,12 @@ export function mountLiveMatchScene(
       };
     },
     captureScreenshot,
-    playAttacks(strikes) {
-      if (lifetime.disposed || reducedMotion || !strikes.length) return;
-      const now = performance.now();
-      const durationScale = fastMode ? .55 : 1;
-      for (const [i, { attacker, target }] of strikes.entries()) {
-        const actor = actors.get(attacker);
-        if (!actor?.group.visible || actor.zone !== "battlefield") continue;
-        const point = "card" in target ? getCardWorldPosition(target.card)
-          : seatSealsRig?.getAnchor(target.seat) ?? (() => {
-              const mat = matPoses.find(m => m.seatId === target.seat);
-              if (!mat) return null;
-              const { sealX: x, z } = seatLanes(mat);
-              return { x, z };
-            })();
-        if (!point) continue;
-        const home = actor.targetPosition;
-        // Stop at the near edge of the defender, leaving its identity visible.
-        const distance = Math.hypot(point.x - home.x, point.z - home.z);
-        const reach = 1 - Math.min(.55, actor.targetScale * SLEEVE_WIDTH * .58 / Math.max(distance, .01));
-        actor.strike = {
-          start: now + 1000 * durationScale * strikeDelay(i, strikes.length),
-          durationScale,
-          x: home.x + (point.x - home.x) * reach,
-          z: home.z + (point.z - home.z) * reach,
-        };
-      }
-      scheduleRender();
-    },
+    playAttacks(strikes) { return playAttacks(strikes); },
+    playDepartures,
     getCardWorldPosition,
+    getLibraryWorldPosition,
+    getSeatWorldPosition,
+    getTableCenter,
     libraryBack,
     openingBack,
     prepareFace(url) {

@@ -8,6 +8,8 @@ export type TablePoint = {
 
 export type VfxImpactTier = "subtle" | "standard" | "heavy" | "epic";
 
+export type BoardWipeVariant = "destroy" | "exile" | "bounce";
+
 /** Discriminated 3D VFX event emitted during gameplay or dev-director testing. */
 export type SceneEffectEvent =
   | {
@@ -15,6 +17,7 @@ export type SceneEffectEvent =
       at: TablePoint;
       colorHex?: number | undefined;
       impactTier?: VfxImpactTier | undefined;
+      delay?: number | undefined;
     }
   | {
       kind: "spell-cast";
@@ -22,41 +25,80 @@ export type SceneEffectEvent =
       to: TablePoint;
       colorHex?: number | undefined;
       impactTier?: VfxImpactTier | undefined;
+      delay?: number | undefined;
     }
   | {
       kind: "combat-strike";
       from: TablePoint;
       to: TablePoint;
       amount?: number | undefined;
+      delay?: number | undefined;
     }
   | {
       kind: "damage-hit";
       at: TablePoint;
       amount: number;
       impactTier?: VfxImpactTier | undefined;
+      delay?: number | undefined;
+    }
+  | {
+      kind: "life-gain";
+      at: TablePoint;
+      amount?: number | undefined;
+      delay?: number | undefined;
     }
   | {
       kind: "mana-tap";
       at: TablePoint;
       colorHex?: number | undefined;
+      delay?: number | undefined;
     }
   | {
       kind: "stack-resolve";
       at: TablePoint;
       colorHex?: number | undefined;
+      delay?: number | undefined;
     }
   | {
       kind: "counterspell";
       at: TablePoint;
+      delay?: number | undefined;
     }
   | {
       kind: "turn-start";
       at: TablePoint;
       colorHex?: number | undefined;
+      delay?: number | undefined;
+    }
+  | {
+      kind: "card-destroy";
+      at: TablePoint;
+      colorHex?: number | undefined;
+      impactTier?: VfxImpactTier | undefined;
+      delay?: number | undefined;
+    }
+  | {
+      kind: "card-exile";
+      at: TablePoint;
+      impactTier?: VfxImpactTier | undefined;
+      delay?: number | undefined;
+    }
+  | {
+      kind: "card-bounce";
+      at: TablePoint;
+      delay?: number | undefined;
+    }
+  | {
+      kind: "board-wipe";
+      variant: BoardWipeVariant;
+      epicenter: TablePoint;
+      targets: readonly TablePoint[];
+      delay?: number | undefined;
     };
 
-type RingEffect = {
-  kind: "ring";
+/** Soft tabletop radial light bloom (replaces harsh flat geometric rings). */
+type BloomEffect = {
+  kind: "bloom";
   mesh: THREE.Mesh;
   material: THREE.MeshBasicMaterial;
   age: number;
@@ -65,25 +107,39 @@ type RingEffect = {
   startScale: number;
   endScale: number;
   baseOpacity: number;
-  invert?: boolean;
+  pulse: boolean;
 };
 
-type ArcEffect = {
-  kind: "arc";
+/** Tight crossed-blade star flash for impacts and counterspells. */
+type GlintEffect = {
+  kind: "glint";
+  group: THREE.Group;
+  material: THREE.MeshBasicMaterial;
+  age: number;
+  delay: number;
+  duration: number;
+  peakScale: number;
+  baseOpacity: number;
+  spin: number;
+};
+
+/** Curved particle comet for spells (no 1-pixel wire lines). */
+type CometEffect = {
+  kind: "comet";
   head: THREE.Sprite;
   headMat: THREE.SpriteMaterial;
-  halo: THREE.Sprite;
-  haloMat: THREE.SpriteMaterial;
-  trail: THREE.Line;
-  trailMat: THREE.LineBasicMaterial;
+  trailPoints: THREE.Points;
   trailGeo: THREE.BufferGeometry;
+  trailMat: THREE.PointsMaterial;
   from: THREE.Vector3;
   to: THREE.Vector3;
   peakY: number;
   age: number;
+  delay: number;
   duration: number;
 };
 
+/** Fine physical spark / ember / dust burst. */
 type SparkBurstEffect = {
   kind: "sparks";
   points: THREE.Points;
@@ -92,18 +148,69 @@ type SparkBurstEffect = {
   velocities: Float32Array;
   count: number;
   age: number;
+  delay: number;
   duration: number;
   gravity: number;
   baseOpacity: number;
+  /** Air drag per second; kinetic motes shed speed quickly. */
+  drag: number;
+  /** Lowest height a mote may reach (the mat surface). */
+  floor: number;
 };
 
-type ActiveEffect = RingEffect | ArcEffect | SparkBurstEffect;
+/** Brief warm point light at a collision seam. Lights the real card and mat. */
+type ImpactFlash = {
+  light: THREE.PointLight;
+  age: number;
+  delay: number;
+  duration: number;
+  peak: number;
+  decay: number;
+  active: boolean;
+};
 
-const MAX_SPARK_COUNT = 36;
-const ARC_SEGMENTS = 22;
-const MAX_POOLED_RINGS = 24;
-const MAX_POOLED_ARCS = 12;
-const MAX_POOLED_SPARKS = 16;
+/** Collision seam of a physical card strike. */
+export type ImpactSeam = {
+  /** Contact point in world space. */
+  at: { x: number; y: number; z: number };
+  /** Horizontal unit strike direction (attacker to defender). */
+  dir: { x: number; z: number };
+  /** Length of the contact edge, world units. */
+  span: number;
+  /** Light strength in [0, 1]. */
+  flash: number;
+  /** Kinetic spark count. */
+  sparks: number;
+  /** Seconds until contact. */
+  delay?: number | undefined;
+};
+
+type ActiveEffect =
+  | BloomEffect
+  | GlintEffect
+  | CometEffect
+  | SparkBurstEffect;
+
+const MAX_SPARK_COUNT = 28;
+const IMPACT_FLASH_COUNT = 2;
+const IMPACT_FLASH_HEX = 0xffb46e;
+const IMPACT_SPARK_HEX = 0xffdcae;
+const IMPACT_DUST_HEX = 0xcdb99b;
+const MAT_SURFACE_Y = 0.18;
+const COMET_TRAIL_COUNT = 16;
+const MAX_POOLED_BLOOMS = 24;
+const MAX_POOLED_GLINTS = 12;
+const MAX_POOLED_COMETS = 8;
+const MAX_POOLED_SPARKS = 20;
+
+const DEFAULT_GOLD = 0xe7cf9f;
+const DEFAULT_ARC = 0x7ec8f2;
+const DEFAULT_DAMAGE = 0xe55d4c;
+const DEFAULT_COUNTER = 0xa8d4ff;
+const DEFAULT_LIFE_GAIN = 0x8ad9a4;
+const DEFAULT_DESTROY = 0xf06d32;
+const DEFAULT_EXILE = 0xd7c7ff;
+const DEFAULT_BOUNCE = 0x8cdff2;
 
 function createGlowSpriteTexture(): THREE.CanvasTexture | null {
   if (typeof document === "undefined") return null;
@@ -113,11 +220,11 @@ function createGlowSpriteTexture(): THREE.CanvasTexture | null {
   canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  const half = size / 2;
-  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+  const h = size / 2;
+  const grad = ctx.createRadialGradient(h, h, 0, h, h, h);
   grad.addColorStop(0, "rgba(255, 255, 255, 1)");
-  grad.addColorStop(0.32, "rgba(255, 255, 255, 0.85)");
-  grad.addColorStop(0.68, "rgba(255, 255, 255, 0.25)");
+  grad.addColorStop(0.24, "rgba(255, 255, 255, 0.78)");
+  grad.addColorStop(0.58, "rgba(255, 255, 255, 0.16)");
   grad.addColorStop(1, "rgba(255, 255, 255, 0)");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
@@ -126,11 +233,53 @@ function createGlowSpriteTexture(): THREE.CanvasTexture | null {
   return tex;
 }
 
-const DEFAULT_GOLD = 0xe7cf9f;
-const DEFAULT_ARC = 0x7fe9e0;
-const DEFAULT_COMBAT = 0xee8a63;
-const DEFAULT_DAMAGE = 0xed6a5e;
-const DEFAULT_COUNTER = 0x8db8ff;
+/** Soft, organic tabletop light pool — no hard circle or bullseye bands. */
+function createSoftBloomTexture(): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const h = size / 2;
+  const grad = ctx.createRadialGradient(h, h, 0, h, h, h);
+  grad.addColorStop(0, "rgba(255, 255, 255, 0.75)");
+  grad.addColorStop(0.32, "rgba(255, 255, 255, 0.32)");
+  grad.addColorStop(0.68, "rgba(255, 255, 255, 0.06)");
+  grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Tapered diamond flare blade for crisp impact & counterspell glints. */
+function createGlintBladeTexture(): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const w = 128;
+  const h = 32;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const grad = ctx.createRadialGradient(w / 2, h / 2, 1, w / 2, h / 2, w / 2);
+  grad.addColorStop(0, "rgba(255, 255, 255, 1)");
+  grad.addColorStop(0.35, "rgba(255, 255, 255, 0.55)");
+  grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.scale(1, 0.24);
+  ctx.translate(-w / 2, -h / 2);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, -h * 2, w, h * 5);
+  ctx.restore();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
 
 function tierScale(tier: VfxImpactTier | undefined): {
   scale: number;
@@ -139,34 +288,42 @@ function tierScale(tier: VfxImpactTier | undefined): {
 } {
   switch (tier) {
     case "epic":
-      return { scale: 1.45, sparks: 28, duration: 1.2 };
+      return { scale: 1.35, sparks: 18, duration: 1.15 };
     case "heavy":
-      return { scale: 1.2, sparks: 18, duration: 1.08 };
+      return { scale: 1.15, sparks: 13, duration: 1.05 };
     case "subtle":
-      return { scale: 0.78, sparks: 6, duration: 0.78 };
+      return { scale: 0.78, sparks: 5, duration: 0.8 };
     case "standard":
     default:
-      return { scale: 1.0, sparks: 12, duration: 1.0 };
+      return { scale: 1.0, sparks: 9, duration: 1.0 };
   }
 }
 
 /**
- * Tactile, impact-scaled 3D gameplay VFX manager.
+ * Restrained, high-craft 3D tabletop micro-VFX manager.
  *
- * Strictly event-driven: zero continuous ambient particles or dust motes.
- * Reports `hasActive` so the scene's on-demand render loop sleeps whenever
- * effects settle, and honors `reducedMotion`, `fastMode` (Spike Fast Mode),
- * and `Potato` graphics mode.
+ * Keeps the physical 3D cards and playmats as the hero: uses soft localized
+ * light blooms, crisp spark sprays, particle comets, star glints, and subtle
+ * directional board-wipe sweeps instead of heavy geometric rings or cones.
+ * Strictly event-driven so the scene's on-demand loop sleeps whenever idle.
  */
 export class SceneVfxManager {
   readonly group = new THREE.Group();
-  private readonly ringGeo: THREE.RingGeometry;
+  private readonly planeGeo: THREE.PlaneGeometry;
+  private readonly bladeGeo: THREE.PlaneGeometry;
   private readonly glowTex: THREE.CanvasTexture | null;
+  private readonly bloomTex: THREE.CanvasTexture | null;
+  private readonly bladeTex: THREE.CanvasTexture | null;
   private readonly active: ActiveEffect[] = [];
-  private readonly ringPool: RingEffect[] = [];
-  private readonly arcPool: ArcEffect[] = [];
+  private readonly bloomPool: BloomEffect[] = [];
+  private readonly glintPool: GlintEffect[] = [];
+  private readonly cometPool: CometEffect[] = [];
   private readonly sparkPool: SparkBurstEffect[] = [];
+  private readonly flashes: ImpactFlash[] = [];
+  /** Impact lights stay mounted at zero intensity so no shader relinks on a hit. */
+  readonly lights = new THREE.Group();
   private readonly scratchPos = new THREE.Vector3();
+  private seed = 0x2f6b3a1d;
   private enabled = true;
   private reducedMotion = false;
   private fastMode = false;
@@ -174,9 +331,26 @@ export class SceneVfxManager {
 
   constructor() {
     this.group.name = "spellwake-vfx";
-    this.ringGeo = new THREE.RingGeometry(0.72, 1.0, 40);
-    this.ringGeo.rotateX(-Math.PI / 2);
+    this.planeGeo = new THREE.PlaneGeometry(2, 2);
+    this.planeGeo.rotateX(-Math.PI / 2);
+    this.bladeGeo = new THREE.PlaneGeometry(2.8, 0.36);
+    this.bladeGeo.rotateX(-Math.PI / 2);
     this.glowTex = createGlowSpriteTexture();
+    this.bloomTex = createSoftBloomTexture();
+    this.bladeTex = createGlintBladeTexture();
+    this.lights.name = "spellwake-impact-lights";
+    for (let i = 0; i < IMPACT_FLASH_COUNT; i++) {
+      const light = new THREE.PointLight(IMPACT_FLASH_HEX, 0, 9, 2);
+      light.castShadow = false;
+      this.lights.add(light);
+      this.flashes.push({ light, age: 0, delay: 0, duration: 0, peak: 0, decay: 0.08, active: false });
+    }
+  }
+
+  /** Deterministic pseudo-random in [0, 1) so captures and replays match. */
+  private rand(): number {
+    this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0;
+    return this.seed / 4294967296;
   }
 
   /** Update graphics, reduced-motion, and Spike Fast Mode gates. */
@@ -195,11 +369,99 @@ export class SceneVfxManager {
 
   /** Whether any transient effect is currently animating. */
   get hasActive(): boolean {
-    return this.active.length > 0;
+    return this.active.length > 0 || this.flashes.some((flash) => flash.active);
+  }
+
+  /**
+   * Physical contact cue for a card strike: a short warm light on the real
+   * card edges and mat, tight kinetic motes thrown sideways along the seam,
+   * and a little mat dust. No rings, cones, streaks or starbursts.
+   */
+  impact(seam: ImpactSeam): boolean {
+    if (this.disposed || !this.enabled || this.reducedMotion) return false;
+    // Callers pass schedule times that already include Spike Fast Mode.
+    const delay = Math.max(0, seam.delay ?? 0);
+    const flash = Math.min(1, Math.max(0, seam.flash));
+    const { at, span } = seam;
+    const len = Math.hypot(seam.dir.x, seam.dir.z) || 1;
+    const dx = seam.dir.x / len;
+    const dz = seam.dir.z / len;
+    // Tangent along the contact edge.
+    const tx = -dz;
+    const tz = dx;
+
+    const slot =
+      this.flashes.find((f) => !f.active) ??
+      this.flashes.reduce((a, b) => (a.age - a.delay > b.age - b.delay ? a : b));
+    slot.active = true;
+    slot.age = 0;
+    slot.delay = delay;
+    slot.duration = this.speedAdjusted(0.3);
+    // Small hits glint; heavy hits flare. Kept well under a blown-out hotspot.
+    slot.peak = 3 + 24 * flash ** 1.5;
+    slot.decay = this.speedAdjusted(0.05 + 0.05 * flash);
+    // High enough over the seam to wash both card edges and the mat, not a
+    // pinpoint hotspot on one face.
+    slot.light.position.set(at.x, at.y + 1.05, at.z);
+    slot.light.intensity = 0;
+
+    const sparkCount = this.fastMode ? Math.ceil(seam.sparks * 0.6) : seam.sparks;
+    const reach = 0.6 + 0.6 * flash;
+    this.spawnMotes({
+      count: sparkCount,
+      colorHex: IMPACT_SPARK_HEX,
+      size: 0.13 + 0.07 * flash,
+      opacity: 0.95,
+      duration: this.speedAdjusted(0.26 + 0.12 * flash),
+      gravity: 12,
+      drag: 4.2,
+      blending: THREE.AdditiveBlending,
+      delay,
+      init: (pos, vel) => {
+        const along = (this.rand() - 0.5) * span;
+        const side = this.rand() < 0.5 ? -1 : 1;
+        const tangential = side * (1.8 + this.rand() * 3.4) * reach;
+        const forward = (0.4 + this.rand() * 1.6) * reach;
+        pos.set(at.x + tx * along, at.y + 0.02 + this.rand() * 0.06, at.z + tz * along);
+        vel.set(
+          tx * tangential + dx * forward,
+          (0.7 + this.rand() * 1.8) * reach,
+          tz * tangential + dz * forward,
+        );
+      },
+    });
+    const dustCount = this.fastMode ? 3 : 4 + Math.round(4 * flash);
+    this.spawnMotes({
+      count: dustCount,
+      colorHex: IMPACT_DUST_HEX,
+      size: 0.5 + 0.3 * flash,
+      opacity: 0.12 + 0.14 * flash,
+      duration: this.speedAdjusted(0.55 + 0.25 * flash),
+      gravity: -0.15,
+      drag: 2.6,
+      blending: THREE.NormalBlending,
+      delay,
+      init: (pos, vel) => {
+        const along = (this.rand() - 0.5) * span * 1.1;
+        const side = this.rand() < 0.5 ? -1 : 1;
+        pos.set(at.x + tx * along + dx * 0.1, MAT_SURFACE_Y + 0.05, at.z + tz * along + dz * 0.1);
+        vel.set(
+          tx * side * (0.25 + this.rand() * 0.7) * reach + dx * 0.35 * reach,
+          0.12 + this.rand() * 0.3 * reach,
+          tz * side * (0.25 + this.rand() * 0.7) * reach + dz * 0.35 * reach,
+        );
+      },
+    });
+    return true;
   }
 
   private speedAdjusted(duration: number): number {
-    return this.fastMode ? Math.max(0.14, duration * 0.45) : duration;
+    return this.fastMode ? Math.max(0.14, duration * 0.48) : duration;
+  }
+
+  private delayAdjusted(delay: number | undefined): number {
+    if (!delay || delay <= 0) return 0;
+    return this.fastMode ? delay * 0.5 : delay;
   }
 
   /** Trigger a gameplay VFX event on the 3D tabletop. */
@@ -208,36 +470,32 @@ export class SceneVfxManager {
       return false;
     }
 
+    const baseDelay = this.delayAdjusted(event.delay);
+
     switch (event.kind) {
       case "card-play": {
         const cfg = tierScale(event.impactTier ?? "standard");
         const color = event.colorHex ?? DEFAULT_GOLD;
-        this.spawnRing(
+        this.spawnBloom(
           event.at,
           color,
-          this.speedAdjusted(0.42 * cfg.duration),
-          1.15,
-          3.45 * cfg.scale,
-          0.74,
-          0,
+          this.speedAdjusted(0.32 * cfg.duration),
+          0.95,
+          2.05 * cfg.scale,
+          event.impactTier === "subtle" ? 0.24 : 0.42,
+          baseDelay,
+          false,
         );
         if (event.impactTier === "heavy" || event.impactTier === "epic") {
-          this.spawnRing(
-            event.at,
-            0xfff0c8,
-            this.speedAdjusted(0.54 * cfg.duration),
-            0.8,
-            4.6 * cfg.scale,
-            0.48,
-            0.06,
-          );
           this.spawnSparks(
             event.at,
             color,
-            this.fastMode ? Math.ceil(cfg.sparks * 0.5) : cfg.sparks,
-            this.speedAdjusted(0.55),
-            3.2 * cfg.scale,
-            6.5,
+            this.fastMode ? 5 : cfg.sparks,
+            this.speedAdjusted(0.46),
+            2.2 * cfg.scale,
+            4.8,
+            0.22,
+            baseDelay,
           );
         }
         return true;
@@ -245,22 +503,25 @@ export class SceneVfxManager {
 
       case "mana-tap": {
         const color = event.colorHex ?? DEFAULT_GOLD;
-        this.spawnRing(
+        this.spawnBloom(
           event.at,
           color,
-          this.speedAdjusted(0.32),
-          0.85,
-          2.45,
-          0.58,
-          0,
+          this.speedAdjusted(0.26),
+          0.7,
+          1.6,
+          0.32,
+          baseDelay,
+          true,
         );
         this.spawnSparks(
           event.at,
           color,
-          this.fastMode ? 4 : 8,
-          this.speedAdjusted(0.36),
-          1.8,
-          2.2,
+          this.fastMode ? 4 : 6,
+          this.speedAdjusted(0.32),
+          1.35,
+          -1.6,
+          0.16,
+          baseDelay,
         );
         return true;
       }
@@ -274,32 +535,57 @@ export class SceneVfxManager {
               ? "heavy"
               : "standard");
         const cfg = tierScale(inferredTier);
-        const scale = Math.min(5.6, (2.2 + Math.max(1, event.amount) * 0.35) * cfg.scale);
-        this.spawnRing(
+        this.spawnGlint(
+          event.at,
+          0xffc299,
+          this.speedAdjusted(0.24 * cfg.duration),
+          1.15 * cfg.scale,
+          0.85,
+          baseDelay,
+        );
+        this.spawnBloom(
           event.at,
           DEFAULT_DAMAGE,
-          this.speedAdjusted(0.45 * cfg.duration),
-          0.85,
-          scale,
-          0.88,
-          0,
-        );
-        this.spawnRing(
-          event.at,
-          0xffc39c,
-          this.speedAdjusted(0.36 * cfg.duration),
-          0.6,
-          scale * 0.65,
-          0.62,
-          0.04,
+          this.speedAdjusted(0.34 * cfg.duration),
+          0.7,
+          2.2 * cfg.scale,
+          0.48,
+          baseDelay,
+          false,
         );
         this.spawnSparks(
           event.at,
           DEFAULT_DAMAGE,
-          this.fastMode ? Math.ceil(cfg.sparks * 0.5) : cfg.sparks,
-          this.speedAdjusted(0.48 * cfg.duration),
-          4.2 * cfg.scale,
-          9.5,
+          this.fastMode ? 6 : cfg.sparks,
+          this.speedAdjusted(0.42 * cfg.duration),
+          3.4 * cfg.scale,
+          8.5,
+          0.22,
+          baseDelay,
+        );
+        return true;
+      }
+
+      case "life-gain": {
+        this.spawnBloom(
+          event.at,
+          DEFAULT_LIFE_GAIN,
+          this.speedAdjusted(0.46),
+          0.8,
+          2.1,
+          0.36,
+          baseDelay,
+          true,
+        );
+        this.spawnSparks(
+          event.at,
+          DEFAULT_LIFE_GAIN,
+          this.fastMode ? 5 : 9,
+          this.speedAdjusted(0.52),
+          1.4,
+          -2.4,
+          0.18,
+          baseDelay,
         );
         return true;
       }
@@ -307,141 +593,182 @@ export class SceneVfxManager {
       case "spell-cast": {
         const cfg = tierScale(event.impactTier ?? "standard");
         const color = event.colorHex ?? DEFAULT_ARC;
-        const arcDur = this.speedAdjusted(0.5 * cfg.duration);
-        this.spawnArc(event.from, event.to, color, arcDur, 3.8 * cfg.scale);
-        this.spawnRing(
-          event.from,
+        const dur = this.speedAdjusted(0.42 * cfg.duration);
+        this.spawnComet(event.from, event.to, color, dur, 2.6 * cfg.scale, baseDelay);
+        this.spawnBloom(
+          event.to,
           color,
           this.speedAdjusted(0.32),
-          0.7,
-          2.2,
-          0.5,
-          0,
-        );
-        this.spawnRing(
-          event.to,
-          color,
-          this.speedAdjusted(0.46 * cfg.duration),
-          0.7,
-          3.3 * cfg.scale,
-          0.72,
-          arcDur * 0.65,
-        );
-        this.spawnSparks(
-          event.to,
-          color,
-          this.fastMode ? Math.ceil(cfg.sparks * 0.5) : cfg.sparks,
-          this.speedAdjusted(0.46),
-          3.1 * cfg.scale,
-          6.8,
+          0.55,
+          1.75 * cfg.scale,
+          0.36,
+          baseDelay + dur * 0.72,
+          false,
         );
         return true;
       }
 
       case "combat-strike": {
-        const amount = event.amount ?? 3;
-        const isHeavy = amount >= 5;
-        const dur = this.speedAdjusted(isHeavy ? 0.4 : 0.32);
-        this.spawnArc(
-          event.from,
-          event.to,
-          DEFAULT_COMBAT,
-          dur,
-          isHeavy ? 2.8 : 2.1,
-        );
-        this.spawnRing(
-          event.to,
-          DEFAULT_COMBAT,
-          this.speedAdjusted(0.38),
-          0.8,
-          isHeavy ? 3.8 : 2.9,
-          0.82,
-          dur * 0.5,
-        );
-        this.spawnSparks(
-          event.to,
-          0xffb37a,
-          this.fastMode ? 7 : isHeavy ? 20 : 12,
-          this.speedAdjusted(0.42),
-          isHeavy ? 4.8 : 3.4,
-          9.2,
-        );
-        return true;
+        // Standalone strike cue (developer tools): the seam sits just short of
+        // the defender. Live attacks call `impact` with exact card geometry.
+        const amount = Math.max(1, event.amount ?? 3);
+        const weight = Math.min(1, (amount - 1) / 6);
+        const dx = event.to.x - event.from.x;
+        const dz = event.to.z - event.from.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const back = Math.min(1.6, len * 0.4);
+        return this.impact({
+          at: { x: event.to.x - (dx / len) * back, y: 0.3, z: event.to.z - (dz / len) * back },
+          dir: { x: dx / len, z: dz / len },
+          span: 2,
+          flash: 0.35 + 0.65 * weight,
+          sparks: Math.round(6 + 12 * weight),
+          delay: baseDelay,
+        });
       }
 
       case "stack-resolve": {
         const color = event.colorHex ?? DEFAULT_GOLD;
-        this.spawnRing(
+        this.spawnBloom(
           event.at,
           color,
-          this.speedAdjusted(0.46),
-          3.2,
-          0.6,
-          0.72,
-          0,
+          this.speedAdjusted(0.34),
+          0.7,
+          1.9,
+          0.28,
+          baseDelay,
           true,
-        );
-        this.spawnRing(
-          event.at,
-          0xfff3cf,
-          this.speedAdjusted(0.42),
-          0.8,
-          3.8,
-          0.64,
-          0.08,
-        );
-        this.spawnSparks(
-          event.at,
-          color,
-          this.fastMode ? 6 : 14,
-          this.speedAdjusted(0.5),
-          2.6,
-          4.2,
         );
         return true;
       }
 
       case "counterspell": {
-        this.spawnRing(
+        // Crisp crystalline star fracture glint + fine frost flecks (no neon donut).
+        this.spawnGlint(
+          event.at,
+          0xe2f0ff,
+          this.speedAdjusted(0.32),
+          1.45,
+          0.95,
+          baseDelay,
+        );
+        this.spawnBloom(
           event.at,
           DEFAULT_COUNTER,
-          this.speedAdjusted(0.42),
-          3.8,
-          0.55,
-          0.86,
-          0,
+          this.speedAdjusted(0.34),
+          0.5,
+          2.0,
+          0.42,
+          baseDelay,
           true,
-        );
-        this.spawnRing(
-          event.at,
-          0xd4e8ff,
-          this.speedAdjusted(0.36),
-          0.7,
-          2.8,
-          0.68,
-          0.06,
         );
         this.spawnSparks(
           event.at,
           DEFAULT_COUNTER,
-          this.fastMode ? 8 : 18,
-          this.speedAdjusted(0.46),
-          4.4,
-          7.5,
+          this.fastMode ? 7 : 14,
+          this.speedAdjusted(0.42),
+          3.4,
+          5.2,
+          0.2,
+          baseDelay,
         );
         return true;
       }
 
       case "turn-start": {
-        this.spawnRing(
+        this.spawnBloom(
           event.at,
           event.colorHex ?? DEFAULT_GOLD,
-          this.speedAdjusted(0.62),
-          2.2,
-          8.5,
-          0.34,
-          0,
+          this.speedAdjusted(0.5),
+          1.1,
+          3.2,
+          0.22,
+          baseDelay,
+          true,
         );
+        return true;
+      }
+
+      case "card-destroy": {
+        // Localized ember glow on the playmat beneath the burning card mesh (card-departure handles the card itself).
+        const cfg = tierScale(event.impactTier ?? "standard");
+        const color = event.colorHex ?? DEFAULT_DESTROY;
+        this.spawnBloom(
+          event.at,
+          color,
+          this.speedAdjusted(0.44 * cfg.duration),
+          0.65,
+          1.85 * cfg.scale,
+          0.38,
+          baseDelay,
+          true,
+        );
+        return true;
+      }
+
+      case "card-exile": {
+        // Soft pale-violet mist glint beneath the levitating & vaporizing card mesh (no cones!).
+        const cfg = tierScale(event.impactTier ?? "standard");
+        this.spawnBloom(
+          event.at,
+          DEFAULT_EXILE,
+          this.speedAdjusted(0.5 * cfg.duration),
+          0.6,
+          1.75 * cfg.scale,
+          0.34,
+          baseDelay,
+          true,
+        );
+        return true;
+      }
+
+      case "card-bounce": {
+        this.spawnBloom(
+          event.at,
+          DEFAULT_BOUNCE,
+          this.speedAdjusted(0.28),
+          0.6,
+          1.5,
+          0.26,
+          baseDelay,
+          true,
+        );
+        return true;
+      }
+
+      case "board-wipe": {
+        // Subtle localized embers/dust across wiped cards — no rectangular sweep bar or concentric rings.
+        const color =
+          event.variant === "exile"
+            ? DEFAULT_EXILE
+            : event.variant === "bounce"
+              ? DEFAULT_BOUNCE
+              : DEFAULT_DESTROY;
+        const pts = event.targets.length > 0 ? event.targets : [event.epicenter];
+        for (const pt of pts.slice(0, 12)) {
+          const waveFrac = Math.min(1, Math.max(0, (10.5 - pt.z) / 21.0));
+          const cardDelay = baseDelay + waveFrac * 0.42;
+          this.spawnBloom(
+            pt,
+            color,
+            this.speedAdjusted(0.42),
+            0.55,
+            1.65,
+            event.variant === "exile" ? 0.26 : 0.32,
+            cardDelay,
+            true,
+          );
+          this.spawnSparks(
+            pt,
+            event.variant === "exile" ? 0xe8dcff : 0xff9f54,
+            this.fastMode ? 4 : 7,
+            this.speedAdjusted(0.56),
+            event.variant === "exile" ? 1.15 : 1.75,
+            event.variant === "exile" ? -2.2 : -1.4,
+            0.16,
+            cardDelay,
+          );
+        }
         return true;
       }
     }
@@ -449,13 +776,28 @@ export class SceneVfxManager {
 
   /** Advance active effects by `dt` seconds and recycle finished ones. */
   step(dt: number): void {
+    for (const flash of this.flashes) {
+      if (!flash.active) continue;
+      flash.age += dt;
+      const t = flash.age - flash.delay;
+      if (t < 0) continue;
+      if (t >= flash.duration) {
+        flash.light.intensity = 0;
+        flash.active = false;
+        continue;
+      }
+      // Near-instant strike, then a fast exponential fall like a real flare.
+      const attack = Math.min(1, t / 0.008);
+      const tail = 1 - Math.max(0, (t - flash.duration * 0.7) / (flash.duration * 0.3));
+      flash.light.intensity = flash.peak * attack * Math.exp(-t / flash.decay) * tail;
+    }
     if (this.active.length === 0) return;
 
     for (let i = this.active.length - 1; i >= 0; i--) {
       const fx = this.active[i]!;
       fx.age += dt;
 
-      if (fx.kind === "ring") {
+      if (fx.kind === "bloom") {
         if (fx.age < fx.delay) {
           fx.mesh.visible = false;
           continue;
@@ -465,32 +807,52 @@ export class SceneVfxManager {
         const eased = 1 - Math.pow(1 - t, 3);
         const scale = THREE.MathUtils.lerp(fx.startScale, fx.endScale, eased);
         fx.mesh.scale.setScalar(scale);
-        fx.material.opacity = fx.invert
+        fx.material.opacity = fx.pulse
           ? fx.baseOpacity * Math.sin(t * Math.PI)
-          : fx.baseOpacity * (1 - t);
+          : fx.baseOpacity * (1 - t) * (1 - t);
         if (t >= 1) {
           this.releaseEffect(fx);
           this.active.splice(i, 1);
         }
-      } else if (fx.kind === "arc") {
-        const t = Math.min(1, fx.age / fx.duration);
+      } else if (fx.kind === "glint") {
+        if (fx.age < fx.delay) {
+          fx.group.visible = false;
+          continue;
+        }
+        fx.group.visible = true;
+        const t = Math.min(1, (fx.age - fx.delay) / fx.duration);
+        const env = Math.sin(Math.pow(t, 0.55) * Math.PI);
+        fx.group.scale.setScalar(Math.max(0.08, fx.peakScale * env));
+        fx.group.rotation.y += fx.spin * dt;
+        fx.material.opacity = fx.baseOpacity * env;
+        if (t >= 1) {
+          this.releaseEffect(fx);
+          this.active.splice(i, 1);
+        }
+      } else if (fx.kind === "comet") {
+        if (fx.age < fx.delay) {
+          fx.head.visible = false;
+          fx.trailPoints.visible = false;
+          continue;
+        }
+        fx.head.visible = true;
+        fx.trailPoints.visible = true;
+        const t = Math.min(1, (fx.age - fx.delay) / fx.duration);
         const pos = this.scratchPos.lerpVectors(fx.from, fx.to, t);
-        pos.y = 0.28 + Math.sin(t * Math.PI) * fx.peakY;
+        pos.y = 0.34 + Math.sin(t * Math.PI) * fx.peakY;
         fx.head.position.copy(pos);
-        fx.halo.position.copy(pos);
-        const fade = t < 0.8 ? 1 : (1 - t) / 0.2;
-        fx.headMat.opacity = 0.95 * fade;
-        fx.haloMat.opacity = 0.42 * fade;
-        fx.trailMat.opacity = 0.72 * fade;
+        const fade = t < 0.78 ? 1 : (1 - t) / 0.22;
+        fx.headMat.opacity = 0.92 * fade;
+        fx.trailMat.opacity = 0.65 * fade;
 
-        // Progressive trail sweep
         const attr = fx.trailGeo.getAttribute("position") as THREE.BufferAttribute;
-        const tailStart = Math.max(0, t - 0.45);
-        for (let s = 0; s <= ARC_SEGMENTS; s++) {
-          const u = THREE.MathUtils.lerp(tailStart, t, s / ARC_SEGMENTS);
-          const tx = THREE.MathUtils.lerp(fx.from.x, fx.to.x, u);
-          const tz = THREE.MathUtils.lerp(fx.from.z, fx.to.z, u);
-          const ty = 0.28 + Math.sin(u * Math.PI) * fx.peakY;
+        for (let s = 0; s < COMET_TRAIL_COUNT; s++) {
+          const lag = (s / COMET_TRAIL_COUNT) * 0.28;
+          const u = Math.max(0, t - lag);
+          const jitter = ((s * 17) % 7 - 3) * 0.025 * (s / COMET_TRAIL_COUNT);
+          const tx = THREE.MathUtils.lerp(fx.from.x, fx.to.x, u) + jitter;
+          const tz = THREE.MathUtils.lerp(fx.from.z, fx.to.z, u) - jitter;
+          const ty = 0.34 + Math.sin(u * Math.PI) * fx.peakY;
           attr.setXYZ(s, tx, ty, tz);
         }
         attr.needsUpdate = true;
@@ -500,18 +862,30 @@ export class SceneVfxManager {
           this.active.splice(i, 1);
         }
       } else {
-        const t = Math.min(1, fx.age / fx.duration);
+        if (fx.age < fx.delay) {
+          fx.points.visible = false;
+          continue;
+        }
+        fx.points.visible = true;
+        const elapsed = fx.age - fx.delay;
+        const stepDt = Math.min(dt, elapsed);
+        const t = Math.min(1, elapsed / fx.duration);
         const attr = fx.geometry.getAttribute("position") as THREE.BufferAttribute;
-        const count = fx.count;
-        for (let p = 0; p < count; p++) {
-          const vx = fx.velocities[p * 3]!;
-          const vy = fx.velocities[p * 3 + 1]! - fx.gravity * dt;
-          const vz = fx.velocities[p * 3 + 2]!;
+        const keep = fx.drag > 0 ? Math.exp(-fx.drag * stepDt) : 1;
+        for (let p = 0; p < fx.count; p++) {
+          const vx = fx.velocities[p * 3]! * keep;
+          let vy = fx.velocities[p * 3 + 1]! * keep - fx.gravity * stepDt;
+          const vz = fx.velocities[p * 3 + 2]! * keep;
+          let y = attr.getY(p) + vy * stepDt;
+          if (y < fx.floor) {
+            // Skitter along the mat rather than sinking into it.
+            y = fx.floor;
+            vy = Math.abs(vy) * 0.25;
+          }
+          fx.velocities[p * 3] = vx;
           fx.velocities[p * 3 + 1] = vy;
-          const nx = attr.getX(p) + vx * dt;
-          const ny = Math.max(0.08, attr.getY(p) + vy * dt);
-          const nz = attr.getZ(p) + vz * dt;
-          attr.setXYZ(p, nx, ny, nz);
+          fx.velocities[p * 3 + 2] = vz;
+          attr.setXYZ(p, attr.getX(p) + vx * stepDt, y, attr.getZ(p) + vz * stepDt);
         }
         attr.needsUpdate = true;
         fx.material.opacity = fx.baseOpacity * (1 - t * t);
@@ -525,35 +899,32 @@ export class SceneVfxManager {
   }
 
   private releaseEffect(fx: ActiveEffect): void {
-    if (fx.kind === "ring") {
+    if (fx.kind === "bloom") {
       fx.mesh.visible = false;
       fx.mesh.removeFromParent();
-      if (this.ringPool.length < MAX_POOLED_RINGS) {
-        this.ringPool.push(fx);
-      } else {
-        fx.material.dispose();
-      }
-    } else if (fx.kind === "arc") {
+      if (this.bloomPool.length < MAX_POOLED_BLOOMS) this.bloomPool.push(fx);
+      else fx.material.dispose();
+    } else if (fx.kind === "glint") {
+      fx.group.visible = false;
+      fx.group.removeFromParent();
+      if (this.glintPool.length < MAX_POOLED_GLINTS) this.glintPool.push(fx);
+      else fx.material.dispose();
+    } else if (fx.kind === "comet") {
       fx.head.visible = false;
-      fx.halo.visible = false;
-      fx.trail.visible = false;
+      fx.trailPoints.visible = false;
       fx.head.removeFromParent();
-      fx.halo.removeFromParent();
-      fx.trail.removeFromParent();
-      if (this.arcPool.length < MAX_POOLED_ARCS) {
-        this.arcPool.push(fx);
-      } else {
+      fx.trailPoints.removeFromParent();
+      if (this.cometPool.length < MAX_POOLED_COMETS) this.cometPool.push(fx);
+      else {
         fx.headMat.dispose();
-        fx.haloMat.dispose();
         fx.trailMat.dispose();
         fx.trailGeo.dispose();
       }
     } else {
       fx.points.visible = false;
       fx.points.removeFromParent();
-      if (this.sparkPool.length < MAX_POOLED_SPARKS) {
-        this.sparkPool.push(fx);
-      } else {
+      if (this.sparkPool.length < MAX_POOLED_SPARKS) this.sparkPool.push(fx);
+      else {
         fx.geometry.dispose();
         fx.material.dispose();
       }
@@ -561,15 +932,16 @@ export class SceneVfxManager {
   }
 
   private destroyEffect(fx: ActiveEffect): void {
-    if (fx.kind === "ring") {
+    if (fx.kind === "bloom") {
       fx.mesh.removeFromParent();
       fx.material.dispose();
-    } else if (fx.kind === "arc") {
+    } else if (fx.kind === "glint") {
+      fx.group.removeFromParent();
+      fx.material.dispose();
+    } else if (fx.kind === "comet") {
       fx.head.removeFromParent();
-      fx.halo.removeFromParent();
-      fx.trail.removeFromParent();
+      fx.trailPoints.removeFromParent();
       fx.headMat.dispose();
-      fx.haloMat.dispose();
       fx.trailMat.dispose();
       fx.trailGeo.dispose();
     } else {
@@ -579,12 +951,13 @@ export class SceneVfxManager {
     }
   }
 
-  /** Immediately clear all active transient VFX meshes back to pools. */
   clear(): void {
-    for (const fx of this.active) {
-      this.releaseEffect(fx);
-    }
+    for (const fx of this.active) this.releaseEffect(fx);
     this.active.length = 0;
+    for (const flash of this.flashes) {
+      flash.active = false;
+      flash.light.intensity = 0;
+    }
   }
 
   dispose(): void {
@@ -592,18 +965,106 @@ export class SceneVfxManager {
     this.disposed = true;
     for (const fx of this.active) this.destroyEffect(fx);
     this.active.length = 0;
-    for (const fx of this.ringPool) this.destroyEffect(fx);
-    this.ringPool.length = 0;
-    for (const fx of this.arcPool) this.destroyEffect(fx);
-    this.arcPool.length = 0;
+    for (const fx of this.bloomPool) this.destroyEffect(fx);
+    this.bloomPool.length = 0;
+    for (const fx of this.glintPool) this.destroyEffect(fx);
+    this.glintPool.length = 0;
+    for (const fx of this.cometPool) this.destroyEffect(fx);
+    this.cometPool.length = 0;
     for (const fx of this.sparkPool) this.destroyEffect(fx);
     this.sparkPool.length = 0;
-    this.ringGeo.dispose();
+    this.planeGeo.dispose();
+    this.bladeGeo.dispose();
     this.glowTex?.dispose();
+    this.bloomTex?.dispose();
+    this.bladeTex?.dispose();
+    for (const flash of this.flashes) flash.light.dispose();
+    this.flashes.length = 0;
+    this.lights.removeFromParent();
     this.group.removeFromParent();
   }
 
-  private spawnRing(
+  private spawnMotes(options: {
+    count: number;
+    colorHex: number;
+    size: number;
+    opacity: number;
+    duration: number;
+    gravity: number;
+    drag: number;
+    blending: THREE.Blending;
+    delay: number;
+    init: (pos: THREE.Vector3, vel: THREE.Vector3) => void;
+  }): void {
+    const count = Math.max(1, Math.min(MAX_SPARK_COUNT, Math.round(options.count)));
+    const fx = this.acquireSparks();
+    fx.count = count;
+    fx.age = 0;
+    fx.delay = options.delay;
+    fx.duration = options.duration;
+    fx.gravity = options.gravity;
+    fx.drag = options.drag;
+    fx.floor = MAT_SURFACE_Y;
+    fx.baseOpacity = options.opacity;
+    fx.material.color.setHex(options.colorHex);
+    fx.material.size = options.size;
+    fx.material.opacity = options.opacity;
+    fx.material.blending = options.blending;
+    const attr = fx.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const pos = new THREE.Vector3();
+    const vel = new THREE.Vector3();
+    for (let i = 0; i < count; i++) {
+      options.init(pos, vel);
+      attr.setXYZ(i, pos.x, pos.y, pos.z);
+      fx.velocities[i * 3] = vel.x;
+      fx.velocities[i * 3 + 1] = vel.y;
+      fx.velocities[i * 3 + 2] = vel.z;
+    }
+    attr.needsUpdate = true;
+    fx.geometry.setDrawRange(0, count);
+    fx.points.visible = options.delay <= 0;
+    this.group.add(fx.points);
+    this.active.push(fx);
+  }
+
+  private acquireSparks(): SparkBurstEffect {
+    const pooled = this.sparkPool.pop();
+    if (pooled) return pooled;
+    const positions = new Float32Array(MAX_SPARK_COUNT * 3);
+    const velocities = new Float32Array(MAX_SPARK_COUNT * 3);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    const material = new THREE.PointsMaterial({
+      color: 0xffffff,
+      ...(this.glowTex ? { map: this.glowTex } : {}),
+      size: 0.2,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const points = new THREE.Points(geometry, material);
+    points.frustumCulled = false;
+    points.renderOrder = 12;
+    return {
+      kind: "sparks",
+      points,
+      geometry,
+      material,
+      velocities,
+      count: 0,
+      age: 0,
+      delay: 0,
+      duration: 0,
+      gravity: 0,
+      baseOpacity: 0.9,
+      drag: 0,
+      floor: 0.08,
+    };
+  }
+
+  private spawnBloom(
     at: TablePoint,
     colorHex: number,
     duration: number,
@@ -611,10 +1072,10 @@ export class SceneVfxManager {
     endScale: number,
     baseOpacity: number,
     delay = 0,
-    invert = false,
+    pulse = false,
   ): void {
-    const pooled = this.ringPool.pop();
-    let fx: RingEffect;
+    const pooled = this.bloomPool.pop();
+    let fx: BloomEffect;
     if (pooled) {
       fx = pooled;
       fx.material.color.setHex(colorHex);
@@ -625,20 +1086,21 @@ export class SceneVfxManager {
       fx.startScale = startScale;
       fx.endScale = endScale;
       fx.baseOpacity = baseOpacity;
-      fx.invert = invert;
+      fx.pulse = pulse;
     } else {
       const material = new THREE.MeshBasicMaterial({
         color: colorHex,
+        ...(this.bloomTex ? { map: this.bloomTex } : {}),
         transparent: true,
         opacity: baseOpacity,
         depthWrite: false,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
       });
-      const mesh = new THREE.Mesh(this.ringGeo, material);
-      mesh.renderOrder = 10;
+      const mesh = new THREE.Mesh(this.planeGeo, material);
+      mesh.renderOrder = 7;
       fx = {
-        kind: "ring",
+        kind: "bloom",
         mesh,
         material,
         age: 0,
@@ -647,7 +1109,7 @@ export class SceneVfxManager {
         startScale,
         endScale,
         baseOpacity,
-        invert,
+        pulse,
       };
     }
     fx.mesh.position.set(at.x, 0.14, at.z);
@@ -657,102 +1119,141 @@ export class SceneVfxManager {
     this.active.push(fx);
   }
 
-  private spawnArc(
+  private spawnGlint(
+    at: TablePoint,
+    colorHex: number,
+    duration: number,
+    peakScale: number,
+    baseOpacity: number,
+    delay = 0,
+  ): void {
+    const pooled = this.glintPool.pop();
+    let fx: GlintEffect;
+    if (pooled) {
+      fx = pooled;
+      fx.material.color.setHex(colorHex);
+      fx.material.opacity = baseOpacity;
+      fx.age = 0;
+      fx.delay = delay;
+      fx.duration = duration;
+      fx.peakScale = peakScale;
+      fx.baseOpacity = baseOpacity;
+    } else {
+      const group = new THREE.Group();
+      const material = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        ...(this.bladeTex ? { map: this.bladeTex } : {}),
+        transparent: true,
+        opacity: baseOpacity,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      });
+      const b1 = new THREE.Mesh(this.bladeGeo, material);
+      const b2 = new THREE.Mesh(this.bladeGeo, material);
+      b2.rotation.y = Math.PI / 2;
+      b1.renderOrder = 12;
+      b2.renderOrder = 12;
+      group.add(b1, b2);
+      fx = {
+        kind: "glint",
+        group,
+        material,
+        age: 0,
+        delay,
+        duration,
+        peakScale,
+        baseOpacity,
+        spin: 0.9,
+      };
+    }
+    fx.group.position.set(at.x, 0.42, at.z);
+    fx.group.rotation.set(0, 0.35, 0);
+    fx.group.scale.setScalar(0.1);
+    fx.group.visible = delay <= 0;
+    this.group.add(fx.group);
+    this.active.push(fx);
+  }
+
+  private spawnComet(
     from: TablePoint,
     to: TablePoint,
     colorHex: number,
     duration: number,
     peakY: number,
+    delay = 0,
   ): void {
-    const pooled = this.arcPool.pop();
-    let fx: ArcEffect;
+    const pooled = this.cometPool.pop();
+    let fx: CometEffect;
     if (pooled) {
       fx = pooled;
-      fx.from.set(from.x, 0.28, from.z);
-      fx.to.set(to.x, 0.28, to.z);
+      fx.from.set(from.x, 0.34, from.z);
+      fx.to.set(to.x, 0.34, to.z);
       fx.peakY = peakY;
       fx.age = 0;
+      fx.delay = delay;
       fx.duration = duration;
+      fx.headMat.color.setHex(0xffffff);
+      fx.headMat.opacity = 0.92;
       fx.trailMat.color.setHex(colorHex);
-      fx.trailMat.opacity = 0.72;
-      fx.headMat.opacity = 0.95;
-      fx.haloMat.color.setHex(colorHex);
-      fx.haloMat.opacity = 0.42;
-      const attr = fx.trailGeo.getAttribute("position") as THREE.BufferAttribute;
-      for (let i = 0; i <= ARC_SEGMENTS; i++) {
-        attr.setXYZ(i, fx.from.x, fx.from.y, fx.from.z);
-      }
-      attr.needsUpdate = true;
+      fx.trailMat.opacity = 0.65;
     } else {
-      const start = new THREE.Vector3(from.x, 0.28, from.z);
-      const end = new THREE.Vector3(to.x, 0.28, to.z);
-      const pts = new Float32Array((ARC_SEGMENTS + 1) * 3);
-      for (let i = 0; i <= ARC_SEGMENTS; i++) {
-        pts[i * 3] = start.x;
-        pts[i * 3 + 1] = start.y;
-        pts[i * 3 + 2] = start.z;
-      }
-
-      const trailGeo = new THREE.BufferGeometry();
-      trailGeo.setAttribute("position", new THREE.BufferAttribute(pts, 3));
-      const trailMat = new THREE.LineBasicMaterial({
-        color: colorHex,
-        transparent: true,
-        opacity: 0.72,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const trail = new THREE.Line(trailGeo, trailMat);
-      trail.frustumCulled = false;
-      trail.renderOrder = 11;
-
+      const start = new THREE.Vector3(from.x, 0.34, from.z);
+      const end = new THREE.Vector3(to.x, 0.34, to.z);
       const headMat = new THREE.SpriteMaterial({
         color: 0xffffff,
         ...(this.glowTex ? { map: this.glowTex } : {}),
         transparent: true,
-        opacity: 0.95,
+        opacity: 0.92,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
       const head = new THREE.Sprite(headMat);
-      head.scale.set(0.54, 0.54, 1);
+      head.scale.set(0.55, 0.55, 1);
       head.renderOrder = 12;
 
-      const haloMat = new THREE.SpriteMaterial({
+      const pts = new Float32Array(COMET_TRAIL_COUNT * 3);
+      for (let i = 0; i < COMET_TRAIL_COUNT; i++) {
+        pts[i * 3] = start.x;
+        pts[i * 3 + 1] = start.y;
+        pts[i * 3 + 2] = start.z;
+      }
+      const trailGeo = new THREE.BufferGeometry();
+      trailGeo.setAttribute("position", new THREE.BufferAttribute(pts, 3));
+      const trailMat = new THREE.PointsMaterial({
         color: colorHex,
         ...(this.glowTex ? { map: this.glowTex } : {}),
+        size: 0.28,
+        sizeAttenuation: true,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.65,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
-      const halo = new THREE.Sprite(haloMat);
-      halo.scale.set(1.08, 1.08, 1);
-      halo.renderOrder = 11;
+      const trailPoints = new THREE.Points(trailGeo, trailMat);
+      trailPoints.frustumCulled = false;
+      trailPoints.renderOrder = 11;
 
       fx = {
-        kind: "arc",
+        kind: "comet",
         head,
         headMat,
-        halo,
-        haloMat,
-        trail,
-        trailMat,
+        trailPoints,
         trailGeo,
+        trailMat,
         from: start,
         to: end,
         peakY,
         age: 0,
+        delay,
         duration,
       };
     }
-
     fx.head.position.copy(fx.from);
-    fx.halo.position.copy(fx.from);
-    fx.head.visible = true;
-    fx.halo.visible = true;
-    fx.trail.visible = true;
-    this.group.add(fx.trail, fx.halo, fx.head);
+    const visibleNow = delay <= 0;
+    fx.head.visible = visibleNow;
+    fx.trailPoints.visible = visibleNow;
+    this.group.add(fx.trailPoints, fx.head);
     this.active.push(fx);
   }
 
@@ -763,6 +1264,8 @@ export class SceneVfxManager {
     duration: number,
     speed: number,
     gravity: number,
+    size = 0.22,
+    delay = 0,
   ): void {
     const safeCount = Math.max(4, Math.min(MAX_SPARK_COUNT, Math.round(count)));
     const pooled = this.sparkPool.pop();
@@ -771,11 +1274,16 @@ export class SceneVfxManager {
       fx = pooled;
       fx.count = safeCount;
       fx.age = 0;
+      fx.delay = delay;
       fx.duration = duration;
       fx.gravity = gravity;
       fx.baseOpacity = 0.9;
+      fx.drag = 0;
+      fx.floor = 0.08;
       fx.material.color.setHex(colorHex);
+      fx.material.size = size;
       fx.material.opacity = 0.9;
+      fx.material.blending = THREE.AdditiveBlending;
     } else {
       const positions = new Float32Array(MAX_SPARK_COUNT * 3);
       const velocities = new Float32Array(MAX_SPARK_COUNT * 3);
@@ -783,7 +1291,8 @@ export class SceneVfxManager {
       geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
       const material = new THREE.PointsMaterial({
         color: colorHex,
-        size: 0.26,
+        ...(this.glowTex ? { map: this.glowTex } : {}),
+        size,
         sizeAttenuation: true,
         transparent: true,
         opacity: 0.9,
@@ -801,9 +1310,12 @@ export class SceneVfxManager {
         velocities,
         count: safeCount,
         age: 0,
+        delay,
         duration,
         gravity,
         baseOpacity: 0.9,
+        drag: 0,
+        floor: 0.08,
       };
     }
     const attr = fx.geometry.getAttribute("position") as THREE.BufferAttribute;
@@ -812,9 +1324,9 @@ export class SceneVfxManager {
       const radial = speed * (0.45 + ((i * 13) % 10) * 0.07);
       attr.setXYZ(
         i,
-        at.x + Math.cos(angle) * 0.25,
-        0.22,
-        at.z + Math.sin(angle) * 0.25,
+        at.x + Math.cos(angle) * 0.18,
+        0.26,
+        at.z + Math.sin(angle) * 0.18,
       );
       fx.velocities[i * 3] = Math.cos(angle) * radial;
       fx.velocities[i * 3 + 1] = speed * (0.65 + ((i * 17) % 7) * 0.08);
@@ -822,7 +1334,7 @@ export class SceneVfxManager {
     }
     attr.needsUpdate = true;
     fx.geometry.setDrawRange(0, safeCount);
-    fx.points.visible = true;
+    fx.points.visible = delay <= 0;
     this.group.add(fx.points);
     this.active.push(fx);
   }

@@ -185,6 +185,10 @@ type PlayBindings = {
     | "onRollPlanarDie"
     | "onHoldingChange"
     | "onCancelTargeting"
+    | "stagedMana"
+    | "feedbackActive"
+    | "audible"
+    | "outcome"
   >;
   inspect: Omit<
     InspectProps,
@@ -405,6 +409,8 @@ export function GameExperience({
           graphicsQuality={preferences.graphicsQuality}
           cameraAngle={preferences.cameraAngle}
           fastMode={preferences.spikeFastMode}
+          feedbackSnapshot={snapshot}
+          effectsVolume={(preferences.master * preferences.effects) / 10000}
           roomRequest={request}
           onRoomFailure={room.onFailure}
           onReadyChange={setReady}
