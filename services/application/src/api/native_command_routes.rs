@@ -103,21 +103,23 @@ pub(super) async fn execute(
                 Err(_) => return unavailable(),
             };
             let repository = NativeSourceRepository::new(backend.clone());
-            match repository.human_original(&actor, &original) {
-                Ok(Some(response)) => {
-                    return reply_with_optional_view(
-                        response,
-                        wants_view,
-                        config,
-                        &read_cache,
-                        config.native_views.as_deref(),
-                        &repository,
-                        &actor,
-                        &token,
-                    );
+            if !read_cache.is_enabled() {
+                match repository.human_original(&actor, &original) {
+                    Ok(Some(response)) => {
+                        return reply_with_optional_view(
+                            response,
+                            wants_view,
+                            config,
+                            &read_cache,
+                            config.native_views.as_deref(),
+                            &repository,
+                            &actor,
+                            &token,
+                        );
+                    }
+                    Ok(None) => {}
+                    Err(_) => return unavailable(),
                 }
-                Ok(None) => {}
-                Err(_) => return unavailable(),
             }
             let access = match repository.human_access(
                 &actor,

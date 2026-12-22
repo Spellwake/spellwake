@@ -48,7 +48,7 @@ impl NativeGameRuntime {
                 },
             };
         }
-        self.command_after_original(repository, authority, owner, original, None, false)
+        self.command_after_original(repository, authority, owner, original, None, true)
     }
 
     /// Atomically pre-validate a human mana-and-cast batch (0..=32 mana activations

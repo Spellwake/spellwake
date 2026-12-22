@@ -45,6 +45,8 @@ struct StreamState {
     scope: PlayerViewRequest,
     first: Option<Prepared>,
     previous: Option<IssuedNativeCursor>,
+    last_actor: RequestActor,
+    last_reconciled: std::time::Instant,
     updates: Option<tokio::sync::broadcast::Receiver<u64>>,
     started_at: std::time::Instant,
     // These belong to the body state, never to an uncancellable blocking closure.
@@ -112,14 +114,18 @@ pub(super) async fn read(
         .native_views
         .as_ref()
         .map(|runtime| runtime.subscribe_game(selected.game_id));
+    let now = std::time::Instant::now();
+    let initial_actor = first.actor.clone();
     let body = StreamState {
         api: state,
         token,
         scope: selected,
         first: Some(first),
         previous: None,
+        last_actor: initial_actor,
+        last_reconciled: now,
         updates,
-        started_at: std::time::Instant::now(),
+        started_at: now,
         _lifetime: lifetime,
         _account_guard: account_guard,
         _presence_guard: presence_guard,
@@ -449,6 +455,8 @@ async fn next(
         if let Err(error) = delivered.actor.ensure_unexpired() {
             return Some((Ok(terminal(actor_error(error)).await), None));
         }
+        state.last_actor = delivered.actor;
+        state.last_reconciled = std::time::Instant::now();
         state.previous = Some(delivered.cursor);
         return Some((Ok(delivered.bytes), Some(state)));
     }
@@ -458,8 +466,10 @@ async fn next(
     }
 
     // Event-driven wait: wake immediately when a local command advances this game,
-    // or perform a lightweight 25-second reconciliation check for external worker updates.
-    const IDLE_RECONCILE_INTERVAL: Duration = Duration::from_secs(25);
+    // emit a zero-DB SSE keepalive every 25s, and reconcile against Postgres every 120s
+    // for external worker updates (cutting idle SSE DB load ~5x at high concurrency).
+    const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(25);
+    const IDLE_RECONCILE_INTERVAL: Duration = Duration::from_secs(120);
     let pushed = match state.updates.as_mut() {
         Some(rx) => tokio::select! {
             res = rx.recv() => {
@@ -471,16 +481,25 @@ async fn next(
                     }
                 }
             }
-            _ = tokio::time::sleep(IDLE_RECONCILE_INTERVAL) => false,
+            _ = tokio::time::sleep(KEEPALIVE_INTERVAL) => false,
         },
         None => {
-            tokio::time::sleep(IDLE_RECONCILE_INTERVAL).await;
+            tokio::time::sleep(KEEPALIVE_INTERVAL).await;
             false
         }
     };
 
     let prior = state.previous.take()?;
     if !pushed {
+        if state.api.read_cache.is_enabled()
+            && state.last_reconciled.elapsed() < IDLE_RECONCILE_INTERVAL
+        {
+            if let Err(error) = state.last_actor.ensure_unexpired() {
+                return Some((Ok(terminal(actor_error(error)).await), None));
+            }
+            state.previous = Some(prior);
+            return Some((Ok(Bytes::from_static(b": keepalive\n\n")), Some(state)));
+        }
         let check_token = token.clone();
         let check_scope = state.scope.clone();
         let check_prior = prior.clone();
@@ -502,6 +521,8 @@ async fn next(
                 if let Err(error) = actor.ensure_unexpired() {
                     return Some((Ok(terminal(actor_error(error)).await), None));
                 }
+                state.last_actor = actor;
+                state.last_reconciled = std::time::Instant::now();
                 state.previous = Some(prior);
                 return Some((Ok(Bytes::from_static(b": keepalive\n\n")), Some(state)));
             }
@@ -536,6 +557,8 @@ async fn next(
     if let Err(error) = delivered.actor.ensure_unexpired() {
         return Some((Ok(terminal(actor_error(error)).await), None));
     }
+    state.last_actor = delivered.actor;
+    state.last_reconciled = std::time::Instant::now();
     state.previous = Some(delivered.cursor);
     Some((Ok(delivered.bytes), Some(state)))
 }
