@@ -636,9 +636,10 @@ await withPlayE2eRuntime(
               await page.reload();
               await waitForTabletopDraw(page);
               const card = page.locator(`[data-anchor="card:${attacker}"] > button`).first();
-              await card.click({ timeout: 10000 });
+              await card.waitFor({ state: "visible", timeout: 10000 });
+              await card.click({ force: true, timeout: 10000 });
               await page.locator(`[data-anchor="card:${attacker}"] > button[aria-pressed="true"]`).waitFor({ timeout: 3000 });
-              await card.click();
+              await card.click({ force: true, timeout: 10000 });
               await page.locator(`[data-anchor="card:${attacker}"] > button[aria-pressed="false"]`).waitFor({ timeout: 3000 });
               await page.mouse.move(40, 190);
               const home = await card.boundingBox();

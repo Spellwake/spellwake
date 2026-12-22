@@ -504,8 +504,15 @@ await withPlayE2eRuntime(
             .getByText(/^Starting in \d+/)
             .first()
             .waitFor();
+          const createdEvent = sent("/v1/events")[0];
+          const createdParams =
+            createdEvent &&
+            typeof createdEvent["params"] === "object" &&
+            createdEvent["params"] !== null
+              ? (createdEvent["params"] as Record<string, unknown>)
+              : createdEvent;
           assertCondition(
-            sent("/v1/events")[0]?.["formatId"] === STANDARD.id,
+            createdParams?.["formatId"] === STANDARD.id,
             "Expected Standard event",
           );
           assertCondition(
