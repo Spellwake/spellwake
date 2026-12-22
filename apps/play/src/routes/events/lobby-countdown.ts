@@ -11,15 +11,15 @@ export function lobbyRefreshMs(
 ): number | false {
   const state = event?.state;
   if (state === "canceled" || state === "cancelled" || state === "completed") return false;
-  if (state === "running") return 750;
+  if (state === "running") return 1_500;
   if (state === "lobby" && event?.origin === "player" && accountId) {
     const watching = event.host_is_spectator === true && event.host_account_id === accountId;
     const ready = seats.some((seat) =>
       (seat.is_self === true || seat.account_id === accountId) && seat.is_ready === true,
     );
-    if (watching || ready || event.countdown_ends_at) return 350;
+    if (watching || ready || event.countdown_ends_at) return 1_500;
   }
-  return event?.countdown_ends_at ? 750 : 2_500;
+  return event?.countdown_ends_at ? 1_500 : 3_000;
 }
 
 /** Editing another seat or waiting for a roster refresh never locks my vote. */

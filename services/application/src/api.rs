@@ -506,17 +506,17 @@ impl ApiConfig {
     }
 }
 
-const DEFAULT_MAX_CONCURRENT_REQUESTS: usize = 256;
-const DEFAULT_MAX_CONCURRENT_STREAMS: usize = 512;
+const DEFAULT_MAX_CONCURRENT_REQUESTS: usize = 1024;
+const DEFAULT_MAX_CONCURRENT_STREAMS: usize = 4096;
 const DEFAULT_MAX_STREAMS_PER_ACCOUNT: usize = 8;
-const MAX_RATE_LIMIT_BUCKETS: usize = 16_384;
+const MAX_RATE_LIMIT_BUCKETS: usize = 65_536;
 const PERMIT_WAIT_TIMEOUT: Duration = Duration::from_millis(50);
 
 fn configured_limit(name: &str, default: usize) -> usize {
     std::env::var(name)
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
-        .filter(|&n| (1..=4096).contains(&n))
+        .filter(|&n| (1..=65_536).contains(&n))
         .unwrap_or(default)
 }
 
@@ -1551,7 +1551,8 @@ fn router_with_state(state: ApiState) -> Router {
                     if is_private
                         && !(method == Method::GET
                             && matches!(status, 200 | 304)
-                            && custom_card_routes::is_immutable_art_path(&path))
+                            && (custom_card_routes::is_immutable_art_path(&path)
+                                || path.starts_with("/v1/sealed/stills/")))
                     {
                         command_routes::private(response)
                     } else {

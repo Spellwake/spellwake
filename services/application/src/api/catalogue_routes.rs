@@ -194,34 +194,62 @@ pub(super) async fn resolve(State(state): State<ApiState>, request: Request) -> 
     state
         .blocking(move |config| {
             if read_cache.is_enabled() {
-                let cache_key = shared_read_cache::CardBatchKey::new(
-                    input.definition_ids.clone(),
-                    input.printing_ids.clone(),
-                );
-                if let Some(cached) = read_cache.get_catalogue_resolve(&cache_key) {
+                let (mut card_hits, missing_defs) =
+                    read_cache.get_catalogue_cards(&input.definition_ids);
+                let (mut printing_hits, missing_printings) =
+                    read_cache.get_catalogue_printings(&input.printing_ids);
+                if missing_defs.is_empty() && missing_printings.is_empty() {
                     if let Err(resp) = read_cache.verify_active_caller(config, &token) {
                         return resp;
                     }
-                    return success(cached.as_ref());
+                    card_hits.sort_by_key(|(id, _)| *id);
+                    printing_hits.sort_by_key(|(id, _)| *id);
+                    return success(crate::catalogue::CatalogueLabels {
+                        cards: card_hits.into_iter().map(|(_, v)| v).collect(),
+                        printings: printing_hits.into_iter().map(|(_, v)| v).collect(),
+                    });
                 }
+                let miss_lookup = CatalogueLookup {
+                    definition_ids: missing_defs,
+                    printing_ids: missing_printings,
+                };
                 let result = config
                     .actor()
-                    .and_then(|client| client.catalogue(&token, &input));
-                if let Ok(ApiResponse::Success { data }) = &result
-                    && data.cards.len() == input.definition_ids.len()
-                    && data.printings.len() == input.printing_ids.len()
-                    && data
-                        .cards
-                        .iter()
-                        .all(|card| !card.oracle_ref.starts_with("custom:"))
-                    && data
-                        .printings
-                        .iter()
-                        .all(|printing| !printing.external_printing_ref.starts_with("custom:"))
-                {
-                    read_cache.put_catalogue_resolve(cache_key, Arc::new(data.clone()));
+                    .and_then(|client| client.catalogue(&token, &miss_lookup));
+                let fetched = match result {
+                    Ok(ApiResponse::Success { data }) => data,
+                    other => return projection(other),
+                };
+                let cacheable_cards: Vec<_> = fetched
+                    .cards
+                    .iter()
+                    .filter(|card| !card.oracle_ref.starts_with("custom:"))
+                    .map(|card| (card.id, card.clone()))
+                    .collect();
+                let cacheable_printings: Vec<_> = fetched
+                    .printings
+                    .iter()
+                    .filter(|printing| !printing.external_printing_ref.starts_with("custom:"))
+                    .map(|printing| (printing.id, printing.clone()))
+                    .collect();
+                read_cache.put_catalogue_cards(&cacheable_cards);
+                read_cache.put_catalogue_printings(&cacheable_printings);
+                if card_hits.is_empty() && printing_hits.is_empty() {
+                    return success(fetched);
                 }
-                return projection(result);
+                card_hits.extend(fetched.cards.into_iter().map(|card| (card.id, card)));
+                card_hits.sort_by_key(|(id, _)| *id);
+                printing_hits.extend(
+                    fetched
+                        .printings
+                        .into_iter()
+                        .map(|printing| (printing.id, printing)),
+                );
+                printing_hits.sort_by_key(|(id, _)| *id);
+                return success(crate::catalogue::CatalogueLabels {
+                    cards: card_hits.into_iter().map(|(_, v)| v).collect(),
+                    printings: printing_hits.into_iter().map(|(_, v)| v).collect(),
+                });
             }
             projection(
                 config

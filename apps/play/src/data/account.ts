@@ -5,7 +5,17 @@ import { useAccount } from "../auth/AccountProvider";
 import type { ApplicationServices } from "../auth/services";
 
 const REFRESH_LEAD_SECONDS = 60;
+const REFRESH_FAILURE_COOLDOWN_MS = 30_000;
 let pendingRefresh: Promise<string | null> | null = null;
+let refreshCooldownUntil = 0;
+const cachedBearers = new WeakMap<
+  object,
+  {
+    subjectId: string;
+    token: string;
+    validUntilSeconds: number;
+  }
+>();
 
 /** SDK identity only partitions requests; the API still authenticates the bearer. */
 export async function ownerBearer(
@@ -15,36 +25,72 @@ export async function ownerBearer(
   },
   expected: AccountSession,
 ): Promise<string> {
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const cached = cachedBearers.get(services.auth);
+  if (
+    cached &&
+    cached.subjectId === expected.subjectId &&
+    cached.validUntilSeconds > nowSeconds
+  ) {
+    return cached.token;
+  }
   const current = await services.auth.getSession();
   if (
     current.error ||
     !current.data.session ||
     current.data.session.user.id !== expected.subjectId
-  )
+  ) {
+    cachedBearers.delete(services.auth);
     throw new Error("Sign in again to load your account.");
+  }
   const session = current.data.session;
   const expiresAt = session.expires_at ?? null;
-  const nowSeconds = Math.floor(Date.now() / 1000);
   if (
     expiresAt !== null &&
     expiresAt - nowSeconds <= REFRESH_LEAD_SECONDS &&
+    Date.now() >= refreshCooldownUntil &&
     typeof services.auth.refreshSession === "function"
   ) {
     if (!pendingRefresh) {
       pendingRefresh = services.auth
         .refreshSession()
-        .then((res) =>
-          !res.error && res.data.session?.user.id === expected.subjectId
-            ? res.data.session.access_token
-            : null,
-        )
-        .catch(() => null)
+        .then((res) => {
+          if (!res.error && res.data.session?.user.id === expected.subjectId) {
+            const nextExp = res.data.session.expires_at ?? null;
+            if (nextExp !== null && nextExp - nowSeconds > REFRESH_LEAD_SECONDS) {
+              cachedBearers.set(services.auth, {
+                subjectId: expected.subjectId,
+                token: res.data.session.access_token,
+                validUntilSeconds: nextExp - REFRESH_LEAD_SECONDS,
+              });
+            } else {
+              cachedBearers.delete(services.auth);
+            }
+            return res.data.session.access_token;
+          }
+          refreshCooldownUntil = Date.now() + REFRESH_FAILURE_COOLDOWN_MS;
+          return null;
+        })
+        .catch(() => {
+          refreshCooldownUntil = Date.now() + REFRESH_FAILURE_COOLDOWN_MS;
+          return null;
+        })
         .finally(() => {
           pendingRefresh = null;
         });
     }
     const refreshed = await pendingRefresh;
     if (refreshed) return refreshed;
+  }
+  if (expiresAt !== null && expiresAt - nowSeconds > REFRESH_LEAD_SECONDS) {
+    cachedBearers.set(services.auth, {
+      subjectId: expected.subjectId,
+      token: session.access_token,
+      validUntilSeconds: Math.min(
+        expiresAt - REFRESH_LEAD_SECONDS,
+        nowSeconds + 30,
+      ),
+    });
   }
   return session.access_token;
 }
@@ -70,7 +116,7 @@ export function useAccountSummary() {
     },
     staleTime: 45_000,
     refetchInterval: 120_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 }
 /** The account's own profile art and whether it is a current supporter. */
@@ -94,7 +140,7 @@ export function useOwnProfile() {
       return result.data;
     },
     staleTime: 60_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 }
 export function useDeckLibrary() {

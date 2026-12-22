@@ -299,10 +299,14 @@ impl AiRuntimeService {
     /// Execute one synchronous provisioning and active-game discovery pass.
     /// Useful for both the background supervisor loop and integration tests.
     pub fn reconcile_once(self: &Arc<Self>, shutdown: &watch::Receiver<bool>) {
-        let _ = self.reconcile_once_inner(shutdown);
+        let _ = self.reconcile_once_inner(shutdown, true);
     }
 
-    fn reconcile_once_inner(self: &Arc<Self>, shutdown: &watch::Receiver<bool>) -> bool {
+    fn reconcile_once_inner(
+        self: &Arc<Self>,
+        shutdown: &watch::Receiver<bool>,
+        include_limited_and_sideboard: bool,
+    ) -> bool {
         let Some(backend) = self.lifecycle_backend.clone() else {
             return false;
         };
@@ -361,8 +365,13 @@ impl AiRuntimeService {
         }
 
         // Reconcile AI Booster/Cube Draft picks, Sealed/Limited deckbuilding,
-        // and Best-of-3 sideboarding decisions so AI seats have full player parity.
-        if self.reconcile_limited_and_sideboard(&lifecycle, shutdown) {
+        // and Best-of-3 sideboarding decisions when invoked synchronously (e.g.
+        // integration tests). In `run_supervisor`, limited/sideboard LLM work
+        // runs on its own background task so slow LLM calls never block seat
+        // binding or wakeups.
+        if include_limited_and_sideboard
+            && self.reconcile_limited_and_sideboard(&lifecycle, shutdown)
+        {
             had_work = true;
         }
 
@@ -506,6 +515,50 @@ impl AiRuntimeService {
             idle_poll_ms = idle_interval.as_millis() as u64,
             "AI runtime supervisor started"
         );
+        // Run limited/sideboard LLM decisions on an independent loop so slow
+        // draft/deckbuild/sideboard model calls never stall fast binding wakes
+        // or active game discovery.
+        let limited_svc = Arc::clone(&self);
+        let mut limited_shutdown = shutdown.clone();
+        let limited_handle = tokio::spawn(async move {
+            let mut limited_idle: u32 = 0;
+            loop {
+                let delay = if limited_idle >= 5 {
+                    idle_interval
+                } else {
+                    base_interval.max(Duration::from_secs(1))
+                };
+                tokio::select! {
+                    _ = limited_shutdown.changed() => {
+                        if *limited_shutdown.borrow() {
+                            break;
+                        }
+                    }
+                    () = tokio::time::sleep(delay) => {
+                        let svc = Arc::clone(&limited_svc);
+                        let sd = limited_shutdown.clone();
+                        let had_work = tokio::task::spawn_blocking(move || {
+                            let Some(backend) = svc.lifecycle_backend.clone() else {
+                                return false;
+                            };
+                            let lifecycle = AiLifecycleClient::new(
+                                backend,
+                                svc.config.runner_label.clone(),
+                            );
+                            svc.reconcile_limited_and_sideboard(&lifecycle, &sd)
+                        })
+                        .await
+                        .unwrap_or(false);
+                        if had_work {
+                            limited_idle = 0;
+                        } else {
+                            limited_idle = limited_idle.saturating_add(1);
+                        }
+                    }
+                }
+            }
+        });
+
         let mut idle_streak: u32 = 0;
         loop {
             let delay = if idle_streak >= 5 {
@@ -522,7 +575,7 @@ impl AiRuntimeService {
                 () = tokio::time::sleep(delay) => {
                     let svc = self.clone();
                     let sd = shutdown.clone();
-                    let had_work = tokio::task::spawn_blocking(move || svc.reconcile_once_inner(&sd))
+                    let had_work = tokio::task::spawn_blocking(move || svc.reconcile_once_inner(&sd, false))
                         .await
                         .unwrap_or(false);
                     if had_work {
@@ -535,10 +588,11 @@ impl AiRuntimeService {
                     idle_streak = 0;
                     let svc = self.clone();
                     let sd = shutdown.clone();
-                    let _ = tokio::task::spawn_blocking(move || svc.reconcile_once_inner(&sd)).await;
+                    let _ = tokio::task::spawn_blocking(move || svc.reconcile_once_inner(&sd, false)).await;
                 }
             }
         }
+        let _ = limited_handle.await;
         tracing::info!(runner = %self.config.runner_label, "AI runtime supervisor stopped");
     }
 

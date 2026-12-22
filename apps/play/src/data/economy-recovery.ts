@@ -66,6 +66,20 @@ export async function recoverEconomyIntent(
         if (!options.isCurrent()) throw changed();
         return options.act(action);
       }),
+    abandon: (reason) => {
+      // Preserve unresolved slots on transport/5xx errors so reload/Check Status
+      // can recover a delayed commit; clear only on explicit server rejections ("fail").
+      if (reason !== "fail") return;
+      return withAccountStorageLock(journal.origin, journal.accountId, () => {
+        if (!options.isCurrent()) return;
+        try {
+          window.localStorage.removeItem(journal.key);
+        } catch {
+          // Ignore storage unavailability when clearing an unapplied slot.
+        }
+        options.act({ type: "refresh" });
+      });
+    },
     send: async (command) => {
       if (command.subjectId !== owner.subjectId) throw changed();
       maySend();

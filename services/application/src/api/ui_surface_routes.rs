@@ -104,31 +104,75 @@ pub(super) async fn card_metadata(State(state): State<ApiState>, request: Reques
     state
         .blocking(move |config| {
             if read_cache.is_enabled() {
-                let cache_key = shared_read_cache::CardBatchKey::new(
-                    input.definition_ids.clone(),
-                    input.printing_ids.clone(),
-                );
-                if let Some(cached) = read_cache.get_card_metadata(&cache_key) {
+                let (mut printing_hits, missing_printings) =
+                    read_cache.get_metadata_printings(&input.printing_ids);
+                let (mut definition_hits, missing_definitions) =
+                    read_cache.get_metadata_definitions(&input.definition_ids);
+                if missing_printings.is_empty() && missing_definitions.is_empty() {
                     if let Err(resp) = read_cache.verify_active_caller(config, &token) {
                         return resp;
                     }
-                    return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
-                        .into_response();
+                    printing_hits.sort_by_key(|(id, _)| *id);
+                    definition_hits.sort_by_key(|(id, _)| *id);
+                    let data = json!({
+                        "printings": printing_hits.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
+                        "definitions": definition_hits.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
+                    });
+                    return (StatusCode::OK, Json(ApiResponse::Success { data })).into_response();
                 }
                 let result = config.actor().and_then(|c| {
                     c.authenticated_rpc(
                         &token,
                         "read_card_metadata",
                         &json!({
-                            "p_printing_ids": input.printing_ids,
-                            "p_definition_ids": input.definition_ids,
+                            "p_printing_ids": missing_printings,
+                            "p_definition_ids": missing_definitions,
                         }),
                     )
                 });
-                if let Ok(ApiResponse::Success { data }) = &result {
-                    read_cache.put_card_metadata(cache_key, data.clone());
+                let data = match result {
+                    Ok(ApiResponse::Success { data }) => data,
+                    other => return relay_rpc(other, &[], StatusCode::OK),
+                };
+                let mut new_printings = Vec::new();
+                if let Some(arr) = data.get("printings").and_then(Value::as_array) {
+                    for entry in arr {
+                        if let Some(id) = entry
+                            .get("printingId")
+                            .and_then(Value::as_str)
+                            .and_then(|raw| Uuid::parse_str(raw).ok())
+                        {
+                            new_printings.push((id, entry.clone()));
+                        }
+                    }
                 }
-                return relay_rpc(result, &[], StatusCode::OK);
+                let mut new_definitions = Vec::new();
+                if let Some(arr) = data.get("definitions").and_then(Value::as_array) {
+                    for entry in arr {
+                        if let Some(id) = entry
+                            .get("definitionId")
+                            .and_then(Value::as_str)
+                            .and_then(|raw| Uuid::parse_str(raw).ok())
+                        {
+                            new_definitions.push((id, entry.clone()));
+                        }
+                    }
+                }
+                read_cache.put_metadata_printings(&new_printings);
+                read_cache.put_metadata_definitions(&new_definitions);
+                if printing_hits.is_empty() && definition_hits.is_empty() {
+                    return (StatusCode::OK, Json(ApiResponse::Success { data })).into_response();
+                }
+                printing_hits.extend(new_printings);
+                printing_hits.sort_by_key(|(id, _)| *id);
+                definition_hits.extend(new_definitions);
+                definition_hits.sort_by_key(|(id, _)| *id);
+                let merged = json!({
+                    "printings": printing_hits.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
+                    "definitions": definition_hits.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
+                });
+                return (StatusCode::OK, Json(ApiResponse::Success { data: merged }))
+                    .into_response();
             }
             relay_rpc(
                 config.actor().and_then(|c| {
