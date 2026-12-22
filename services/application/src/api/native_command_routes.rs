@@ -4,7 +4,7 @@ use crate::{
     commands::CommandDisposition,
     native_game::{
         NativeGameRuntime, NativeHumanAccessOutcome, NativeReadOutcome, NativeSourceRepository,
-        legal_surface::MAX_CAST_BATCH_TAPS,
+        RamCommandOutcome, legal_surface::MAX_CAST_BATCH_TAPS,
     },
     player_wire::{
         MAX_PLAYER_WIRE_BYTES, PlayerBasis, PlayerCommand, PlayerCommandAck, PlayerReceipt,
@@ -77,6 +77,7 @@ pub(super) async fn execute(
     if original.basis.game_id != game || original.validate().is_err() {
         return fail(StatusCode::BAD_REQUEST, "request", "invalid");
     }
+    let read_cache = state.read_cache.clone();
     state
         .blocking(move |config| {
             #[cfg(debug_assertions)]
@@ -88,13 +89,9 @@ pub(super) async fn execute(
             {
                 return fail(StatusCode::FORBIDDEN, "action", "not permitted");
             }
-            let auth = match config.actor() {
-                Ok(auth) => auth,
-                Err(error) => return actor_error(error),
-            };
-            let actor = match auth.resolve(&token) {
+            let actor = match read_cache.resolve_actor(config, &token) {
                 Ok(actor) => actor,
-                Err(error) => return actor_error(error),
+                Err(resp) => return resp,
             };
             if actor.account().is_none() {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
@@ -106,20 +103,41 @@ pub(super) async fn execute(
                 Err(_) => return unavailable(),
             };
             let repository = NativeSourceRepository::new(backend.clone());
-            match repository.human_original(&actor, &original) {
-                Ok(Some(response)) => {
-                    return reply_with_optional_view(
-                        response,
-                        wants_view,
-                        config.native_views.as_deref(),
-                        &repository,
-                        &auth,
-                        &actor,
-                        &token,
-                    );
+            if let (Some(runtime), Some(owner)) = (&config.native_views, &config.native_host_owner)
+                && runtime.is_ram_live_enabled()
+            {
+                match runtime.ram_command_current(&repository, &actor, owner, &original, wants_view)
+                {
+                    Ok(RamCommandOutcome::Handled { response, snapshot }) => {
+                        return reply_ram_command(response, snapshot);
+                    }
+                    Ok(RamCommandOutcome::Unavailable) => {
+                        return fail(StatusCode::NOT_FOUND, "game", "unavailable");
+                    }
+                    Ok(RamCommandOutcome::NotRamEligible) => {}
+                    Err(error) => {
+                        tracing::warn!(game = %game, error = ?error, "ram_command_current failed");
+                        return unavailable();
+                    }
                 }
-                Ok(None) => {}
-                Err(_) => return unavailable(),
+            }
+            if !read_cache.is_enabled() {
+                match repository.human_original(&actor, &original) {
+                    Ok(Some(response)) => {
+                        return reply_with_optional_view(
+                            response,
+                            wants_view,
+                            config,
+                            &read_cache,
+                            config.native_views.as_deref(),
+                            &repository,
+                            &actor,
+                            &token,
+                        );
+                    }
+                    Ok(None) => {}
+                    Err(_) => return unavailable(),
+                }
             }
             let access = match repository.human_access(
                 &actor,
@@ -162,9 +180,10 @@ pub(super) async fn execute(
                 Ok(response) => reply_with_optional_view(
                     response,
                     wants_view,
+                    config,
+                    &read_cache,
                     Some(runtime.as_ref()),
                     &repository,
-                    &auth,
                     &actor,
                     &token,
                 ),
@@ -211,15 +230,12 @@ pub(super) async fn execute_batch(
         return fail(StatusCode::BAD_REQUEST, "request", "invalid");
     }
     let commands = batch.commands;
+    let read_cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            let auth = match config.actor() {
-                Ok(auth) => auth,
-                Err(error) => return actor_error(error),
-            };
-            let actor = match auth.resolve(&token) {
+            let actor = match read_cache.resolve_actor(config, &token) {
                 Ok(actor) => actor,
-                Err(error) => return actor_error(error),
+                Err(resp) => return resp,
             };
             if actor.account().is_none() {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
@@ -231,6 +247,23 @@ pub(super) async fn execute_batch(
                 Err(_) => return unavailable(),
             };
             let repository = NativeSourceRepository::new(backend);
+            if let (Some(runtime), Some(owner)) = (&config.native_views, &config.native_host_owner)
+                && runtime.is_ram_live_enabled()
+            {
+                match runtime.ram_cast_batch(&repository, &actor, owner, &commands, wants_view) {
+                    Ok(RamCommandOutcome::Handled { response, snapshot }) => {
+                        return reply_ram_command(response, snapshot);
+                    }
+                    Ok(RamCommandOutcome::Unavailable) => {
+                        return fail(StatusCode::NOT_FOUND, "game", "unavailable");
+                    }
+                    Ok(RamCommandOutcome::NotRamEligible) => {}
+                    Err(error) => {
+                        tracing::warn!(game = %game, error = ?error, "ram_cast_batch failed");
+                        return unavailable();
+                    }
+                }
+            }
             let first = &commands[0];
             let Some(query) = cast_batch_receipt_query(&commands) else {
                 return fail(StatusCode::BAD_REQUEST, "basis", "invalid");
@@ -241,9 +274,10 @@ pub(super) async fn execute_batch(
                         return reply_with_optional_view(
                             response,
                             wants_view,
+                            config,
+                            &read_cache,
                             config.native_views.as_deref(),
                             &repository,
-                            &auth,
                             &actor,
                             &token,
                         );
@@ -288,9 +322,10 @@ pub(super) async fn execute_batch(
                 Ok(response) => reply_with_optional_view(
                     response,
                     wants_view,
+                    config,
+                    &read_cache,
                     Some(runtime.as_ref()),
                     &repository,
-                    &auth,
                     &actor,
                     &token,
                 ),
@@ -376,12 +411,41 @@ fn valid_cast_batch_request(commands: &[PlayerCommand], game: Uuid) -> bool {
     true
 }
 
+fn reply_ram_command(
+    response: ApiResponse<PlayerCommandAck>,
+    snapshot: Option<Box<PlayerSnapshot>>,
+) -> Response {
+    if let (ApiResponse::Success { data: ack }, Some(snapshot)) = (&response, snapshot) {
+        let payload = ApiResponse::Success {
+            data: PlayerCommandWithView {
+                request_id: ack.request_id,
+                actor_seat_id: ack.actor_seat_id,
+                basis: ack.basis.clone(),
+                snapshot: Box::new(native_view_routes::participant_snapshot(*snapshot)),
+            },
+        };
+        if let Ok(body) = serde_json::to_vec(&payload)
+            && body.len() <= MAX_PLAYER_WIRE_BYTES
+        {
+            return (
+                StatusCode::ACCEPTED,
+                [(header::CONTENT_TYPE, "application/json")],
+                body,
+            )
+                .into_response();
+        }
+    }
+    reply(response)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn reply_with_optional_view(
     response: ApiResponse<PlayerCommandAck>,
     wants_view: bool,
+    config: &ApiConfig,
+    read_cache: &shared_read_cache::SharedReadCache,
     runtime: Option<&NativeGameRuntime>,
     repository: &NativeSourceRepository,
-    auth: &crate::actor::ActorClient,
     actor: &RequestActor,
     token: &str,
 ) -> Response {
@@ -398,10 +462,17 @@ fn reply_with_optional_view(
         game_id: ack.basis.game_id,
         context_id: ack.basis.context_id,
     };
-    let outcome = runtime.with_human_view(repository, actor, &query, |_, _, issued| {
-        let snapshot = native_view_routes::participant_snapshot(issued.into_snapshot());
-        Ok((snapshot, auth.resolve(token)))
-    });
+    let outcome = runtime.with_human_view_options(
+        repository,
+        actor,
+        &query,
+        read_cache.is_enabled(),
+        |_, _, issued| {
+            let snapshot = native_view_routes::participant_snapshot(issued.into_snapshot());
+            let fresh = read_cache.resolve_actor_result(config, token);
+            Ok((snapshot, fresh))
+        },
+    );
     if let Ok(NativeReadOutcome::Ready((snapshot, fresh))) = outcome
         && native_delivery_routes::verified_actor(actor, fresh).is_ok()
     {

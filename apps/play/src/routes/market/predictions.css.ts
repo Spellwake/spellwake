@@ -176,7 +176,7 @@ export const appending = style({
 /* -------------------------------------------------------------------------- */
 
 export const createQuestionTitle = style({
-  fontSize: "24px",
+  fontSize: t.type.xl,
   lineHeight: 1.22,
 });
 
@@ -193,7 +193,7 @@ export const createFieldPair = style({
 
 export const createCurrencyPrefix = style({
   fontFamily: t.font.face,
-  fontSize: "16px",
+  fontSize: t.type.md,
   fontWeight: 500,
   color: "rgba(246, 242, 232, 0.52)",
   userSelect: "none",
@@ -279,7 +279,7 @@ export const createCalendarHead = style({
   alignItems: "center",
   marginBottom: "6px",
   fontFamily: t.font.face,
-  fontSize: "14px",
+  fontSize: t.type.sm,
   fontWeight: 600,
   color: "#f6f2e8",
   textAlign: "center",
@@ -289,8 +289,8 @@ export const createMonthBtn = style({
   appearance: "none",
   display: "grid",
   placeItems: "center",
-  width: "30px",
-  height: "30px",
+  width: "36px",
+  height: "36px",
   border: 0,
   borderRadius: "8px",
   backgroundColor: "transparent",
@@ -312,7 +312,7 @@ export const createWeekdays = style({
   gridTemplateColumns: "repeat(7, 1fr)",
   marginBottom: "4px",
   fontFamily: t.font.face,
-  fontSize: "11.5px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   color: "rgba(246, 242, 232, 0.46)",
   textAlign: "center",
@@ -326,12 +326,12 @@ export const createDays = style({
 
 export const createDay = style({
   appearance: "none",
-  height: "32px",
+  height: "36px",
   border: 0,
   borderRadius: "7px",
   backgroundColor: "transparent",
   fontFamily: t.font.face,
-  fontSize: "13px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   fontVariantNumeric: "tabular-nums",
   color: "#f2ede2",
@@ -351,7 +351,7 @@ export const createDay = style({
 export const createMetaNote = style({
   margin: 0,
   fontFamily: t.font.face,
-  fontSize: "13px",
+  fontSize: t.type.xs,
   lineHeight: 1.35,
   color: "rgba(246, 242, 232, 0.54)",
 });
@@ -441,7 +441,7 @@ export const splitTilePrinting = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "4px",
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   lineHeight: 1.2,
   color: "rgba(246, 242, 232, 0.54)",
@@ -453,7 +453,7 @@ export const splitTilePrinting = style({
 export const splitTileQuestion = style({
   margin: 0,
   fontFamily: shellTokens.serif,
-  fontSize: "20.5px",
+  fontSize: t.type.lg,
   fontWeight: 500,
   lineHeight: 1.24,
   color: "#f7f3e8",
@@ -477,7 +477,7 @@ export const tileOddsLabels = style({
   alignItems: "baseline",
   justifyContent: "space-between",
   gap: "8px",
-  fontSize: "13px",
+  fontSize: t.type.sm,
   fontWeight: 600,
   fontVariantNumeric: "tabular-nums",
   lineHeight: 1.15,
@@ -557,7 +557,7 @@ export const tileResolvedLine = style({
   marginTop: "auto",
   paddingTop: "6px",
   paddingInline: "2px",
-  fontSize: "13px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   lineHeight: 1.2,
   color: "rgba(246, 242, 232, 0.72)",
@@ -598,13 +598,13 @@ export const sideSegment = style({
   alignItems: "center",
   justifyContent: "center",
   gap: "5px",
-  height: "44px",
+  height: t.size.compact,
   padding: "0 12px",
   border: 0,
   backgroundColor: "transparent",
   color: "rgba(246, 242, 232, 0.56)",
   fontFamily: t.font.face,
-  fontSize: "14.5px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   fontVariantNumeric: "tabular-nums",
   cursor: "pointer",
@@ -688,7 +688,7 @@ export const payoutRow = style({
 });
 
 export const payoutLabel = style({
-  fontSize: "14.5px",
+  fontSize: t.type.sm,
   lineHeight: 1.25,
   color: "rgba(246, 242, 232, 0.70)",
 });
@@ -697,7 +697,7 @@ export const payoutTotal = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "0.32em",
-  fontSize: "19px",
+  fontSize: t.type.lg,
   fontWeight: 600,
   lineHeight: 1,
   fontVariantNumeric: "lining-nums tabular-nums",
@@ -708,7 +708,7 @@ export const payoutProfitVal = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "0.32em",
-  fontSize: "15px",
+  fontSize: t.type.sm,
   fontWeight: 600,
   lineHeight: 1,
   fontVariantNumeric: "lining-nums tabular-nums",
@@ -731,7 +731,7 @@ export const payoutCoin = style({
 
 export const inspectorHint = style({
   margin: 0,
-  fontSize: "13px",
+  fontSize: t.type.xs,
   lineHeight: 1.35,
   textAlign: "center",
   color: "rgba(246, 242, 232, 0.64)",
@@ -748,7 +748,7 @@ export const betSideBanner = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
-  height: "44px",
+  height: t.size.compact,
   padding: "0 14px",
   borderRadius: "10px",
   overflow: "hidden",
@@ -779,13 +779,13 @@ export const betSideBanner = style({
 });
 
 export const betSideLabel = style({
-  fontSize: "14px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   color: "rgba(246, 242, 232, 0.62)",
 });
 
 export const betSideValue = style({
-  fontSize: "17px",
+  fontSize: t.type.md,
   fontWeight: 700,
   letterSpacing: "0.01em",
   color: "#fbf7ed",
@@ -803,7 +803,7 @@ export const payoutAmountVal = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "0.32em",
-  fontSize: "16px",
+  fontSize: t.type.md,
   fontWeight: 600,
   lineHeight: 1,
   fontVariantNumeric: "lining-nums tabular-nums",
@@ -815,7 +815,7 @@ export const inspectorSummaryRow = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
-  fontSize: "14.5px",
+  fontSize: t.type.sm,
   lineHeight: 1.25,
   color: "rgba(246, 242, 232, 0.70)",
 });
@@ -824,7 +824,7 @@ export const inspectorSummaryVal = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "0.32em",
-  fontSize: "15px",
+  fontSize: t.type.sm,
   fontWeight: 600,
   lineHeight: 1,
   fontVariantNumeric: "lining-nums tabular-nums",

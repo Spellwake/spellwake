@@ -44,6 +44,7 @@ pub(super) async fn read(
                 Ok(repo) => repo,
                 Err(response) => return Err(response),
             };
+            let _ = runtime.flush_live_game(&repository, query.receipts.game_id);
             let scope = PlayerViewRequest {
                 game_id: query.receipts.game_id,
                 context_id: query.receipts.context_id,

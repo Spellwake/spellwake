@@ -881,8 +881,10 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
         try {
           const bearer = await ownerBearer(services, session);
           const result = await services.api.submitPhantomAction(
-            bearer, eventId, mainboard.map((c) => c.id.split("/")[0]!),
-            Object.fromEntries(BASIC_LANDS.map((land) => [land.name, basics[land.symbol]])),
+            bearer, eventId, {
+              itemIds: mainboard.map((c) => c.id.split("/")[0]!),
+              basics: Object.fromEntries(BASIC_LANDS.map((land) => [land.name, basics[land.symbol]])),
+            },
           );
           if (result.status !== "success") {
             toast.error("Check your deck and available cards.");

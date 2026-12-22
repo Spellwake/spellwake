@@ -3,7 +3,7 @@ use lru::LruCache;
 use reqwest::{
     Method, Url,
     blocking::{Client, RequestBuilder, Response},
-    header::{HeaderMap, HeaderValue},
+    header::{HeaderMap, HeaderValue, USER_AGENT},
     redirect::Policy,
 };
 use serde::de::DeserializeOwned;
@@ -20,14 +20,14 @@ use std::{
 struct PoolKey {
     origin: String,
     key_digest: [u8; 32],
-    user_agent: &'static str,
     timeout_ms: u128,
 }
 
 fn client_pool() -> &'static Mutex<LruCache<PoolKey, Client>> {
     static POOL: OnceLock<Mutex<LruCache<PoolKey, Client>>> = OnceLock::new();
     POOL.get_or_init(|| {
-        // Safe constant capacity > 0; 64 distinct (origin, credential, agent, timeout) pools.
+        // Safe constant capacity > 0; shares connections across all user agents for an
+        // (origin, credential, timeout) tuple instead of spawning a separate runtime per agent.
         Mutex::new(LruCache::new(
             NonZeroUsize::new(64).expect("non-zero pool capacity"),
         ))
@@ -37,14 +37,12 @@ fn client_pool() -> &'static Mutex<LruCache<PoolKey, Client>> {
 fn pooled_client(
     origin: &Origin,
     key: HeaderValue,
-    user_agent: &'static str,
     timeout: Duration,
 ) -> Result<Client, BackendError> {
     let key_digest: [u8; 32] = Sha256::digest(key.as_bytes()).into();
     let pool_key = PoolKey {
         origin: origin.0.as_str().to_owned(),
         key_digest,
-        user_agent,
         timeout_ms: timeout.as_millis(),
     };
     if let Ok(mut guard) = client_pool().lock()
@@ -56,10 +54,11 @@ fn pooled_client(
     headers.insert("apikey", key);
     // Construct on a dedicated OS thread so blocking client init never panics
     // if invoked from a Tokio async context (including async tests).
-    let created = std::thread::spawn(move || standard_client(headers, user_agent, timeout))
-        .join()
-        .map_err(|_| BackendError::Configuration)?
-        .map_err(|_| BackendError::Configuration)?;
+    let created =
+        std::thread::spawn(move || standard_client(headers, "spellwake-application-http", timeout))
+            .join()
+            .map_err(|_| BackendError::Configuration)?
+            .map_err(|_| BackendError::Configuration)?;
     if let Ok(mut guard) = client_pool().lock()
         && let Some((_, evicted)) = guard.push(pool_key, created.clone())
     {
@@ -124,6 +123,7 @@ pub(crate) fn sensitive_key(value: &str, prefix: &str) -> Result<HeaderValue, Ba
 pub(crate) struct HttpTransport {
     origin: Origin,
     http: Client,
+    user_agent: Option<HeaderValue>,
 }
 impl HttpTransport {
     pub(crate) fn new(
@@ -132,14 +132,23 @@ impl HttpTransport {
         user_agent: &'static str,
         timeout: Duration,
     ) -> Result<Self, BackendError> {
-        let http = pooled_client(&origin, key, user_agent, timeout)?;
-        Ok(Self { origin, http })
+        let http = pooled_client(&origin, key, timeout)?;
+        let ua = HeaderValue::from_str(user_agent).map_err(|_| BackendError::Configuration)?;
+        Ok(Self {
+            origin,
+            http,
+            user_agent: Some(ua),
+        })
     }
     pub(crate) fn origin_str(&self) -> &str {
         self.origin.0.as_str()
     }
     pub(crate) fn from_client(origin: Origin, http: Client) -> Self {
-        Self { origin, http }
+        Self {
+            origin,
+            http,
+            user_agent: None,
+        }
     }
     pub(crate) fn url(&self, path: &str) -> Result<Url, BackendError> {
         let url = self
@@ -152,7 +161,11 @@ impl HttpTransport {
     }
     pub(crate) fn request(&self, method: Method, url: Url) -> Result<RequestBuilder, BackendError> {
         self.origin.check(&url)?;
-        Ok(self.http.request(method, url))
+        let mut req = self.http.request(method, url);
+        if let Some(ua) = &self.user_agent {
+            req = req.header(USER_AGENT, ua.clone());
+        }
+        Ok(req)
     }
     /// Build a same-origin PostgREST table GET request allowing filter/select query parameters
     /// under `/rest/v1/`.
@@ -166,10 +179,14 @@ impl HttpTransport {
         if !url.path().starts_with("/rest/v1/") {
             return Err(BackendError::Configuration);
         }
-        Ok(self
+        let mut req = self
             .http
             .request(Method::GET, url)
-            .header("Accept", "application/json"))
+            .header("Accept", "application/json");
+        if let Some(ua) = &self.user_agent {
+            req = req.header(USER_AGENT, ua.clone());
+        }
+        Ok(req)
     }
     pub(crate) fn rpc(&self, name: &str) -> Result<RequestBuilder, BackendError> {
         if name.is_empty()
@@ -200,7 +217,7 @@ pub(crate) fn standard_client(
         .redirect(Policy::none())
         .retry(reqwest::retry::never())
         .no_proxy()
-        .pool_max_idle_per_host(64)
+        .pool_max_idle_per_host(256)
         .pool_idle_timeout(Duration::from_secs(90))
         .tcp_keepalive(Duration::from_secs(30))
         .connect_timeout(Duration::from_secs(10).min(timeout))

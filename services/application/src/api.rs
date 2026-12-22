@@ -109,9 +109,11 @@ pub struct ApiConfig {
     ai_worker_token: Option<String>,
     custom_compiler: Arc<crate::custom_cards::CustomCardCompilerPool>,
     codex_vision: Option<Arc<crate::ai_runtime::CodexVisionClient>>,
+    event_bots: bool,
     ai_wake: Option<Arc<tokio::sync::Notify>>,
     ai_runtime: Option<Arc<crate::ai_runtime::AiRuntimeService>>,
     read_cache_enabled: bool,
+    verified_actors: Option<crate::actor::VerifiedActorCache>,
 }
 /// Bundled Tauri desktop/mobile hosts always use these fixed localhost origins.
 const NATIVE_TAURI_ORIGINS: [&str; 2] = ["http://tauri.localhost", "tauri://localhost"];
@@ -133,6 +135,27 @@ pub(crate) fn api_origins_from_raw(raw: &str) -> Vec<String> {
         }
     }
     origins
+}
+
+/// Handle for periodic background RAM checkpoints and graceful `SIGTERM`
+/// flushing of active human-vs-human matches.
+#[derive(Clone)]
+pub struct RamLiveFlusher {
+    runtime: Arc<crate::native_game::NativeGameRuntime>,
+    repository: Arc<crate::native_game::NativeSourceRepository>,
+}
+
+impl RamLiveFlusher {
+    /// Flush dirty live matches that exceeded step, age, or idle thresholds and
+    /// evict clean sessions idle beyond the retention window.
+    pub fn flush_due(&self) {
+        self.runtime.flush_due_live_games(&self.repository);
+    }
+
+    /// Drain every dirty RAM live match durably to Storage and Postgres before exit.
+    pub fn flush_all(&self) -> usize {
+        self.runtime.flush_all_live_games(&self.repository)
+    }
 }
 
 impl ApiConfig {
@@ -199,9 +222,11 @@ impl ApiConfig {
                     .map_err(|_| ActorError::Configuration)?,
             ),
             codex_vision: None,
+            event_bots: true,
             ai_wake: None,
             ai_runtime: None,
             read_cache_enabled: false,
+            verified_actors: None,
         })
     }
 
@@ -227,6 +252,8 @@ impl ApiConfig {
             origins,
         )?;
         config.min_play_version = Some(client_version::Version::from_env()?);
+        // A separate worker may serve the table even without a co-located runner.
+        config.event_bots = std::env::var("SPELLWAKE_EVENT_BOTS").as_deref() != Ok("off");
         if std::env::var_os("SPELLWAKE_STRIPE_SECRET_KEY").is_some() {
             config.stripe = Some(StripeConfig::from_env().map_err(|_| ActorError::Configuration)?);
         }
@@ -332,6 +359,14 @@ impl ApiConfig {
                     .map_err(|_| ActorError::Configuration)?,
             );
         }
+        let ram_mode = std::env::var("SPELLWAKE_LIVE_GAME_RAM_MODE").as_deref() != Ok("off");
+        if ram_mode
+            && config.native_host_owner.is_some()
+            && let Some(runtime) = config.native_views.take()
+            && let Ok(owned) = Arc::try_unwrap(runtime)
+        {
+            config.native_views = Some(Arc::new(owned.with_ram_live_games(true)));
+        }
         if let Some(vision_cfg) = crate::ai_runtime::CodexVisionConfig::from_env()
             .map_err(|_| ActorError::Configuration)?
         {
@@ -341,6 +376,7 @@ impl ApiConfig {
             ));
         }
         config.read_cache_enabled = true;
+        config.verified_actors = Some(crate::actor::VerifiedActorCache::new());
         Ok(config)
     }
 
@@ -348,6 +384,7 @@ impl ApiConfig {
     #[must_use]
     pub fn with_read_cache(mut self, enabled: bool) -> Self {
         self.read_cache_enabled = enabled;
+        self.verified_actors = enabled.then(crate::actor::VerifiedActorCache::new);
         self
     }
 
@@ -446,6 +483,27 @@ impl ApiConfig {
         .then(|| Arc::clone(self.custom_compiler.vocabulary()))
     }
 
+    /// Return a flusher handle for periodic background RAM checkpoints and graceful
+    /// `SIGTERM` shutdown draining when RAM-authoritative live matches are active.
+    #[must_use]
+    pub fn ram_live_flusher(&self) -> Option<RamLiveFlusher> {
+        let runtime = self.native_views.as_ref()?;
+        if !runtime.is_ram_live_enabled() || self.native_host_owner.is_none() {
+            return None;
+        }
+        let backend_cfg = self.backend_config().ok()?;
+        let backend = BackendClient::new(
+            backend_cfg,
+            "spellwake-ram-live-flusher/1",
+            Duration::from_secs(30),
+        )
+        .ok()?;
+        Some(RamLiveFlusher {
+            runtime: Arc::clone(runtime),
+            repository: Arc::new(crate::native_game::NativeSourceRepository::new(backend)),
+        })
+    }
+
     /// Build the background matchmaking supervisor that pairs queued players and claims rooms.
     #[must_use]
     pub fn build_matchmaking_supervisor(
@@ -482,6 +540,14 @@ impl ApiConfig {
     }
 
     fn actor(&self) -> Result<ActorClient, ActorError> {
+        let client = self.actor_uncached()?;
+        Ok(match &self.verified_actors {
+            Some(cache) => client.with_verified_cache(cache.clone()),
+            None => client,
+        })
+    }
+
+    fn actor_uncached(&self) -> Result<ActorClient, ActorError> {
         ActorClient::new(ActorConfig::with_timeout(
             &self.base,
             &self.public_key,
@@ -502,11 +568,11 @@ impl ApiConfig {
     }
 }
 
-const DEFAULT_MAX_CONCURRENT_REQUESTS: usize = 1024;
-const DEFAULT_MAX_CONCURRENT_STREAMS: usize = 4096;
+const DEFAULT_MAX_CONCURRENT_REQUESTS: usize = 2048;
+const DEFAULT_MAX_CONCURRENT_STREAMS: usize = 16_384;
 const DEFAULT_MAX_STREAMS_PER_ACCOUNT: usize = 8;
 const MAX_RATE_LIMIT_BUCKETS: usize = 65_536;
-const PERMIT_WAIT_TIMEOUT: Duration = Duration::from_millis(50);
+const PERMIT_WAIT_TIMEOUT: Duration = Duration::from_millis(250);
 
 fn configured_limit(name: &str, default: usize) -> usize {
     std::env::var(name)
@@ -782,6 +848,7 @@ struct ApiState {
 impl ApiState {
     fn new(config: ApiConfig) -> Self {
         let read_cache_enabled = config.read_cache_enabled;
+        let verified_actors = config.verified_actors.clone();
         Self {
             config: Arc::new(config),
             permits: Arc::new(Semaphore::new(configured_limit(
@@ -799,7 +866,10 @@ impl ApiState {
             chat_limiter: TableChatLimiter::new(),
             match_presence: match_presence::MatchPresenceTracker::new(),
             sealed_stills: SealedStillCache::new(256),
-            read_cache: shared_read_cache::SharedReadCache::new(read_cache_enabled),
+            read_cache: shared_read_cache::SharedReadCache::new(
+                read_cache_enabled,
+                verified_actors,
+            ),
         }
     }
     /// The permit belongs to the actual blocking closure, including after caller cancellation.
@@ -1818,13 +1888,23 @@ async fn session(State(state): State<ApiState>, request: Request) -> Response {
         Ok(v) => v,
         Err(e) => return actor_error(e),
     };
+    let cache = state.read_cache.clone();
     state
-        .blocking(
-            move |config| match config.actor().and_then(|client| client.resolve(&token)) {
-                Ok(actor) => success(SessionOutput::from(actor)),
-                Err(e) => actor_error(e),
-            },
-        )
+        .blocking(move |config| {
+            match config
+                .actor_uncached()
+                .and_then(|client| client.resolve(&token))
+            {
+                Ok(actor) => {
+                    cache.record_actor(&token, &actor);
+                    success(SessionOutput::from(actor))
+                }
+                Err(e) => {
+                    cache.invalidate_token(&token);
+                    actor_error(e)
+                }
+            }
+        })
         .await
 }
 #[derive(Deserialize)]
@@ -1866,9 +1946,13 @@ async fn register(State(state): State<ApiState>, request: Request) -> Response {
     {
         return fail(StatusCode::BAD_REQUEST, "username", "invalid");
     }
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            let actor = match config.actor().and_then(|client| client.resolve(&token)) {
+            let actor = match config
+                .actor_uncached()
+                .and_then(|client| client.resolve(&token))
+            {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
@@ -1898,6 +1982,7 @@ async fn register(State(state): State<ApiState>, request: Request) -> Response {
                     if !data.account_id.is_nil()
                         && actor.account().is_none_or(|id| id == data.account_id) =>
                 {
+                    cache.invalidate_token(&token);
                     success(data)
                 }
                 Ok(ApiResponse::Fail { data }) if data.len() == 1 => {

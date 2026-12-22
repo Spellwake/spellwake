@@ -19,6 +19,8 @@ pub use controller::{
     NativeScreenshotViewOutcome, probe_candidates_on_scope,
 };
 mod history;
+mod live_session;
+pub(crate) use live_session::RamCommandOutcome;
 mod qualified_opening;
 pub use qualified_opening::open_qualified_game_from_env;
 pub(crate) use qualified_opening::{
@@ -121,6 +123,15 @@ impl VerifiedHistoryCache {
     }
 }
 
+type LiveGameSessions = std::sync::Arc<
+    std::sync::Mutex<
+        std::collections::HashMap<
+            Uuid,
+            std::sync::Arc<std::sync::Mutex<live_session::LiveGameSession>>,
+        >,
+    >,
+>;
+
 /// Server-owned frozen source and private Store shared by bounded View/command requests.
 /// Deliberately neither Debug nor serializable; distributed clients never own it.
 pub struct NativeGameRuntime {
@@ -130,6 +141,8 @@ pub struct NativeGameRuntime {
     checkpoints: lifecycle::CheckpointCache,
     views: view::VerifiedViewCache,
     histories: VerifiedHistoryCache,
+    ram_mode: bool,
+    live_games: LiveGameSessions,
     revisions: std::sync::Arc<
         std::sync::Mutex<std::collections::HashMap<Uuid, tokio::sync::broadcast::Sender<u64>>>,
     >,
@@ -200,6 +213,10 @@ impl NativeGameRuntime {
             checkpoints: lifecycle::CheckpointCache::new(),
             views: view::VerifiedViewCache::new(),
             histories: VerifiedHistoryCache::new(),
+            ram_mode: false,
+            live_games: std::sync::Arc::new(
+                std::sync::Mutex::new(std::collections::HashMap::new()),
+            ),
             revisions: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             #[cfg(test)]
             hook: None,
@@ -421,6 +438,21 @@ impl NativeGameRuntime {
             IssuedNativeHumanView<'_>,
         ) -> Result<T, NativeSourceError>,
     ) -> Result<NativeReadOutcome<T>, NativeSourceError> {
+        self.with_human_view_options(repository, actor, request, false, compose)
+    }
+
+    pub(crate) fn with_human_view_options<T>(
+        &self,
+        repository: &NativeSourceRepository,
+        actor: &RequestActor,
+        request: &PlayerViewRequest,
+        skip_post_refresh: bool,
+        compose: impl FnOnce(
+            &NativeHumanAccess,
+            &RecoveredNativeGame,
+            IssuedNativeHumanView<'_>,
+        ) -> Result<T, NativeSourceError>,
+    ) -> Result<NativeReadOutcome<T>, NativeSourceError> {
         request.validate().map_err(|_| invalid())?;
         let access = match repository.human_access(actor, request.game_id, request.context_id)? {
             NativeHumanAccessOutcome::Granted(access) => access,
@@ -485,9 +517,12 @@ impl NativeGameRuntime {
         let composed = compose(&access, &recovered, issued);
         #[cfg(test)]
         self.observe_delivery(TestDeliveryStage::Refresh, repository, &recovered);
-        // Issuance/cache is not an authorization lease. Recheck after all private
-        // artifact reads and projection, before returning any public snapshot.
-        if let Some(outcome) = Self::refresh(repository, actor, request, &access, Some(&recovered))?
+        // Issuance/cache is not an authorization lease. When post-refresh is enabled
+        // (default for strict delivery verification), recheck live SQL access after
+        // artifact reads and projection before returning any public snapshot.
+        if !skip_post_refresh
+            && let Some(outcome) =
+                Self::refresh(repository, actor, request, &access, Some(&recovered))?
         {
             return Ok(NativeReadOutcome::Refused(outcome));
         }

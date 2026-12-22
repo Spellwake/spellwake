@@ -139,7 +139,7 @@ async function verifyInterruptedLaunch(page: Page) {
   });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Try again" }).tap();
+  await page.getByText("Reconnecting to Spellwake…").waitFor();
   await page.locator('input[type="email"]').waitFor();
   assert.equal(new URL(page.url()).pathname, "/sign-in");
   assert.deepEqual(animations, []);
@@ -339,8 +339,7 @@ async function verifyOffline(page: Page) {
         (img) => img instanceof HTMLImageElement && img.naturalWidth > 0,
       ),
   );
-  await page.getByText("Try again").tap();
-  await page.getByRole("heading", { name: "You’re offline" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Try again" }).count(), 0);
   await page.context().setOffline(false);
   await page.getByRole("heading", { name: "Install Spellwake" }).waitFor();
   assert.equal(new URL(page.url()).search, "?device=android");

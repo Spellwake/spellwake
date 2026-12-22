@@ -1,6 +1,7 @@
 -- Same rollback-only authority setup as table_bot_seats.sql. Requires the
 -- qualified Commander pool. Does not open a match or start any controllers.
 BEGIN;
+SELECT app.report_event_worker();
 DO $test$
 DECLARE
   subject uuid := gen_random_uuid();

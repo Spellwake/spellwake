@@ -1,3 +1,4 @@
+import { recoverRead } from "./recover-read";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { labelsFromMetadata } from "./deck-labels";
 import type {
@@ -48,6 +49,7 @@ export function useDeckLabels(
     ),
   ].sort();
   return useQuery({
+    ...recoverRead,
     queryKey: [
       "deck-labels",
       metadataFallback,

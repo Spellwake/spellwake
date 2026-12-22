@@ -84,6 +84,29 @@ pub struct IssuedNativeCursor {
     record: Record,
 }
 impl IssuedNativeCursor {
+    /// Construct a monotonic in-memory snapshot cursor for a RAM-authoritative live
+    /// frame without issuing a transient SQL cursor receipt.
+    pub(crate) fn from_ram(
+        basis: PlayerBasis,
+        viewer_seat_id: Uuid,
+        through_event_sequence: Amount,
+    ) -> Self {
+        let token = PlayerHandle::try_from(format!("n1.{}", Uuid::new_v4()))
+            .expect("valid v4 cursor token");
+        Self {
+            record: Record {
+                version: "native-cursor-v1".to_owned(),
+                basis,
+                viewer_seat_id,
+                through_event_sequence,
+                purpose: Purpose::Snapshot,
+                source_receipt_id: Uuid::nil(),
+                disclosure: Disclosure::Live,
+                token,
+            },
+        }
+    }
+
     /// Public coordinate projection only, without receipt identity or disclosure flags.
     pub fn cursor(&self) -> PlayerCursor {
         self.record.cursor()

@@ -4,7 +4,7 @@ import { controlTokens as t } from "../controls.css";
 export const description = style({
   margin: 0,
   fontFamily: t.font.face,
-  fontSize: "14px",
+  fontSize: t.type.md,
   lineHeight: 1.5,
   color: t.color.muted,
   overflowWrap: "anywhere",

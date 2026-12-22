@@ -1,6 +1,7 @@
 -- Integration check against a populated Commander catalogue. Pass a live
 -- release_id and legality_id via psql -v to reproduce a specific pinned game.
 BEGIN;
+SELECT app.report_event_worker();
 \if :{?release_id}
 SELECT set_config('request.headers',jsonb_build_object(
   'x-commander-release', :'release_id', 'x-commander-legality', :'legality_id')::text,true);

@@ -79,8 +79,8 @@ function PendingAnnouncements({
   const { data, isFetching } = useQuery({
     queryKey: ["system-announcements", accountId, sessionId],
     queryFn: ({ signal }) => client.pending(accountId, signal),
-    staleTime: 90_000,
-    refetchInterval: 120_000,
+    staleTime: 240_000,
+    refetchInterval: 300_000,
     refetchOnWindowFocus: false,
   });
   const { mutate } = useMutation({

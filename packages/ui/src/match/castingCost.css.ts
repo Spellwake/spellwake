@@ -69,12 +69,12 @@ export const x = style({
 export const max = style({
   selectors: {
     "&&": {
-      height: 32,
+      height: 36,
       minHeight: 0,
-      minWidth: 62,
-      padding: "0 12px",
+      minWidth: 68,
+      padding: "0 14px",
       borderRadius: 999,
-      font: `600 13px/1 ${sans}`,
+      font: `600 ${t.type.xs}/1 ${sans}`,
       border: `1px solid ${t.color.goldEdge}`,
       boxShadow: "inset 0 1px 0 rgba(255, 244, 214, 0.14)",
       background: "rgba(215, 183, 124, 0.16)",

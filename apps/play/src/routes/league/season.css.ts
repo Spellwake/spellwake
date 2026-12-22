@@ -41,7 +41,7 @@ export const seasonHeader = style({
 export const seasonTitle = style({
   margin: 0,
   fontFamily: shellTokens.serif,
-  fontSize: "28px",
+  fontSize: t.type.display,
   fontWeight: 500,
   lineHeight: 1.15,
   color: "#f6f2e9",
@@ -67,7 +67,7 @@ export const seasonPeakPill = style({
   backdropFilter: t.glass.blurControl,
   WebkitBackdropFilter: t.glass.blurControl,
   fontFamily: t.font.face,
-  fontSize: "15px",
+  fontSize: t.type.sm,
   color: ivory,
   fontVariantNumeric: "tabular-nums",
 });
@@ -93,7 +93,7 @@ export const countdownPill = style({
 });
 
 export const countdownLabel = style({
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   letterSpacing: "0.06em",
   textTransform: "uppercase",
@@ -104,7 +104,7 @@ export const countdownUnits = style({
   display: "inline-flex",
   alignItems: "baseline",
   gap: "7px",
-  fontSize: "19px",
+  fontSize: t.type.lg,
   fontWeight: 600,
   color: "#f6f2e9",
 });
@@ -116,7 +116,7 @@ export const countdownUnit = style({
 });
 
 export const countdownSuffix = style({
-  fontSize: "13px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   color: muted,
 });
@@ -238,13 +238,13 @@ export const ratingBadge = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  height: "24px",
-  padding: "0 10px",
+  height: "30px",
+  padding: "0 12px",
   borderRadius: "999px",
   backgroundColor: "rgba(10, 11, 16, 0.76)",
   border: `1px solid rgba(255, 255, 255, 0.13)`,
   fontFamily: t.font.face,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   lineHeight: 1,
   color: ivory,
@@ -256,11 +256,11 @@ export const formatBadge = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  height: "24px",
-  padding: "0 10px",
+  height: "30px",
+  padding: "0 12px",
   borderRadius: "999px",
   fontFamily: t.font.face,
-  fontSize: "11px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   lineHeight: 1,
   letterSpacing: "0.04em",
@@ -292,11 +292,11 @@ export const tierPill = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  height: "24px",
-  padding: "0 10px",
+  height: "30px",
+  padding: "0 12px",
   borderRadius: "999px",
   fontFamily: t.font.face,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   lineHeight: 1,
   border: `1px solid rgba(255, 255, 255, 0.12)`,
@@ -358,7 +358,7 @@ export const formatTitleRow = style({
 
 export const formatCardName = style({
   fontFamily: shellTokens.serif,
-  fontSize: "21px",
+  fontSize: t.type.lg,
   fontWeight: 500,
   lineHeight: 1.15,
   color: "#f6f2e9",
@@ -459,7 +459,7 @@ export const ladderMetaRow = style({
   justifyContent: "space-between",
   gap: "8px",
   fontFamily: t.font.face,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   color: muted,
   fontVariantNumeric: "tabular-nums",
@@ -474,7 +474,7 @@ export const formatCardFoot = style({
   paddingTop: "10px",
   marginTop: "2px",
   fontFamily: t.font.face,
-  fontSize: "13px",
+  fontSize: t.type.sm,
   color: muted,
   fontVariantNumeric: "tabular-nums",
   selectors: {
@@ -589,7 +589,7 @@ export const journeyEndpoints = style({
 
 export const journeyDelta = style({
   fontFamily: t.font.face,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   color: ivory,
   fontVariantNumeric: "tabular-nums",
@@ -605,12 +605,12 @@ export const divisionStep = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  height: "26px",
+  height: "32px",
   borderRadius: "7px",
   border: `1px solid rgba(255, 255, 255, 0.08)`,
   backgroundColor: "rgba(255, 255, 255, 0.025)",
   fontFamily: t.font.face,
-  fontSize: "11px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   color: "rgba(168, 162, 150, 0.45)",
   selectors: {
@@ -676,7 +676,7 @@ export const ladderMetaCell = style({
 });
 
 export const ladderMetaLabel = style({
-  fontSize: "11px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   letterSpacing: "0.06em",
   textTransform: "uppercase",
@@ -684,7 +684,7 @@ export const ladderMetaLabel = style({
 });
 
 export const ladderMetaStrong = style({
-  fontSize: "14px",
+  fontSize: t.type.sm,
   fontWeight: 600,
   color: ivory,
   selectors: {
@@ -721,7 +721,7 @@ export const rewardHeroRow = style({
   alignItems: "baseline",
   justifyContent: "space-between",
   gap: "12px",
-  fontSize: "26px",
+  fontSize: t.type.display,
   fontWeight: 600,
   letterSpacing: "-0.01em",
   color: "#fbf7ec",
@@ -730,7 +730,7 @@ export const rewardHeroRow = style({
 
 export const rewardQualRatio = style({
   fontFamily: t.font.face,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   color: muted,
   fontVariantNumeric: "tabular-nums",
@@ -754,13 +754,13 @@ export const qualFill = style({
 export const rewardCosmeticPill = style({
   display: "inline-flex",
   alignItems: "center",
-  height: "24px",
-  padding: "0 10px",
+  height: "30px",
+  padding: "0 12px",
   borderRadius: "999px",
   border: `1px solid rgba(231, 207, 159, 0.34)`,
   backgroundColor: "rgba(231, 207, 159, 0.10)",
   fontFamily: t.font.face,
-  fontSize: "11px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   lineHeight: 1,
   color: champagne,
@@ -783,7 +783,7 @@ export const rewardSplitChip = style({
   border: `1px solid ${rule}`,
   backgroundColor: "rgba(255, 255, 255, 0.03)",
   fontFamily: t.font.face,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   whiteSpace: "nowrap",
   color: muted,
 });
@@ -791,7 +791,7 @@ export const rewardSplitChip = style({
 export const rewardSplitVal = style({
   display: "inline-flex",
   alignItems: "center",
-  fontSize: "14px",
+  fontSize: t.type.sm,
   fontWeight: 600,
   color: ivory,
 });
@@ -822,7 +822,7 @@ export const qualHead = style({
   justifyContent: "space-between",
   gap: "8px",
   fontFamily: t.font.face,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   color: muted,
   fontVariantNumeric: "tabular-nums",
@@ -841,7 +841,7 @@ export const nextMilestoneRow = style({
   gap: "10px",
   paddingTop: "12px",
   fontFamily: t.font.face,
-  fontSize: "13px",
+  fontSize: t.type.sm,
   color: muted,
   selectors: {
     "&::before": {

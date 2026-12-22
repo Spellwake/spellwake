@@ -1,25 +1,22 @@
-import type { ProjectedCardRect } from "./live-match-scene";
+/** A hand card keeps its reading size when picked up. Reserve the action rail. */
+export function handPreviewWidth(rest: number, width: number, height: number, available: number): number {
+  return Math.min(
+    Math.max(rest * 1.78, width / 6),
+    height * 0.30,
+    width * 0.45,
+    Math.max(1, available - 36),
+  );
+}
 
-/** Keep the reading face clear of the portrait, lower life badge and side chips.
- * Work from the resting slot, never the animated face, so hover cannot oscillate. */
-export function handPreviewY(
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  seals: Iterable<ProjectedCardRect>,
-  clearTop: number,
-): number {
-  const half = height / 2;
-  const topLimit = clearTop + half + 8;
-  let center = y;
-  for (const seal of seals) {
-    const radius = seal.width / 2;
-    const reach = radius + 88; // Two columns of resources at full pool.
-    if (Math.abs(x - seal.centerX) > width / 2 + reach) continue;
-    const above = seal.centerY - Math.max(radius, 34) - 10 - half;
-    if (above < topLimit || seal.centerY + radius + 12 < y - half) continue;
-    center = Math.min(center, above);
-  }
-  return center;
+/** Anchor the lower edge to the fan, including when the replay bar is visible. */
+export function handPreviewY(restY: number, bottom: number, faceHeight: number, clearTop: number): number {
+  return Math.max(clearTop + faceHeight / 2 + 8, Math.min(restY, bottom - faceHeight / 2));
+}
+
+/** Apply a finite ease-out to the remaining distance. Interrupting the lift
+ * starts the return from the current pose, even between two render frames. */
+export function handLiftAlpha(elapsed: number, dt: number, raised: boolean, fast: boolean): number {
+  const duration = (raised ? 0.10 : 0.075) * (fast ? 0.7 : 1);
+  const left = duration - elapsed;
+  return left <= dt ? 1 : 1 - (1 - dt / left) ** 3;
 }

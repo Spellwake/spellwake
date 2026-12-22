@@ -379,6 +379,11 @@ BEGIN
   v_event_id := (v_res->'data'->>'eventId')::uuid;
   RESET ROLE;
 
+  -- Report an online event bot worker so add_event_ai_bot_seat reaches quota checks.
+  SET LOCAL ROLE service_role;
+  PERFORM app.report_event_worker();
+  RESET ROLE;
+
   FOR v_step_idx IN 1..5 LOOP
     SET LOCAL ROLE service_role;
     v_ticket := app.read_patreon_refresh(v_assoc_id);

@@ -34,6 +34,7 @@ fn main() -> Result<(), &'static str> {
     };
     let matchmaking_supervisor = config.build_matchmaking_supervisor();
     let lifecycle_supervisor = config.build_native_lifecycle_supervisor();
+    let ram_flusher = config.ram_live_flusher();
     let bind: SocketAddr = std::env::var("SPELLWAKE_API_BIND")
         .unwrap_or_else(|_| "127.0.0.1:58080".into())
         .parse()
@@ -48,6 +49,8 @@ fn main() -> Result<(), &'static str> {
     // satisfy `card_programs::custom_card`'s stack depth invariant on every worker/blocking thread.
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
+        .max_blocking_threads(1024)
+        .thread_keep_alive(std::time::Duration::from_secs(30))
         .thread_stack_size(16 * 1024 * 1024)
         .build()
         .map_err(|_| "application API runtime failed")?;
@@ -64,7 +67,29 @@ fn main() -> Result<(), &'static str> {
             catalog_reload::serve(app.clone(), rules, ai_runtime, shutdown_rx.clone(), bind);
         let matchmaking_handle =
             tokio::spawn(matchmaking_supervisor.run_supervisor(shutdown_rx.clone()));
-        let lifecycle_handle = tokio::spawn(lifecycle_supervisor.run_supervisor(shutdown_rx));
+        let lifecycle_handle =
+            tokio::spawn(lifecycle_supervisor.run_supervisor(shutdown_rx.clone()));
+        let ram_flusher_for_shutdown = ram_flusher.clone();
+        let ram_flush_handle = ram_flusher.map(|flusher| {
+            let mut rx = shutdown_rx.clone();
+            tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(std::time::Duration::from_secs(10));
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                loop {
+                    tokio::select! {
+                        _ = ticker.tick() => {
+                            let worker = flusher.clone();
+                            let _ = tokio::task::spawn_blocking(move || worker.flush_due()).await;
+                        }
+                        _ = rx.changed() => {
+                            if *rx.borrow() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            })
+        });
         tracing::info!(bind = %bind, code = "ready", "application_api listening");
         let serve_result = axum::serve(
             listener,
@@ -85,6 +110,22 @@ fn main() -> Result<(), &'static str> {
         let _ = supervisor.await;
         let _ = matchmaking_handle.await;
         let _ = lifecycle_handle.await;
+        if let Some(handle) = ram_flush_handle {
+            let _ = handle.await;
+        }
+        if let Some(flusher) = ram_flusher_for_shutdown {
+            match tokio::task::spawn_blocking(move || flusher.flush_all()).await {
+                Ok(drained) => {
+                    tracing::info!(
+                        drained_games = drained,
+                        "graceful shutdown flushed RAM-authoritative live games"
+                    );
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "graceful shutdown RAM flush task failed");
+                }
+            }
+        }
         serve_result.map_err(|_| "application API server failed")
     })
 }
