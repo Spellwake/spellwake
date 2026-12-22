@@ -262,7 +262,7 @@ impl NativeArtifact {
 }
 /// Server-only private Store. Distributed browser/Tauri clients must not own it.
 /// The caller supplies independently authorized expected refs and scoped identity.
-const DEFAULT_ARTIFACT_CACHE_BYTES: usize = 64 * 1024 * 1024;
+const DEFAULT_ARTIFACT_CACHE_BYTES: usize = 256 * 1024 * 1024;
 
 struct ArtifactByteCache {
     entries: lru::LruCache<String, std::sync::Arc<[u8]>>,
@@ -367,6 +367,28 @@ impl NativeArtifactStore {
     ) -> Result<NativeArtifactRef, NativeArtifactError> {
         let reference = NativeArtifactRef::for_bytes(game, context, role, bytes)?;
         private_storage::retain_new_bytes(&self.backend, &self.bucket, reference.as_str(), bytes)?;
+        if let Ok(mut guard) = self.cache.lock() {
+            guard.insert(reference.as_str().to_owned(), bytes);
+        }
+        Ok(reference)
+    }
+
+    /// Retain content-addressed bytes during a RAM-authoritative batch flush,
+    /// skipping redundant GET readback when Storage returns explicit 2xx.
+    pub(crate) fn retain_new_fast(
+        &self,
+        game: Uuid,
+        context: Uuid,
+        role: NativeArtifactRole,
+        bytes: &[u8],
+    ) -> Result<NativeArtifactRef, NativeArtifactError> {
+        let reference = NativeArtifactRef::for_bytes(game, context, role, bytes)?;
+        private_storage::retain_new_bytes_fast(
+            &self.backend,
+            &self.bucket,
+            reference.as_str(),
+            bytes,
+        )?;
         if let Ok(mut guard) = self.cache.lock() {
             guard.insert(reference.as_str().to_owned(), bytes);
         }

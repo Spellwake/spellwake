@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useLocation } from "react-router-dom";
 import { ActionButton, Dialog, toast } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import type { ApplicationServices } from "../../auth/services";
@@ -69,7 +68,6 @@ function PendingAnnouncements({
   sessionId: string;
   client: NonNullable<ApplicationServices["announcements"]>;
 }) {
-  const { pathname } = useLocation();
   const [batch, setBatch] = useState<{
     current: Announcement;
     position: number;
@@ -79,11 +77,11 @@ function PendingAnnouncements({
   const current = batch?.current;
   const shown = useRef(new Set<string>());
   const { data, isFetching } = useQuery({
-    queryKey: ["system-announcements", accountId, sessionId, pathname],
+    queryKey: ["system-announcements", accountId, sessionId],
     queryFn: ({ signal }) => client.pending(accountId, signal),
-    refetchInterval: 20_000,
-    refetchOnWindowFocus: true,
-    gcTime: 0,
+    staleTime: 240_000,
+    refetchInterval: 300_000,
+    refetchOnWindowFocus: false,
   });
   const { mutate } = useMutation({
     mutationFn: (id: string) => client.acknowledge(accountId, id),

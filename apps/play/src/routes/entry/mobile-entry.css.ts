@@ -28,11 +28,11 @@ globalStyle(entry.scene, {
     },
   },
 });
-touchType(`${entry.card} label`, 13, t.type.sm);
-touchType(`${entry.card} ${entry.title}`, 21, t.type.xl);
-touchType(`${entry.card} [role="group"] button, ${entry.card} ${entry.submit}`, 14, t.type.sm);
-touchType(`${entry.card} ${entry.lede}, ${entryLinks} ${entry.link}`, 13, t.type.sm);
-touchType(`${entry.card} ${entry.consentNote}, ${entry.fanContentNotice}`, 11, t.type.xs);
+touchType(`${entry.card} label`, 13, t.font.small);
+touchType(`${entry.card} ${entry.title}`, 22, "34px");
+touchType(`${entry.card} [role="group"] button, ${entry.card} ${entry.submit}`, 14, t.font.size);
+touchType(`${entry.card} ${entry.lede}, ${entryLinks} ${entry.link}`, 13, "18px");
+touchType(`${entry.card} ${entry.consentNote}, ${entry.fanContentNotice}`, 11, "15px");
 globalStyle(`${entry.card} ${entry.lede}`, {
   "@media": { [touch]: { textWrap: "balance" } },
 });

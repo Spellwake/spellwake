@@ -58,8 +58,9 @@ async fn write(state: ApiState, entry: Option<Uuid>, request: Request) -> Respon
     if matches!(&input,Intent::Enqueue(i) if i.validate().is_err()) {
         return fail(StatusCode::BAD_REQUEST, "intent", "invalid");
     }
+    let cache = state.read_cache.clone();
     state.blocking(move|config|{
-  let actor=match config.actor().and_then(|c|c.resolve(&token)){Ok(a)=>a,Err(e)=>return actor_error(e)};
+  let actor=match cache.resolve_actor(config,&token){Ok(a)=>a,Err(resp)=>return resp};
   if actor.account().is_none(){return fail(StatusCode::CONFLICT,"account","unavailable");}
   let backend=match BackendConfig::new(&config.base,&config.secret_key).and_then(|c|BackendClient::new(c,"spellwake-matchmaking",Duration::from_secs(60))){Ok(c)=>c,Err(_)=>return unavailable()};
   match input{
@@ -173,13 +174,28 @@ pub(super) async fn profiles(State(state): State<ApiState>, request: Request) ->
     if query.after.is_some_and(|id| id.is_nil()) || !(1..=100).contains(&limit) {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let cache = state.read_cache.clone();
     state
         .blocking(move |c| {
-            economy_routes::projection(
-                c.actor()
-                    .and_then(|a| a.table_profiles(&token, query.after, limit)),
-                None,
-            )
+            let cache_key = format!("table-profiles:{:?}:{limit}", query.after);
+            if let Some(mut cached) = cache.get_shared_json(&cache_key) {
+                let account_id = match cache.verify_active_caller_account(c, &token) {
+                    Ok(id) => id,
+                    Err(resp) => return resp,
+                };
+                cached["accountId"] = json!(account_id);
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            let result = c
+                .actor()
+                .and_then(|a| a.table_profiles(&token, query.after, limit));
+            if let Ok(ApiResponse::Success { ref data }) = result
+                && let Ok(value) = serde_json::to_value(data)
+            {
+                cache.put_shared_json(cache_key, value, Duration::from_secs(300));
+            }
+            economy_routes::projection(result, None)
         })
         .await
 }
@@ -204,13 +220,28 @@ pub(super) async fn configurations(
     if query.after_index.is_some_and(|index| index > 511) || !(1..=100).contains(&limit) {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let cache = state.read_cache.clone();
     state
         .blocking(move |c| {
-            economy_routes::projection(
-                c.actor()
-                    .and_then(|a| a.profile_configurations(&token, id, query.after_index, limit)),
-                Some("profile"),
-            )
+            let cache_key = format!("profile-configs:{id}:{:?}:{limit}", query.after_index);
+            if let Some(mut cached) = cache.get_shared_json(&cache_key) {
+                let account_id = match cache.verify_active_caller_account(c, &token) {
+                    Ok(id) => id,
+                    Err(resp) => return resp,
+                };
+                cached["accountId"] = json!(account_id);
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            let result = c
+                .actor()
+                .and_then(|a| a.profile_configurations(&token, id, query.after_index, limit));
+            if let Ok(ApiResponse::Success { ref data }) = result
+                && let Ok(value) = serde_json::to_value(data)
+            {
+                cache.put_shared_json(cache_key, value, Duration::from_secs(300));
+            }
+            economy_routes::projection(result, Some("profile"))
         })
         .await
 }

@@ -23,7 +23,7 @@ export const tools = style({
 const control = style({
   cursor: "pointer",
   border: "none",
-  font: "600 14px " + t.font.face,
+  font: `600 ${t.type.sm} ${t.font.face}`,
   color: t.color.ink,
   background: "transparent",
   borderRadius: "6px",
@@ -48,9 +48,9 @@ export const roll = style([
   },
 ]);
 export const result = style({
-  minWidth: "58px",
+  minWidth: "68px",
   textAlign: "center",
-  font: "600 16px " + t.font.display,
+  font: `600 ${t.type.md} ${t.font.display}`,
   color: t.color.ink,
   fontVariantNumeric: "tabular-nums",
 });

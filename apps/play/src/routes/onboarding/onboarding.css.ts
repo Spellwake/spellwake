@@ -22,7 +22,7 @@ export const scene = style({
   flexDirection: "column",
   alignItems: "center",
   justifyContent: "flex-start",
-  padding: "clamp(88px, 17dvh, 168px) 24px 48px",
+  padding: "clamp(96px, 14dvh, 180px) 32px 60px",
   boxSizing: "border-box",
   background:
     "radial-gradient(ellipse 75% 65% at 50% 48%, rgba(11, 14, 21, 0.56) 0%, rgba(7, 9, 15, 0.84) 100%)",
@@ -31,11 +31,11 @@ export const scene = style({
 });
 
 export const stage = style({
-  width: "min(960px, 100%)",
+  width: "min(1220px, 100%)",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "32px",
+  gap: "40px",
   textAlign: "center",
 });
 
@@ -43,12 +43,12 @@ export const topChrome = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "20px",
+  gap: "24px",
 });
 
 export const mark = style({
-  width: "80px",
-  height: "80px",
+  width: "104px",
+  height: "104px",
   flexShrink: 0,
   filter: "drop-shadow(0 6px 22px rgba(215, 183, 124, 0.32))",
 });
@@ -58,7 +58,7 @@ export const progressRail = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  gap: "10px",
+  gap: "12px",
   margin: 0,
   padding: 0,
   listStyle: "none",
@@ -66,14 +66,14 @@ export const progressRail = style({
 
 export const progressSegment = style({
   position: "relative",
-  width: "76px",
+  width: "98px",
   height: "2px",
   borderRadius: "999px",
   background: "rgba(255, 255, 255, 0.16)",
   transition: `background 240ms ${arrive}`,
   "@media": {
     "(max-width: 520px)": {
-      width: "48px",
+      width: "62px",
     },
   },
   selectors: {
@@ -97,21 +97,21 @@ export const stepBody = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "30px",
+  gap: "38px",
 });
 
 export const titleBlock = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "8px",
-  maxWidth: "740px",
+  gap: "12px",
+  maxWidth: "940px",
 });
 
 export const title = style({
   margin: 0,
   fontFamily: shellTokens.serif,
-  fontSize: "clamp(32px, 3.8vw, 44px)",
+  fontSize: "clamp(40px, 4.2vw, 58px)",
   fontWeight: 500,
   lineHeight: 1.14,
   letterSpacing: "-0.01em",
@@ -125,18 +125,18 @@ export const title = style({
 
 export const subtitle = style({
   margin: 0,
-  font: `400 16.5px/1.45 ${t.font.face}`,
+  font: `400 21px/1.45 ${t.font.face}`,
   color: "rgba(220, 225, 236, 0.68)",
 });
 
 /* Step 1: Username --------------------------------------------------------- */
 
 export const usernameForm = style({
-  width: "min(360px, 100%)",
+  width: "min(468px, 100%)",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "24px",
+  gap: "30px",
   textAlign: "center",
 });
 
@@ -155,10 +155,10 @@ globalStyle(`${usernameField} [role="alert"], ${usernameField} p`, {
 /* Step 2: Two Modes -------------------------------------------------------- */
 
 export const modeGrid = style({
-  width: "min(820px, 100%)",
+  width: "min(1060px, 100%)",
   display: "grid",
   gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-  gap: "18px",
+  gap: "22px",
   "@media": {
     "(max-width: 640px)": {
       gridTemplateColumns: "minmax(0, 1fr)",
@@ -167,8 +167,8 @@ export const modeGrid = style({
 });
 
 export const modeTile = style({
-  borderRadius: "16px",
-  padding: "32px 28px",
+  borderRadius: "20px",
+  padding: "42px 36px",
   background: "rgba(18, 22, 31, 0.76)",
   border: "1px solid rgba(255, 255, 255, 0.11)",
   boxShadow:
@@ -176,7 +176,7 @@ export const modeTile = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "13px",
+  gap: "16px",
   textAlign: "center",
   selectors: {
     '&[data-accent="gold"]': {
@@ -190,24 +190,24 @@ export const modeTile = style({
 });
 
 export const modeGlyph = style({
-  width: "36px",
-  height: "36px",
+  width: "46px",
+  height: "46px",
   color: "#e6c47e",
 });
 
 export const modeTitle = style({
   margin: 0,
   fontFamily: shellTokens.serif,
-  fontSize: "26px",
+  fontSize: "34px",
   fontWeight: 500,
   color: "#f4efe4",
 });
 
 export const modeCopy = style({
   margin: 0,
-  font: `400 16px/1.55 ${t.font.face}`,
+  font: `400 20px/1.55 ${t.font.face}`,
   color: "rgba(222, 227, 238, 0.78)",
-  maxWidth: "330px",
+  maxWidth: "420px",
 });
 
 export const modeBottomTile = style({
@@ -218,15 +218,15 @@ export const modeBottomTile = style({
   textDecoration: "none",
   color: "inherit",
   cursor: "pointer",
-  borderRadius: "14px",
-  padding: "22px 28px",
+  borderRadius: "18px",
+  padding: "28px 36px",
   background: "rgba(18, 22, 31, 0.72)",
   border: "1px solid rgba(255, 255, 255, 0.1)",
   boxShadow:
     "inset 0 1px 0 rgba(255, 248, 228, 0.07), 0 14px 34px rgba(0, 0, 0, 0.24)",
   display: "flex",
   alignItems: "center",
-  gap: "20px",
+  gap: "24px",
   textAlign: "left",
   transition: `border-color 200ms ${arrive}, background 200ms ${arrive}, box-shadow 200ms ${arrive}`,
   selectors: {
@@ -256,8 +256,8 @@ export const modeBottomTile = style({
     "(max-width: 680px)": {
       flexDirection: "column",
       textAlign: "center",
-      gap: "12px",
-      padding: "22px 22px",
+      gap: "14px",
+      padding: "26px 24px",
     },
   },
 });
@@ -265,8 +265,8 @@ export const modeBottomTile = style({
 export const patreonGlyph = style({
   position: "relative",
   zIndex: 1,
-  width: "32px",
-  height: "32px",
+  width: "42px",
+  height: "42px",
   flexShrink: 0,
   display: "inline-block",
   background: "#e6c47e",
@@ -284,7 +284,7 @@ export const modeBottomBody = style({
   flex: 1,
   display: "flex",
   flexDirection: "column",
-  gap: "5px",
+  gap: "6px",
   minWidth: 0,
 });
 
@@ -313,24 +313,24 @@ export const patreonExternal = style({
 export const modeBottomTitle = style({
   margin: 0,
   fontFamily: shellTokens.serif,
-  fontSize: "22px",
+  fontSize: "28px",
   fontWeight: 500,
   color: "#f4efe4",
 });
 
 export const modeBottomCopy = style({
   margin: 0,
-  font: `400 15.5px/1.5 ${t.font.face}`,
+  font: `400 19.5px/1.5 ${t.font.face}`,
   color: "rgba(222, 227, 238, 0.76)",
 });
 
 /* Step 3: Pick Two Foundations Halves (Concept A Floating Tiles) ----------- */
 
 export const halfRow = style({
-  width: "min(860px, 100%)",
+  width: "min(1100px, 100%)",
   display: "grid",
   gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
-  gap: "14px",
+  gap: "18px",
   "@media": {
     "(max-width: 780px)": {
       gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
@@ -341,9 +341,9 @@ export const halfRow = style({
 export const halfTile = style({
   appearance: "none",
   position: "relative",
-  borderRadius: "14px",
-  padding: "30px 16px 26px",
-  minHeight: "194px",
+  borderRadius: "18px",
+  padding: "38px 20px 34px",
+  minHeight: "248px",
   background: "rgba(18, 22, 31, 0.74)",
   border: "1px solid rgba(255, 255, 255, 0.1)",
   boxShadow:
@@ -354,7 +354,7 @@ export const halfTile = style({
   flexDirection: "column",
   alignItems: "center",
   justifyContent: "center",
-  gap: "18px",
+  gap: "22px",
   transition: `transform 180ms ${arrive}, border-color 180ms ${arrive}, background 180ms ${arrive}, box-shadow 180ms ${arrive}, opacity 180ms ${arrive}`,
   selectors: {
     "&:hover": {
@@ -379,22 +379,22 @@ export const halfTile = style({
 
 export const checkDot = style({
   position: "absolute",
-  top: "10px",
-  right: "10px",
-  width: "20px",
-  height: "20px",
+  top: "12px",
+  right: "12px",
+  width: "26px",
+  height: "26px",
   borderRadius: "50%",
   display: "grid",
   placeItems: "center",
   background: "linear-gradient(180deg, #f3dca4, #cfa352)",
   color: "#14120e",
-  fontSize: "10px",
+  fontSize: "13px",
   boxShadow: "0 2px 8px rgba(0, 0, 0, 0.35)",
 });
 
 export const manaIcon = style({
-  width: "42px",
-  height: "42px",
+  width: "54px",
+  height: "54px",
   display: "block",
   filter: "drop-shadow(0 4px 12px rgba(0, 0, 0, 0.35))",
 });
@@ -403,26 +403,26 @@ export const halfMeta = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "7px",
+  gap: "8px",
 });
 
 export const halfName = style({
   fontFamily: shellTokens.serif,
-  fontSize: "22px",
+  fontSize: "28px",
   fontWeight: 500,
   color: "#f4efe4",
   lineHeight: 1.1,
 });
 
 export const halfTheme = style({
-  font: `400 13.5px/1.3 ${t.font.face}`,
+  font: `400 17.5px/1.3 ${t.font.face}`,
   color: "rgba(222, 226, 236, 0.72)",
 });
 
 export const summaryLine = style({
   margin: 0,
   fontFamily: t.font.face,
-  fontSize: "15px",
+  fontSize: "19.5px",
   color: "rgba(238, 228, 206, 0.84)",
   letterSpacing: "0.005em",
 });
@@ -430,22 +430,22 @@ export const summaryLine = style({
 /* Step 4: Discovery (Floating Pills) --------------------------------------- */
 
 export const referralWrap = style({
-  width: "min(640px, 100%)",
-  margin: "12px 0",
+  width: "min(820px, 100%)",
+  margin: "16px 0",
   display: "flex",
   flexWrap: "wrap",
   justifyContent: "center",
-  gap: "12px",
+  gap: "16px",
 });
 
 export const referralPill = style({
   appearance: "none",
-  padding: "11px 20px",
+  padding: "14px 26px",
   borderRadius: "999px",
   background: "rgba(18, 22, 31, 0.76)",
   border: "1px solid rgba(255, 255, 255, 0.11)",
   color: "rgba(236, 240, 248, 0.88)",
-  font: `500 14px/1.2 ${t.font.face}`,
+  font: `500 18.5px/1.2 ${t.font.face}`,
   cursor: "pointer",
   transition: `transform 150ms ${arrive}, border-color 150ms ${arrive}, background 150ms ${arrive}, color 150ms ${arrive}`,
   selectors: {
@@ -464,7 +464,7 @@ export const referralPill = style({
 });
 
 export const detailWrap = style({
-  width: "min(360px, 100%)",
+  width: "min(468px, 100%)",
   overflow: "hidden",
 });
 
@@ -483,7 +483,7 @@ export const actionColumn = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "12px",
+  gap: "16px",
 });
 
 export const goldPill = style({
@@ -493,17 +493,17 @@ export const goldPill = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  gap: "9px",
-  minWidth: "168px",
-  height: "46px",
-  padding: "0 28px",
+  gap: "11px",
+  minWidth: "216px",
+  height: "58px",
+  padding: "0 36px",
   borderRadius: "999px",
   border: "1px solid rgba(255, 243, 208, 0.55)",
   background:
     "linear-gradient(180deg, #f3dca4 0%, #dfb86b 54%, #c69847 100%)",
   color: "#15120d",
   fontFamily: t.font.face,
-  fontSize: "16px",
+  fontSize: "20.5px",
   fontWeight: 600,
   cursor: "pointer",
   boxShadow:
@@ -552,7 +552,7 @@ export const arrowNudge = style({
 });
 
 export const optionalNote = style({
-  font: `400 13px/1.2 ${t.font.face}`,
+  font: `400 16.5px/1.2 ${t.font.face}`,
   color: "rgba(214, 220, 232, 0.52)",
   userSelect: "none",
 });
@@ -561,9 +561,9 @@ export const subtleLink = style({
   appearance: "none",
   background: "transparent",
   border: "none",
-  padding: "4px 10px",
-  borderRadius: "6px",
-  font: `400 13.5px/1.2 ${t.font.face}`,
+  padding: "6px 14px",
+  borderRadius: "8px",
+  font: `400 17.5px/1.2 ${t.font.face}`,
   color: "rgba(214, 220, 232, 0.6)",
   cursor: "pointer",
   transition: `color 150ms ${arrive}`,
@@ -580,7 +580,7 @@ export const subtleLink = style({
 });
 
 export const spinner = style({
-  width: "16px",
-  height: "16px",
+  width: "20px",
+  height: "20px",
   animation: "spin 0.85s linear infinite",
 });

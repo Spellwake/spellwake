@@ -234,7 +234,7 @@ fn verify_retained_record(
 #[derive(Clone)]
 pub(in crate::native_game) struct CachedVerifiedView {
     references: Vec<(PlayerHandle, NativeReference)>,
-    projection: NativeProjectedSnapshot,
+    pub(in crate::native_game) projection: NativeProjectedSnapshot,
 }
 
 /// Unissued proposal. Persist then publish through SQL and use its first winner;
@@ -366,6 +366,35 @@ pub fn prepare_view(
     display: &dyn NativeDisplaySource,
 ) -> Result<PreparedNativeView, NativeViewError> {
     prepare_view_checked(source, binding, metadata, display, None)
+}
+
+/// Fast RAM-only live participant projection without serializing or hashing a
+/// transient Storage View artifact. Preserves the exact same handle registry and
+/// snapshot bounds as `prepare_view`.
+pub(in crate::native_game) fn prepare_ram_view(
+    source: &GameState,
+    binding: NativeBinding,
+    metadata: &NativeProjectionMetadata,
+    display: &dyn NativeDisplaySource,
+) -> Result<CachedVerifiedView, NativeViewError> {
+    let mut scope = NativeScope::new(source, binding)?;
+    if metadata.through_event_sequence < Amount::from(scope.basis().revision.get()) {
+        return Err(NativeViewError::Invalid);
+    }
+    let disclosure = Disclosure::from(metadata.disclosure);
+    let projected = scope.project_with_facts(metadata, display)?;
+    if scope.references.len() > MAX_REFERENCES
+        || serde_json::to_vec(projected.snapshot())
+            .map_err(NativeViewError::Json)?
+            .len()
+            > disclosure.snapshot_byte_limit()
+    {
+        return Err(NativeViewError::Size);
+    }
+    Ok(CachedVerifiedView {
+        references: scope.references,
+        projection: projected,
+    })
 }
 pub(in crate::native_game) fn prepare_historical_view(
     source: &GameState,

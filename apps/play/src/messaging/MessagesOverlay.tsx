@@ -312,20 +312,34 @@ export function MessagesOverlay({
 }
 
 /** The account's updates for the header and Messages, read once for both. */
-export function useUpdates(enrichDetails = true): UpdatesSource {
-  return useConnectedUpdates(enrichDetails);
+export function useUpdates(
+  enrichDetails = true,
+  enabled = true,
+): UpdatesSource {
+  return useConnectedUpdates(enrichDetails, enabled);
 }
 
 /**
  * Total unread badge count for the header utility cluster:
  * combines non-DM updates, unread direct messages, and incoming friend requests.
  */
-export function useMessagingUnreadCount(updates: UpdatesSource): number {
+export function useMessagingUnreadCount(
+  updates: UpdatesSource,
+  enabled = true,
+  isMessagesOpen = false,
+): number {
   const { state } = useAccount();
   const isConnectedReady =
-    state.status === "ready" && state.session.state !== "needs_registration";
+    enabled &&
+    state.status === "ready" &&
+    state.session.state !== "needs_registration";
   const status = useSocialStatus(null, isConnectedReady);
-  const threads = useSocialPeople("threads", "", isConnectedReady);
+  const threads = useSocialPeople(
+    "threads",
+    "",
+    isConnectedReady,
+    isMessagesOpen ? 45_000 : 180_000,
+  );
   const updatesUnread = updates.status === "ready" ? updates.unread : 0;
   const unreadDms = Number(status.data?.unreadMessages ?? 0);
   const incomingRequests = useMemo(() => {

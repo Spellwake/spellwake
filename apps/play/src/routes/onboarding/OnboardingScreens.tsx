@@ -78,7 +78,7 @@ function GoldContinueButton({
         <>
           <span>{label}</span>
           <span className={s.arrowNudge} aria-hidden="true">
-            <ArrowRight size={15} />
+            <ArrowRight size="1em" />
           </span>
         </>
       )}
@@ -317,7 +317,7 @@ export function TwoModesStepScreen({
             </p>
           </div>
           <span className={s.patreonExternal} aria-hidden="true">
-            <ArrowUpRight size={18} />
+            <ArrowUpRight size={22} />
           </span>
         </a>
       </div>
@@ -395,7 +395,7 @@ export function StarterDeckStepScreen({
             >
               {isSelected && (
                 <span className={s.checkDot} aria-hidden="true">
-                  <Check size={11} />
+                  <Check size="1.05em" />
                 </span>
               )}
               <img

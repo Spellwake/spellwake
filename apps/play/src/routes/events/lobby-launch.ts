@@ -122,3 +122,12 @@ export async function followLaunch(
   }
   return null;
 }
+
+/** Releasing a failed launch must not undo a new countdown or an admitted match. */
+export function releaseFailedVote(
+  failedDeadline: string | null | undefined,
+  current: { state: string; countdownEndsAt?: string | null | undefined } | null,
+): boolean {
+  return !!failedDeadline && current?.state === "lobby" &&
+    current.countdownEndsAt === failedDeadline;
+}

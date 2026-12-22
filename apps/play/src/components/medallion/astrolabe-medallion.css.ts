@@ -43,8 +43,8 @@ const completionShimmer = keyframes({
 
 export const root = style({
   position: "relative",
-  width: "148px",
-  height: "148px",
+  width: "172px",
+  height: "172px",
   borderRadius: "50%",
   display: "grid",
   placeItems: "center",
@@ -53,16 +53,16 @@ export const root = style({
   WebkitUserSelect: "none",
   selectors: {
     '&[data-size="milestone"]': {
-      width: "184px",
-      height: "184px",
+      width: "212px",
+      height: "212px",
     },
     [phone]: {
-      width: "126px",
-      height: "126px",
+      width: "142px",
+      height: "142px",
     },
     [`${phone}[data-size="milestone"]`]: {
-      width: "154px",
-      height: "154px",
+      width: "172px",
+      height: "172px",
     },
   },
 });
@@ -257,7 +257,7 @@ export const valueRow = style({
 });
 
 export const valueCurrent = style({
-  fontSize: "22px",
+  fontSize: "26px",
   fontWeight: 600,
   color: "#fff5dc",
   selectors: {
@@ -265,13 +265,13 @@ export const valueCurrent = style({
       color: "#9aa0ad",
     },
     [phone]: {
-      fontSize: "19px",
+      fontSize: "22px",
     },
   },
 });
 
 export const valueSlash = style({
-  fontSize: "13.5px",
+  fontSize: "16px",
   fontWeight: 400,
   color: "rgba(244, 218, 152, 0.55)",
   selectors: {
@@ -282,7 +282,7 @@ export const valueSlash = style({
 });
 
 export const valueTarget = style({
-  fontSize: "14.5px",
+  fontSize: "17px",
   fontWeight: 500,
   color: "#c2b69f",
   selectors: {
@@ -290,20 +290,20 @@ export const valueTarget = style({
       color: "#767b88",
     },
     [phone]: {
-      fontSize: "13px",
+      fontSize: "15px",
     },
   },
 });
 
 export const checkIcon = style({
-  width: "24px",
-  height: "24px",
+  width: "28px",
+  height: "28px",
   color: "#fbe4a8",
   filter: "drop-shadow(0 0 8px rgba(244, 218, 152, 0.7))",
   selectors: {
     [phone]: {
-      width: "20px",
-      height: "20px",
+      width: "24px",
+      height: "24px",
     },
   },
 });
@@ -311,11 +311,11 @@ export const checkIcon = style({
 export const objective = style({
   margin: 0,
   fontFamily: t.font.face,
-  fontSize: "10.5px", /* token-allow: circular astrolabe dial micro-scale */
+  fontSize: "13px", /* token-allow: circular astrolabe dial micro-scale */
   fontWeight: 500,
-  lineHeight: 1.18,
+  lineHeight: 1.2,
   color: "#ede4d3",
-  maxWidth: "114px",
+  maxWidth: "132px",
   textWrap: "balance",
   display: "-webkit-box",
   WebkitLineClamp: 3,
@@ -323,25 +323,25 @@ export const objective = style({
   overflow: "hidden",
   selectors: {
     '&[data-one-off="true"]': {
-      fontSize: "11.5px",
+      fontSize: "14px",
       WebkitLineClamp: 3,
       marginTop: "2px",
     },
     '&[data-size="milestone"]': {
-      maxWidth: "122px",
-      fontSize: "11.5px", /* token-allow: circular astrolabe dial micro-scale */
+      maxWidth: "146px",
+      fontSize: "14px", /* token-allow: circular astrolabe dial micro-scale */
       lineHeight: 1.24,
       WebkitLineClamp: 4,
     },
     '&[data-size="milestone"][data-one-off="true"]': {
-      maxWidth: "126px",
-      fontSize: "12px", /* token-allow: circular astrolabe dial micro-scale */
+      maxWidth: "150px",
+      fontSize: "14.5px", /* token-allow: circular astrolabe dial micro-scale */
       lineHeight: 1.25,
       WebkitLineClamp: 5,
     },
     '&[data-size="milestone"][data-dense="true"]': {
-      maxWidth: "126px",
-      fontSize: "10.5px", /* token-allow: circular astrolabe dial micro-scale */
+      maxWidth: "150px",
+      fontSize: "13px", /* token-allow: circular astrolabe dial micro-scale */
       lineHeight: 1.2,
       WebkitLineClamp: 5,
     },
@@ -352,12 +352,12 @@ export const objective = style({
       color: "#8f94a0",
     },
     [phone]: {
-      fontSize: "10px",
-      maxWidth: "94px",
+      fontSize: "12px",
+      maxWidth: "108px",
     },
     [`${phone}[data-size="milestone"]`]: {
-      fontSize: "10px", /* token-allow: circular astrolabe dial micro-scale */
-      maxWidth: "104px",
+      fontSize: "12px", /* token-allow: circular astrolabe dial micro-scale */
+      maxWidth: "120px",
       WebkitLineClamp: 4,
     },
   },
@@ -365,19 +365,19 @@ export const objective = style({
 
 export const coinPill = style({
   position: "absolute",
-  bottom: "-12px",
+  bottom: "-14px",
   left: "50%",
   transform: "translateX(-50%)",
   zIndex: 4,
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  gap: "5px",
-  height: "25px",
-  padding: "0 10px 0 8px",
+  gap: "6px",
+  height: "29px",
+  padding: "0 12px 0 9px",
   borderRadius: "999px",
   fontFamily: t.font.face,
-  fontSize: "12.5px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   fontVariantNumeric: "tabular-nums",
   lineHeight: 1,
@@ -400,17 +400,17 @@ export const coinPill = style({
         "0 0 14px rgba(244, 206, 120, 0.34), 0 4px 12px rgba(0, 0, 0, 0.6)",
     },
     [phone]: {
-      height: "22px",
-      fontSize: "11.5px",
-      padding: "0 8px 0 6px",
-      bottom: "-10px",
+      height: "25px",
+      fontSize: "13px",
+      padding: "0 9px 0 7px",
+      bottom: "-11px",
     },
   },
 });
 
 export const coinIcon = style({
-  width: "14px",
-  height: "14px",
+  width: "16px",
+  height: "16px",
   flexShrink: 0,
   display: "block",
   objectFit: "contain",

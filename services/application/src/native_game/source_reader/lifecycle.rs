@@ -420,7 +420,7 @@ impl CheckpointCache {
     pub(super) fn new() -> Self {
         Self {
             entries: std::sync::Arc::new(std::sync::Mutex::new(lru::LruCache::new(
-                std::num::NonZeroUsize::new(256).expect("non-zero checkpoint cache capacity"),
+                std::num::NonZeroUsize::new(8192).expect("non-zero checkpoint cache capacity"),
             ))),
         }
     }

@@ -82,7 +82,7 @@ globalStyle(`${search} input`, {
   border: 0,
   backgroundColor: "transparent",
   fontFamily: t.font.face,
-  fontSize: "16px",
+  fontSize: t.type.md,
   boxShadow: "none",
 });
 
@@ -102,7 +102,7 @@ export const capsule = style({
   WebkitBackdropFilter: t.glass.blurControl,
   color: mutedInk,
   fontFamily: t.font.face,
-  fontSize: "16px",
+  fontSize: t.type.md,
   fontWeight: 500,
   lineHeight: 1,
   whiteSpace: "nowrap",
@@ -157,13 +157,13 @@ export const capsuleCount = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  minWidth: "24px",
-  height: "22px",
-  padding: "0 7px",
+  minWidth: "26px",
+  height: "26px",
+  padding: "0 8px",
   borderRadius: "999px",
   backgroundColor: "rgba(255, 255, 255, 0.08)",
   color: "#c8c2b4",
-  fontSize: "13px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   fontVariantNumeric: "tabular-nums",
   selectors: {
@@ -210,7 +210,7 @@ export const primaryPill = style([
     backgroundColor: ivory,
     color: ivoryInk,
     fontFamily: t.font.face,
-    fontSize: "16px",
+    fontSize: t.type.md,
     fontWeight: 600,
     lineHeight: 1,
     whiteSpace: "nowrap",
@@ -468,7 +468,7 @@ export const productMeta = style({
   display: "flex",
   alignItems: "center",
   gap: "6px",
-  fontSize: "14px",
+  fontSize: t.type.xs,
   color: eyebrowInk,
   whiteSpace: "nowrap",
   overflow: "hidden",
@@ -588,7 +588,7 @@ export const inspectorEyebrow = style({
   rowGap: "4px",
   minWidth: 0,
   fontFamily: t.font.face,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   lineHeight: 1.35,
   letterSpacing: "0.08em",
@@ -757,7 +757,7 @@ export const fieldError = style({
 /** An empty or quiet list keeps its message and action clear of a phone's dock. */
 export const quiet = style({
   // The library's empty state sizes its words from here: a 28px title, as ML-10 shows it.
-  fontSize: "12px",
+  fontSize: t.type.xs,
   selectors: { [phone]: { paddingBottom: "130px" } },
 });
 /** Quiet highest-bid hint on product cards when open buy orders exist. */
@@ -765,7 +765,7 @@ export const productBidHint = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "4px",
-  fontSize: "13px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   color: "#c8b489",
   fontVariantNumeric: "tabular-nums",
@@ -809,7 +809,7 @@ export const bidAskHead = style({
 export const bidAskLabel = style({
   margin: 0,
   fontFamily: t.font.face,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   letterSpacing: "0.1em",
   textTransform: "uppercase",
@@ -817,7 +817,7 @@ export const bidAskLabel = style({
 });
 
 export const bidAskSub = style({
-  fontSize: "13px",
+  fontSize: t.type.sm,
   color: mutedInk,
   fontVariantNumeric: "tabular-nums",
 });
@@ -833,7 +833,7 @@ export const bidAskMore = style({
   position: "absolute",
   top: "calc(100% + 2px)",
   right: 0,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   lineHeight: 1.2,
   color: mutedInk,
   fontVariantNumeric: "tabular-nums",
@@ -853,7 +853,7 @@ export const bidAskPrice = style({
 
 export const buyAlert = style({
   margin: 0,
-  fontSize: "13px",
+  fontSize: t.type.sm,
   lineHeight: 1.35,
   color: "#e98a7a",
   textAlign: "center",
@@ -881,7 +881,7 @@ export const inspectorActionSecondary = style([
     backgroundColor: "rgba(255, 255, 255, 0.05)",
     color: "#f2ede2",
     fontFamily: t.font.face,
-    fontSize: "15px",
+    fontSize: t.type.sm,
     fontWeight: 500,
     lineHeight: 1,
     whiteSpace: "nowrap",
@@ -997,7 +997,7 @@ export const myMarketEmptyLine = style({
   margin: 0,
   padding: "14px 16px",
   fontFamily: t.font.face,
-  fontSize: "14px",
+  fontSize: t.type.sm,
   color: mutedInk,
 });
 
@@ -1059,7 +1059,7 @@ export const myMarketRowMeta = style({
   alignItems: "center",
   gap: "6px",
   fontFamily: t.font.face,
-  fontSize: "13px",
+  fontSize: t.type.xs,
   color: eyebrowInk,
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
@@ -1110,14 +1110,14 @@ export const dangerPillSmall = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  minBlockSize: "36px",
-  padding: "0 14px",
+  minBlockSize: t.size.compactAction,
+  padding: "0 16px",
   borderRadius: "999px",
   border: "1px solid rgba(233, 138, 122, 0.45)",
   backgroundColor: "rgba(183, 88, 74, 0.16)",
   color: danger,
   fontFamily: t.font.face,
-  fontSize: "14px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   lineHeight: 1,
   whiteSpace: "nowrap",
@@ -1147,14 +1147,14 @@ export const secondaryPillSmall = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  minBlockSize: "36px",
-  padding: "0 14px",
+  minBlockSize: t.size.compactAction,
+  padding: "0 16px",
   borderRadius: "999px",
   border: `1px solid ${glassEdge}`,
   backgroundColor: "rgba(255, 255, 255, 0.05)",
   color: "#ece7dc",
   fontFamily: t.font.face,
-  fontSize: "14px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   lineHeight: 1,
   textDecoration: "none",
@@ -1256,7 +1256,7 @@ export const modalItemName = style({
 
 export const modalItemMeta = style({
   margin: 0,
-  fontSize: "14px",
+  fontSize: t.type.sm,
   color: mutedInk,
   display: "flex",
   alignItems: "center",
@@ -1268,8 +1268,8 @@ export const modalPickerSearch = style({
   width: "100%",
 });
 globalStyle(`${modalPickerSearch} > div > div`, {
-  height: "44px",
-  minHeight: "44px",
+  height: t.size.compact,
+  minHeight: t.size.compact,
   borderRadius: "10px",
   backgroundColor: "rgba(8, 10, 15, 0.72)",
   borderColor: glassEdge,
@@ -1280,7 +1280,7 @@ globalStyle(`${modalPickerSearch} input`, {
   border: 0,
   backgroundColor: "transparent",
   fontFamily: t.font.face,
-  fontSize: "15px",
+  fontSize: t.type.md,
   boxShadow: "none",
 });
 
@@ -1354,7 +1354,7 @@ export const modalPickerEnd = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "5px",
-  fontSize: "13px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   color: mutedInk,
   fontVariantNumeric: "tabular-nums",
@@ -1365,15 +1365,15 @@ export const pickerQtyBadge = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  minWidth: "34px",
-  height: "26px",
-  padding: "0 8px",
+  minWidth: "38px",
+  height: "30px",
+  padding: "0 10px",
   borderRadius: "7px",
   border: "1px solid rgba(255, 255, 255, 0.12)",
   backgroundColor: "rgba(255, 255, 255, 0.05)",
   color: "#e8e3d8",
   fontFamily: t.font.face,
-  fontSize: "13px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   fontVariantNumeric: "tabular-nums",
   lineHeight: 1,
@@ -1386,7 +1386,7 @@ export const modalPriceInput = style({
   background: "transparent",
   color: "#f7f3e8",
   fontFamily: t.font.face,
-  fontSize: "16px",
+  fontSize: t.type.md,
   fontWeight: 600,
   fontVariantNumeric: "tabular-nums",
   width: "100%",
@@ -1396,14 +1396,14 @@ export const modalPriceInput = style({
 
 export const modalHint = style({
   margin: 0,
-  fontSize: "13px",
+  fontSize: t.type.xs,
   lineHeight: 1.45,
   color: eyebrowInk,
 });
 
 export const modalError = style({
   margin: 0,
-  fontSize: "14px",
+  fontSize: t.type.sm,
   color: danger,
 });
 
@@ -1577,7 +1577,7 @@ export const splitShowcaseCaption = style({
   zIndex: 2,
   margin: 0,
   fontFamily: t.font.face,
-  fontSize: "12.5px",
+  fontSize: t.type.xs,
   color: mutedInk,
   textAlign: "center",
   maxWidth: "100%",
@@ -1617,7 +1617,7 @@ export const splitBackBtn = style({
   background: "transparent",
   color: mutedInk,
   fontFamily: t.font.face,
-  fontSize: "15px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   cursor: "pointer",
   selectors: {
@@ -1652,7 +1652,7 @@ export const splitTitle = style({
 export const splitSubtitle = style({
   margin: 0,
   fontFamily: t.font.face,
-  fontSize: "15px",
+  fontSize: t.type.sm,
   color: mutedInk,
   display: "inline-flex",
   alignItems: "center",
@@ -1667,7 +1667,7 @@ export const splitPriceField = style({
 });
 
 export const splitFieldLabel = style({
-  fontSize: "13.5px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   color: "#d4cfc2",
 });
@@ -1715,14 +1715,14 @@ export const splitQuickChip = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "4px",
-  height: "28px",
-  padding: "0 10px",
+  height: "32px",
+  padding: "0 12px",
   borderRadius: "999px",
   border: "1px solid rgba(255, 255, 255, 0.10)",
   backgroundColor: "rgba(255, 255, 255, 0.04)",
   color: "#cdc6b6",
   fontFamily: t.font.face,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   fontVariantNumeric: "tabular-nums",
   cursor: "pointer",
@@ -1745,7 +1745,7 @@ export const splitAutoCrossPill = style({
   border: "1px solid rgba(215, 183, 124, 0.28)",
   backgroundColor: "rgba(215, 183, 124, 0.09)",
   color: "#e6c98e",
-  fontSize: "12.5px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   fontVariantNumeric: "tabular-nums",
 });
@@ -1762,7 +1762,7 @@ export const splitLedgerRow = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "10px",
-  fontSize: "14px",
+  fontSize: t.type.sm,
   color: mutedInk,
   fontVariantNumeric: "tabular-nums",
 });
@@ -1787,7 +1787,7 @@ export const splitTotalRow = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "10px",
-  fontSize: "15.5px",
+  fontSize: t.type.md,
   fontWeight: 600,
   color: "#f6f2e8",
   fontVariantNumeric: "tabular-nums",
@@ -1797,7 +1797,7 @@ export const splitTotalVal = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "6px",
-  fontSize: "17px",
+  fontSize: t.type.md,
   fontWeight: 600,
   color: "#f6f2e8",
 });
@@ -1818,14 +1818,14 @@ export const splitPrimaryBtn = style({
   justifyContent: "center",
   gap: "7px",
   width: "100%",
-  minBlockSize: "46px",
+  minBlockSize: "48px",
   padding: "0 18px",
   borderRadius: "999px",
   border: `1px solid ${ivory}`,
   backgroundColor: ivory,
   color: ivoryInk,
   fontFamily: t.font.face,
-  fontSize: "15.5px",
+  fontSize: t.type.md,
   fontWeight: 600,
   lineHeight: 1,
   cursor: "pointer",
@@ -1854,7 +1854,7 @@ export const splitCancelLink = style({
   background: "transparent",
   color: mutedInk,
   fontFamily: t.font.face,
-  fontSize: "15.5px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   padding: "7px 16px",
   cursor: "pointer",
@@ -2075,10 +2075,10 @@ export const intentCardTitle = style({
 });
 
 export const intentCardSub = style({
-  fontSize: "13.5px",
+  fontSize: t.type.sm,
   lineHeight: 1.35,
   color: mutedInk,
-  maxWidth: "170px",
+  maxWidth: "210px",
 });
 
 /** Prevent accidental text selection across all Market buttons and steppers. */

@@ -1,5 +1,6 @@
-//! Bounded shared-read cache behavior: verified-caller gating, canonical keys,
-//! invalidation on supply purchases, and private custom-card exclusion.
+//! Bounded shared-read cache behavior: verified-caller gating, per-card partial
+//! hit caching, stale-while-revalidate supply shop, selective invalidation, and
+//! private custom-card exclusion.
 use super::*;
 
 fn active_identity() -> (String, Value) {
@@ -173,19 +174,31 @@ async fn supply_shop_caches_across_active_callers_rejects_unauthorized_and_inval
 }
 
 #[tokio::test]
-async fn card_metadata_caches_canonical_id_order_and_catalogue_skips_custom_cards() {
+async fn per_card_metadata_and_catalogue_cache_reuses_overlapping_batches_and_skips_custom() {
     let (token, session) = active_identity();
     let id1 = Uuid::from_u128(10);
     let id2 = Uuid::from_u128(20);
-    let custom_id = Uuid::from_u128(30);
+    let id3 = Uuid::from_u128(30);
+    let custom_id = Uuid::from_u128(40);
 
-    let meta_body = json!({"status":"success","data":{"printings":[],"definitions":[{"definitionId":id1},{"definitionId":id2}]}});
-    let official_catalogue = json!({
+    let meta_12 = json!({"status":"success","data":{"printings":[],"definitions":[{"definitionId":id1,"name":"Lightning Bolt"},{"definitionId":id2,"name":"Mountain"}]}});
+    let meta_3 = json!({"status":"success","data":{"printings":[],"definitions":[{"definitionId":id3,"name":"Forest"}]}});
+
+    let cat_12 = json!({
         "status":"success",
         "data":{
             "cards":[
                 {"id":id1,"name":"Lightning Bolt","oracleRef":"4457ed35-7c10-48c8-9776-456485fdf070"},
                 {"id":id2,"name":"Mountain","oracleRef":"a3fb7228-e76b-4e96-a40e-20b5fed75685"}
+            ],
+            "printings":[]
+        }
+    });
+    let cat_3 = json!({
+        "status":"success",
+        "data":{
+            "cards":[
+                {"id":id3,"name":"Forest","oracleRef":"b3fb7228-e76b-4e96-a40e-20b5fed75686"}
             ],
             "printings":[]
         }
@@ -201,14 +214,18 @@ async fn card_metadata_caches_canonical_id_order_and_catalogue_skips_custom_card
     });
 
     let backend = Mock::new(vec![
-        // 1. card_metadata miss with [id2, id1]
-        caller_step("/rest/v1/rpc/read_card_metadata", &token, meta_body),
-        // 2. card_metadata hit with [id1, id2] -> verifies session once (then cached for 10s)
+        // 1. card_metadata miss for [id2, id1]
+        caller_step("/rest/v1/rpc/read_card_metadata", &token, meta_12),
+        // 2. card_metadata overlapping [id3, id1] -> ONLY fetches missing [id3]!
+        caller_step("/rest/v1/rpc/read_card_metadata", &token, meta_3),
+        // 3. card_metadata full hit for [id1, id2, id3] -> verifies session once (then cached 10s)
         caller_step("/rest/v1/rpc/read_current_session", &token, session),
-        // 3. catalogue/resolve miss with official [id2, id1]
-        caller_step("/rest/v1/rpc/read_my_catalogue", &token, official_catalogue),
-        // 4. catalogue/resolve hit with official [id1, id2] -> 0 DB calls (token already verified!)
-        // 5. catalogue/resolve with custom card -> NOT cached, so two calls hit DB twice
+        // 4. catalogue/resolve miss for [id2, id1]
+        caller_step("/rest/v1/rpc/read_my_catalogue", &token, cat_12),
+        // 5. catalogue/resolve overlapping [id3, id1] -> ONLY fetches missing [id3]!
+        caller_step("/rest/v1/rpc/read_my_catalogue", &token, cat_3),
+        // 6. catalogue/resolve full hit for [id1, id2, id3] -> 0 DB calls (token already verified!)
+        // 7. catalogue/resolve custom card -> NOT cached, hits DB twice
         caller_step(
             "/rest/v1/rpc/read_my_catalogue",
             &token,
@@ -219,28 +236,82 @@ async fn card_metadata_caches_canonical_id_order_and_catalogue_skips_custom_card
 
     let app = router(config(&backend.base).with_read_cache(true));
 
-    // 1 & 2: card_metadata canonical ordering
-    for defs in [[id2, id1], [id1, id2]] {
-        let resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/v1/catalogue/metadata")
-                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .body(Body::from(
-                        json!({"printingIds":[],"definitionIds":defs}).to_string(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
-    }
+    // 1. Seed id1, id2
+    let r1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/catalogue/metadata")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"printingIds":[],"definitionIds":[id2, id1]}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r1.status(), StatusCode::OK);
 
-    // 3 & 4: official catalogue/resolve caches across orderings
-    for defs in [[id2, id1], [id1, id2]] {
+    // 2. Overlapping [id3, id1] fetches ONLY id3 and returns sorted [id1, id3]
+    let r2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/catalogue/metadata")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"printingIds":[],"definitionIds":[id3, id1]}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r2.status(), StatusCode::OK);
+    let r2_body = body(r2).await;
+    assert_eq!(
+        r2_body["data"]["definitions"][0]["definitionId"],
+        json!(id1)
+    );
+    assert_eq!(
+        r2_body["data"]["definitions"][1]["definitionId"],
+        json!(id3)
+    );
+
+    // 3. Full hit [id1, id2, id3] -> 0 read_card_metadata RPCs
+    let r3 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/catalogue/metadata")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"printingIds":[],"definitionIds":[id3, id1, id2]}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r3.status(), StatusCode::OK);
+    assert_eq!(
+        body(r3).await["data"]["definitions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+
+    // 4 & 5 & 6: catalogue/resolve per-card partial & full hits
+    for (defs, expected_len) in [
+        (vec![id2, id1], 2),
+        (vec![id3, id1], 2),
+        (vec![id3, id2, id1], 3),
+    ] {
         let resp = app
             .clone()
             .oneshot(
@@ -257,9 +328,13 @@ async fn card_metadata_caches_canonical_id_order_and_catalogue_skips_custom_card
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            body(resp).await["data"]["cards"].as_array().unwrap().len(),
+            expected_len
+        );
     }
 
-    // 5: custom card never enters global cache
+    // 7: custom card never enters global cache
     for _ in 0..2 {
         let resp = app
             .clone()
@@ -278,6 +353,273 @@ async fn card_metadata_caches_canonical_id_order_and_catalogue_skips_custom_card
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
     }
+
+    let calls = backend.finish();
+    assert_eq!(calls.len(), 7);
+    let meta_partial_req: Value = serde_json::from_slice(&calls[1].2).unwrap();
+    assert_eq!(meta_partial_req["p_definition_ids"], json!([id3]));
+    let cat_partial_req: Value = serde_json::from_slice(&calls[4].2).unwrap();
+    assert_eq!(cat_partial_req["p_definitions"], json!([id3]));
+}
+
+#[tokio::test]
+async fn shared_static_reads_cache_across_callers_preserve_account_id_and_reject_unauth() {
+    let (token_a, session_a) = active_identity();
+    let (token_b, session_b) = active_identity();
+    let (token_unauth, _) = identity();
+    let account_a = session_a["data"]["accountId"].as_str().unwrap().to_owned();
+    let account_b = session_b["data"]["accountId"].as_str().unwrap().to_owned();
+    let season_id = Uuid::new_v4();
+
+    let seasons_a = json!({
+        "status": "success",
+        "data": {
+            "accountId": account_a,
+            "items": [{
+                "id": season_id,
+                "year": "2026",
+                "quarter": "4",
+                "startAt": "2026-10-01T00:00:00Z",
+                "endAt": "2027-01-01T00:00:00Z",
+                "state": "active"
+            }],
+            "nextCursor": null
+        }
+    });
+
+    let backend = Mock::new(vec![
+        // 1. Caller A miss -> resolves session + reads seasons
+        caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token_a,
+            session_a.clone(),
+        ),
+        caller_step("/rest/v1/rpc/read_my_seasons", &token_a, seasons_a),
+        // 2. Caller B hit -> verifies session once (then cached) and rewrites accountId to account_b
+        caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token_b,
+            session_b.clone(),
+        ),
+        // 3. Unauthorized caller -> verifies session and fails 401
+        caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token_unauth,
+            json!({"status":"fail","data":{"session":"unauthorized"}}),
+        ),
+    ]);
+
+    let app = router(config(&backend.base).with_read_cache(true));
+
+    // 1. Caller A seeds cache
+    let r1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/seasons")
+                .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r1.status(), StatusCode::OK);
+    assert_eq!(body(r1).await["data"]["accountId"], json!(account_a));
+
+    // 2. Caller B hits cache and gets account_b (never account_a)
+    let r2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/seasons")
+                .header(header::AUTHORIZATION, format!("Bearer {token_b}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r2.status(), StatusCode::OK);
+    assert_eq!(body(r2).await["data"]["accountId"], json!(account_b));
+
+    // 2b. Second hit for Caller B uses memoized token (0 DB calls!)
+    let r2b = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/seasons")
+                .header(header::AUTHORIZATION, format!("Bearer {token_b}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r2b.status(), StatusCode::OK);
+    assert_eq!(body(r2b).await["data"]["accountId"], json!(account_b));
+
+    // 3. Unauthorized caller never sees cached seasons
+    let r3 = app
+        .oneshot(
+            Request::builder()
+                .uri("/v1/seasons")
+                .header(header::AUTHORIZATION, format!("Bearer {token_unauth}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r3.status(), StatusCode::UNAUTHORIZED);
+
+    assert_eq!(backend.finish().len(), 4);
+}
+
+#[tokio::test]
+async fn presence_deduplicates_unchanged_heartbeats_and_flushes_transitions_and_offline() {
+    let (token, session) = active_identity();
+    let account_id = session["data"]["accountId"].as_str().unwrap().to_owned();
+
+    let ack = |status: &str| {
+        json!({
+            "status": "success",
+            "data": {
+                "accountId": account_id,
+                "status": status
+            }
+        })
+    };
+
+    let backend = Mock::new(vec![
+        // 1. First online -> resolves actor (caches token) + flushes report_my_presence
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
+        caller_step("/rest/v1/rpc/report_my_presence", &token, ack("online")),
+        // 2. Second online within 45s -> 0 DB calls!
+        // 3. Transition to away -> flushes immediately to report_my_presence
+        caller_step("/rest/v1/rpc/report_my_presence", &token, ack("away")),
+        // 4. Offline -> always bypasses dedup and flushes immediately
+        caller_step("/rest/v1/rpc/report_my_presence", &token, ack("offline")),
+        caller_step("/rest/v1/rpc/report_my_presence", &token, ack("offline")),
+    ]);
+
+    let app = router(config(&backend.base).with_read_cache(true));
+
+    for status in ["online", "online", "away", "offline", "offline"] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/social/presence")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({ "status": status }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let parsed = body(resp).await;
+        assert_eq!(parsed["data"]["accountId"], json!(account_id));
+        assert_eq!(parsed["data"]["status"], json!(status));
+    }
+
+    assert_eq!(backend.finish().len(), 5);
+}
+
+#[tokio::test]
+async fn actor_client_reuses_verified_session_across_routes_and_session_refreshes_live() {
+    let (token, session) = active_identity();
+    let account_id = session["data"]["accountId"].as_str().unwrap().to_owned();
+
+    let empty_quests = json!({
+        "status": "success",
+        "data": {
+            "accountId": account_id,
+            "utcDay": "2026-12-22",
+            "daily": null,
+            "items": [],
+            "nextCursor": null
+        }
+    });
+    let empty_matches = json!({
+        "status": "success",
+        "data": {
+            "accountId": account_id,
+            "items": [],
+            "nextCursor": null
+        }
+    });
+
+    let backend = Mock::new(vec![
+        // 1. /v1/quests resolves session once via ActorClient + reads quests
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
+        caller_step("/rest/v1/rpc/read_my_quests", &token, empty_quests),
+        // 2. /v1/matches reuses cached verified session (0 read_current_session!)
+        caller_step("/rest/v1/rpc/read_my_matches", &token, empty_matches),
+        // 3. Explicit GET /v1/session always reads fresh from DB and invalidates on 401
+        caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token,
+            json!({"status":"fail","data":{"session":"unauthorized"}}),
+        ),
+        // 4. Subsequent /v1/quests after invalidation must re-check DB and reject 401
+        caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token,
+            json!({"status":"fail","data":{"session":"unauthorized"}}),
+        ),
+    ]);
+
+    let app = router(config(&backend.base).with_read_cache(true));
+
+    let r1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/quests")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r1.status(), StatusCode::OK);
+
+    let r2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/matches")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r2.status(), StatusCode::OK);
+
+    let r3 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/session")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r3.status(), StatusCode::UNAUTHORIZED);
+
+    let r4 = app
+        .oneshot(
+            Request::builder()
+                .uri("/v1/quests")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r4.status(), StatusCode::UNAUTHORIZED);
 
     assert_eq!(backend.finish().len(), 5);
 }

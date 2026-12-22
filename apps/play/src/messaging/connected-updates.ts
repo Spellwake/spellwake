@@ -50,17 +50,20 @@ const formatCoins = (raw: string): string => {
 /** The most pages of updates read: five hundred. */
 const MOST_PAGES = 5;
 /** How often the header learns of new updates. */
-const POLL_MS = 60_000;
+const POLL_MS = 90_000;
 
 /**
  * The account's updates: game invitations, trade offers, accepted trades and
- * sold listings. They are read once a minute so the header can show that
+ * sold listings. They are read periodically so the header can show that
  * something is new. A game invitation names its host by account, so the name
  * is read separately and the line is worded without it until it arrives.
  * Opening the Updates thread marks what it shows as read; those stay marked
  * new until the thread is left, so the visit that read them can tell.
  */
-export function useConnectedUpdates(enrichDetails = true): UpdatesSource {
+export function useConnectedUpdates(
+  enrichDetails = true,
+  enabled = true,
+): UpdatesSource {
   const gap = useInventoryGap();
   const navigate = useNavigate();
   const { state, services } = useAccount();
@@ -73,8 +76,8 @@ export function useConnectedUpdates(enrichDetails = true): UpdatesSource {
   const maxPages = enrichDetails ? MOST_PAGES : 1;
   const read = useQuery<{ items: unknown[]; unread: number }>({
     queryKey: ["updates", owner?.accountId, owner?.sessionId, maxPages],
-    enabled: !!owner && !!services,
-    refetchInterval: POLL_MS,
+    enabled: enabled && !!owner && !!services,
+    refetchInterval: enabled ? POLL_MS : false,
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === owner?.accountId &&
       previousQuery?.queryKey[2] === owner?.sessionId

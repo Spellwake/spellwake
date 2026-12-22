@@ -340,6 +340,7 @@ pub fn select_matchmaking_claims_ranked(
 pub struct MatchmakingSupervisor {
     config: MatchmakingSupervisorConfig,
     recent_competitive_pairs: Mutex<HashMap<(Uuid, Uuid), Instant>>,
+    intent_source_cache: Mutex<HashMap<Uuid, Arc<NormalizedQueueSource>>>,
 }
 
 impl MatchmakingSupervisor {
@@ -349,6 +350,7 @@ impl MatchmakingSupervisor {
         Self {
             config,
             recent_competitive_pairs: Mutex::new(HashMap::new()),
+            intent_source_cache: Mutex::new(HashMap::new()),
         }
     }
 
@@ -442,21 +444,43 @@ impl MatchmakingSupervisor {
 
         let intents = read_all_queue_work(&client)?;
         if intents.is_empty() {
+            if let Ok(mut cache) = self.intent_source_cache.lock() {
+                cache.clear();
+            }
             return Ok(false);
+        }
+
+        let active_ids: BTreeSet<Uuid> = intents.iter().map(|i| i.id).collect();
+        if let Ok(mut cache) = self.intent_source_cache.lock() {
+            cache.retain(|id, _| active_ids.contains(id));
         }
 
         let mut candidates = Vec::new();
         for intent in &intents {
-            let source = match read_queue_intent_source(&client, intent.id) {
-                Ok(src) => src,
-                Err(err) => {
-                    tracing::warn!(
-                        intent_id = %intent.id,
-                        error = %err,
-                        "skipping queue intent whose normalized source could not be read"
-                    );
-                    continue;
-                }
+            let cached = self
+                .intent_source_cache
+                .lock()
+                .ok()
+                .and_then(|cache| cache.get(&intent.id).cloned());
+            let source = match cached {
+                Some(src) => src,
+                None => match read_queue_intent_source(&client, intent.id) {
+                    Ok(src) => {
+                        let shared = Arc::new(src);
+                        if let Ok(mut cache) = self.intent_source_cache.lock() {
+                            cache.insert(intent.id, Arc::clone(&shared));
+                        }
+                        shared
+                    }
+                    Err(err) => {
+                        tracing::warn!(
+                            intent_id = %intent.id,
+                            error = %err,
+                            "skipping queue intent whose normalized source could not be read"
+                        );
+                        continue;
+                    }
+                },
             };
             for alt in &intent.alternatives {
                 let Ok(alt_idx) = alt.alternative_index.parse::<usize>() else {
