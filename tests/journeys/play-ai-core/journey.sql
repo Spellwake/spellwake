@@ -317,6 +317,8 @@ BEGIN
   -- -------------------------------------------------------------------------
   -- 2. Authenticated Quota Check + create_event_lobby + Bot Seating + Isolation
   -- -------------------------------------------------------------------------
+  -- Report an online event bot worker so add_event_ai_bot_seat reaches quota checks.
+  PERFORM app.report_event_worker();
   PERFORM set_config('request.jwt.claims', v_claims_host, true);
   SET LOCAL ROLE authenticated;
 
