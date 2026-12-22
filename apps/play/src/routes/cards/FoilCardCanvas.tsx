@@ -1,3 +1,4 @@
+import { cardPointer } from "./card-tilt";
 import {
   useEffect,
   useRef,
@@ -127,8 +128,7 @@ export function FoilCardCanvas({
     if (!pointerTarget) return;
     const handleMove = (event: globalThis.PointerEvent): void => {
       const rect = pointerTarget.getBoundingClientRect();
-      const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-      const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+      const { x: nx, y: ny } = cardPointer(rect, event.clientX, event.clientY);
       handleRef.current?.setPointer(-ny * 0.85, nx * 0.85, true);
     };
     const handleLeave = (): void => {
@@ -136,17 +136,18 @@ export function FoilCardCanvas({
     };
     pointerTarget.addEventListener("pointermove", handleMove);
     pointerTarget.addEventListener("pointerleave", handleLeave);
+    pointerTarget.addEventListener("pointercancel", handleLeave);
     return () => {
       pointerTarget.removeEventListener("pointermove", handleMove);
       pointerTarget.removeEventListener("pointerleave", handleLeave);
+      pointerTarget.removeEventListener("pointercancel", handleLeave);
     };
   }, [pointerTarget]);
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (pointerTarget) return;
     const rect = event.currentTarget.getBoundingClientRect();
-    const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-    const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+    const { x: nx, y: ny } = cardPointer(rect, event.clientX, event.clientY);
     handleRef.current?.setPointer(-ny * 0.85, nx * 0.85, true);
   };
 
@@ -159,9 +160,11 @@ export function FoilCardCanvas({
     <div
       ref={hostRef}
       className={s.foilCanvasHost}
+      style={pointerTarget ? { pointerEvents: "none" } : undefined}
       data-ready={ready || undefined}
       onPointerMove={onPointerMove}
       onPointerLeave={onPointerLeave}
+      onPointerCancel={onPointerLeave}
       aria-hidden="true"
     />
   );
