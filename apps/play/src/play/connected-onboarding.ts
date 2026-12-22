@@ -61,7 +61,8 @@ export function useConnectedOnboarding(): {
     mutationFn: async (
       colors: readonly [FoundationsHalfColor, FoundationsHalfColor],
     ) => {
-      if (!owner || !services) return null;
+      if (!owner || !services)
+        throw new Error("Sign in again to claim your starter decks.");
       const res = await services.api.claimStarterDeck(
         await ownerBearer(services, owner),
         colors,
@@ -90,7 +91,8 @@ export function useConnectedOnboarding(): {
       howHeard?: OnboardingReferralSource | null;
       detail?: string | null;
     }) => {
-      if (!owner || !services) return null;
+      if (!owner || !services)
+        throw new Error("Sign in again to finish onboarding.");
       const res = await services.api.saveOnboardingReferral(
         await ownerBearer(services, owner),
         input,

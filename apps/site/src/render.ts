@@ -1,4 +1,4 @@
-import { count, projectedHeight, particleSeeds, openingTargets, ribbonRanges } from "./fields";
+import { count, projectedHeight, particleSeeds, cachedContours, openingTargets, ribbonRanges } from "./fields";
 import {
   MARK_RELEASE,
   STRANDS_END,
@@ -44,8 +44,12 @@ export function createRenderer(
 ) {
   const canvas = gl.canvas;
   const compact = matchMedia("(pointer: coarse)").matches || innerWidth < 700;
+  // Submit shader compilation and program linking without querying status up front
+  // so ANGLE can compile shaders concurrently on worker threads instead of stalling
+  // the main thread before frame 0. Status is verified lazily on first use.
   function program(vertex: string, fragment: string) {
     const p = gl!.createProgram()!;
+    const shaders: WebGLShader[] = [];
     for (const [type, src] of [
       [gl!.VERTEX_SHADER, vertex],
       [gl!.FRAGMENT_SHADER, fragment],
@@ -53,19 +57,34 @@ export function createRenderer(
       const shader = gl!.createShader(type)!;
       gl!.shaderSource(shader, src);
       gl!.compileShader(shader);
-      if (!gl!.getShaderParameter(shader, gl!.COMPILE_STATUS)) throw new Error(gl!.getShaderInfoLog(shader)!);
       gl!.attachShader(p, shader);
-      gl!.deleteShader(shader);
+      shaders.push(shader);
     }
     gl!.linkProgram(p);
-    if (!gl!.getProgramParameter(p, gl!.LINK_STATUS)) throw new Error(gl!.getProgramInfoLog(p)!);
+    let verified = false;
     const locations = new Map<string, WebGLUniformLocation | null>();
+    function verify() {
+      if (verified) return;
+      verified = true;
+      const ok = gl!.getProgramParameter(p, gl!.LINK_STATUS);
+      if (!ok) {
+        const shaderLog = shaders
+          .map((s) => (!gl!.getShaderParameter(s, gl!.COMPILE_STATUS) ? gl!.getShaderInfoLog(s) : ""))
+          .filter(Boolean)
+          .join("\n");
+        const programLog = gl!.getProgramInfoLog(p) || "";
+        for (const s of shaders) gl!.deleteShader(s);
+        throw new Error(shaderLog || programLog || "Shader link failed");
+      }
+      for (const s of shaders) gl!.deleteShader(s);
+    }
     function at(key: string) {
       if (!locations.has(key)) locations.set(key, gl!.getUniformLocation(p, key));
       return locations.get(key)!;
     }
     return {
       use() {
+        verify();
         gl!.useProgram(p);
       },
       scalar(key: string, v: number) {
@@ -87,13 +106,24 @@ export function createRenderer(
       },
     };
   }
+  type Program = ReturnType<typeof program>;
+  // Phase 0: only compile the 3 passes needed for the opening strands up front.
   const silk = program(strandVertex, colorFragment);
   const blur = program(fullVertex, glowFragment);
   const composite = program(fullVertex, atmosphereFragment);
-  const spread = program(burnVertex, burnFragment);
-  const reveal = program(fullVertex, scrollBurnFragment);
-  const particles = program(particleVertex, particleFragment);
-  const surface = program(fullVertex, surfaceFragment);
+  // Phase 1 & 2 programs are kicked off in the background well before they are drawn.
+  let particles: Program | undefined;
+  let surface: Program | undefined;
+  let spread: Program | undefined;
+  let reveal: Program | undefined;
+  function ensurePhase1() {
+    if (!particles) particles = program(particleVertex, particleFragment);
+    if (!surface) surface = program(fullVertex, surfaceFragment);
+  }
+  function ensurePhase2() {
+    if (!spread) spread = program(burnVertex, burnFragment);
+    if (!reveal) reveal = program(fullVertex, scrollBurnFragment);
+  }
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
   const geometry = gl.createBuffer();
@@ -158,6 +188,8 @@ export function createRenderer(
     gl.viewport(0, 0, w, h);
   };
   let targetsDirty = true;
+  let contoursWarmed = false;
+  let fontsReady = false;
   function resize() {
     targetsDirty = true;
     const dpr = Math.min(
@@ -188,6 +220,7 @@ export function createRenderer(
   }
   resize();
   void document.fonts.ready.then(() => {
+    fontsReady = true;
     targetsDirty = true;
   });
   gl.clearColor(0, 0, 0, 0);
@@ -197,8 +230,15 @@ export function createRenderer(
   const hasNewFrame = () => videoFrame() !== lastFrame;
   function draw(state: Scene) {
     const { time, clockTime, chapter, finish, pointer } = state;
-    // Skip the contour pass on first paint, playback resizes and direct jumps.
-    if (targetsDirty && time > 1.5 && time < SWEEP) {
+    // Start compiling the launch shaders asynchronously once the opening strands are running.
+    if (!particles && time > 0.6 && time < SWEEP) ensurePhase1();
+    if (!spread && time >= SWEEP) ensurePhase2();
+    // Spread contour sampling and target upload across separate frames well before launch,
+    // waiting for fonts so control labels are only rasterized once.
+    if (!contoursWarmed && time > 1.2 && time < SWEEP) {
+      cachedContours(still, 640);
+      contoursWarmed = true;
+    } else if (targetsDirty && time < SWEEP && ((time > 1.8 && fontsReady) || time > 3.2)) {
       gl!.bindBuffer(gl!.ARRAY_BUFFER, targets);
       gl!.bufferSubData(gl!.ARRAY_BUFFER, 0, openingTargets(still, strands));
       targetsDirty = false;
@@ -220,21 +260,23 @@ export function createRenderer(
     const playback = time >= SWEEP && chapter === 0 && !state.ignitions;
     const burning = !playback && time >= SWEEP && chapter < SCROLL_BURN_END;
     if (burning || (chapter === 0 && time > MARK_RELEASE)) {
+      ensurePhase1();
       const radius = burnRadius(aspect, filmHeight);
       if (burning) {
+        ensurePhase2();
         bind(trail.fb, smallW, smallH);
         gl!.clear(gl!.COLOR_BUFFER_BIT | gl!.DEPTH_BUFFER_BIT);
         gl!.enable(gl!.DEPTH_TEST);
         if (chapter > 0) {
-          common(reveal);
-          reveal.scalar("burnRadius", radius);
+          common(reveal!);
+          reveal!.scalar("burnRadius", radius);
           fullscreen();
         }
         // Let an existing pointer burn merge into the advancing edge.
         if (state.ignitions) {
-          common(spread);
-          spread.array("ignitions[0]", state.ignitions);
-          spread.scalar("burnRadius", radius);
+          common(spread!);
+          spread!.array("ignitions[0]", state.ignitions);
+          spread!.scalar("burnRadius", radius);
           gl!.drawArraysInstanced(gl!.TRIANGLE_STRIP, 0, 4, trailCapacity);
         }
         gl!.disable(gl!.DEPTH_TEST);
@@ -247,8 +289,8 @@ export function createRenderer(
         pass.scalar("burnRadius", radius);
         pass.scalar("burning", burning ? 1 : 0);
       };
-      prepare(surface);
-      surface.scalar("playback", playback ? 1 : 0);
+      prepare(surface!);
+      surface!.scalar("playback", playback ? 1 : 0);
       const frame = videoFrame();
       if (frame !== lastFrame) {
         gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, frame < 0 ? still : film);
@@ -262,9 +304,9 @@ export function createRenderer(
         bind(lines.fb, width, height);
         gl!.clear(gl!.COLOR_BUFFER_BIT);
       }
-      prepare(particles);
-      particles.sample("paths", paths, 2);
-      particles.scalar("pixelScale", height / innerHeight);
+      prepare(particles!);
+      particles!.sample("paths", paths, 2);
+      particles!.scalar("pixelScale", height / innerHeight);
       gl!.enable(gl!.BLEND);
       gl!.blendFunc(gl!.ONE, gl!.ONE_MINUS_SRC_ALPHA);
       gl!.bindVertexArray(vao);

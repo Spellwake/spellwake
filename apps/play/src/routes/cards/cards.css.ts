@@ -80,7 +80,7 @@ globalStyle(`${search} input`, {
   border: 0,
   backgroundColor: "transparent",
   fontFamily: t.font.face,
-  fontSize: "16px",
+  fontSize: t.type.md,
   boxShadow: "none",
 });
 export const toolbarSpacer = style({
@@ -111,7 +111,7 @@ export const filtersButton = style({
   WebkitBackdropFilter: t.glass.blurControl,
   color: "#b8b3a6",
   fontFamily: t.font.face,
-  fontSize: "16px",
+  fontSize: t.type.md,
   fontWeight: 500,
   lineHeight: 1,
   whiteSpace: "nowrap",
@@ -140,7 +140,7 @@ export const filtersCount = style({
   alignItems: "center",
   justifyContent: "center",
   minWidth: "24px",
-  height: "22px",
+  height: "24px",
   padding: "0 7px",
   borderRadius: t.radius.pill,
   backgroundColor: t.glass.recessed,
@@ -391,7 +391,7 @@ export const contentWarningOverlay = style({
 export const contentWarningText = style({
   margin: 0,
   color: "#e6dec8",
-  font: `500 12px/1.35 ${shellTokens.sans}`,
+  font: `500 ${t.type.xs}/1.35 ${shellTokens.sans}`,
   textShadow: "0 1px 6px rgba(0, 0, 0, 0.85)",
 });
 
@@ -399,12 +399,13 @@ export const contentWarningButton = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  padding: "6px 14px",
+  minHeight: "34px",
+  padding: "6px 16px",
   borderRadius: "999px",
   border: "1px solid rgba(231, 207, 159, 0.42)",
   background: "rgba(14, 15, 20, 0.84)",
   color: "#f5f1e6",
-  font: `600 12px/1 ${shellTokens.sans}`,
+  font: `600 ${t.type.xs}/1 ${shellTokens.sans}`,
   cursor: "pointer",
   userSelect: "none",
   transition: "border-color 140ms ease, background-color 140ms ease",
@@ -453,12 +454,12 @@ export const serialBadge = style({
   bottom: "10px",
   left: "10px",
   zIndex: 2,
-  padding: "3px 8px",
+  padding: "4px 9px",
   borderRadius: "4px",
   border: "1px solid rgba(246, 206, 110, 0.85)",
   background: "linear-gradient(180deg, #1b1710ee, #0d0b08f2)",
   color: "#f7d98b",
-  font: `700 11px/1.1 ${shellTokens.sans}`,
+  font: `700 ${t.type.xs}/1.1 ${shellTokens.sans}`,
   letterSpacing: "0.08em",
   boxShadow: "0 2px 10px rgba(0, 0, 0, 0.72)",
   pointerEvents: "none",
@@ -651,7 +652,7 @@ export const copiesBadge = style({
 });
 export const otherPrintingsNote = style({
   margin: "4px 0 0",
-  font: `14px/1.3 ${t.font.face}`,
+  font: `${t.type.sm}/1.3 ${t.font.face}`,
   color: t.color.muted,
 });
 export const printingsHeading = style({
@@ -960,7 +961,7 @@ export const setIcon = style({
   opacity: 0.82,
 });
 export const setCode = style({
-  font: `600 11.5px/1 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
   letterSpacing: "0.06em",
   color: champagne,
   opacity: 0.78,

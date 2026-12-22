@@ -168,18 +168,24 @@ export function OnboardingRoute(): ReactElement | null {
             return;
           }
         }
-        await onboarding
-          .saveReferral(
+        try {
+          await onboarding.saveReferral(
             skipped
               ? { howHeard: null, detail: null }
               : {
                   howHeard: referral,
                   detail: referral === "other" ? referralDetail : null,
                 },
-          )
-          .catch(() => {
-            // Non-blocking telemetry save; never trap the user in onboarding.
-          });
+          );
+        } catch (error: unknown) {
+          setLogoFlipOffset(0);
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : "Couldn’t finish onboarding right now. Please try again.",
+          );
+          return;
+        }
       }
       void navigate("/collection/decks", { replace: true });
     },

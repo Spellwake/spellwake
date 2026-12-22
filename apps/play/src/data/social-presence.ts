@@ -4,7 +4,7 @@ import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "./account";
 
 /** Heartbeat cadence (server considers presence stale after 90s). */
-export const PRESENCE_HEARTBEAT_MS = 55_000;
+export const PRESENCE_HEARTBEAT_MS = 65_000;
 /** Inactivity threshold before transitioning from online to away. */
 export const PRESENCE_IDLE_AWAY_MS = 5 * 60 * 1000;
 
@@ -128,6 +128,12 @@ export function usePresenceHeartbeat(enabled = true): void {
     void send(currentStatus());
 
     const timer = window.setInterval(() => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
       void send(currentStatus());
     }, PRESENCE_HEARTBEAT_MS);
 

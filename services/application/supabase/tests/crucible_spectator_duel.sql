@@ -1,6 +1,7 @@
 -- Rollback-only integration on a migrated database with a populated Crucible
 -- bot pool and the auth test_fixture from tests/bootstrap.sql.
 BEGIN;
+SELECT app.report_event_worker();
 DO $spectator$
 DECLARE
   subject uuid := gen_random_uuid();

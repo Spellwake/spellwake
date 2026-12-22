@@ -73,11 +73,24 @@ pub(super) async fn canlander_points(State(state): State<ApiState>, request: Req
     if request.uri().query().is_some() {
         return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
     }
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_authenticated_rpc(config.actor().and_then(|c| {
+            let cache_key = "canlander-points";
+            if let Some(cached) = cache.get_shared_json(cache_key) {
+                if let Err(resp) = cache.verify_active_caller(config, &token) {
+                    return resp;
+                }
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            let result = config.actor().and_then(|c| {
                 c.authenticated_rpc(&token, "read_active_canlander_points", &json!({}))
-            }))
+            });
+            if let Ok(ApiResponse::Success { ref data }) = result {
+                cache.put_shared_json(cache_key.to_owned(), data.clone(), Duration::from_secs(300));
+            }
+            relay_authenticated_rpc(result)
         })
         .await
 }
@@ -94,11 +107,24 @@ pub(super) async fn commander_brackets_manifest(
     if request.uri().query().is_some() {
         return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
     }
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_authenticated_rpc(config.actor().and_then(|c| {
+            let cache_key = "commander-brackets-manifest";
+            if let Some(cached) = cache.get_shared_json(cache_key) {
+                if let Err(resp) = cache.verify_active_caller(config, &token) {
+                    return resp;
+                }
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            let result = config.actor().and_then(|c| {
                 c.authenticated_rpc(&token, "read_active_commander_bracket_manifest", &json!({}))
-            }))
+            });
+            if let Ok(ApiResponse::Success { ref data }) = result {
+                cache.put_shared_json(cache_key.to_owned(), data.clone(), Duration::from_secs(300));
+            }
+            relay_authenticated_rpc(result)
         })
         .await
 }

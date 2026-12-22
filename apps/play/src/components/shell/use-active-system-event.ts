@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { useAccount } from "../../auth/AccountProvider";
@@ -59,7 +59,9 @@ function resolveLobbyWindow(
  * the header can surface a one-click join badge beside League. Never surfaces
  * before `starts_at` or after `lobby_expires_at`.
  */
-export function useActiveSystemEvent(): ActiveSystemEventSummary | null {
+export function useActiveSystemEvent(
+  enabled = true,
+): ActiveSystemEventSummary | null {
   const { state, services } = useAccount();
   const queryClient = useQueryClient();
   const owner = useMemo(
@@ -70,13 +72,12 @@ export function useActiveSystemEvent(): ActiveSystemEventSummary | null {
     [state],
   );
 
-  const lastCalendarFallbackRef = useRef<number>(0);
-
   const query = useQuery({
     queryKey: ["shell-active-system-event", owner?.accountId, owner?.sessionId],
-    enabled: Boolean(owner && services),
-    staleTime: 45_000,
-    refetchInterval: 90_000,
+    enabled: enabled && Boolean(owner && services),
+    staleTime: 120_000,
+    refetchInterval: enabled ? 180_000 : false,
+    refetchOnWindowFocus: false,
     retry: false,
     queryFn: async ({ signal }): Promise<QueriedSystemEvent | null> => {
       if (!owner || !services) return null;
@@ -105,38 +106,6 @@ export function useActiveSystemEvent(): ActiveSystemEventSummary | null {
           const win = resolveLobbyWindow(startsAt, expiresAt, nowMs);
           if (!win.open) continue;
           return { id: ev.id, title: ev.title, lobbyExpiresMs: win.expiresMs };
-        }
-      }
-
-      // Check the calendar RPC as fallback (and to self-heal scheduled lobbies
-      // on local dev instances without pg_cron before visiting /league/events),
-      // throttled to at most once every 5 minutes when no open lobby is listed.
-      if (nowMs - lastCalendarFallbackRef.current < 5 * 60_000) {
-        return null;
-      }
-      lastCalendarFallbackRef.current = nowMs;
-      const fromIso = new Date(nowMs - 60 * 60_000).toISOString();
-      const untilIso = new Date(nowMs + 60 * 60_000).toISOString();
-      const cal = await services.api.collectionEventCalendar(
-        bearer,
-        { from: fromIso, until: untilIso },
-        signal,
-      );
-      if (cal.status === "success") {
-        for (const occ of cal.data.occurrences) {
-          if (occ.state === "open" && occ.unifiedEventId) {
-            const win = resolveLobbyWindow(
-              occ.startsAt,
-              occ.lobbyExpiresAt,
-              nowMs,
-            );
-            if (!win.open) continue;
-            return {
-              id: occ.unifiedEventId,
-              title: occ.title,
-              lobbyExpiresMs: win.expiresMs,
-            };
-          }
         }
       }
       return null;

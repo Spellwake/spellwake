@@ -70,3 +70,18 @@ export function blockPreview(
   }
   return { lines, attackers, defenders };
 }
+
+/** A blocked creature advances to its first blocker, never directly to the seat.
+ * The gold links still show every assignment, including multiple blockers. */
+export function combatStrikes(lines: readonly CombatLine[]) {
+  const blockers = new Map<string, string>();
+  for (const line of lines) {
+    if (line.tone === "gold" && line.from.startsWith("card:") && !blockers.has(line.to))
+      blockers.set(line.to, line.from);
+  }
+  return lines.filter(line => line.tone === "copper" && line.from.startsWith("card:")).map(line => {
+    const to = blockers.get(line.from) ?? line.to;
+    return { attacker: line.from.slice(5), target: to.startsWith("seat:")
+      ? { seat: to.slice(5) } : { card: to.slice(5) } };
+  });
+}

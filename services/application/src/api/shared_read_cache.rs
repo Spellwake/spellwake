@@ -2,76 +2,161 @@
 //! Every cache hit still enforces a recently verified active caller session;
 //! invalid, expired, or unregistered tokens are never served cached payloads.
 use super::*;
-use crate::catalogue::CatalogueLabels;
-use sha2::{Digest, Sha256};
+use crate::catalogue::{CardSummary, PrintingSummary};
 use std::num::NonZeroUsize;
 
-const VERIFIED_TOKEN_CAPACITY: usize = 4_096;
-const VERIFIED_TOKEN_TTL: Duration = Duration::from_secs(10);
-const SUPPLY_SHOP_TTL: Duration = Duration::from_secs(15);
-const CATALOGUE_BATCH_CAPACITY: usize = 1_024;
-const CATALOGUE_BATCH_TTL: Duration = Duration::from_secs(300);
+const SUPPLY_SHOP_FRESH_TTL: Duration = Duration::from_secs(60);
+const SUPPLY_SHOP_STALE_TTL: Duration = Duration::from_secs(600);
+const CARD_ITEM_CAPACITY: usize = 32_768;
+const CARD_ITEM_TTL: Duration = Duration::from_secs(600);
+const SHARED_JSON_CAPACITY: usize = 512;
+const PRESENCE_DEDUP_CAPACITY: usize = 32_768;
+const PRESENCE_DEDUP_TTL: Duration = Duration::from_secs(45);
+const PRESENTATION_CACHE_CAPACITY: usize = 8_192;
+const PRESENTATION_CACHE_TTL: Duration = Duration::from_secs(120);
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) struct CardBatchKey {
-    definitions: Vec<Uuid>,
-    printings: Vec<Uuid>,
+type JsonItemCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, Value)>>>;
+type SharedJsonCache = Arc<Mutex<lru::LruCache<String, (Instant, Value)>>>;
+type PresenceDedupCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, crate::social::PresenceStatus)>>>;
+type PresentationCache =
+    Arc<Mutex<lru::LruCache<Uuid, (Instant, Vec<Uuid>, crate::player_wire::PlayerPresentation)>>>;
+type CardSummaryCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, CardSummary)>>>;
+type PrintingSummaryCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, PrintingSummary)>>>;
+
+struct SupplyShopEntry {
+    fresh_until: Instant,
+    stale_until: Instant,
+    value: Value,
 }
 
-impl CardBatchKey {
-    pub(super) fn new(mut definitions: Vec<Uuid>, mut printings: Vec<Uuid>) -> Self {
-        definitions.sort_unstable();
-        definitions.dedup();
-        printings.sort_unstable();
-        printings.dedup();
-        Self {
-            definitions,
-            printings,
-        }
-    }
+pub(super) enum SupplyShopLookup {
+    Fresh(Value),
+    Stale(Value),
+    Miss,
 }
-
-type VerifiedTokenCache = Arc<Mutex<lru::LruCache<[u8; 32], Instant>>>;
-type CardMetadataCache = Arc<Mutex<lru::LruCache<CardBatchKey, (Instant, Value)>>>;
-type CatalogueResolveCache =
-    Arc<Mutex<lru::LruCache<CardBatchKey, (Instant, Arc<CatalogueLabels>)>>>;
 
 #[derive(Clone)]
 pub(super) struct SharedReadCache {
     enabled: bool,
-    verified_tokens: VerifiedTokenCache,
-    supply_shop: Arc<Mutex<Option<(Instant, Value)>>>,
+    verified_tokens: Option<crate::actor::VerifiedActorCache>,
+    supply_shop: Arc<Mutex<Option<SupplyShopEntry>>>,
     supply_shop_fill: Arc<Mutex<()>>,
-    card_metadata: CardMetadataCache,
-    catalogue_resolve: CatalogueResolveCache,
+    metadata_printings: JsonItemCache,
+    metadata_definitions: JsonItemCache,
+    catalogue_cards: CardSummaryCache,
+    catalogue_printings: PrintingSummaryCache,
+    shared_json: SharedJsonCache,
+    presence_writes: PresenceDedupCache,
+    match_presentations: PresentationCache,
 }
 
 impl SharedReadCache {
-    pub(super) fn new(enabled: bool) -> Self {
-        let token_cap = NonZeroUsize::new(VERIFIED_TOKEN_CAPACITY).unwrap_or(NonZeroUsize::MIN);
-        let batch_cap = NonZeroUsize::new(CATALOGUE_BATCH_CAPACITY).unwrap_or(NonZeroUsize::MIN);
+    pub(super) fn new(
+        enabled: bool,
+        verified_tokens: Option<crate::actor::VerifiedActorCache>,
+    ) -> Self {
+        let item_cap = NonZeroUsize::new(CARD_ITEM_CAPACITY).unwrap_or(NonZeroUsize::MIN);
+        let json_cap = NonZeroUsize::new(SHARED_JSON_CAPACITY).unwrap_or(NonZeroUsize::MIN);
+        let presence_cap = NonZeroUsize::new(PRESENCE_DEDUP_CAPACITY).unwrap_or(NonZeroUsize::MIN);
+        let presentation_cap =
+            NonZeroUsize::new(PRESENTATION_CACHE_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         Self {
             enabled,
-            verified_tokens: Arc::new(Mutex::new(lru::LruCache::new(token_cap))),
+            verified_tokens: if enabled {
+                Some(verified_tokens.unwrap_or_else(crate::actor::VerifiedActorCache::new))
+            } else {
+                None
+            },
             supply_shop: Arc::new(Mutex::new(None)),
             supply_shop_fill: Arc::new(Mutex::new(())),
-            card_metadata: Arc::new(Mutex::new(lru::LruCache::new(batch_cap))),
-            catalogue_resolve: Arc::new(Mutex::new(lru::LruCache::new(batch_cap))),
+            metadata_printings: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
+            metadata_definitions: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
+            catalogue_cards: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
+            catalogue_printings: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
+            shared_json: Arc::new(Mutex::new(lru::LruCache::new(json_cap))),
+            presence_writes: Arc::new(Mutex::new(lru::LruCache::new(presence_cap))),
+            match_presentations: Arc::new(Mutex::new(lru::LruCache::new(presentation_cap))),
         }
     }
 
     #[cfg(test)]
     pub(super) fn disabled() -> Self {
-        Self::new(false)
+        Self::new(false, None)
     }
 
     pub(super) fn is_enabled(&self) -> bool {
         self.enabled
     }
 
+    pub(super) fn record_actor(&self, token: &str, actor: &RequestActor) {
+        if let Some(cache) = &self.verified_tokens {
+            cache.put(token, actor);
+        }
+    }
+
+    pub(super) fn invalidate_token(&self, token: &str) {
+        if let Some(cache) = &self.verified_tokens {
+            cache.invalidate(token);
+        }
+    }
+
+    /// Resolve and memoize a verified `RequestActor` for at most 60 seconds
+    /// (never past the verified JWT expiry), returning typed `ActorError`.
+    pub(super) fn resolve_actor_result(
+        &self,
+        config: &ApiConfig,
+        token: &str,
+    ) -> Result<RequestActor, ActorError> {
+        if let Some(cache) = &self.verified_tokens
+            && let Some(actor) = cache.get(token)
+        {
+            return Ok(actor);
+        }
+        let actor = config.actor()?.resolve(token)?;
+        if let Some(cache) = &self.verified_tokens {
+            cache.put(token, &actor);
+        }
+        Ok(actor)
+    }
+
+    /// Resolve and memoize a verified `RequestActor` for at most 30 seconds
+    /// (never past the verified JWT expiry). When the cache is disabled (unit
+    /// test fixtures), every call resolves fresh against `read_current_session`.
+    #[allow(
+        clippy::result_large_err,
+        reason = "Return the existing Axum rejection directly so route handlers preserve its response."
+    )]
+    pub(super) fn resolve_actor(
+        &self,
+        config: &ApiConfig,
+        token: &str,
+    ) -> Result<RequestActor, Response> {
+        self.resolve_actor_result(config, token)
+            .map_err(actor_error)
+    }
+
+    /// Confirm the bearer represents a verified active Spellwake account before
+    /// returning a shared cached payload, returning the caller's `account_id`.
+    #[allow(
+        clippy::result_large_err,
+        reason = "Return the existing Axum rejection directly so route handlers preserve its response."
+    )]
+    pub(super) fn verify_active_caller_account(
+        &self,
+        config: &ApiConfig,
+        token: &str,
+    ) -> Result<Uuid, Response> {
+        let actor = self.resolve_actor(config, token)?;
+        let Some(account_id) = actor.account() else {
+            return Err(fail(StatusCode::CONFLICT, "account", "unavailable"));
+        };
+        actor.ensure_unexpired().map_err(actor_error)?;
+        Ok(account_id)
+    }
+
     /// Confirm the bearer represents a verified active Spellwake account before
     /// returning a shared cached payload. Valid tokens are memoized for at most
-    /// 10 seconds (never past the verified JWT expiry).
+    /// 30 seconds (never past the verified JWT expiry).
     #[allow(
         clippy::result_large_err,
         reason = "Return the existing Axum rejection directly so route handlers preserve its response."
@@ -81,46 +166,25 @@ impl SharedReadCache {
         config: &ApiConfig,
         token: &str,
     ) -> Result<(), Response> {
-        let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
-        let now = Instant::now();
-        if let Ok(mut guard) = self.verified_tokens.lock()
-            && let Some(&expires_at) = guard.get(&digest)
-        {
-            if expires_at > now {
-                return Ok(());
-            }
-            guard.pop(&digest);
-        }
-        let actor = config
-            .actor()
-            .and_then(|client| client.resolve(token))
-            .map_err(actor_error)?;
-        if actor.account().is_none() {
-            return Err(fail(StatusCode::CONFLICT, "account", "unavailable"));
-        }
-        actor.ensure_unexpired().map_err(actor_error)?;
-        let ttl = actor.remaining_ttl().min(VERIFIED_TOKEN_TTL);
-        if !ttl.is_zero()
-            && let Ok(mut guard) = self.verified_tokens.lock()
-        {
-            guard.put(digest, Instant::now() + ttl);
-        }
-        Ok(())
+        self.verify_active_caller_account(config, token).map(|_| ())
     }
 
-    pub(super) fn get_supply_shop(&self) -> Option<Value> {
+    pub(super) fn lookup_supply_shop(&self) -> SupplyShopLookup {
         if !self.enabled {
-            return None;
+            return SupplyShopLookup::Miss;
         }
         let now = Instant::now();
-        let mut guard = self.supply_shop.lock().ok()?;
+        let Ok(mut guard) = self.supply_shop.lock() else {
+            return SupplyShopLookup::Miss;
+        };
         match guard.as_ref() {
-            Some((expires_at, value)) if *expires_at > now => Some(value.clone()),
+            Some(entry) if entry.fresh_until > now => SupplyShopLookup::Fresh(entry.value.clone()),
+            Some(entry) if entry.stale_until > now => SupplyShopLookup::Stale(entry.value.clone()),
             Some(_) => {
                 *guard = None;
-                None
+                SupplyShopLookup::Miss
             }
-            None => None,
+            None => SupplyShopLookup::Miss,
         }
     }
 
@@ -128,8 +192,13 @@ impl SharedReadCache {
         if !self.enabled {
             return;
         }
+        let now = Instant::now();
         if let Ok(mut guard) = self.supply_shop.lock() {
-            *guard = Some((Instant::now() + SUPPLY_SHOP_TTL, value));
+            *guard = Some(SupplyShopEntry {
+                fresh_until: now + SUPPLY_SHOP_FRESH_TTL,
+                stale_until: now + SUPPLY_SHOP_STALE_TTL,
+                value,
+            });
         }
     }
 
@@ -143,12 +212,52 @@ impl SharedReadCache {
         Arc::clone(&self.supply_shop_fill)
     }
 
-    pub(super) fn get_card_metadata(&self, key: &CardBatchKey) -> Option<Value> {
+    pub(super) fn get_metadata_printings(&self, ids: &[Uuid]) -> (Vec<(Uuid, Value)>, Vec<Uuid>) {
+        get_many(&self.metadata_printings, self.enabled, ids)
+    }
+
+    pub(super) fn get_metadata_definitions(&self, ids: &[Uuid]) -> (Vec<(Uuid, Value)>, Vec<Uuid>) {
+        get_many(&self.metadata_definitions, self.enabled, ids)
+    }
+
+    pub(super) fn put_metadata_printings(&self, items: &[(Uuid, Value)]) {
+        put_many(&self.metadata_printings, self.enabled, items);
+    }
+
+    pub(super) fn put_metadata_definitions(&self, items: &[(Uuid, Value)]) {
+        put_many(&self.metadata_definitions, self.enabled, items);
+    }
+
+    pub(super) fn get_catalogue_cards(
+        &self,
+        ids: &[Uuid],
+    ) -> (Vec<(Uuid, CardSummary)>, Vec<Uuid>) {
+        get_many(&self.catalogue_cards, self.enabled, ids)
+    }
+
+    pub(super) fn get_catalogue_printings(
+        &self,
+        ids: &[Uuid],
+    ) -> (Vec<(Uuid, PrintingSummary)>, Vec<Uuid>) {
+        get_many(&self.catalogue_printings, self.enabled, ids)
+    }
+
+    pub(super) fn put_catalogue_cards(&self, items: &[(Uuid, CardSummary)]) {
+        put_many(&self.catalogue_cards, self.enabled, items);
+    }
+
+    pub(super) fn put_catalogue_printings(&self, items: &[(Uuid, PrintingSummary)]) {
+        put_many(&self.catalogue_printings, self.enabled, items);
+    }
+
+    pub(super) fn get_shared_json(&self, key: &str) -> Option<Value> {
         if !self.enabled {
             return None;
         }
         let now = Instant::now();
-        let mut guard = self.card_metadata.lock().ok()?;
+        let Ok(mut guard) = self.shared_json.lock() else {
+            return None;
+        };
         if let Some((expires_at, value)) = guard.get(key) {
             if *expires_at > now {
                 return Some(value.clone());
@@ -158,36 +267,140 @@ impl SharedReadCache {
         None
     }
 
-    pub(super) fn put_card_metadata(&self, key: CardBatchKey, value: Value) {
-        if !self.enabled {
+    pub(super) fn put_shared_json(&self, key: String, value: Value, ttl: Duration) {
+        if !self.enabled || ttl.is_zero() {
             return;
         }
-        if let Ok(mut guard) = self.card_metadata.lock() {
-            guard.put(key, (Instant::now() + CATALOGUE_BATCH_TTL, value));
+        if let Ok(mut guard) = self.shared_json.lock() {
+            guard.put(key, (Instant::now() + ttl, value));
         }
     }
 
-    pub(super) fn get_catalogue_resolve(&self, key: &CardBatchKey) -> Option<Arc<CatalogueLabels>> {
+    /// Returns `true` if `account_id` already flushed the identical non-offline
+    /// presence status to Postgres within the last 45s (well inside Postgres's
+    /// 90s online TTL). Status changes and `offline` always bypass dedup.
+    pub(super) fn is_recent_presence(
+        &self,
+        account_id: Uuid,
+        status: crate::social::PresenceStatus,
+    ) -> bool {
+        if !self.enabled || status == crate::social::PresenceStatus::Offline {
+            return false;
+        }
+        let now = Instant::now();
+        let Ok(mut guard) = self.presence_writes.lock() else {
+            return false;
+        };
+        if let Some((fresh_until, recorded)) = guard.get(&account_id) {
+            if *fresh_until > now && *recorded == status {
+                return true;
+            }
+            if *fresh_until <= now {
+                guard.pop(&account_id);
+            }
+        }
+        false
+    }
+
+    pub(super) fn record_presence(&self, account_id: Uuid, status: crate::social::PresenceStatus) {
+        if !self.enabled {
+            return;
+        }
+        let Ok(mut guard) = self.presence_writes.lock() else {
+            return;
+        };
+        if status == crate::social::PresenceStatus::Offline {
+            guard.pop(&account_id);
+        } else {
+            guard.put(account_id, (Instant::now() + PRESENCE_DEDUP_TTL, status));
+        }
+    }
+
+    pub(super) fn get_match_presentation(
+        &self,
+        match_id: Uuid,
+        roster: &[Uuid],
+    ) -> Option<crate::player_wire::PlayerPresentation> {
         if !self.enabled {
             return None;
         }
         let now = Instant::now();
-        let mut guard = self.catalogue_resolve.lock().ok()?;
-        if let Some((expires_at, value)) = guard.get(key) {
-            if *expires_at > now {
-                return Some(Arc::clone(value));
+        let Ok(mut guard) = self.match_presentations.lock() else {
+            return None;
+        };
+        if let Some((expires_at, cached_roster, presentation)) = guard.get(&match_id) {
+            if *expires_at > now && cached_roster.as_slice() == roster {
+                return Some(presentation.clone());
             }
-            guard.pop(key);
+            guard.pop(&match_id);
         }
         None
     }
 
-    pub(super) fn put_catalogue_resolve(&self, key: CardBatchKey, value: Arc<CatalogueLabels>) {
+    pub(super) fn put_match_presentation(
+        &self,
+        match_id: Uuid,
+        roster: Vec<Uuid>,
+        presentation: crate::player_wire::PlayerPresentation,
+    ) {
         if !self.enabled {
             return;
         }
-        if let Ok(mut guard) = self.catalogue_resolve.lock() {
-            guard.put(key, (Instant::now() + CATALOGUE_BATCH_TTL, value));
+        if let Ok(mut guard) = self.match_presentations.lock() {
+            guard.put(
+                match_id,
+                (
+                    Instant::now() + PRESENTATION_CACHE_TTL,
+                    roster,
+                    presentation,
+                ),
+            );
+        }
+    }
+}
+
+fn get_many<V: Clone>(
+    cache: &Arc<Mutex<lru::LruCache<Uuid, (Instant, V)>>>,
+    enabled: bool,
+    ids: &[Uuid],
+) -> (Vec<(Uuid, V)>, Vec<Uuid>) {
+    let mut unique: Vec<Uuid> = ids.to_vec();
+    unique.sort_unstable();
+    unique.dedup();
+    if !enabled || unique.is_empty() {
+        return (Vec::new(), unique);
+    }
+    let now = Instant::now();
+    let Ok(mut guard) = cache.lock() else {
+        return (Vec::new(), unique);
+    };
+    let mut hits = Vec::with_capacity(unique.len());
+    let mut misses = Vec::new();
+    for id in unique {
+        if let Some((expires_at, value)) = guard.get(&id) {
+            if *expires_at > now {
+                hits.push((id, value.clone()));
+                continue;
+            }
+            guard.pop(&id);
+        }
+        misses.push(id);
+    }
+    (hits, misses)
+}
+
+fn put_many<V: Clone>(
+    cache: &Arc<Mutex<lru::LruCache<Uuid, (Instant, V)>>>,
+    enabled: bool,
+    items: &[(Uuid, V)],
+) {
+    if !enabled || items.is_empty() {
+        return;
+    }
+    let expires_at = Instant::now() + CARD_ITEM_TTL;
+    if let Ok(mut guard) = cache.lock() {
+        for (id, value) in items {
+            guard.put(*id, (expires_at, value.clone()));
         }
     }
 }

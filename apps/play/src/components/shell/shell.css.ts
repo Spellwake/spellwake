@@ -13,6 +13,20 @@ const arrive = cssEase(m.ease.arrive);
 export { shellTokens };
 
 globalStyle("html, body, #root", { height: "100%", margin: 0 });
+// Scale long-form policy documents for apps/play's design-pixel scale (~0.772x desktop)
+// while keeping packages/ui's base document tokens at 1:1 CSS pixels for apps/site.
+globalStyle(":root", {
+  vars: {
+    [controlTokens.document.title]: "38px",
+    [controlTokens.document.compactTitle]: "32px",
+    [controlTokens.document.compactHeading]: "22px",
+    [controlTokens.document.tab]: "20px",
+    [controlTokens.document.body]: "18px",
+    [controlTokens.document.note]: "17px",
+    [controlTokens.document.outline]: "16.5px",
+    [controlTokens.document.label]: "14.5px",
+  },
+});
 globalStyle("html", {
   "@media": { "(display-mode: standalone)": { overscrollBehaviorY: "none" } },
 });
@@ -478,8 +492,8 @@ export const liveEventBadge = style({
   alignItems: "center",
   alignSelf: "center",
   gap: "10px",
-  height: "40px",
-  padding: "0 16px",
+  height: "44px",
+  padding: "0 18px",
   marginLeft: "8px",
   borderRadius: "999px",
   border: "1px solid rgba(232, 192, 114, 0.44)",
@@ -487,7 +501,7 @@ export const liveEventBadge = style({
     "linear-gradient(180deg, rgba(26, 29, 39, 0.88) 0%, rgba(14, 16, 22, 0.92) 100%)",
   color: "#f6efe0",
   fontFamily: shellTokens.sans,
-  fontSize: "14px",
+  fontSize: controlTokens.type.sm,
   fontWeight: 600,
   lineHeight: 1,
   textDecoration: "none",
@@ -539,11 +553,11 @@ export const liveEventAction = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  height: "18px",
+  height: "20px",
   paddingLeft: "10px",
   borderLeft: "1px solid rgba(232, 192, 114, 0.28)",
   color: "#f2deb0",
-  fontSize: "12px",
+  fontSize: controlTokens.type.xs,
   fontWeight: 700,
   lineHeight: 1,
   letterSpacing: "0.07em",

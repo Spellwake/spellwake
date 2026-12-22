@@ -445,13 +445,20 @@ export function EventDraftPage(): ReactElement {
         if (!services || !session || !eventId || isConfirming) return false;
         try {
           const bearer = await ownerBearer(services, session);
-          const result = await services.api.submitPhantomAction(bearer, eventId, picks);
-          if (result.status !== "success") {
+          const choice = {
+            itemIds: picks,
+            ...(burn ? { burnItemId: burn } : {}),
+          };
+          const result = await services.api.submitPhantomAction(bearer, eventId, choice);
+          if (result.status !== "success" || !("pickedCount" in result.data) ||
+              result.data.pickedCount !== choice.itemIds.length ||
+              result.data.burnedCount !== Number(phantom.burnRequired)) {
             toast.error("Pick unavailable. Refreshing the pack.");
             return false;
           }
           setPackCards([]);
           setSelectedPickIds([]);
+          setSelectedBurnId(null);
           return true;
         } catch {
           toast.error("Could not confirm the pick.");

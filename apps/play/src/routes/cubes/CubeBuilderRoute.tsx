@@ -1,3 +1,4 @@
+import { recoverRead } from "../../data/recover-read";
 import { useCallback, useMemo, useState, type ReactElement } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -348,6 +349,7 @@ export function CubeBuilderRoute(): ReactElement {
   );
 
   const detailQuery = useQuery({
+    ...recoverRead,
     queryKey: ["cube-detail", cubeId, owner?.accountId, owner?.sessionId],
     enabled: Boolean(owner && services && cubeId && !isNew),
     queryFn: async ({ signal }) => {
@@ -789,7 +791,7 @@ export function CubeBuilderRoute(): ReactElement {
     ) {
       return { status: "loading" };
     }
-    if ((!isNew && detailQuery.isError) || !hydratedCube) {
+    if ((!isNew && detailQuery.isError && !detailQuery.data) || !hydratedCube) {
       return {
         status: "unavailable",
         ...(!isNew ? { retry: () => void detailQuery.refetch() } : {}),

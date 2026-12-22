@@ -8,7 +8,7 @@ const ring = { outline: `2px solid ${t.color.focus}`, outlineOffset: 2 };
 export const providers = style({
   containerType: "inline-size",
   display: "grid",
-  gap: "var(--provider-gap, 10px)",
+  gap: "var(--provider-gap, 12px)",
   width: "100%",
 });
 
@@ -19,14 +19,14 @@ export const provider = style({
       alignItems: "center",
       justifyContent: "center",
       width: "100%",
-      height: "44px",
-      gap: "10px",
-      padding: "0 16px",
+      height: t.size.control,
+      gap: "12px",
+      padding: "0 20px",
       border: "1px solid rgba(255, 255, 255, 0.11)",
-      borderRadius: "10px",
+      borderRadius: t.size.radius,
       background: "rgba(255, 255, 255, 0.04)",
       boxShadow: "none",
-      font: `500 14.5px/1.15 ${font}`,
+      font: `500 ${t.font.size}/1.15 ${font}`,
       color: "#ede6d6",
       textShadow: "none",
     },
@@ -46,8 +46,8 @@ export const provider = style({
 });
 
 globalStyle(`${provider} img`, {
-  width: "18px",
-  height: "18px",
+  width: "22px",
+  height: "22px",
   objectFit: "contain",
 });
 
@@ -71,12 +71,12 @@ export const hidden = style({
 
 export const label = style({
   display: "block",
-  fontSize: "13px",
+  fontSize: t.font.small,
   fontWeight: 500,
   letterSpacing: "0.01em",
   lineHeight: 1.25,
   color: "#9aa3b2",
-  marginBottom: "10px",
+  marginBottom: "12px",
 });
 
 export const inputWrap = style({ position: "relative" });
@@ -84,7 +84,7 @@ export const inputWrap = style({ position: "relative" });
 export const slots = style({
   display: "grid",
   gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
-  gap: "8px",
+  gap: "10px",
 });
 
 export const slot = style({
@@ -92,13 +92,13 @@ export const slot = style({
   display: "grid",
   placeItems: "center",
   boxSizing: "border-box",
-  height: "52px",
+  height: "66px",
   border: "1px solid rgba(255, 255, 255, 0.12)",
-  borderRadius: "10px",
+  borderRadius: t.size.radius,
   background: "#0d1017",
   boxShadow: "none",
   color: "#f2ece0",
-  font: `600 22px/1 ${t.font.mono}`,
+  font: `600 28px/1 ${t.font.mono}`,
   fontVariantNumeric: "tabular-nums",
   textShadow: "none",
   selectors: {
@@ -146,8 +146,8 @@ export const caret = style({
 });
 
 export const error = style({
-  margin: "8px 0 0",
-  fontSize: "13px",
+  margin: "10px 0 0",
+  fontSize: t.font.small,
   lineHeight: 1.35,
   color: "#f28e85",
 });
@@ -156,13 +156,13 @@ export const verify = style({
   selectors: {
     "&&": {
       width: "100%",
-      marginTop: "16px",
-      height: "44px",
+      marginTop: "20px",
+      height: t.size.control,
       minHeight: 0,
-      padding: "0 18px",
+      padding: "0 22px",
       border: "none",
-      borderRadius: "10px",
-      font: `600 14.5px/1 ${font}`,
+      borderRadius: t.size.radius,
+      font: `600 ${t.font.size}/1 ${font}`,
       color: "#141210",
       background: "#ede3cf",
       boxShadow: "none",
@@ -193,9 +193,9 @@ export const resend = style({
   display: "flex",
   justifyContent: "center",
   alignItems: "baseline",
-  gap: "5px",
-  marginTop: "14px",
-  fontSize: "13px",
+  gap: "6px",
+  marginTop: "18px",
+  fontSize: t.font.small,
   lineHeight: 1.35,
   color: "#8e97a8",
   selectors: { "&:has(button:disabled)": { opacity: 0.6 } },

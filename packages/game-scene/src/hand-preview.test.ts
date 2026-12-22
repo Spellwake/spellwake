@@ -1,27 +1,30 @@
 import { expect, test } from "bun:test";
-import { handPreviewY } from "./hand-preview";
+import { handLiftAlpha, handPreviewWidth, handPreviewY } from "./hand-preview";
 
-const portrait = { left: 600, top: 565, centerX: 640, centerY: 605, width: 80, height: 80 };
-const preview = (x: number) => handPreviewY(x, 554, 212, 296, [portrait], 88);
-
-test("the reading face clears the seal and either column of resources", () => {
-  for (const x of [458, 640, 822]) {
-    const center = preview(x);
-    expect(center + 148).toBeLessThan(portrait.top);
-    expect(center - 148).toBeGreaterThan(88);
+test("a raised hand stays grounded at the same lip across the fan", () => {
+  for (const y of [645, 680, 701]) {
+    expect(handPreviewY(y, 720, 252, 80) + 126).toBeCloseTo(720);
   }
+  expect(handPreviewY(510, 720, 252, 80)).toBe(510);
+  expect(handPreviewY(300, 720, 252, 220) - 126).toBeGreaterThan(220);
 });
 
-test("unobstructed cards keep their usual lift and distant seats leave the hand alone", () => {
-  expect(preview(325)).toBe(554);
-  expect(preview(950)).toBe(554);
-  expect(handPreviewY(640, 554, 212, 296, [], 88)).toBe(554);
-  const opponent = { ...portrait, centerY: 160, top: 120 };
-  expect(handPreviewY(640, 554, 212, 296, [opponent], 88)).toBe(554);
+test("the hand and dragged face share a reading size and respect narrow screens", () => {
+  expect(handPreviewWidth(60, 640, 360, 520)).toBeCloseTo(106.8);
+  expect(handPreviewWidth(181, 1920, 1080, 1600)).toBeCloseTo(322.18);
+  expect(handPreviewWidth(100, 390, 844, 390)).toBeLessThanOrEqual(176);
+  expect(handPreviewWidth(100, 800, 650, 151)).toBeLessThanOrEqual(115);
 });
 
-test("the preview follows the projected seat without moving behind the player bar", () => {
-  const shifted = { ...portrait, centerY: 543, top: 503 };
-  expect(handPreviewY(640, 554, 212, 296, [shifted], 88)).toBe(preview(640) - 62);
-  expect(handPreviewY(640, 554, 212, 296, [shifted], 220) - 148).toBeGreaterThan(220);
+test("the lift settles in a tenth of a second independent of refresh rate", () => {
+  for (const fps of [30, 60, 120]) {
+    let remaining = 1;
+    for (let i = 0; i < fps / 10; i++) {
+      remaining *= 1 - handLiftAlpha(i / fps, 1 / fps, true, false);
+    }
+    expect(remaining).toBeCloseTo(0);
+  }
+  expect(handLiftAlpha(0, 1 / 30, true, false)).toBeCloseTo(.704);
+  expect(handLiftAlpha(.05, .025, false, false)).toBeCloseTo(1);
+  expect(handLiftAlpha(0, .07, true, true)).toBeCloseTo(1);
 });

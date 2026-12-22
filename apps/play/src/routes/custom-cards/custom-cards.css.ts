@@ -31,7 +31,7 @@ export const sectionHead = style({
 
 export const sectionLabel = style({
   margin: 0,
-  font: `600 11px/1.2 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
   letterSpacing: "0.08em",
   textTransform: "uppercase",
   color: t.color.muted,
@@ -49,10 +49,10 @@ export const headerPlayabilityBadge = style({
   justifyContent: "center",
   gap: "8px",
   padding: "0 8px",
-  minHeight: "36px",
+  minHeight: t.size.compactAction,
   background: "transparent",
   border: "none",
-  font: `500 15px/1 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
   color: t.color.muted,
   whiteSpace: "nowrap",
   userSelect: "none",
@@ -155,12 +155,12 @@ export const tilePlayabilityTag = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "5px",
-  padding: "2px 8px 3px",
+  padding: "4px 10px",
   borderRadius: "999px",
   background: "rgba(9, 13, 20, 0.8)",
   backdropFilter: "blur(6px)",
   WebkitBackdropFilter: "blur(6px)",
-  font: `600 10px/1.2 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
   letterSpacing: "0.05em",
   textTransform: "uppercase",
   pointerEvents: "none",
@@ -187,14 +187,14 @@ export const inspectorCornerBadge = style({
   zIndex: 4,
   display: "inline-flex",
   alignItems: "center",
-  padding: "4px 10px",
+  padding: "5px 12px",
   borderRadius: "999px",
   background: "rgba(9, 13, 20, 0.82)",
   backdropFilter: "blur(6px)",
   WebkitBackdropFilter: "blur(6px)",
   border: "1px solid rgba(227, 163, 154, 0.42)",
   color: "#ebb0a7",
-  font: `600 11px/1.2 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
   letterSpacing: "0.04em",
   whiteSpace: "nowrap",
   pointerEvents: "none",
@@ -256,7 +256,7 @@ export const paneHead = style({
 
 export const paneTitle = style({
   margin: 0,
-  font: `500 20px/1.2 ${shellTokens.serif}`,
+  font: `500 ${t.type.xl}/1.2 ${shellTokens.serif}`,
   letterSpacing: "0.005em",
   color: shellTokens.ink,
 });
@@ -369,7 +369,7 @@ export const fieldGroup = style({
 });
 
 export const fieldLabel = style({
-  font: `500 12px/1.2 ${t.font.face}`,
+  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
   color: t.color.muted,
 });
 
@@ -382,7 +382,7 @@ export const rulesTextarea = style({
   border: `1px solid ${t.color.formEdge}`,
   background: t.color.surface,
   color: shellTokens.ink,
-  font: `400 16px/1.55 ${t.font.face}`,
+  font: `400 ${t.type.md}/1.55 ${t.font.face}`,
   outline: "none",
   selectors: {
     "&:focus": {
@@ -522,7 +522,7 @@ export const formSectionDivider = style({
 
 export const formSectionTitle = style({
   margin: 0,
-  font: `600 11px/1.2 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
   letterSpacing: "0.08em",
   textTransform: "uppercase",
   color: t.color.muted,
@@ -563,7 +563,7 @@ export const diagnosticsSection = style({
 });
 
 export const diagnosticsCount = style({
-  font: `600 11px/1.2 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
   letterSpacing: "0.08em",
   textTransform: "uppercase",
   color: "#d99b91",
@@ -590,7 +590,7 @@ export const diagnosticBullet = style({
   height: "6px",
   borderRadius: "999px",
   background: "#e39a8e",
-  marginTop: "7px",
+  marginTop: "9px",
   flexShrink: 0,
 });
 
@@ -603,13 +603,13 @@ export const diagnosticBody = style({
 
 export const diagnosticSummary = style({
   margin: 0,
-  font: `400 14px/1.45 ${t.font.face}`,
+  font: `400 ${t.type.sm}/1.45 ${t.font.face}`,
   color: shellTokens.ink,
 });
 
 export const diagnosticClause = style({
   margin: 0,
-  font: `italic 400 13px/1.4 ${t.font.face}`,
+  font: `italic 400 ${t.type.xs}/1.4 ${t.font.face}`,
   color: t.color.muted,
   overflowWrap: "anywhere",
 });
@@ -653,7 +653,7 @@ export const ptInput = style({
   background: "transparent",
   color: t.color.ink,
   fontFamily: t.font.face,
-  fontSize: "15px",
+  fontSize: t.type.md,
   fontWeight: 500,
   textAlign: "center",
   fontVariantNumeric: "tabular-nums",
@@ -668,7 +668,7 @@ export const ptInput = style({
 export const ptSlash = style({
   color: "rgba(215, 183, 124, 0.52)",
   fontFamily: t.font.face,
-  fontSize: "16px",
+  fontSize: t.type.md,
   fontWeight: 500,
   lineHeight: 1,
   userSelect: "none",
@@ -728,13 +728,13 @@ export const richToolBtn = style({
   border: "1px solid transparent",
   background: "transparent",
   color: t.color.muted,
-  width: "30px",
-  height: "28px",
+  width: "34px",
+  height: "34px",
   borderRadius: "6px",
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  font: `500 13px/1 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
   cursor: "pointer",
   transition: "background 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease",
   selectors: {
@@ -767,13 +767,13 @@ export const richSymbolTrigger = style({
   border: "1px solid transparent",
   background: "transparent",
   color: t.color.muted,
-  height: "28px",
-  padding: "0 8px",
+  height: "34px",
+  padding: "0 10px",
   borderRadius: "6px",
   display: "inline-flex",
   alignItems: "center",
   gap: "5px",
-  font: `500 13px/1 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
   cursor: "pointer",
   transition: "background 120ms ease, color 120ms ease",
   selectors: {
@@ -788,13 +788,13 @@ export const richEditorContent = style({
   minHeight: "126px",
   padding: "12px 14px",
   color: shellTokens.ink,
-  font: `400 17.5px/1.55 ${t.font.face}`,
+  font: `400 ${t.type.md}/1.55 ${t.font.face}`,
   outline: "none",
 });
 
 export const richEditorContentCompact = style({
   minHeight: "88px",
-  fontSize: "16.5px",
+  fontSize: t.type.sm,
 });
 
 export const richEditorItalic = style({
@@ -888,7 +888,7 @@ export const manaCostContent = style({
   lineHeight: "24px",
   color: shellTokens.ink,
   caretColor: shellTokens.ink,
-  font: `400 15px/24px ${t.font.face}`,
+  font: `400 ${t.type.md}/24px ${t.font.face}`,
   outline: "none",
   whiteSpace: "nowrap",
 });
@@ -927,8 +927,8 @@ export const manaCostAddBtn = style({
   border: "1px solid transparent",
   background: "transparent",
   color: t.color.muted,
-  width: "28px",
-  height: "28px",
+  width: "34px",
+  height: "34px",
   padding: 0,
   borderRadius: "6px",
   display: "inline-flex",
@@ -1008,7 +1008,7 @@ export const symbolSearchInput = style({
   border: "none",
   background: "transparent",
   color: shellTokens.ink,
-  font: `400 13px/1.25 ${t.font.face}`,
+  font: `400 ${t.type.sm}/1.25 ${t.font.face}`,
   outline: "none",
   selectors: {
     "&::placeholder": {
@@ -1040,12 +1040,13 @@ export const symbolOption = style({
   background: "transparent",
   color: shellTokens.ink,
   width: "100%",
-  padding: "6px 8px",
+  minHeight: "36px",
+  padding: "7px 10px",
   borderRadius: "6px",
   display: "flex",
   alignItems: "center",
   gap: "9px",
-  font: `400 13px/1.25 ${t.font.face}`,
+  font: `400 ${t.type.sm}/1.25 ${t.font.face}`,
   textAlign: "left",
   cursor: "pointer",
   selectors: {
@@ -1058,7 +1059,7 @@ export const symbolOption = style({
 export const symbolEmpty = style({
   padding: "14px 10px",
   textAlign: "center",
-  font: `400 12.5px/1.3 ${t.font.face}`,
+  font: `400 ${t.type.xs}/1.3 ${t.font.face}`,
   color: t.color.muted,
 });
 
@@ -1071,13 +1072,13 @@ export const colorIndicatorRow = style({
 
 export const colorIndicatorBtn = style({
   appearance: "none",
-  width: "30px",
-  height: "30px",
+  width: "34px",
+  height: "34px",
   borderRadius: "999px",
   border: `1px solid ${t.color.edge}`,
   background: "rgba(18, 22, 31, 0.72)",
   color: t.color.muted,
-  font: `600 12px/1 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",

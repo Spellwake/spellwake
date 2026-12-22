@@ -73,8 +73,9 @@ const updateCredits = layers.map((layer, i) => {
   update();
   return update;
 });
-// Give the video first priority. Decode one responsive painting at a time
-// during the opening. A direct jump can still request its destination sooner.
+// Give the opening animation and video first priority. Decode responsive
+// paintings once playback starts (or immediately on reduced motion / jump).
+let paintingsRequested = false;
 async function preparePaintings() {
   for (const [index, image] of paintings.entries()) {
     if (!image?.dataset.srcset) continue;
@@ -82,10 +83,14 @@ async function preparePaintings() {
     await image.decode().catch(() => {});
   }
 }
-if (film.readyState >= film.HAVE_CURRENT_DATA || film.error) void preparePaintings();
-else {
-  film.addEventListener("loadeddata", preparePaintings, { once: true });
-  film.addEventListener("error", preparePaintings, { once: true });
+function queuePaintings() {
+  if (paintingsRequested) return;
+  paintingsRequested = true;
+  if (film.readyState >= film.HAVE_CURRENT_DATA || film.error) void preparePaintings();
+  else {
+    film.addEventListener("loadeddata", preparePaintings, { once: true });
+    film.addEventListener("error", preparePaintings, { once: true });
+  }
 }
 const brand = select(".brand");
 const brandModule = chrome.dataset.brandModule!;
@@ -95,6 +100,7 @@ const markPress = new MarkBursts();
 const trail = new BurnTrail();
 let engine: ReturnType<typeof createRenderer> | undefined;
 let modelsRequested = false;
+let playbackStarted = -1;
 let clockTime = 0;
 let time = reduced.matches ? SWEEP : 0;
 let paused = reduced.matches;
@@ -537,12 +543,17 @@ function animate(now: number) {
 function renderScene() {
   updateControls();
   updateFilm();
-  // Let the opening paint first. A shortcut straight to Download needs no chapter models.
-  if (engine && !modelsRequested && p < 3.7 && (p > 0 || time >= 1)) {
-    modelsRequested = true;
-    preloadModels(() => {
-      dirty = true;
-    });
+  // Keep the opening animation and initial video handoff free of chapter asset
+  // decoding, Three.js startup, and shader compilation.
+  if (p > 0 || time >= SWEEP) {
+    if (playbackStarted < 0) playbackStarted = clockTime;
+    queuePaintings();
+    if (engine && !modelsRequested && p < 3.7 && (p > 0 || reduced.matches || clockTime - playbackStarted >= 0.5)) {
+      modelsRequested = true;
+      preloadModels(() => {
+        dirty = true;
+      });
+    }
   }
   const useGL = !!engine && !reduced.matches;
   const finish = stage(p, clockTime, px, py, reduced.matches, useGL);

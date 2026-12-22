@@ -18,7 +18,7 @@
  * Usage: node apps/play/scripts/qualify-3d.ts
  */
 import type { BrowserContext, Page } from "@playwright/test";
-import { previewSnapshot } from "../src/match/preview-table.ts";
+import { previewScene, previewSnapshot } from "../src/match/preview-table.ts";
 import {
   CORS_HEADERS,
   apiError,
@@ -56,6 +56,7 @@ const APPEARANCE = {
 };
 
 const SNAPSHOT = previewSnapshot();
+let currentView = SNAPSHOT;
 const GAME_ID = SNAPSHOT.basis.gameId;
 const CONTEXT_ID = SNAPSHOT.basis.contextId;
 
@@ -226,13 +227,13 @@ const answer = (
     return apiSuccess({ items: [], nextCursor: null });
   }
   if (method === "POST" && path === `/v1/games/${GAME_ID}/view`) {
-    return apiSuccess({ snapshot: SNAPSHOT });
+    return apiSuccess({ snapshot: currentView });
   }
   if (method === "POST" && path === `/v1/games/${GAME_ID}/reconnect`) {
     return apiSuccess({
       kind: "snapshot",
-      snapshot: SNAPSHOT,
-      cursor: cursorPayload,
+      snapshot: currentView,
+      cursor: { ...cursorPayload, basis: currentView.basis, throughEventSequence: currentView.throughEventSequence },
       presentation: presentationPayload,
     });
   }
@@ -295,8 +296,8 @@ const streamPayload = () => {
     status: "success",
     data: {
       kind: "snapshot",
-      snapshot: SNAPSHOT,
-      cursor: cursorPayload,
+      snapshot: currentView,
+      cursor: { ...cursorPayload, basis: currentView.basis, throughEventSequence: currentView.throughEventSequence },
       presentation: presentationPayload,
     },
   };
@@ -323,6 +324,37 @@ await withPlayE2eRuntime(
       await context.addInitScript(WEBGL_INSTRUMENTATION_SCRIPT);
       // The shared harness blocks GLBs. This suite requires the actual room bundle.
       await context.route("**/*.glb*", (route) => route.continue());
+      // A fulfilled route closes immediately. Keep the fixture stream live so
+      // that the real disconnect guard doesn't disable selection on the table.
+      await context.addInitScript(() => {
+        const original = window.fetch.bind(window);
+        const fetchStream = async (input: RequestInfo | URL, init?: RequestInit) => {
+          const response = await original(input, init);
+          if (!response.headers.get("content-type")?.startsWith("text/event-stream")) return response;
+          const first = new Uint8Array(await response.arrayBuffer());
+          const encoder = new TextEncoder();
+          let cleanup: () => void;
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(first);
+              const push = (event: Event) => controller.enqueue(encoder.encode((event as CustomEvent<string>).detail));
+              window.addEventListener("fixture-snapshot", push);
+              const timer = window.setInterval(() => controller.enqueue(encoder.encode(": keepalive\n\n")), 5000);
+              cleanup = () => {
+                window.clearInterval(timer);
+                window.removeEventListener("fixture-snapshot", push);
+              };
+              init?.signal?.addEventListener("abort", () => {
+                cleanup();
+                if (controller.desiredSize !== null) controller.close();
+              }, { once: true });
+            },
+            cancel() { cleanup(); },
+          });
+          return new Response(stream, { headers: response.headers });
+        };
+        Object.assign(window, { fetch: fetchStream });
+      });
       await context.route(
         `${runtime.apiOrigin}/v1/games/${encodeURIComponent(GAME_ID)}/stream`,
         async (route) => {
@@ -354,7 +386,7 @@ await withPlayE2eRuntime(
       },
       async ({ page }) => {
         await runtime.runCheck(
-          "3d tabletop blocks an empty catalog until an explicit retry",
+          "3d tabletop waits for a usable catalog and recovers automatically",
           async () => {
             await page.route(
               "**/catalog.json*",
@@ -367,7 +399,8 @@ await withPlayE2eRuntime(
               (await page.locator("[data-match-table]").count()) === 0,
               "An unavailable room should not mount a playable table",
             );
-            await page.getByRole("button", { name: "Retry" }).click();
+            assertCondition(await page.getByRole("button", { name: "Retry" }).count() === 0,
+              "Room recovery should not require a click");
           },
         );
         const pageErrors: string[] = [];
@@ -451,6 +484,33 @@ await withPlayE2eRuntime(
               consoleErrors.length === 0,
               `Console errors: ${consoleErrors.join("; ")}`,
             );
+          },
+        );
+
+        await runtime.runCheck(
+          "3d hand hover follows adjacent slots and releases the previous card",
+          async () => {
+            const hand = page.locator('button[data-zone="hand"]:enabled');
+            const slots = await hand.evaluateAll(cards => cards.map((card, index) => {
+              const rect = card.getBoundingClientRect();
+              return { index, x: rect.left + rect.width / 2, y: Math.min(innerHeight - 10, rect.bottom - 10) };
+            }).sort((a, b) => a.x - b.x));
+            assertCondition(slots.length >= 2, "Expected two accessible hand cards");
+            const first = slots[Math.floor(slots.length / 2) - 1]!;
+            const next = slots[Math.floor(slots.length / 2)]!;
+            for (const slot of [first, next]) {
+              await page.mouse.move(slot.x, slot.y);
+              await page.waitForFunction(({ index }) => {
+                const cards = document.querySelectorAll('button[data-zone="hand"]:enabled');
+                return Array.from(cards).every((card, i) =>
+                  (card.getBoundingClientRect().height > innerHeight * .36) === (i === index));
+              }, slot, { timeout: 5000 });
+            }
+            await page.mouse.move(64, 200);
+            await page.waitForFunction(() =>
+              Array.from(document.querySelectorAll('button[data-zone="hand"]:enabled'))
+                .every(card => card.getBoundingClientRect().height < innerHeight * .25),
+              undefined, { timeout: 5000 });
           },
         );
 
@@ -559,6 +619,109 @@ await withPlayE2eRuntime(
               pageErrors.length === 0 && consoleErrors.length === 0,
               `Errors during resize: page=${pageErrors.join("; ")} console=${consoleErrors.join("; ")}`,
             );
+          },
+        );
+        await runtime.runCheck(
+          "attack selection is reversible and damage moves the original card toward its defender",
+          async () => {
+            const combat = previewScene("attack");
+            const domain = combat.decisions[0]?.domain;
+            if (domain?.kind !== "attackers") throw new Error("Missing attack fixture");
+            const { attacker, defenders } = domain.choices[0]!;
+            const defender = defenders[0]!;
+            if (defender.kind !== "seat") throw new Error("Missing seat defender");
+            currentView = combat;
+            try {
+              await page.emulateMedia({ reducedMotion: "no-preference" });
+              await page.reload();
+              await waitForTabletopDraw(page);
+              const card = page.locator(`[data-anchor="card:${attacker}"] > button`).first();
+              await card.waitFor({ state: "visible", timeout: 10000 });
+              await card.click({ force: true, timeout: 10000 });
+              await page.locator(`[data-anchor="card:${attacker}"] > button[aria-pressed="true"]`).waitFor({ timeout: 3000 });
+              await card.click({ force: true, timeout: 10000 });
+              await page.locator(`[data-anchor="card:${attacker}"] > button[aria-pressed="false"]`).waitFor({ timeout: 3000 });
+              await page.mouse.move(40, 190);
+              const home = await card.boundingBox();
+              if (!home) throw new Error("Attack source disappeared");
+              // The next stream snapshot publishes combat damage. No animation is
+              // triggered by the draft clicks or by re-reading the same revision.
+              currentView = {
+                ...combat,
+                basis: { ...combat.basis, revision: "13" },
+                throughEventSequence: "13",
+                decisions: [],
+                turn: { ...combat.turn!, step: "combat-damage" },
+                combat: { attackers: [{ attacker, defender }] },
+              };
+              await page.evaluate(
+                ({ detail, attacker, home }) =>
+                  new Promise<void>((resolve, reject) => {
+                    const anchor = document.querySelector(`[data-anchor="card:${attacker}"]`);
+                    const source = anchor?.querySelector("button");
+                    if (!anchor || !source) {
+                      reject(new Error("Attack source disappeared"));
+                      return;
+                    }
+                    let sawLunge = false;
+                    let maxDistance = 0;
+                    let rafId = 0;
+                    const started = performance.now();
+                    const timeoutMs = 20_000;
+
+                    const cleanup = () => {
+                      observer.disconnect();
+                      if (rafId) cancelAnimationFrame(rafId);
+                    };
+
+                    const sample = () => {
+                      const r = source.getBoundingClientRect();
+                      const distance = Math.hypot(
+                        r.x - home.x + (r.width - home.width) / 2,
+                        r.y - home.y + (r.height - home.height) / 2,
+                      );
+                      if (distance > maxDistance) maxDistance = distance;
+                      if (!sawLunge && distance > home.height) {
+                        sawLunge = true;
+                      }
+                      if (sawLunge && distance < home.height * 0.65) {
+                        cleanup();
+                        resolve();
+                        return true;
+                      }
+                      if (performance.now() - started > timeoutMs) {
+                        cleanup();
+                        reject(
+                          new Error(
+                            `Combat lunge timed out (sawLunge=${sawLunge}, maxDistance=${maxDistance.toFixed(1)}, threshold=${home.height.toFixed(1)})`,
+                          ),
+                        );
+                        return true;
+                      }
+                      return false;
+                    };
+
+                    const observer = new MutationObserver(() => {
+                      sample();
+                    });
+                    observer.observe(anchor, { attributes: true, attributeFilter: ["style"] });
+
+                    const tick = () => {
+                      if (!sample()) {
+                        rafId = requestAnimationFrame(tick);
+                      }
+                    };
+                    rafId = requestAnimationFrame(tick);
+
+                    // Dispatch synchronously after installing observers so slow
+                    // software-rendered frames cannot miss the lunge peak.
+                    window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail }));
+                  }),
+                { detail: streamPayload(), attacker, home },
+              );
+            } finally {
+              currentView = SNAPSHOT;
+            }
           },
         );
       },

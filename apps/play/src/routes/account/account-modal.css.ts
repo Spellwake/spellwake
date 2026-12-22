@@ -193,7 +193,7 @@ export const restrictionBadge = style({
   background: "rgba(212, 165, 92, 0.12)",
   backdropFilter: "blur(8px)",
   color: "rgba(244, 218, 164, 0.94)",
-  font: `500 13px/1.15 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1.15 ${t.font.face}`,
   letterSpacing: "0.01em",
   whiteSpace: "nowrap",
   boxShadow: "inset 0 1px 0 rgba(255, 244, 214, 0.12)",
@@ -211,9 +211,9 @@ export const restrictionDot = style({
 export const heroAction = style({
   selectors: {
     "&&": {
-      height: "44px",
+      height: t.size.compact,
       paddingInline: "22px",
-      fontSize: "16px",
+      fontSize: t.type.md,
       fontFamily: t.font.face,
       fontWeight: 500,
       letterSpacing: "0.005em",
@@ -300,13 +300,13 @@ export const backButton = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "8px",
-  height: "36px",
+  height: t.size.compactAction,
   padding: "0 12px 0 8px",
   borderRadius: "8px",
   border: `1px solid transparent`,
   background: "transparent",
   color: quietInk,
-  font: `500 16px/1 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
   cursor: "pointer",
   selectors: {
     "&:hover:not(:disabled)": {
@@ -321,7 +321,7 @@ export const backButton = style({
     },
   },
   "@media": {
-    [touch]: { minHeight: `max(36px, ${TOUCH_TARGET})` },
+    [touch]: { minHeight: `max(${t.size.compactAction}, ${TOUCH_TARGET})` },
     [standardMotion]: {
       transition: `color ${m.duration.feedback}s ${arrive}, background-color ${m.duration.feedback}s ${arrive}, border-color ${m.duration.feedback}s ${arrive}`,
     },
@@ -330,7 +330,7 @@ export const backButton = style({
 
 export const subViewTitle = style({
   margin: 0,
-  font: `500 23px/1.2 ${shellTokens.serif}`,
+  font: `500 ${t.type.xl}/1.2 ${shellTokens.serif}`,
   color: shellTokens.ink,
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -363,7 +363,7 @@ export const frameSection = style({
 
 export const sectionLabel = style({
   margin: 0,
-  font: `500 18px/1.2 ${t.font.face}`,
+  font: `500 ${t.type.lg}/1.2 ${t.font.face}`,
   color: shellTokens.ink,
   letterSpacing: "0.005em",
 });
@@ -511,7 +511,7 @@ export const frameCheck = style({
 });
 
 export const frameLabel = style({
-  font: `500 15px/1.2 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1.2 ${t.font.face}`,
   color: quietInk,
   textAlign: "center",
   selectors: {
@@ -625,7 +625,7 @@ export const rowCopy = style({
 
 export const rowTitle = style({
   margin: 0,
-  font: `500 18px/1.2 ${t.font.face}`,
+  font: `500 ${t.type.lg}/1.2 ${t.font.face}`,
   color: shellTokens.ink,
 });
 
@@ -635,16 +635,16 @@ export const dangerRowTitle = style({
 
 export const rowStatus = style({
   margin: 0,
-  font: `400 14.5px/1.25 ${t.font.face}`,
+  font: `400 ${t.type.sm}/1.25 ${t.font.face}`,
   color: quietInk,
 });
 
 export const rowActionButton = style({
   selectors: {
     "&&": {
-      height: "38px",
+      height: t.size.compactAction,
       paddingInline: "18px",
-      fontSize: "15px",
+      fontSize: t.type.sm,
       fontFamily: t.font.face,
       fontWeight: 500,
       flexShrink: 0,
@@ -652,7 +652,7 @@ export const rowActionButton = style({
   },
   "@media": {
     [touch]: {
-      selectors: { "&&": { minHeight: `max(38px, ${TOUCH_TARGET})` } },
+      selectors: { "&&": { minHeight: `max(${t.size.compactAction}, ${TOUCH_TARGET})` } },
     },
   },
 });
@@ -662,13 +662,13 @@ export const linkAction = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "6px",
-  height: "36px",
+  height: t.size.compactAction,
   padding: "0 10px",
   border: "1px solid transparent",
   borderRadius: "8px",
   background: "transparent",
   color: shellTokens.ink,
-  font: `500 15.5px/1.2 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1.2 ${t.font.face}`,
   cursor: "pointer",
   flexShrink: 0,
   selectors: {
@@ -683,7 +683,7 @@ export const linkAction = style({
     },
   },
   "@media": {
-    [touch]: { minHeight: `max(36px, ${TOUCH_TARGET})` },
+    [touch]: { minHeight: `max(${t.size.compactAction}, ${TOUCH_TARGET})` },
     [standardMotion]: {
       transition: `color ${m.duration.feedback}s ${arrive}, background-color ${m.duration.feedback}s ${arrive}`,
     },
@@ -713,7 +713,7 @@ export const subViewBody = style({
 export const artSearchField = style({});
 globalStyle(`${artSearchField} input`, {
   fontFamily: t.font.face,
-  fontSize: "15.5px",
+  fontSize: t.type.md,
   fontWeight: 400,
 });
 
@@ -887,13 +887,13 @@ export const emptyBox = style({
 
 export const emptyTitle = style({
   margin: 0,
-  font: `500 19px/1.25 ${t.font.face}`,
+  font: `500 ${t.type.lg}/1.25 ${t.font.face}`,
   color: shellTokens.ink,
 });
 
 export const emptySub = style({
   margin: 0,
-  font: `400 15px/1.4 ${t.font.face}`,
+  font: `400 ${t.type.sm}/1.4 ${t.font.face}`,
   color: quietInk,
 });
 
@@ -947,7 +947,7 @@ export const cropGuide = style({
 export const cropCredit = style({
   margin: 0,
   maxWidth: "100%",
-  font: `400 14.5px/1.3 ${t.font.face}`,
+  font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
   color: quietInk,
   textAlign: "center",
   overflow: "hidden",
@@ -1009,7 +1009,7 @@ export const ledgerTable = style({
   width: "100%",
   display: "flex",
   flexDirection: "column",
-  font: `400 15px/1.35 ${t.font.face}`,
+  font: `400 ${t.type.sm}/1.35 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
 });
 
@@ -1019,7 +1019,7 @@ export const ledgerHeader = style([
     position: "sticky",
     top: 0,
     zIndex: 1,
-    fontSize: "12.5px",
+    fontSize: t.type.xs,
     fontWeight: 600,
     letterSpacing: "0.06em",
     textTransform: "uppercase",
@@ -1104,9 +1104,9 @@ export const ledgerStatusCell = style({
 
 export const ledgerStatus = style({
   display: "inline-block",
-  padding: "3px 10px",
+  padding: "4px 10px",
   borderRadius: "999px",
-  fontSize: "13px",
+  fontSize: t.type.xs,
   fontWeight: 500,
   border: `1px solid ${hairline}`,
   background: "rgba(255, 248, 232, 0.04)",
@@ -1157,19 +1157,19 @@ export const dangerCopy = style({
 
 export const dangerTitle = style({
   margin: 0,
-  font: `500 18px/1.25 ${t.font.face}`,
+  font: `500 ${t.type.lg}/1.25 ${t.font.face}`,
   color: "#f5c2b9",
 });
 
 export const bodyText = style({
   margin: 0,
-  font: `400 15.5px/1.5 ${t.font.face}`,
+  font: `400 ${t.type.md}/1.5 ${t.font.face}`,
   color: shellTokens.ink,
 });
 
 export const quietText = style({
   margin: 0,
-  font: `400 14.5px/1.45 ${t.font.face}`,
+  font: `400 ${t.type.sm}/1.45 ${t.font.face}`,
   color: quietInk,
 });
 
@@ -1193,9 +1193,9 @@ export const dangerConfirmActions = style({
 export const dangerAction = style({
   selectors: {
     "&&": {
-      height: "40px",
+      height: t.size.compact,
       paddingInline: "18px",
-      fontSize: "15.5px",
+      fontSize: t.type.md,
       borderColor: "rgba(226, 112, 95, 0.48)",
       color: "#f4a799",
       background: "rgba(92, 24, 18, 0.36)",
@@ -1211,9 +1211,9 @@ export const dangerAction = style({
 export const dangerConfirm = style({
   selectors: {
     "&&": {
-      height: "40px",
+      height: t.size.compact,
       paddingInline: "18px",
-      fontSize: "15.5px",
+      fontSize: t.type.md,
       borderColor: "#e9a08f",
       color: "#fff3ea",
       background: "linear-gradient(180deg, #9b2a1f 0%, #7a1d15 100%)",

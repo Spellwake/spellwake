@@ -78,6 +78,7 @@ export function AppShell(): ReactElement {
     [taskActive],
   );
   const frame = isEntering || isRestricted || taskActive ? "focus" : routeFrame;
+  const hasChrome = frame === "browse";
   useGlobalGamepad({
     disabled: frame === "immersive",
     canNavigateBack:
@@ -101,15 +102,19 @@ export function AppShell(): ReactElement {
   const messagesButton = useRef<HTMLButtonElement>(null);
   const [messages, setMessages] = useMessagesParam();
   const isMessagesOpen = Boolean(messages);
-  const updates = useUpdates(isMessagesOpen);
-  const newUpdates = useMessagingUnreadCount(updates);
+  const updates = useUpdates(isMessagesOpen, hasChrome || isMessagesOpen);
+  const newUpdates = useMessagingUnreadCount(
+    updates,
+    hasChrome,
+    isMessagesOpen,
+  );
   usePresenceHeartbeat(!isEntering && !isRestricted);
   const shellNotifications = useShellNotifications(
     location.pathname,
     updates,
     !isEntering && !isRestricted,
   );
-  const activeSystemEvent = useActiveSystemEvent();
+  const activeSystemEvent = useActiveSystemEvent(hasChrome);
   const destination = destinationFor(location.pathname);
   const pageTitleOverride = useAtomValue(pageTitleOverrideAtom);
   useEffect(() => {
@@ -156,7 +161,6 @@ export function AppShell(): ReactElement {
   // A phone on its side keeps its sections in the header to save a row of height.
   const sectionPlacement =
     useOrientation() === "landscape" ? "inline" : "below";
-  const hasChrome = frame === "browse";
   const hasRail =
     hasChrome && !isCompact && (destination?.sections.length ?? 0) > 0;
   const hasDock = hasChrome && isCompact;

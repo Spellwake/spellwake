@@ -19,10 +19,7 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{sync::Arc, time::Duration};
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -30,7 +27,7 @@ const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(1);
 const SCHEDULED_EVENT_SWEEP_INTERVAL: Duration = Duration::from_secs(15);
 const IDLE_BACKOFF_TICKS: u32 = 5;
 const MAX_IDLE_POLL_INTERVAL: Duration = Duration::from_secs(4);
-const PAGE_LIMIT: i32 = 32;
+const PAGE_LIMIT: i32 = 128;
 
 /// Configuration for the co-located native lifecycle supervisor.
 pub struct NativeLifecycleSupervisorConfig {
@@ -718,7 +715,42 @@ impl NativeLifecycleSupervisor {
             idle_poll_ms = idle_interval.as_millis() as u64,
             "native lifecycle supervisor started"
         );
-        let mut last_scheduled: Option<Instant> = None;
+        // Run scheduled event sweeps on an independent background task so a slow
+        // scheduled draft/tournament sweep can never freeze live match countdowns,
+        // reserved game openings, or match-result handoffs.
+        let scheduled_svc = Arc::clone(&self);
+        let mut scheduled_shutdown = shutdown.clone();
+        let scheduled_handle = tokio::spawn(async move {
+            loop {
+                let svc = Arc::clone(&scheduled_svc);
+                let _ = tokio::task::spawn_blocking(move || {
+                    let Ok(backend_cfg) = BackendConfig::new(
+                        &svc.config.supabase_base,
+                        &svc.config.supabase_secret_key,
+                    ) else {
+                        return;
+                    };
+                    let Ok(backend) = BackendClient::new(
+                        backend_cfg,
+                        "spellwake-scheduled-sweep",
+                        Duration::from_secs(30),
+                    ) else {
+                        return;
+                    };
+                    let _ = svc.sweep_scheduled_events(&backend);
+                })
+                .await;
+                tokio::select! {
+                    _ = scheduled_shutdown.changed() => {
+                        if *scheduled_shutdown.borrow() {
+                            break;
+                        }
+                    }
+                    () = tokio::time::sleep(SCHEDULED_EVENT_SWEEP_INTERVAL) => {}
+                }
+            }
+        });
+
         let mut idle_streak: u32 = 0;
         loop {
             let delay = if idle_streak >= IDLE_BACKOFF_TICKS {
@@ -733,13 +765,8 @@ impl NativeLifecycleSupervisor {
                     }
                 }
                 () = tokio::time::sleep(delay) => {
-                    let run_scheduled = last_scheduled
-                        .is_none_or(|prev| prev.elapsed() >= SCHEDULED_EVENT_SWEEP_INTERVAL);
-                    if run_scheduled {
-                        last_scheduled = Some(Instant::now());
-                    }
                     let svc = Arc::clone(&self);
-                    let had_activity = tokio::task::spawn_blocking(move || svc.tick_once(run_scheduled))
+                    let had_activity = tokio::task::spawn_blocking(move || svc.tick_once(false))
                         .await
                         .is_ok_and(|summary| summary.has_activity());
                     if had_activity {
@@ -750,6 +777,7 @@ impl NativeLifecycleSupervisor {
                 }
             }
         }
+        let _ = scheduled_handle.await;
         tracing::info!("native lifecycle supervisor stopped");
     }
 }

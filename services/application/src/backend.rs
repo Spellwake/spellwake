@@ -94,6 +94,7 @@ fn sanitize_pg_error_code(raw: &str) -> Option<String> {
 #[derive(Clone)]
 pub struct BackendClient {
     http: HttpTransport,
+    timeout: Duration,
 }
 impl BackendClient {
     pub fn new(
@@ -103,6 +104,7 @@ impl BackendClient {
     ) -> Result<Self, BackendError> {
         Ok(Self {
             http: HttpTransport::new(config.origin, config.key, user_agent, timeout)?,
+            timeout,
         })
     }
     pub(crate) fn origin_str(&self) -> &str {
@@ -141,7 +143,7 @@ impl BackendClient {
             .rpc(name)
             .map_err(|_| RpcDiagnosticError::Configuration)?;
         let response = request
-            .timeout(Duration::from_secs(60))
+            .timeout(self.timeout)
             .json(payload)
             .send()
             .map_err(|err| {
@@ -215,7 +217,7 @@ impl BackendClient {
         let response = self
             .http
             .rpc(name)?
-            .timeout(Duration::from_secs(60))
+            .timeout(self.timeout)
             .json(payload)
             .send()
             .map_err(|source| BackendError::caused("send", source.without_url()))?;
@@ -244,7 +246,7 @@ impl BackendClient {
             .query(filters)
             .header("Accept-Profile", "app")
             .header("Accept", "application/json")
-            .timeout(Duration::from_secs(60))
+            .timeout(self.timeout)
             .send()
             .map_err(|source| BackendError::caused("send", source.without_url()))?;
         if !response.status().is_success() {
