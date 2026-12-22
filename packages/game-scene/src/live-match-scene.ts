@@ -803,6 +803,25 @@ function cardHalfExtent(actor: CardActor, dirX: number, dirZ: number): number {
 }
 
 /**
+ * Advance a combat strike's local timeline while capping per-frame jumps to
+ * 100ms so software-rendered or hitched frames still show contact and return.
+ */
+function advanceStrikeSeconds(
+  strike: NonNullable<CardActor["strike"]>,
+  now: number,
+): number {
+  if (now <= strike.start) return 0;
+  const rawDelta =
+    strike.lastNow === undefined
+      ? (now - strike.start) * 0.001
+      : Math.max(0, (now - strike.lastNow) * 0.001);
+  strike.lastNow = now;
+  const next = (strike.elapsed ?? 0) + Math.min(rawDelta, 0.1) / strike.speed;
+  strike.elapsed = next;
+  return next;
+}
+
+/**
  * Pose a battlefield card along a strike line. `along` and `lift` are in card
  * widths; positive `pitch` dips the edge facing along the strike direction.
  */
@@ -849,6 +868,8 @@ type CardActor = {
     start: number;
     /** Frame-clock ms of the hit-stop contact. */
     contactAt?: number | undefined;
+    elapsed?: number | undefined;
+    lastNow?: number | undefined;
     speed: number;
     profile: StrikeProfile;
     dirX: number;
@@ -3569,7 +3590,9 @@ export function mountLiveMatchScene(
       const recoil = actor.recoil;
       if (strike && actor.zone === "battlefield" && !reducedMotion && actor.group.visible) {
         // The real lit card mesh flies the whole strike: no stand-in quad.
-        const seconds = (now - strike.start) * 0.001 / strike.speed;
+        // Clamp per-frame progression so a single slow/software-rendered frame
+        // never teleports the entire combat strike invisibly past contact.
+        const seconds = advanceStrikeSeconds(strike, now);
         const pose = strikePose(seconds, strike.profile, {
           distance: strike.distance / strike.unit,
           halfAlong: strike.halfAlong,
@@ -4116,7 +4139,7 @@ export function mountLiveMatchScene(
     const strike = actor.strike;
     const recoil = actor.recoil;
     if (strike && !reducedMotion) {
-      const pose = strikePose((now - strike.start) * 0.001 / strike.speed, strike.profile, {
+      const pose = strikePose(advanceStrikeSeconds(strike, now), strike.profile, {
         distance: strike.distance / strike.unit,
         halfAlong: strike.halfAlong,
       });
