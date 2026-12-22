@@ -33,6 +33,21 @@ impl NativeGameRuntime {
         original: &PlayerCommand,
     ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
         let authority = NativePlayerAuthority::Human(actor, access);
+        if matches!(
+            original.action,
+            crate::player_wire::PlayerAction::Pass {}
+                | crate::player_wire::PlayerAction::Concede {}
+        ) {
+            return match self
+                .command_viewless_pass_or_concede(repository, authority, owner, original)
+            {
+                Ok(response) => Ok(response),
+                Err(error) => match authority.original(repository, original) {
+                    Ok(Some(response)) => Ok(response),
+                    _ => Err(error),
+                },
+            };
+        }
         self.command_after_original(repository, authority, owner, original, None, false)
     }
 
@@ -312,6 +327,10 @@ impl NativeGameRuntime {
         if original.basis != current || !authority.active() {
             return authority.stale(repository, original);
         }
+        #[cfg(test)]
+        if let Some(hook) = &self.before_command_recovery {
+            hook(repository);
+        }
         let Some(recovered) = repository.recover_owned_history_cached(
             original.basis.game_id,
             &self.store,
@@ -389,6 +408,8 @@ impl NativeGameRuntime {
         event_res.map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
         results_res.map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
         let candidate = recovered.prepare_activity_candidate(&next)?;
+        #[cfg(test)]
+        self.observe_delivery(TestDeliveryStage::CommandCommit, repository, &recovered);
         let committed = repository.commit_player_viewless(
             &self.store,
             authority,

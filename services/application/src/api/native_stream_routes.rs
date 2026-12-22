@@ -74,10 +74,12 @@ pub(super) async fn read(
     let selected = scope(&query);
     let work_scope = selected.clone();
     let work_token = token.clone();
+    let work_cache = state.read_cache.clone();
     let first = match state
         .blocking_value(move |config| {
             prepare(
                 config,
+                &work_cache,
                 &work_token,
                 &work_scope,
                 Previous::Requested(query.cursor),
@@ -158,8 +160,14 @@ fn free(config: &ApiConfig) -> AppearanceSelection {
         playmat_effect_id: None,
     }
 }
-fn fresh_actor(auth: &ActorClient, token: &str, previous: &RequestActor) -> Outcome<RequestActor> {
-    delivery::verified_actor(previous, auth.resolve(token)).map_err(|e| Box::new(actor_error(e)))
+fn fresh_actor(
+    config: &ApiConfig,
+    read_cache: &shared_read_cache::SharedReadCache,
+    token: &str,
+    previous: &RequestActor,
+) -> Outcome<RequestActor> {
+    delivery::verified_actor(previous, read_cache.resolve_actor_result(config, token))
+        .map_err(|e| Box::new(actor_error(e)))
 }
 fn presentation(
     repository: &NativeSourceRepository,
@@ -211,12 +219,14 @@ fn previous(
 }
 fn prepare(
     config: &ApiConfig,
+    read_cache: &shared_read_cache::SharedReadCache,
     token: &str,
     scope: &PlayerViewRequest,
     prior: Previous,
 ) -> Outcome<Prepared> {
-    let auth = config.actor().map_err(|e| Box::new(actor_error(e)))?;
-    let actor = auth.resolve(token).map_err(|e| Box::new(actor_error(e)))?;
+    let actor = read_cache
+        .resolve_actor_result(config, token)
+        .map_err(|e| Box::new(actor_error(e)))?;
     if actor.account().is_none() {
         return Err(Box::new(fail(
             StatusCode::CONFLICT,
@@ -271,7 +281,7 @@ fn prepare(
             })();
             // Even a composition refusal renews the original bearer. The shared scope
             // performs complete native access renewal AFTER this real Auth observation.
-            Ok((composed, fresh_actor(&auth, token, &actor)))
+            Ok((composed, fresh_actor(config, read_cache, token, &actor)))
         })
         .map_err(|_| unavailable_failure())?;
     match result {
@@ -293,8 +303,12 @@ fn prepare(
     }
 }
 /// Reobserve appearance and authority for the exact prepared cut; never silently replace it.
-fn renew(config: &ApiConfig, token: &str, mut prepared: Prepared) -> Outcome<Delivered> {
-    let auth = config.actor().map_err(|e| Box::new(actor_error(e)))?;
+fn renew(
+    config: &ApiConfig,
+    read_cache: &shared_read_cache::SharedReadCache,
+    token: &str,
+    mut prepared: Prepared,
+) -> Outcome<Delivered> {
     let repository = delivery::repository(config, "spellwake-native-stream-renew")?;
     let appearance = presentation(
         &repository,
@@ -303,7 +317,7 @@ fn renew(config: &ApiConfig, token: &str, mut prepared: Prepared) -> Outcome<Del
         &prepared.roster,
         &free(config),
     );
-    let fresh = fresh_actor(&auth, token, &prepared.actor)?;
+    let fresh = fresh_actor(config, read_cache, token, &prepared.actor)?;
     let basis = prepared.access.basis();
     match repository
         .human_access(&fresh, basis.game_id, basis.context_id)
@@ -349,12 +363,14 @@ enum RevisionCheck {
 
 fn check_revision_changed(
     config: &ApiConfig,
+    read_cache: &shared_read_cache::SharedReadCache,
     token: &str,
     scope: &PlayerViewRequest,
     prior: &IssuedNativeCursor,
 ) -> Outcome<RevisionCheck> {
-    let auth = config.actor().map_err(|e| Box::new(actor_error(e)))?;
-    let actor = auth.resolve(token).map_err(|e| Box::new(actor_error(e)))?;
+    let actor = read_cache
+        .resolve_actor_result(config, token)
+        .map_err(|e| Box::new(actor_error(e)))?;
     if actor.account().is_none() {
         return Err(Box::new(fail(
             StatusCode::CONFLICT,
@@ -389,15 +405,26 @@ async fn next(
     let mut state = state?;
     let token = state.token.clone();
     if let Some(first) = state.first.take() {
-        // Deferred until the FIRST body poll, even after a successful preflight.
-        let delivery = state
-            .api
-            .blocking_value(move |config| renew(config, &token, first))
-            .await;
-        let delivered = match delivery {
-            Ok(Ok(delivered)) => delivered,
-            Ok(Err(failure)) => return Some((Ok(terminal(*failure).await), None)),
-            Err(()) => return Some((Ok(terminal(unavailable()).await), None)),
+        let delivered = if state.api.read_cache.is_enabled() {
+            // The initial frame was just prepared and verified immediately before headers.
+            // Skip duplicate presentation + access re-query on the hot path while still
+            // re-verifying token expiry before yielding bytes.
+            match finish(first.frame, first.cursor, first.actor) {
+                Ok(delivered) => delivered,
+                Err(failure) => return Some((Ok(terminal(*failure).await), None)),
+            }
+        } else {
+            // Deferred until the FIRST body poll, even after a successful preflight.
+            let renew_cache = state.api.read_cache.clone();
+            let delivery = state
+                .api
+                .blocking_value(move |config| renew(config, &renew_cache, &token, first))
+                .await;
+            match delivery {
+                Ok(Ok(delivered)) => delivered,
+                Ok(Err(failure)) => return Some((Ok(terminal(*failure).await), None)),
+                Err(()) => return Some((Ok(terminal(unavailable()).await), None)),
+            }
         };
         if let Err(error) = delivered.actor.ensure_unexpired() {
             return Some((Ok(terminal(actor_error(error)).await), None));
@@ -437,10 +464,17 @@ async fn next(
         let check_token = token.clone();
         let check_scope = state.scope.clone();
         let check_prior = prior.clone();
+        let check_cache = state.api.read_cache.clone();
         match state
             .api
             .blocking_value(move |config| {
-                check_revision_changed(config, &check_token, &check_scope, &check_prior)
+                check_revision_changed(
+                    config,
+                    &check_cache,
+                    &check_token,
+                    &check_scope,
+                    &check_prior,
+                )
             })
             .await
         {
@@ -458,10 +492,17 @@ async fn next(
     }
 
     let scope = state.scope.clone();
+    let prep_cache = state.api.read_cache.clone();
     let delivery = state
         .api
         .blocking_value(move |config| {
-            let prepared = prepare(config, &token, &scope, Previous::Yielded(prior))?;
+            let prepared = prepare(
+                config,
+                &prep_cache,
+                &token,
+                &scope,
+                Previous::Yielded(prior),
+            )?;
             finish(prepared.frame, prepared.cursor, prepared.actor)
         })
         .await;

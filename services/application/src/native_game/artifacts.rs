@@ -262,7 +262,7 @@ impl NativeArtifact {
 }
 /// Server-only private Store. Distributed browser/Tauri clients must not own it.
 /// The caller supplies independently authorized expected refs and scoped identity.
-const DEFAULT_ARTIFACT_CACHE_BYTES: usize = 64 * 1024 * 1024;
+const DEFAULT_ARTIFACT_CACHE_BYTES: usize = 256 * 1024 * 1024;
 
 struct ArtifactByteCache {
     entries: lru::LruCache<String, std::sync::Arc<[u8]>>,

@@ -77,6 +77,7 @@ pub(super) async fn execute(
     if original.basis.game_id != game || original.validate().is_err() {
         return fail(StatusCode::BAD_REQUEST, "request", "invalid");
     }
+    let read_cache = state.read_cache.clone();
     state
         .blocking(move |config| {
             #[cfg(debug_assertions)]
@@ -88,13 +89,9 @@ pub(super) async fn execute(
             {
                 return fail(StatusCode::FORBIDDEN, "action", "not permitted");
             }
-            let auth = match config.actor() {
-                Ok(auth) => auth,
-                Err(error) => return actor_error(error),
-            };
-            let actor = match auth.resolve(&token) {
+            let actor = match read_cache.resolve_actor(config, &token) {
                 Ok(actor) => actor,
-                Err(error) => return actor_error(error),
+                Err(resp) => return resp,
             };
             if actor.account().is_none() {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
@@ -111,9 +108,10 @@ pub(super) async fn execute(
                     return reply_with_optional_view(
                         response,
                         wants_view,
+                        config,
+                        &read_cache,
                         config.native_views.as_deref(),
                         &repository,
-                        &auth,
                         &actor,
                         &token,
                     );
@@ -162,9 +160,10 @@ pub(super) async fn execute(
                 Ok(response) => reply_with_optional_view(
                     response,
                     wants_view,
+                    config,
+                    &read_cache,
                     Some(runtime.as_ref()),
                     &repository,
-                    &auth,
                     &actor,
                     &token,
                 ),
@@ -211,15 +210,12 @@ pub(super) async fn execute_batch(
         return fail(StatusCode::BAD_REQUEST, "request", "invalid");
     }
     let commands = batch.commands;
+    let read_cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            let auth = match config.actor() {
-                Ok(auth) => auth,
-                Err(error) => return actor_error(error),
-            };
-            let actor = match auth.resolve(&token) {
+            let actor = match read_cache.resolve_actor(config, &token) {
                 Ok(actor) => actor,
-                Err(error) => return actor_error(error),
+                Err(resp) => return resp,
             };
             if actor.account().is_none() {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
@@ -241,9 +237,10 @@ pub(super) async fn execute_batch(
                         return reply_with_optional_view(
                             response,
                             wants_view,
+                            config,
+                            &read_cache,
                             config.native_views.as_deref(),
                             &repository,
-                            &auth,
                             &actor,
                             &token,
                         );
@@ -288,9 +285,10 @@ pub(super) async fn execute_batch(
                 Ok(response) => reply_with_optional_view(
                     response,
                     wants_view,
+                    config,
+                    &read_cache,
                     Some(runtime.as_ref()),
                     &repository,
-                    &auth,
                     &actor,
                     &token,
                 ),
@@ -376,12 +374,14 @@ fn valid_cast_batch_request(commands: &[PlayerCommand], game: Uuid) -> bool {
     true
 }
 
+#[allow(clippy::too_many_arguments)]
 fn reply_with_optional_view(
     response: ApiResponse<PlayerCommandAck>,
     wants_view: bool,
+    config: &ApiConfig,
+    read_cache: &shared_read_cache::SharedReadCache,
     runtime: Option<&NativeGameRuntime>,
     repository: &NativeSourceRepository,
-    auth: &crate::actor::ActorClient,
     actor: &RequestActor,
     token: &str,
 ) -> Response {
@@ -400,7 +400,8 @@ fn reply_with_optional_view(
     };
     let outcome = runtime.with_human_view(repository, actor, &query, |_, _, issued| {
         let snapshot = native_view_routes::participant_snapshot(issued.into_snapshot());
-        Ok((snapshot, auth.resolve(token)))
+        let fresh = read_cache.resolve_actor_result(config, token);
+        Ok((snapshot, fresh))
     });
     if let Ok(NativeReadOutcome::Ready((snapshot, fresh))) = outcome
         && native_delivery_routes::verified_actor(actor, fresh).is_ok()
