@@ -411,7 +411,8 @@ async fn next(
     }
 
     // Event-driven wait: wake immediately when a local command advances this game,
-    // or perform a lightweight 5-second reconciliation check for external worker updates.
+    // or perform a lightweight 25-second reconciliation check for external worker updates.
+    const IDLE_RECONCILE_INTERVAL: Duration = Duration::from_secs(25);
     let pushed = match state.updates.as_mut() {
         Some(rx) => tokio::select! {
             res = rx.recv() => {
@@ -423,10 +424,10 @@ async fn next(
                     }
                 }
             }
-            _ = tokio::time::sleep(Duration::from_secs(5)) => false,
+            _ = tokio::time::sleep(IDLE_RECONCILE_INTERVAL) => false,
         },
         None => {
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            tokio::time::sleep(IDLE_RECONCILE_INTERVAL).await;
             false
         }
     };

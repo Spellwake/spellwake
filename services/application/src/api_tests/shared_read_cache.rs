@@ -1,5 +1,6 @@
-//! Bounded shared-read cache behavior: verified-caller gating, canonical keys,
-//! invalidation on supply purchases, and private custom-card exclusion.
+//! Bounded shared-read cache behavior: verified-caller gating, per-card partial
+//! hit caching, stale-while-revalidate supply shop, selective invalidation, and
+//! private custom-card exclusion.
 use super::*;
 
 fn active_identity() -> (String, Value) {
@@ -173,19 +174,31 @@ async fn supply_shop_caches_across_active_callers_rejects_unauthorized_and_inval
 }
 
 #[tokio::test]
-async fn card_metadata_caches_canonical_id_order_and_catalogue_skips_custom_cards() {
+async fn per_card_metadata_and_catalogue_cache_reuses_overlapping_batches_and_skips_custom() {
     let (token, session) = active_identity();
     let id1 = Uuid::from_u128(10);
     let id2 = Uuid::from_u128(20);
-    let custom_id = Uuid::from_u128(30);
+    let id3 = Uuid::from_u128(30);
+    let custom_id = Uuid::from_u128(40);
 
-    let meta_body = json!({"status":"success","data":{"printings":[],"definitions":[{"definitionId":id1},{"definitionId":id2}]}});
-    let official_catalogue = json!({
+    let meta_12 = json!({"status":"success","data":{"printings":[],"definitions":[{"definitionId":id1,"name":"Lightning Bolt"},{"definitionId":id2,"name":"Mountain"}]}});
+    let meta_3 = json!({"status":"success","data":{"printings":[],"definitions":[{"definitionId":id3,"name":"Forest"}]}});
+
+    let cat_12 = json!({
         "status":"success",
         "data":{
             "cards":[
                 {"id":id1,"name":"Lightning Bolt","oracleRef":"4457ed35-7c10-48c8-9776-456485fdf070"},
                 {"id":id2,"name":"Mountain","oracleRef":"a3fb7228-e76b-4e96-a40e-20b5fed75685"}
+            ],
+            "printings":[]
+        }
+    });
+    let cat_3 = json!({
+        "status":"success",
+        "data":{
+            "cards":[
+                {"id":id3,"name":"Forest","oracleRef":"b3fb7228-e76b-4e96-a40e-20b5fed75686"}
             ],
             "printings":[]
         }
@@ -201,14 +214,18 @@ async fn card_metadata_caches_canonical_id_order_and_catalogue_skips_custom_card
     });
 
     let backend = Mock::new(vec![
-        // 1. card_metadata miss with [id2, id1]
-        caller_step("/rest/v1/rpc/read_card_metadata", &token, meta_body),
-        // 2. card_metadata hit with [id1, id2] -> verifies session once (then cached for 10s)
+        // 1. card_metadata miss for [id2, id1]
+        caller_step("/rest/v1/rpc/read_card_metadata", &token, meta_12),
+        // 2. card_metadata overlapping [id3, id1] -> ONLY fetches missing [id3]!
+        caller_step("/rest/v1/rpc/read_card_metadata", &token, meta_3),
+        // 3. card_metadata full hit for [id1, id2, id3] -> verifies session once (then cached 10s)
         caller_step("/rest/v1/rpc/read_current_session", &token, session),
-        // 3. catalogue/resolve miss with official [id2, id1]
-        caller_step("/rest/v1/rpc/read_my_catalogue", &token, official_catalogue),
-        // 4. catalogue/resolve hit with official [id1, id2] -> 0 DB calls (token already verified!)
-        // 5. catalogue/resolve with custom card -> NOT cached, so two calls hit DB twice
+        // 4. catalogue/resolve miss for [id2, id1]
+        caller_step("/rest/v1/rpc/read_my_catalogue", &token, cat_12),
+        // 5. catalogue/resolve overlapping [id3, id1] -> ONLY fetches missing [id3]!
+        caller_step("/rest/v1/rpc/read_my_catalogue", &token, cat_3),
+        // 6. catalogue/resolve full hit for [id1, id2, id3] -> 0 DB calls (token already verified!)
+        // 7. catalogue/resolve custom card -> NOT cached, hits DB twice
         caller_step(
             "/rest/v1/rpc/read_my_catalogue",
             &token,
@@ -219,28 +236,82 @@ async fn card_metadata_caches_canonical_id_order_and_catalogue_skips_custom_card
 
     let app = router(config(&backend.base).with_read_cache(true));
 
-    // 1 & 2: card_metadata canonical ordering
-    for defs in [[id2, id1], [id1, id2]] {
-        let resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/v1/catalogue/metadata")
-                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .body(Body::from(
-                        json!({"printingIds":[],"definitionIds":defs}).to_string(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
-    }
+    // 1. Seed id1, id2
+    let r1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/catalogue/metadata")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"printingIds":[],"definitionIds":[id2, id1]}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r1.status(), StatusCode::OK);
 
-    // 3 & 4: official catalogue/resolve caches across orderings
-    for defs in [[id2, id1], [id1, id2]] {
+    // 2. Overlapping [id3, id1] fetches ONLY id3 and returns sorted [id1, id3]
+    let r2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/catalogue/metadata")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"printingIds":[],"definitionIds":[id3, id1]}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r2.status(), StatusCode::OK);
+    let r2_body = body(r2).await;
+    assert_eq!(
+        r2_body["data"]["definitions"][0]["definitionId"],
+        json!(id1)
+    );
+    assert_eq!(
+        r2_body["data"]["definitions"][1]["definitionId"],
+        json!(id3)
+    );
+
+    // 3. Full hit [id1, id2, id3] -> 0 read_card_metadata RPCs
+    let r3 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/catalogue/metadata")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"printingIds":[],"definitionIds":[id3, id1, id2]}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r3.status(), StatusCode::OK);
+    assert_eq!(
+        body(r3).await["data"]["definitions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+
+    // 4 & 5 & 6: catalogue/resolve per-card partial & full hits
+    for (defs, expected_len) in [
+        (vec![id2, id1], 2),
+        (vec![id3, id1], 2),
+        (vec![id3, id2, id1], 3),
+    ] {
         let resp = app
             .clone()
             .oneshot(
@@ -257,9 +328,13 @@ async fn card_metadata_caches_canonical_id_order_and_catalogue_skips_custom_card
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            body(resp).await["data"]["cards"].as_array().unwrap().len(),
+            expected_len
+        );
     }
 
-    // 5: custom card never enters global cache
+    // 7: custom card never enters global cache
     for _ in 0..2 {
         let resp = app
             .clone()
@@ -279,5 +354,10 @@ async fn card_metadata_caches_canonical_id_order_and_catalogue_skips_custom_card
         assert_eq!(resp.status(), StatusCode::OK);
     }
 
-    assert_eq!(backend.finish().len(), 5);
+    let calls = backend.finish();
+    assert_eq!(calls.len(), 7);
+    let meta_partial_req: Value = serde_json::from_slice(&calls[1].2).unwrap();
+    assert_eq!(meta_partial_req["p_definition_ids"], json!([id3]));
+    let cat_partial_req: Value = serde_json::from_slice(&calls[4].2).unwrap();
+    assert_eq!(cat_partial_req["p_definitions"], json!([id3]));
 }

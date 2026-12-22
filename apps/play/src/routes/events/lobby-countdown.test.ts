@@ -4,13 +4,13 @@ import { blocksReadiness, countdownResponse, lobbyRefreshMs, startAfterCountdown
 test("ready seats and spectator hosts watch for the first countdown tick", () => {
   const event = { state: "lobby", origin: "player" };
   const seats = [{ account_id: "host", is_ready: true }];
-  expect(lobbyRefreshMs(event, seats, "host")).toBeLessThan(500);
-  expect(lobbyRefreshMs(event, [{ is_self: true, is_ready: true }], "guest")).toBeLessThan(500);
-  expect(lobbyRefreshMs(event, seats, "unready")).toBe(2500);
+  expect(lobbyRefreshMs(event, seats, "host")).toBe(1500);
+  expect(lobbyRefreshMs(event, [{ is_self: true, is_ready: true }], "guest")).toBe(1500);
+  expect(lobbyRefreshMs(event, seats, "unready")).toBe(3000);
   expect(lobbyRefreshMs({
     ...event, host_is_spectator: true, host_account_id: "watch",
-  }, [], "watch")).toBeLessThan(500);
-  expect(lobbyRefreshMs({ ...event, origin: "system_scheduled" }, seats, "host")).toBe(2500);
+  }, [], "watch")).toBe(1500);
+  expect(lobbyRefreshMs({ ...event, origin: "system_scheduled" }, seats, "host")).toBe(3000);
   expect(lobbyRefreshMs({ ...event, state: "completed" }, seats, "host")).toBe(false);
 });
 

@@ -320,6 +320,8 @@ export function AccountProvider({
         defaultOptions: {
           queries: {
             retry: false,
+            retryDelay: (attempt) =>
+              Math.floor(Math.random() * Math.min(30_000, 1_000 * 2 ** attempt)),
             gcTime: 10 * 60_000,
             refetchOnWindowFocus: false,
           },
