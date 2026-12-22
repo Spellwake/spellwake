@@ -51,14 +51,14 @@ export const topRight = style({
 
 export const pageTitle = style({
   margin: 0,
-  font: `500 22px/1.15 ${shellTokens.serif}`,
+  font: `500 ${t.type.xl}/1.15 ${shellTokens.serif}`,
   color: shellTokens.ink,
   letterSpacing: "-0.012em",
 });
 
 export const pageSub = style({
   margin: "2px 0 0",
-  font: `400 12px/1.3 ${t.font.face}`,
+  font: `400 ${t.type.xs}/1.3 ${t.font.face}`,
   color: champagne,
 });
 
@@ -67,14 +67,14 @@ export const obsidianBadge = style({
   alignItems: "center",
   justifyContent: "center",
   gap: "5px",
-  minWidth: "34px",
-  height: "26px",
-  padding: "0 9px",
+  minWidth: "38px",
+  height: "32px",
+  padding: "0 11px",
   borderRadius: "7px",
   border: `1px solid ${champagne}`,
   background: "#0b0f14",
   color: shellTokens.ink,
-  font: `600 13px/1 ${shellTokens.serif}`,
+  font: `600 ${t.type.sm}/1 ${shellTokens.serif}`,
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
   boxShadow: "0 4px 12px rgba(0, 0, 0, 0.52)",
@@ -85,13 +85,13 @@ export const bronzeBadge = style({
   alignItems: "center",
   justifyContent: "center",
   gap: "5px",
-  height: "24px",
-  padding: "0 9px",
+  height: "30px",
+  padding: "0 11px",
   borderRadius: "6px",
   border: "1px solid rgba(215, 183, 124, 0.36)",
   background: "rgba(65, 48, 29, 0.38)",
   color: "#f0dfc0",
-  font: `500 11px/1 ${t.font.face}`,
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
   selectors: {
@@ -122,13 +122,13 @@ export const timerChip = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "6px",
-  height: "30px",
-  padding: "0 11px",
+  height: "36px",
+  padding: "0 13px",
   borderRadius: "6px",
   border: "1px solid rgba(215, 183, 124, 0.38)",
   background: "rgba(65, 48, 29, 0.40)",
   color: "#f7e2bb",
-  font: `600 13px/1 ${t.font.face}`,
+  font: `600 ${t.type.sm}/1 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
   selectors: {
@@ -148,13 +148,13 @@ export const pillGroup = style({
 
 export const pill = style({
   appearance: "none",
-  height: "28px",
-  padding: "0 10px",
+  height: "34px",
+  padding: "0 12px",
   borderRadius: "6px",
   border: "1px solid rgba(205, 196, 176, 0.24)",
   background: "rgba(14, 17, 23, 0.56)",
   color: "rgba(238, 231, 219, 0.78)",
-  font: `500 12px/1 ${t.font.face}`,
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
   cursor: "pointer",
   transition: "border-color 140ms ease, background-color 140ms ease, color 140ms ease",
   selectors: {
@@ -197,7 +197,7 @@ export const paneHead = style({
 
 export const paneTitle = style({
   margin: 0,
-  font: `500 17px/1.15 ${shellTokens.serif}`,
+  font: `500 ${t.type.lg}/1.15 ${shellTokens.serif}`,
   color: shellTokens.ink,
   display: "flex",
   alignItems: "center",
@@ -221,7 +221,7 @@ export const manaCost = style({
   gap: "2px",
   flexShrink: 0,
 });
-globalStyle(`${manaCost} img`, { width: "14px", height: "14px" });
+globalStyle(`${manaCost} img`, { width: "16px", height: "16px" });
 
 /* --- Surface 3: Drafting View --- */
 
@@ -247,13 +247,13 @@ export const podSeatPill = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "6px",
-  height: "24px",
-  padding: "0 9px",
+  height: "30px",
+  padding: "0 11px",
   borderRadius: "6px",
   border: "1px solid rgba(255, 255, 255, 0.10)",
   background: "rgba(18, 22, 31, 0.72)",
   color: "rgba(218, 212, 200, 0.80)",
-  font: `500 11px/1 ${t.font.face}`,
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
   selectors: {
     '&[data-self="true"]': {
       borderColor: mutedGold,
@@ -370,7 +370,7 @@ export const tileArtBand = style({
 });
 
 export const tileName = style({
-  font: `500 13.5px/1.2 ${shellTokens.serif}`,
+  font: `500 ${t.type.sm}/1.2 ${shellTokens.serif}`,
   color: shellTokens.ink,
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -378,7 +378,7 @@ export const tileName = style({
 });
 
 export const tileType = style({
-  font: `400 11px/1.25 ${t.font.face}`,
+  font: `400 ${t.type.xs}/1.25 ${t.font.face}`,
   color: "rgba(189, 181, 167, 0.80)",
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -393,7 +393,7 @@ export const tileFoot = style({
   gap: "6px",
   marginTop: "auto",
   paddingTop: "4px",
-  font: `500 11px/1 ${t.font.face}`,
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
   color: champagne,
   selectors: {
     "&::before": {
@@ -461,7 +461,7 @@ export const poolCol = style({
 });
 
 export const poolColLabel = style({
-  font: `600 10.5px/1 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
   textTransform: "uppercase",
   letterSpacing: "0.08em",
   color: champagne,
@@ -473,7 +473,7 @@ export const poolItem = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "6px",
-  font: `400 12px/1.25 ${t.font.face}`,
+  font: `400 ${t.type.xs}/1.25 ${t.font.face}`,
   color: shellTokens.ink,
   whiteSpace: "nowrap",
   overflow: "hidden",
@@ -510,13 +510,13 @@ export const stepper = style({
 
 export const stepBtn = style({
   appearance: "none",
-  width: "24px",
-  height: "24px",
+  width: "32px",
+  height: "32px",
   borderRadius: "6px",
   border: "1px solid rgba(205, 196, 176, 0.26)",
   background: "rgba(18, 22, 31, 0.80)",
   color: shellTokens.ink,
-  font: `600 14px/1 ${t.font.face}`,
+  font: `600 ${t.type.sm}/1 ${t.font.face}`,
   cursor: "pointer",
   display: "grid",
   placeItems: "center",
@@ -531,7 +531,7 @@ export const deckRow = style({
   width: "100%",
   textAlign: "left",
   display: "grid",
-  gridTemplateColumns: "34px minmax(0, 1fr) auto auto",
+  gridTemplateColumns: "38px minmax(0, 1fr) auto auto",
   alignItems: "center",
   gap: "8px",
   padding: "6px 8px",
@@ -555,7 +555,7 @@ export const deckRow = style({
 });
 
 export const deckRowName = style({
-  font: `500 13.5px/1.2 ${shellTokens.serif}`,
+  font: `500 ${t.type.sm}/1.2 ${shellTokens.serif}`,
   color: shellTokens.ink,
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -569,7 +569,7 @@ export const groupHeading = style({
   padding: "7px 4px 4px",
   marginTop: "6px",
   borderBottom: `1px solid ${quietRule}`,
-  font: `600 11px/1 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
   textTransform: "uppercase",
   letterSpacing: "0.08em",
   color: champagne,
@@ -617,7 +617,7 @@ export const pairingBanner = style({
 export const table = style({
   width: "100%",
   borderCollapse: "collapse",
-  font: `400 13px/1.35 ${t.font.face}`,
+  font: `400 ${t.type.sm}/1.35 ${t.font.face}`,
   color: shellTokens.ink,
 });
 
@@ -625,7 +625,7 @@ export const th = style({
   textAlign: "left",
   padding: "8px 10px",
   borderBottom: `1px solid ${quietRule}`,
-  font: `600 11px/1 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
   textTransform: "uppercase",
   letterSpacing: "0.07em",
   color: champagne,
@@ -648,7 +648,7 @@ export const kvRow = style({
   justifyContent: "space-between",
   gap: "12px",
   padding: "8px 0",
-  font: `400 13px/1.3 ${t.font.face}`,
+  font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
   color: "rgba(238, 231, 219, 0.86)",
   selectors: {
     "&::after": {
@@ -689,6 +689,6 @@ export const resumeLeft = style({
   alignItems: "center",
   gap: "10px",
   minWidth: 0,
-  font: `500 13px/1.2 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1.2 ${t.font.face}`,
   color: "#f7e2bb",
 });

@@ -42,7 +42,7 @@ export const heroStack = style({
 export const username = style({
   margin: "-8px 0 0",
   maxWidth: "100%",
-  font: `500 28px/1.18 ${shellTokens.serif}`,
+  font: `500 ${t.type.display}/1.18 ${shellTokens.serif}`,
   letterSpacing: "-0.01em",
   color: shellTokens.ink,
   textShadow: "0 2px 18px rgba(0, 0, 0, 0.72)",
@@ -51,7 +51,7 @@ export const username = style({
 
 export const heroSubtitle = style({
   margin: "-10px 0 2px",
-  font: `500 12.5px/1.3 ${t.font.face}`,
+  font: `500 ${t.type.xs}/1.3 ${t.font.face}`,
   letterSpacing: "0.04em",
   textTransform: "uppercase",
   color: "rgba(215, 183, 124, 0.86)",
@@ -65,7 +65,7 @@ export const heroSubtitleMuted = style([
 ]);
 
 export const heroActions = style({
-  width: "min(248px, 100%)",
+  width: "min(272px, 100%)",
   display: "flex",
   flexDirection: "column",
   alignItems: "stretch",
@@ -91,8 +91,8 @@ export const heroActionRow = style({
 export const heroOverflowBtn = style({
   appearance: "none",
   flexShrink: 0,
-  width: "38px",
-  height: "38px",
+  width: t.size.compact,
+  height: t.size.compact,
   padding: 0,
   borderRadius: "10px",
   border: "1px solid rgba(255, 255, 255, 0.14)",
@@ -121,7 +121,7 @@ export const heroSplit = style({
   display: "flex",
   alignItems: "stretch",
   width: "100%",
-  height: "38px",
+  height: t.size.compact,
   borderRadius: "10px",
   overflow: "hidden",
   selectors: {
@@ -145,7 +145,7 @@ export const heroSplitPrimaryMain = style({
   border: 0,
   background: "transparent",
   color: "#14151a",
-  font: `500 13.5px/1 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
@@ -164,7 +164,7 @@ export const heroSplitPrimaryMain = style({
 export const heroSplitMenuPrimary = style({
   appearance: "none",
   flexShrink: 0,
-  width: "36px",
+  width: "40px",
   height: "100%",
   padding: 0,
   border: 0,
@@ -194,7 +194,7 @@ export const heroSplitGhostMain = style({
   border: 0,
   background: "transparent",
   color: shellTokens.ink,
-  font: `500 13.5px/1 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
@@ -213,7 +213,7 @@ export const heroSplitGhostMain = style({
 export const heroSplitMenuGhost = style({
   appearance: "none",
   flexShrink: 0,
-  width: "36px",
+  width: "40px",
   height: "100%",
   padding: 0,
   border: 0,
@@ -237,13 +237,13 @@ export const heroSplitMenuGhost = style({
 export const heroPrimaryBtn = style({
   appearance: "none",
   width: "100%",
-  height: "38px",
+  height: t.size.compact,
   padding: "0 14px",
   borderRadius: "10px",
   border: "1px solid #efe9d8",
   background: "#efe9d8",
   color: "#14151a",
-  font: `500 13.5px/1 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
@@ -266,13 +266,13 @@ export const heroPrimaryBtn = style({
 export const heroGhostBtn = style({
   appearance: "none",
   width: "100%",
-  height: "38px",
+  height: t.size.compact,
   padding: "0 14px",
   borderRadius: "10px",
   border: "1px solid rgba(255, 255, 255, 0.14)",
   background: "rgba(255, 255, 255, 0.05)",
   color: shellTokens.ink,
-  font: `500 13.5px/1 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
@@ -304,9 +304,9 @@ export const heroTextLink = style({
   appearance: "none",
   border: 0,
   background: "transparent",
-  padding: "4px 6px",
+  padding: "5px 8px",
   borderRadius: "6px",
-  font: `500 12.5px/1.2 ${t.font.face}`,
+  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
   color: t.color.muted,
   cursor: "pointer",
   transition: "color 140ms ease",
@@ -353,12 +353,12 @@ export const rightHeader = style({
 
 export const sectionTitle = style({
   margin: 0,
-  font: `500 24px/1.2 ${shellTokens.serif}`,
+  font: `500 ${t.type.display}/1.2 ${shellTokens.serif}`,
   color: shellTokens.ink,
 });
 
 export const sectionCount = style({
-  font: `400 12.5px/1 ${t.font.face}`,
+  font: `400 ${t.type.xs}/1 ${t.font.face}`,
   color: t.color.muted,
 });
 
@@ -387,14 +387,14 @@ export const summaryCell = style({
 });
 
 export const summaryLabel = style({
-  font: `500 11px/1 ${t.font.face}`,
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
   letterSpacing: "0.05em",
   textTransform: "uppercase",
   color: t.color.muted,
 });
 
 export const summaryValue = style({
-  font: `600 15px/1.2 ${t.font.face}`,
+  font: `600 ${t.type.md}/1.2 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   color: shellTokens.ink,
   whiteSpace: "nowrap",
@@ -458,12 +458,12 @@ export const rankFormat = style({
 });
 
 export const formatName = style({
-  font: `500 15.5px/1.25 ${t.font.face}`,
+  font: `500 ${t.type.md}/1.25 ${t.font.face}`,
   color: shellTokens.ink,
 });
 
 export const record = style({
-  font: `400 13px/1.25 ${t.font.face}`,
+  font: `400 ${t.type.sm}/1.25 ${t.font.face}`,
   color: t.color.muted,
   fontVariantNumeric: "tabular-nums",
 });
@@ -476,13 +476,13 @@ export const rankMeta = style({
 });
 
 export const rating = style({
-  minWidth: "52px",
-  padding: "4px 8px",
+  minWidth: "60px",
+  padding: "6px 10px",
   borderRadius: "7px",
   border: "1px solid rgba(255, 255, 255, 0.08)",
   background: "rgba(255, 255, 255, 0.04)",
   textAlign: "right",
-  font: `600 13.5px/1 ${t.font.face}`,
+  font: `600 ${t.type.sm}/1 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   color: shellTokens.ink,
 });
@@ -521,21 +521,21 @@ export const emptyMedallion = style({
 
 export const emptyTitle = style({
   margin: 0,
-  font: `500 17px/1.25 ${t.font.face}`,
+  font: `500 ${t.type.lg}/1.25 ${t.font.face}`,
   color: shellTokens.ink,
 });
 
 export const emptySub = style({
   margin: 0,
-  maxWidth: "260px",
-  font: `400 13px/1.45 ${t.font.face}`,
+  maxWidth: "320px",
+  font: `400 ${t.type.sm}/1.45 ${t.font.face}`,
   color: t.color.muted,
 });
 
 export const note = style({
   margin: "24px 0",
   textAlign: "center",
-  font: `400 15px/1.4 ${t.font.face}`,
+  font: `400 ${t.type.md}/1.4 ${t.font.face}`,
   color: t.color.muted,
 });
 
@@ -550,6 +550,6 @@ export const unavailable = style({
   margin: 0,
   padding: "40px 28px",
   textAlign: "center",
-  font: `500 20px/1.3 ${t.font.face}`,
+  font: `500 ${t.type.xl}/1.3 ${t.font.face}`,
   color: shellTokens.ink,
 });

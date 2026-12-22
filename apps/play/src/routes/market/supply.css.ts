@@ -201,21 +201,21 @@ export const bannerTitleRow = style({
 });
 export const bannerTitle = style({
   margin: 0,
-  font: `24px/1.15 ${shellTokens.serif}`,
+  font: `${t.type.xl}/1.15 ${shellTokens.serif}`,
   fontWeight: 500,
   color: shellTokens.ink,
-  "@container": { [ONE]: { fontSize: "21px" } },
+  "@container": { [ONE]: { fontSize: t.type.lg } },
 });
 export const bannerBadge = style({
   display: "inline-flex",
   alignItems: "center",
-  padding: "4px 11px",
+  padding: "5px 12px",
   borderRadius: "999px",
   border: "1px solid rgba(226, 196, 137, 0.34)",
   backgroundColor: "rgba(226, 196, 137, 0.12)",
   color: "#ead2a0",
   fontFamily: t.font.face,
-  fontSize: "13px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   lineHeight: 1.1,
   whiteSpace: "nowrap",
@@ -223,11 +223,11 @@ export const bannerBadge = style({
 export const bannerDetail = style({
   margin: 0,
   fontFamily: t.font.face,
-  fontSize: "15px",
+  fontSize: t.type.sm,
   fontWeight: 400,
   lineHeight: 1.25,
   color: "#b8b3a6",
-  "@container": { [ONE]: { fontSize: "14px" } },
+  "@container": { [ONE]: { fontSize: t.type.xs } },
 });
 export const bannerAction = style({
   position: "relative",
@@ -266,7 +266,7 @@ globalStyle(`${search} input`, {
   border: 0,
   backgroundColor: "transparent",
   fontFamily: t.font.face,
-  fontSize: "16px",
+  fontSize: t.type.md,
   boxShadow: "none",
 });
 export const filterControls = style({
@@ -475,10 +475,10 @@ export const tileAction = style({
   flexShrink: 0,
   selectors: {
     "&&": {
-      minWidth: "112px",
-      height: "44px",
+      minWidth: "118px",
+      height: t.size.compact,
       paddingInline: "20px",
-      fontSize: "16px",
+      fontSize: t.type.md,
       borderRadius: "999px",
     },
   },
@@ -527,7 +527,7 @@ export const quiet = style({
   placeItems: "center",
   minHeight: "40vh",
   // The library's empty states size their words from here: a 28px title.
-  fontSize: "12px",
+  fontSize: t.type.xs,
 });
 export const loading = style({
   display: "flex",

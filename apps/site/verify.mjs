@@ -10,6 +10,10 @@ const agreementUrl =
   process.env.SPELLWAKE_RELEASE_ASSETS === "true"
     ? "https://app.spellwake.com/agreement"
     : "http://127.0.0.1:6204/agreement";
+const crucibleUrl =
+  process.env.SPELLWAKE_RELEASE_ASSETS === "true"
+    ? "https://app.spellwake.com/crucible"
+    : "http://127.0.0.1:6204/crucible";
 
 async function checkSoundPreference(allowed) {
   const policy = allowed ? "no-user-gesture-required" : "document-user-activation-required";
@@ -742,12 +746,13 @@ try {
           ),
           [
             ["Policy & Terms", agreementUrl, "_blank"],
+            ["Crucible", crucibleUrl, "_blank"],
             ["Discord", "https://discord.gg/KBquKDGFuA", "_blank"],
             ["Patreon", "https://patreon.spellwake.com/join", "_blank"],
           ],
         );
         const cuts = page.locator(".drawer-items > * + *");
-        assert.equal(await cuts.count(), 7);
+        assert.equal(await cuts.count(), 8);
         assert.ok(
           await cuts.evaluateAll((items) =>
             items.every((item) => {

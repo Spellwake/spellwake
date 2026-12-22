@@ -1,5 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { dividerTokens } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
 
 /**
@@ -163,14 +163,14 @@ export const showcaseCaption = style({
 
 export const showcaseTitle = style({
   margin: 0,
-  font: `500 22px/1.2 ${shellTokens.serif}`,
+  font: `500 ${t.type.xl}/1.2 ${shellTokens.serif}`,
   color: shellTokens.ink,
   letterSpacing: "-0.005em",
 });
 
 export const showcaseSubtitle = style({
   margin: 0,
-  font: `400 14px/1.4 ${shellTokens.sans}`,
+  font: `400 ${t.type.sm}/1.4 ${shellTokens.sans}`,
   color: "rgba(226, 224, 214, 0.64)",
   fontVariantNumeric: "tabular-nums",
 });
@@ -184,13 +184,13 @@ export const showcasePill = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "8px",
-  minHeight: "34px",
+  minHeight: "38px",
   padding: "0 16px",
   borderRadius: "999px",
   border: "1px solid rgba(255, 255, 255, 0.11)",
   background: "rgba(255, 255, 255, 0.03)",
   color: "rgba(242, 236, 220, 0.84)",
-  font: `500 13.5px/1 ${shellTokens.sans}`,
+  font: `500 ${t.type.sm}/1 ${shellTokens.sans}`,
   fontVariantNumeric: "tabular-nums",
 });
 
@@ -268,8 +268,8 @@ export const settingRow = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "16px",
-  minHeight: "46px",
-  padding: "7px 0",
+  minHeight: "54px",
+  padding: "10px 0",
   selectors: {
     "&::after": {
       content: '""',
@@ -294,12 +294,12 @@ export const rowMeta = style({
 });
 
 export const rowLabel = style({
-  font: `500 15.5px/1.25 ${shellTokens.sans}`,
+  font: `500 ${t.type.md}/1.25 ${shellTokens.sans}`,
   color: "rgba(244, 238, 226, 0.92)",
 });
 
 export const rowHint = style({
-  font: `400 13px/1.35 ${shellTokens.sans}`,
+  font: `400 ${t.type.sm}/1.35 ${shellTokens.sans}`,
   color: "rgba(226, 224, 214, 0.56)",
 });
 
@@ -320,7 +320,7 @@ export const slotsStatusBar = style({
   borderRadius: "10px",
   border: "1px solid rgba(255, 255, 255, 0.08)",
   background: "rgba(255, 255, 255, 0.025)",
-  font: `500 13.5px/1.3 ${shellTokens.sans}`,
+  font: `500 ${t.type.sm}/1.3 ${shellTokens.sans}`,
   color: "rgba(242, 236, 220, 0.84)",
   fontVariantNumeric: "tabular-nums",
   selectors: {

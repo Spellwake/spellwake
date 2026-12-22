@@ -35,38 +35,35 @@ export const scene = style({
 });
 
 export const stack = style({
-  width: "min(440px, 100%)",
+  width: "min(564px, 100%)",
   margin: "auto 0",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "18px",
+  gap: "22px",
 });
 
 export const card = style({
   vars: {
     [t.font.face]: sans,
-    [t.font.size]: "14.5px",
-    [t.font.small]: "13px",
-    [t.font.hint]: "12.5px",
-    [t.size.control]: "44px",
+    [t.size.control]: "54px",
   },
   boxSizing: "border-box",
   width: "100%",
-  padding: "36px 36px 34px",
+  padding: "46px 46px 42px",
   border: "1px solid rgba(255, 255, 255, 0.10)",
-  borderRadius: "18px",
+  borderRadius: "22px",
   background: t.glass.elevated,
   WebkitBackdropFilter: t.glass.blurPanel,
   backdropFilter: t.glass.blurPanel,
   boxShadow: "0 24px 64px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.06)",
   color: "#ede6d6",
-  font: `14.5px/1.45 ${sans}`,
+  font: `${t.font.size}/1.45 ${sans}`,
   textAlign: "center",
   WebkitFontSmoothing: "antialiased",
   "@media": {
-    [touch]: { vars: { [t.size.control]: `max(44px, ${TOUCH_TARGET})` } },
-    "(max-width: 460PX)": { padding: "28px 22px 26px", borderRadius: "16px" },
+    [touch]: { vars: { [t.size.control]: `max(54px, ${TOUCH_TARGET})` } },
+    "(max-width: 460PX)": { padding: "34px 26px 30px", borderRadius: "18px" },
     "(forced-colors: active)": {
       background: "Canvas",
       borderColor: "CanvasText",
@@ -83,9 +80,9 @@ const markBreath = keyframes({
 export const mark = style({
   display: "grid",
   placeItems: "center",
-  width: "56px",
-  height: "56px",
-  margin: "-6px auto -4px",
+  width: "72px",
+  height: "72px",
+  margin: "-8px auto -4px",
   cursor: "default",
   "@media": {
     [standardMotion]: {
@@ -101,14 +98,14 @@ export const mark = style({
 export const markLoader = style({
   display: "grid",
   placeItems: "center",
-  width: "56px",
-  height: "56px",
+  width: "72px",
+  height: "72px",
   margin: "0 auto",
 });
 
 export const title = style({
-  margin: "16px 0 22px",
-  font: `500 24px/1.24 ${heading}`,
+  margin: "20px 0 28px",
+  font: `500 34px/1.22 ${heading}`,
   letterSpacing: "-0.01em",
   color: "#f4efe4",
   textWrap: "balance",
@@ -116,14 +113,14 @@ export const title = style({
 });
 
 /** A heading with a line of context under it sits closer to that line. */
-export const titleWithLede = style({ marginBottom: "8px" });
+export const titleWithLede = style({ marginBottom: "10px" });
 
 /** A heading with no body controls beneath it (e.g. "Signing you in"). */
-export const titleSolo = style({ margin: "18px 0 4px" });
+export const titleSolo = style({ margin: "22px 0 6px" });
 
 export const lede = style({
-  margin: "0 0 22px",
-  fontSize: "14px",
+  margin: "0 0 28px",
+  fontSize: "18.5px",
   lineHeight: 1.45,
   color: "#9aa3b2",
   overflowWrap: "anywhere",
@@ -132,10 +129,10 @@ export const lede = style({
 export const or = style({
   display: "flex",
   alignItems: "center",
-  gap: "12px",
-  padding: "18px 0",
+  gap: "14px",
+  padding: "22px 0",
   color: "#768092",
-  font: `500 12px/1 ${sans}`,
+  font: `500 15px/1 ${sans}`,
   letterSpacing: "0.08em",
   selectors: {
     "&::before, &::after": {
@@ -168,13 +165,13 @@ export const submit = style({
   selectors: {
     "&&": {
       width: "100%",
-      marginTop: "14px",
-      minHeight: "44px",
+      marginTop: "18px",
+      minHeight: t.size.control,
       border: 0,
-      borderRadius: "10px",
+      borderRadius: t.size.radius,
       background: "#ede3cf",
       color: "#141210",
-      font: `600 14.5px/1.1 ${sans}`,
+      font: `600 ${t.font.size}/1.1 ${sans}`,
       textShadow: "none",
       boxShadow: "none",
     },
@@ -198,14 +195,14 @@ export const link = style({
   alignItems: "center",
   justifyContent: "center",
   flexWrap: "wrap",
-  gap: "6px",
-  minHeight: "max(32px, 24PX)",
-  padding: "5px 12px",
+  gap: "8px",
+  minHeight: "max(40px, 24PX)",
+  padding: "8px 16px",
   border: 0,
   borderRadius: "999px",
   background: "rgba(9, 13, 20, 0.45)",
   color: "#c5cddb",
-  font: `13.5px/1.25 ${sans}`,
+  font: `17.5px/1.25 ${sans}`,
   textDecoration: "none",
   textShadow: "0 1px 6px rgba(0, 0, 0, 0.85)",
   cursor: "pointer",
@@ -237,11 +234,11 @@ export const linkAccent = style({
 export const consentNote = style([
   dividerTop,
   {
-    maxWidth: "320px",
-    margin: "20px auto 0",
-    padding: "14px 4px 2px",
+    maxWidth: "420px",
+    margin: "24px auto 0",
+    padding: "16px 4px 2px",
     color: "#80899a",
-    font: `12px/1.55 ${sans}`,
+    font: `15.5px/1.55 ${sans}`,
     textAlign: "center",
     textWrap: "balance",
   },
@@ -281,12 +278,12 @@ export const pageFooter = style({
 
 /** Quiet verbatim Wizards of the Coast Fan Content Policy notice. */
 export const fanContentNotice = style({
-  maxWidth: "740px",
+  maxWidth: "940px",
   margin: 0,
   color: t.ink.quiet,
   opacity: 0.72,
   fontFamily: sans,
-  fontSize: t.type.xs,
+  fontSize: "15px",
   lineHeight: 1.5,
   textAlign: "center",
   textWrap: "balance",

@@ -21,7 +21,7 @@ export const section = style({
 
 export const label = style({
   fontFamily: t.font.face,
-  fontSize: "13px",
+  fontSize: t.type.sm,
   fontWeight: 600,
   letterSpacing: "0.04em",
   color: "rgba(246, 242, 232, 0.72)",
@@ -30,19 +30,19 @@ export const label = style({
 export const chips = style({
   display: "flex",
   flexWrap: "wrap",
-  gap: "8px",
+  gap: "10px",
 });
 
 export const chip = style({
   appearance: "none",
-  height: "36px",
-  padding: "0 14px",
+  height: "44px",
+  padding: "0 18px",
   borderRadius: "999px",
   border: "1px solid rgba(255, 255, 255, 0.12)",
   backgroundColor: "rgba(255, 255, 255, 0.04)",
   color: "rgba(246, 242, 232, 0.68)",
   fontFamily: t.font.face,
-  fontSize: "13.5px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   cursor: "pointer",
   transition: "border-color 140ms ease, background-color 140ms ease, color 140ms ease",
@@ -64,14 +64,14 @@ export const chip = style({
 
 export const textarea = style({
   width: "100%",
-  minHeight: "120px",
-  padding: "12px 14px",
+  minHeight: "148px",
+  padding: "14px 16px",
   borderRadius: "10px",
   border: "1px solid rgba(255, 255, 255, 0.12)",
   backgroundColor: "rgba(10, 12, 18, 0.72)",
   color: "#f6f2e8",
   fontFamily: t.font.face,
-  fontSize: "14.5px",
+  fontSize: t.type.md,
   lineHeight: 1.45,
   resize: "vertical",
   boxSizing: "border-box",
@@ -90,14 +90,14 @@ export const attachDrop = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
-  gap: "10px",
-  padding: "10px 14px",
+  gap: "12px",
+  padding: "13px 16px",
   borderRadius: "10px",
   border: "1px dashed rgba(255, 255, 255, 0.18)",
   backgroundColor: "rgba(255, 255, 255, 0.025)",
   color: "rgba(246, 242, 232, 0.72)",
   fontFamily: t.font.face,
-  fontSize: "13.5px",
+  fontSize: t.type.sm,
   fontWeight: 500,
   cursor: "pointer",
   transition: "border-color 140ms ease, background-color 140ms ease, color 140ms ease",
@@ -124,14 +124,14 @@ export const attachLeft = style({
 });
 
 export const attachIcon = style({
-  width: "16px",
-  height: "16px",
+  width: "20px",
+  height: "20px",
   flexShrink: 0,
   opacity: 0.78,
 });
 
 export const attachHint = style({
-  fontSize: "12px",
+  fontSize: t.type.xs,
   color: "rgba(246, 242, 232, 0.44)",
 });
 
@@ -193,7 +193,7 @@ export const note = style({
   flex: "1 1 160px",
   minWidth: 0,
   fontFamily: t.font.face,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   lineHeight: 1.35,
   color: "rgba(246, 242, 232, 0.46)",
 });
@@ -209,20 +209,20 @@ export const footer = style({
 export const footerActions = style({
   display: "flex",
   alignItems: "center",
-  gap: "10px",
+  gap: "12px",
   flexShrink: 0,
 });
 
 export const cancelBtn = style({
   appearance: "none",
-  height: "42px",
-  padding: "0 18px",
+  height: t.size.control,
+  padding: "0 22px",
   borderRadius: "999px",
   border: "1px solid rgba(255, 255, 255, 0.14)",
   backgroundColor: "rgba(255, 255, 255, 0.04)",
   color: "rgba(246, 242, 232, 0.82)",
   fontFamily: t.font.face,
-  fontSize: "14.5px",
+  fontSize: t.type.md,
   fontWeight: 500,
   cursor: "pointer",
   selectors: {
@@ -240,16 +240,16 @@ export const submitBtn = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  gap: "8px",
-  height: "42px",
-  minWidth: "126px",
-  padding: "0 20px",
+  gap: "10px",
+  height: t.size.control,
+  minWidth: "152px",
+  padding: "0 24px",
   borderRadius: "999px",
   border: "1px solid #efe9d8",
   backgroundColor: "#efe9d8",
   color: "#111113",
   fontFamily: t.font.face,
-  fontSize: "14.5px",
+  fontSize: t.type.md,
   fontWeight: 600,
   cursor: "pointer",
   selectors: {

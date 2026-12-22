@@ -16,6 +16,7 @@ import {
   ArrowUpRight,
   Discord,
   Download,
+  FireFlameCurved,
   Globe,
   Handshake,
   Paintbrush,
@@ -403,6 +404,7 @@ const icons = {
   ArrowUpRight,
   Discord,
   Download,
+  FireFlameCurved,
   Globe,
   Handshake,
   Paintbrush,
@@ -440,6 +442,7 @@ const css = [
 const html = renderProductCopy(readFileSync(join(root, "index.html"), "utf8"))
   .replace("<!-- METADATA -->", () => metadata(WEBSITE))
   .replaceAll("@policyPage", `${policyOrigin}/${DEFAULT_POLICY_SECTION}`)
+  .replaceAll("@cruciblePage", `${policyOrigin}/crucible`)
   .replace("@policyModule", () => policyUrl)
   .replace("@handModule", () => handUrl)
   .replace("@handMaps", () =>
