@@ -21,11 +21,13 @@ const MAX_FRAME_BYTES: usize = 2 * MAX_PLAYER_WIRE_BYTES;
 type Failure = Box<Response>;
 type Outcome<T> = Result<T, Failure>;
 
-/// Constructed only from the actual scoped SQL-winning View and its source operands.
-/// No borrowed native State escapes; public records cannot construct this private proof.
+/// Constructed only from the actual scoped SQL-winning View or RAM-authoritative
+/// live session. No borrowed native State escapes; public records cannot construct this proof.
 struct Prepared {
     frame: PlayerStreamFrame,
-    access: NativeHumanAccess,
+    access: Option<NativeHumanAccess>,
+    match_id: Uuid,
+    seat_id: Uuid,
     roster: Vec<Uuid>,
     cursor: IssuedNativeCursor,
     actor: RequestActor,
@@ -105,10 +107,9 @@ pub(super) async fn read(
     let Some(account_guard) = state.account_streams.try_acquire(owner) else {
         return fail(StatusCode::TOO_MANY_REQUESTS, "rate", "limited");
     };
-    let presence_guard =
-        state
-            .match_presence
-            .connect(first.access.match_id(), first.access.seat_id(), owner);
+    let presence_guard = state
+        .match_presence
+        .connect(first.match_id, first.seat_id, owner);
     let updates = state
         .config
         .native_views
@@ -245,6 +246,89 @@ fn prepare(
         .as_ref()
         .ok_or_else(unavailable_failure)?;
     let repository = delivery::repository(config, "spellwake-native-stream")?;
+    if runtime.is_ram_live_enabled() {
+        match &prior {
+            Previous::Requested(Some(_)) => {
+                // Explicit client reconnect cursor requires SQL cursor validation.
+                let _ = runtime.flush_live_game(&repository, scope.game_id);
+            }
+            Previous::Requested(None) | Previous::Yielded(_) => {
+                if let Ok(Some(ram)) = runtime.ram_human_view(
+                    &repository,
+                    config.native_host_owner.as_ref(),
+                    &actor,
+                    scope.game_id,
+                    scope.context_id,
+                ) {
+                    let cursor = IssuedNativeCursor::from_ram(
+                        ram.snapshot.basis.clone(),
+                        ram.viewer_seat_id,
+                        ram.through_event_sequence.clone(),
+                    );
+                    let public = cursor.cursor();
+                    if let Previous::Yielded(prev) = &prior {
+                        public
+                            .validate_progress_from(&prev.cursor())
+                            .map_err(|_| cursor_failure())?;
+                    }
+                    let appearance = match read_cache
+                        .get_match_presentation(ram.match_id, &ram.roster)
+                    {
+                        Some(cached) => cached,
+                        None => {
+                            let access = match repository
+                                .human_access(&actor, scope.game_id, scope.context_id)
+                                .map_err(|_| unavailable_failure())?
+                            {
+                                NativeHumanAccessOutcome::Granted(access) => access,
+                                NativeHumanAccessOutcome::Unauthorized => {
+                                    return Err(Box::new(actor_error(ActorError::Unauthorized)));
+                                }
+                                NativeHumanAccessOutcome::Unavailable => {
+                                    return Err(Box::new(fail(
+                                        StatusCode::NOT_FOUND,
+                                        "game",
+                                        "unavailable",
+                                    )));
+                                }
+                            };
+                            let fresh = presentation(
+                                &repository,
+                                &actor,
+                                &access,
+                                &ram.roster,
+                                &free(config),
+                            )?;
+                            read_cache.put_match_presentation(
+                                ram.match_id,
+                                ram.roster.clone(),
+                                fresh.clone(),
+                            );
+                            fresh
+                        }
+                    };
+                    let frame = PlayerStreamFrame::Snapshot {
+                        snapshot: Box::new(native_view_routes::participant_snapshot(ram.snapshot)),
+                        cursor: public,
+                        presentation: appearance,
+                    };
+                    encode(&frame)?;
+                    actor
+                        .ensure_unexpired()
+                        .map_err(|e| Box::new(actor_error(e)))?;
+                    return Ok(Prepared {
+                        frame,
+                        access: None,
+                        match_id: ram.match_id,
+                        seat_id: ram.viewer_seat_id,
+                        roster: ram.roster,
+                        cursor,
+                        actor,
+                    });
+                }
+            }
+        }
+    }
     let result = runtime
         .with_human_view_options(
             &repository,
@@ -318,9 +402,13 @@ fn prepare(
                 .ensure_unexpired()
                 .map_err(|e| Box::new(actor_error(e)))?;
             let (frame, access, roster, cursor) = composed?;
+            let match_id = access.match_id();
+            let seat_id = access.seat_id();
             Ok(Prepared {
                 frame,
-                access,
+                access: Some(access),
+                match_id,
+                seat_id,
                 roster,
                 cursor,
                 actor: fresh,
@@ -335,22 +423,25 @@ fn renew(
     token: &str,
     mut prepared: Prepared,
 ) -> Outcome<Delivered> {
+    let Some(access) = prepared.access.as_ref() else {
+        let fresh = fresh_actor(config, read_cache, token, &prepared.actor)?;
+        return finish(prepared.frame, prepared.cursor, fresh);
+    };
     let repository = delivery::repository(config, "spellwake-native-stream-renew")?;
     let appearance = presentation(
         &repository,
         &prepared.actor,
-        &prepared.access,
+        access,
         &prepared.roster,
         &free(config),
     );
     let fresh = fresh_actor(config, read_cache, token, &prepared.actor)?;
-    let basis = prepared.access.basis();
+    let basis = access.basis();
     match repository
         .human_access(&fresh, basis.game_id, basis.context_id)
         .map_err(|_| unavailable_failure())?
     {
-        NativeHumanAccessOutcome::Granted(current)
-            if prepared.access.same_delivery_source(&current) => {}
+        NativeHumanAccessOutcome::Granted(current) if access.same_delivery_source(&current) => {}
         NativeHumanAccessOutcome::Granted(_) => return Err(stale()),
         NativeHumanAccessOutcome::Unauthorized => {
             return Err(Box::new(actor_error(ActorError::Unauthorized)));
@@ -403,6 +494,14 @@ fn check_revision_changed(
             "account",
             "unavailable",
         )));
+    }
+    if let Some(runtime) = &config.native_views
+        && let Some(ram_rev) = runtime.ram_current_revision(scope.game_id)
+    {
+        if ram_rev == prior.cursor().basis.revision.get() {
+            return Ok(RevisionCheck::Unchanged(actor));
+        }
+        return Ok(RevisionCheck::Changed);
     }
     let repository = delivery::repository(config, "spellwake-native-stream-check")?;
     match repository

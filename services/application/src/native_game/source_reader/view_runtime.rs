@@ -19,6 +19,8 @@ pub use controller::{
     NativeScreenshotViewOutcome, probe_candidates_on_scope,
 };
 mod history;
+mod live_session;
+pub(crate) use live_session::RamCommandOutcome;
 mod qualified_opening;
 pub use qualified_opening::open_qualified_game_from_env;
 pub(crate) use qualified_opening::{
@@ -121,6 +123,15 @@ impl VerifiedHistoryCache {
     }
 }
 
+type LiveGameSessions = std::sync::Arc<
+    std::sync::Mutex<
+        std::collections::HashMap<
+            Uuid,
+            std::sync::Arc<std::sync::Mutex<live_session::LiveGameSession>>,
+        >,
+    >,
+>;
+
 /// Server-owned frozen source and private Store shared by bounded View/command requests.
 /// Deliberately neither Debug nor serializable; distributed clients never own it.
 pub struct NativeGameRuntime {
@@ -130,6 +141,8 @@ pub struct NativeGameRuntime {
     checkpoints: lifecycle::CheckpointCache,
     views: view::VerifiedViewCache,
     histories: VerifiedHistoryCache,
+    ram_mode: bool,
+    live_games: LiveGameSessions,
     revisions: std::sync::Arc<
         std::sync::Mutex<std::collections::HashMap<Uuid, tokio::sync::broadcast::Sender<u64>>>,
     >,
@@ -200,6 +213,10 @@ impl NativeGameRuntime {
             checkpoints: lifecycle::CheckpointCache::new(),
             views: view::VerifiedViewCache::new(),
             histories: VerifiedHistoryCache::new(),
+            ram_mode: false,
+            live_games: std::sync::Arc::new(
+                std::sync::Mutex::new(std::collections::HashMap::new()),
+            ),
             revisions: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             #[cfg(test)]
             hook: None,

@@ -137,6 +137,27 @@ pub(crate) fn api_origins_from_raw(raw: &str) -> Vec<String> {
     origins
 }
 
+/// Handle for periodic background RAM checkpoints and graceful `SIGTERM`
+/// flushing of active human-vs-human matches.
+#[derive(Clone)]
+pub struct RamLiveFlusher {
+    runtime: Arc<crate::native_game::NativeGameRuntime>,
+    repository: Arc<crate::native_game::NativeSourceRepository>,
+}
+
+impl RamLiveFlusher {
+    /// Flush dirty live matches that exceeded step, age, or idle thresholds and
+    /// evict clean sessions idle beyond the retention window.
+    pub fn flush_due(&self) {
+        self.runtime.flush_due_live_games(&self.repository);
+    }
+
+    /// Drain every dirty RAM live match durably to Storage and Postgres before exit.
+    pub fn flush_all(&self) -> usize {
+        self.runtime.flush_all_live_games(&self.repository)
+    }
+}
+
 impl ApiConfig {
     pub fn new(
         base: String,
@@ -338,6 +359,14 @@ impl ApiConfig {
                     .map_err(|_| ActorError::Configuration)?,
             );
         }
+        let ram_mode = std::env::var("SPELLWAKE_LIVE_GAME_RAM_MODE").as_deref() != Ok("off");
+        if ram_mode
+            && config.native_host_owner.is_some()
+            && let Some(runtime) = config.native_views.take()
+            && let Ok(owned) = Arc::try_unwrap(runtime)
+        {
+            config.native_views = Some(Arc::new(owned.with_ram_live_games(true)));
+        }
         if let Some(vision_cfg) = crate::ai_runtime::CodexVisionConfig::from_env()
             .map_err(|_| ActorError::Configuration)?
         {
@@ -452,6 +481,27 @@ impl ApiConfig {
                 == Ok(spellwake_card_programs::DYNAMIC_CATALOG_PROFILE)
             && std::env::var("SPELLWAKE_DYNAMIC_COMMANDER_REFRESH").as_deref() == Ok("1"))
         .then(|| Arc::clone(self.custom_compiler.vocabulary()))
+    }
+
+    /// Return a flusher handle for periodic background RAM checkpoints and graceful
+    /// `SIGTERM` shutdown draining when RAM-authoritative live matches are active.
+    #[must_use]
+    pub fn ram_live_flusher(&self) -> Option<RamLiveFlusher> {
+        let runtime = self.native_views.as_ref()?;
+        if !runtime.is_ram_live_enabled() || self.native_host_owner.is_none() {
+            return None;
+        }
+        let backend_cfg = self.backend_config().ok()?;
+        let backend = BackendClient::new(
+            backend_cfg,
+            "spellwake-ram-live-flusher/1",
+            Duration::from_secs(30),
+        )
+        .ok()?;
+        Some(RamLiveFlusher {
+            runtime: Arc::clone(runtime),
+            repository: Arc::new(crate::native_game::NativeSourceRepository::new(backend)),
+        })
     }
 
     /// Build the background matchmaking supervisor that pairs queued players and claims rooms.

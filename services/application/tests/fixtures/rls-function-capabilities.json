@@ -428,6 +428,13 @@
     ]
   },
   {
+    "name": "commit_native_ram_batch",
+    "arguments": "p_game uuid, p_owner text, p_epoch numeric, p_steps jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "commit_patreon_refresh",
     "arguments": "p_request uuid, p_ticket jsonb, p_proof jsonb",
     "roles": [

@@ -1,0 +1,1117 @@
+//! RAM-authoritative live match sessions for high-concurrency human-vs-human play.
+//!
+//! Active human-vs-human matches execute moves, cast-batches, view projections, and
+//! SSE frame notifications entirely in process RAM (<2ms/move, zero per-move Postgres
+//! or Storage round-trips). Pending transitions are flushed atomically in batches via
+//! `app.commit_native_ram_batch` on:
+//! - terminal game completion / concession (synchronously, before returning the ack),
+//! - periodic background checkpoints (every 30s, 32 moves, or 20s idle),
+//! - graceful `SIGTERM` shutdown (all dirty games drained before exit), and
+//! - explicit durability barriers (`/reconnect`, `/history`, response-clock sweeps).
+use super::*;
+use crate::{
+    native_game::{
+        input_codec::{CachedVerifiedView, prepare_ram_view},
+        source_reader::rule_rejection::RuleRejection,
+    },
+    player_wire::{PlayerCommand, PlayerCommandAck, PlayerSnapshot},
+};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+const ENTROPY_REFILL_THRESHOLD: usize = 256;
+const RAM_FLUSH_INTERVAL: Duration = Duration::from_secs(30);
+const RAM_FLUSH_IDLE: Duration = Duration::from_secs(20);
+const RAM_FLUSH_STEP_THRESHOLD: usize = 32;
+const RAM_EVICT_IDLE: Duration = Duration::from_secs(600);
+const RAM_MAX_BATCH_CHUNK: usize = 128;
+const RAM_MAX_RECEIPTS_PER_GAME: usize = 512;
+
+fn refusal(field: &str, reason: &str) -> ApiResponse<PlayerCommandAck> {
+    ApiResponse::Fail {
+        data: BTreeMap::from([(field.to_owned(), reason.to_owned())]),
+    }
+}
+
+struct PendingRamStep {
+    actor_seat_id: Uuid,
+    account_id: Uuid,
+    original: PlayerCommand,
+    input_bytes: Vec<u8>,
+    input_ref: NativeArtifactRef,
+    prior_checkpoint: NativeCheckpoint,
+    next_checkpoint: NativeCheckpoint,
+}
+
+pub(super) struct LiveGameSession {
+    game_id: Uuid,
+    match_id: Uuid,
+    context_id: Uuid,
+    recovered_base: RecoveredNativeGame,
+    /// `account_id -> seat_id` for every human seat in this match.
+    human_seats: HashMap<Uuid, Uuid>,
+    roster: Vec<Uuid>,
+    checkpoint: NativeCheckpoint,
+    last_event_sequence: Amount,
+    flushed_revision: u64,
+    last_flushed_paused: Option<BTreeMap<Uuid, bool>>,
+    flush_failures: u8,
+    pending: Vec<PendingRamStep>,
+    receipts: HashMap<Uuid, (PlayerCommand, ApiResponse<PlayerCommandAck>)>,
+    /// Cached views for the current `checkpoint.basis().revision` keyed by `viewer_seat_id`.
+    views_revision: u64,
+    views: HashMap<Uuid, CachedVerifiedView>,
+    last_flushed_at: Instant,
+    last_activity_at: Instant,
+}
+
+impl LiveGameSession {
+    fn from_recovered(recovered: RecoveredNativeGame) -> Option<Self> {
+        if recovered.checkpoint().state().outcome().is_some()
+            || recovered.source().match_availability() != Availability::Available
+        {
+            return None;
+        }
+        let mut human_seats = HashMap::new();
+        let mut roster = Vec::new();
+        for (seat_id, account_id, kind) in recovered.source().controllers() {
+            if kind != ControllerKind::Human {
+                return None;
+            }
+            let account = account_id?;
+            human_seats.insert(account, seat_id);
+            roster.push(seat_id);
+        }
+        if human_seats.is_empty() {
+            return None;
+        }
+        let game_id = recovered.source().game_id();
+        let match_id = recovered.source().match_id();
+        let context_id = recovered.source().context_ids().0;
+        let checkpoint = recovered.checkpoint().clone();
+        let last_event_sequence = recovered.source().last_event_sequence().clone();
+        let flushed_revision = checkpoint.basis().revision.get();
+        let now = Instant::now();
+        Some(Self {
+            game_id,
+            match_id,
+            context_id,
+            recovered_base: recovered,
+            human_seats,
+            roster,
+            checkpoint,
+            last_event_sequence,
+            flushed_revision,
+            last_flushed_paused: None,
+            flush_failures: 0,
+            pending: Vec::new(),
+            receipts: HashMap::new(),
+            views_revision: flushed_revision,
+            views: HashMap::new(),
+            last_flushed_at: now,
+            last_activity_at: now,
+        })
+    }
+
+    fn seat_for_account(&self, account_id: Uuid, context_id: Uuid) -> Option<Uuid> {
+        if self.context_id != context_id {
+            return None;
+        }
+        self.human_seats.get(&account_id).copied()
+    }
+
+    fn get_or_build_view(
+        &mut self,
+        programs: &NativeProgramSource,
+        viewer_seat_id: Uuid,
+    ) -> Result<&CachedVerifiedView, NativeSourceError> {
+        let rev = self.checkpoint.basis().revision.get();
+        if self.views_revision != rev {
+            self.views.clear();
+            self.views_revision = rev;
+        }
+        if !self.views.contains_key(&viewer_seat_id) {
+            let provenance = self.checkpoint.provenance().ok_or_else(invalid)?;
+            let display = NativeImmutableDisplay::new(programs, provenance)
+                .map_err(|error| NativeSourceError(Failure::Initial(error)))?;
+            let binding = self
+                .checkpoint
+                .binding(viewer_seat_id)
+                .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+            let metadata = NativeProjectionMetadata {
+                through_event_sequence: self.last_event_sequence.clone(),
+                deadline_at: None,
+                disclosure: NativeDisclosure::LiveParticipant,
+            };
+            let cached = prepare_ram_view(self.checkpoint.state(), binding, &metadata, &display)
+                .map_err(|error| NativeSourceError(Failure::View(error)))?;
+            self.views.insert(viewer_seat_id, cached);
+        }
+        self.views.get(&viewer_seat_id).ok_or_else(invalid)
+    }
+
+    fn record_receipt(&mut self, original: PlayerCommand, response: ApiResponse<PlayerCommandAck>) {
+        if self.receipts.len() >= RAM_MAX_RECEIPTS_PER_GAME {
+            self.receipts.clear();
+        }
+        self.receipts
+            .insert(original.request_id, (original, response));
+    }
+
+    fn needs_background_flush(&self) -> bool {
+        !self.pending.is_empty()
+            && (self.pending.len() >= RAM_FLUSH_STEP_THRESHOLD
+                || self.last_flushed_at.elapsed() >= RAM_FLUSH_INTERVAL
+                || self.last_activity_at.elapsed() >= RAM_FLUSH_IDLE)
+    }
+
+    fn is_evictable(&self) -> bool {
+        self.pending.is_empty() && self.last_activity_at.elapsed() >= RAM_EVICT_IDLE
+    }
+}
+
+pub(crate) struct RamLiveView {
+    pub(crate) match_id: Uuid,
+    pub(crate) viewer_seat_id: Uuid,
+    pub(crate) roster: Vec<Uuid>,
+    pub(crate) snapshot: PlayerSnapshot,
+    pub(crate) through_event_sequence: Amount,
+}
+
+pub(crate) enum RamCommandOutcome {
+    /// Game is not running in RAM mode; fall back to synchronous Postgres path.
+    NotRamEligible,
+    /// Caller is not a seated human participant in this game/context.
+    Unavailable,
+    /// Executed in RAM (with optional immediate post-command snapshot).
+    Handled {
+        response: ApiResponse<PlayerCommandAck>,
+        snapshot: Option<Box<PlayerSnapshot>>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RamBatchAck {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    game_id: Uuid,
+    accepted_revision: Amount,
+    committed_steps: u64,
+}
+
+impl NativeGameRuntime {
+    pub(crate) fn is_ram_live_enabled(&self) -> bool {
+        self.ram_mode
+    }
+
+    /// Enable or disable RAM-authoritative live human-vs-human match sessions.
+    #[must_use]
+    pub fn with_ram_live_games(mut self, enabled: bool) -> Self {
+        self.ram_mode = enabled;
+        self
+    }
+
+    fn get_live_session(&self, game_id: Uuid) -> Option<Arc<Mutex<LiveGameSession>>> {
+        self.live_games
+            .lock()
+            .ok()
+            .and_then(|guard| guard.get(&game_id).cloned())
+    }
+
+    fn remove_live_session(&self, game_id: Uuid) {
+        if let Ok(mut guard) = self.live_games.lock() {
+            guard.remove(&game_id);
+        }
+    }
+
+    /// Return an existing warm `LiveGameSession` or lazily load an eligible active
+    /// human-vs-human game under the trusted host owner. Returns `Ok(None)` if the
+    /// game is ineligible (e.g. has AI seats, already finished, or not owned here).
+    fn get_or_load_live_session(
+        &self,
+        repository: &NativeSourceRepository,
+        owner: &NativeHostOwner,
+        game_id: Uuid,
+    ) -> Result<Option<Arc<Mutex<LiveGameSession>>>, NativeSourceError> {
+        if !self.ram_mode {
+            return Ok(None);
+        }
+        if let Some(existing) = self.get_live_session(game_id) {
+            return Ok(Some(existing));
+        }
+        let Some(recovered) = repository.recover_owned_history_cached(
+            game_id,
+            &self.store,
+            &self.programs,
+            self.recovery.clone(),
+            owner,
+            &self.checkpoints,
+        )?
+        else {
+            return Ok(None);
+        };
+        let Some(session) = LiveGameSession::from_recovered(recovered) else {
+            return Ok(None);
+        };
+        let Ok(mut guard) = self.live_games.lock() else {
+            return Ok(None);
+        };
+        let entry = guard
+            .entry(game_id)
+            .or_insert_with(|| Arc::new(Mutex::new(session)));
+        Ok(Some(Arc::clone(entry)))
+    }
+
+    /// Read a human viewer's current live snapshot directly from RAM if the game is
+    /// resident (or eligible to load in RAM mode). Zero Postgres/Storage I/O when warm.
+    pub(crate) fn ram_human_view(
+        &self,
+        repository: &NativeSourceRepository,
+        owner: Option<&NativeHostOwner>,
+        actor: &RequestActor,
+        game_id: Uuid,
+        context_id: Uuid,
+    ) -> Result<Option<RamLiveView>, NativeSourceError> {
+        if !self.ram_mode {
+            return Ok(None);
+        }
+        let Some(account_id) = actor.account() else {
+            return Ok(None);
+        };
+        let session_arc = match self.get_live_session(game_id) {
+            Some(arc) => arc,
+            None => {
+                let Some(owner) = owner else {
+                    return Ok(None);
+                };
+                match self.get_or_load_live_session(repository, owner, game_id)? {
+                    Some(arc) => arc,
+                    None => return Ok(None),
+                }
+            }
+        };
+        let Ok(mut session) = session_arc.lock() else {
+            return Ok(None);
+        };
+        if session.checkpoint.state().outcome().is_some() {
+            return Ok(None);
+        }
+        let Some(viewer_seat_id) = session.seat_for_account(account_id, context_id) else {
+            return Ok(None);
+        };
+        session.last_activity_at = Instant::now();
+        let match_id = session.match_id;
+        let roster = session.roster.clone();
+        let through_event_sequence = session.last_event_sequence.clone();
+        let snapshot = session
+            .get_or_build_view(&self.programs, viewer_seat_id)?
+            .projection
+            .snapshot()
+            .clone();
+        Ok(Some(RamLiveView {
+            match_id,
+            viewer_seat_id,
+            roster,
+            snapshot,
+            through_event_sequence,
+        }))
+    }
+
+    /// Check if `game_id` is currently warm in RAM and return its current revision
+    /// without hitting Postgres (for SSE idle reconciliation).
+    pub(crate) fn ram_current_revision(&self, game_id: Uuid) -> Option<u64> {
+        let session_arc = self.get_live_session(game_id)?;
+        let session = session_arc.lock().ok()?;
+        Some(session.checkpoint.basis().revision.get())
+    }
+
+    /// Execute a single human command in RAM when `ram_mode` is enabled and the game
+    /// is an eligible active human-vs-human match. Flushes synchronously on terminal
+    /// outcome or low entropy; otherwise returns immediately with zero DB/Storage I/O.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn ram_command_current(
+        &self,
+        repository: &NativeSourceRepository,
+        actor: &RequestActor,
+        owner: &NativeHostOwner,
+        original: &PlayerCommand,
+        wants_view: bool,
+    ) -> Result<RamCommandOutcome, NativeSourceError> {
+        if !self.ram_mode {
+            return Ok(RamCommandOutcome::NotRamEligible);
+        }
+        #[cfg(debug_assertions)]
+        if matches!(
+            original.action,
+            crate::player_wire::PlayerAction::Developer { .. }
+        ) {
+            // Flush any pending RAM moves so developer adjustments see the exact latest cut.
+            let _ = self.flush_live_game(repository, original.basis.game_id);
+            self.remove_live_session(original.basis.game_id);
+            return Ok(RamCommandOutcome::NotRamEligible);
+        }
+        let Some(account_id) = actor.account() else {
+            return Ok(RamCommandOutcome::NotRamEligible);
+        };
+        let Some(session_arc) =
+            self.get_or_load_live_session(repository, owner, original.basis.game_id)?
+        else {
+            return Ok(RamCommandOutcome::NotRamEligible);
+        };
+        let mut flush_reason: Option<FlushReason> = None;
+        let outcome = {
+            let Ok(mut session) = session_arc.lock() else {
+                return Err(invalid());
+            };
+            let Some(seat_id) = session.seat_for_account(account_id, original.basis.context_id)
+            else {
+                return Ok(RamCommandOutcome::Unavailable);
+            };
+            if let Some((prior_cmd, prior_resp)) = session.receipts.get(&original.request_id) {
+                let response = if prior_cmd == original {
+                    prior_resp.clone()
+                } else {
+                    refusal("request", "conflict")
+                };
+                let snapshot = if wants_view && matches!(response, ApiResponse::Success { .. }) {
+                    session
+                        .get_or_build_view(&self.programs, seat_id)
+                        .ok()
+                        .map(|v| Box::new(v.projection.snapshot().clone()))
+                } else {
+                    None
+                };
+                return Ok(RamCommandOutcome::Handled { response, snapshot });
+            }
+            let current = session.checkpoint.basis().clone();
+            if original.basis.game_id != current.game_id
+                || original.basis.context_id != current.context_id
+                || original.basis.epoch != current.epoch
+                || original.basis.revision > current.revision
+            {
+                return Ok(RamCommandOutcome::Handled {
+                    response: refusal("basis", "invalid"),
+                    snapshot: None,
+                });
+            }
+            if original.basis != current || session.checkpoint.state().outcome().is_some() {
+                return Ok(RamCommandOutcome::Handled {
+                    response: refusal("basis", "stale"),
+                    snapshot: None,
+                });
+            }
+
+            let encoded = if matches!(
+                original.action,
+                crate::player_wire::PlayerAction::Pass {}
+                    | crate::player_wire::PlayerAction::Concede {}
+            ) {
+                let binding = session
+                    .checkpoint
+                    .binding(seat_id)
+                    .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+                let scope = NativeScope::new(session.checkpoint.state(), binding)
+                    .map_err(|error| NativeSourceError(Failure::Bridge(error)))?;
+                match scope.propose(original) {
+                    Ok(proposal) => scope
+                        .encode_input(&proposal)
+                        .map_err(|error| NativeSourceError(Failure::Input(error)))?,
+                    Err(error) => {
+                        let Some(rejection) = RuleRejection::from_bridge(&error) else {
+                            return Err(NativeSourceError(Failure::Bridge(error)));
+                        };
+                        let resp = ApiResponse::Fail {
+                            data: rejection.errors().clone(),
+                        };
+                        session.record_receipt(original.clone(), resp.clone());
+                        return Ok(RamCommandOutcome::Handled {
+                            response: resp,
+                            snapshot: None,
+                        });
+                    }
+                }
+            } else {
+                let cached = session.get_or_build_view(&self.programs, seat_id)?.clone();
+                let binding = session
+                    .checkpoint
+                    .binding(seat_id)
+                    .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+                let dummy_ref = session.checkpoint.reference().clone();
+                let restored = RestoredNativeView::from_cached(
+                    session.checkpoint.state(),
+                    binding,
+                    dummy_ref,
+                    cached,
+                )
+                .map_err(|error| NativeSourceError(Failure::View(error)))?;
+                match restored.scope().propose(original) {
+                    Ok(proposal) => restored
+                        .scope()
+                        .encode_input(&proposal)
+                        .map_err(|error| NativeSourceError(Failure::Input(error)))?,
+                    Err(error) => {
+                        let Some(rejection) = RuleRejection::from_bridge(&error) else {
+                            return Err(NativeSourceError(Failure::Bridge(error)));
+                        };
+                        let resp = ApiResponse::Fail {
+                            data: rejection.errors().clone(),
+                        };
+                        session.record_receipt(original.clone(), resp.clone());
+                        return Ok(RamCommandOutcome::Handled {
+                            response: resp,
+                            snapshot: None,
+                        });
+                    }
+                }
+            };
+
+            let prior_checkpoint = session.checkpoint.clone();
+            let (input_ref, next_checkpoint) = prior_checkpoint
+                .append_in_memory(&encoded, NativeCheckpointInput::Player, seat_id)
+                .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+            let next_basis = next_checkpoint.basis().clone();
+            let next_rev = next_basis.revision.get();
+            session.checkpoint = next_checkpoint.clone();
+            session.last_event_sequence = session
+                .last_event_sequence
+                .checked_add(&Amount::from(1))
+                .map_err(|_| invalid())?;
+            session.views.clear();
+            session.views_revision = next_rev;
+            session.last_activity_at = Instant::now();
+            session.pending.push(PendingRamStep {
+                actor_seat_id: seat_id,
+                account_id,
+                original: original.clone(),
+                input_bytes: encoded,
+                input_ref,
+                prior_checkpoint,
+                next_checkpoint: next_checkpoint.clone(),
+            });
+
+            let ack = PlayerCommandAck {
+                request_id: original.request_id,
+                actor_seat_id: seat_id,
+                basis: next_basis,
+            };
+            let response = ApiResponse::Success { data: ack };
+            session.record_receipt(original.clone(), response.clone());
+            let snapshot = if wants_view {
+                session
+                    .get_or_build_view(&self.programs, seat_id)
+                    .ok()
+                    .map(|v| Box::new(v.projection.snapshot().clone()))
+            } else {
+                None
+            };
+
+            if next_checkpoint.state().outcome().is_some() {
+                flush_reason = Some(FlushReason::Terminal);
+            } else if next_checkpoint
+                .state()
+                .entropy()
+                .is_some_and(|tape| tape.remaining() < ENTROPY_REFILL_THRESHOLD)
+            {
+                flush_reason = Some(FlushReason::EntropyLow {
+                    viewer: seat_id,
+                    owner: owner.clone(),
+                });
+            }
+
+            if let Some(reason) = flush_reason.as_ref() {
+                self.flush_locked_session(repository, &mut session)?;
+                if matches!(reason, FlushReason::Terminal) {
+                    // Evict after releasing lock below.
+                }
+            }
+
+            self.notify_game(original.basis.game_id, next_rev);
+            RamCommandOutcome::Handled { response, snapshot }
+        };
+
+        if let Some(reason) = flush_reason {
+            match reason {
+                FlushReason::Terminal => {
+                    self.remove_live_session(original.basis.game_id);
+                }
+                FlushReason::EntropyLow { viewer, owner } => {
+                    if let Err(err) = self.refill_entropy_best_effort(
+                        repository,
+                        &owner,
+                        viewer,
+                        original.basis.game_id,
+                    ) {
+                        tracing::warn!(
+                            game_id = %original.basis.game_id,
+                            error = %err,
+                            "best-effort mid-game entropy refill failed after RAM flush"
+                        );
+                    }
+                    // Reload clean base including the entropy revision on next access.
+                    self.remove_live_session(original.basis.game_id);
+                }
+            }
+        }
+        Ok(outcome)
+    }
+
+    /// Execute a human mana-and-cast batch (0..=32 mana activations + 1 cast/activation)
+    /// atomically in RAM when `ram_mode` is enabled and the game is eligible.
+    pub(crate) fn ram_cast_batch(
+        &self,
+        repository: &NativeSourceRepository,
+        actor: &RequestActor,
+        owner: &NativeHostOwner,
+        originals: &[PlayerCommand],
+        wants_view: bool,
+    ) -> Result<RamCommandOutcome, NativeSourceError> {
+        if !self.ram_mode {
+            return Ok(RamCommandOutcome::NotRamEligible);
+        }
+        let Some(first) = originals.first() else {
+            return Ok(RamCommandOutcome::Handled {
+                response: refusal("batch", "invalid mana-and-cast batch"),
+                snapshot: None,
+            });
+        };
+        let Some(account_id) = actor.account() else {
+            return Ok(RamCommandOutcome::NotRamEligible);
+        };
+        let Some(session_arc) =
+            self.get_or_load_live_session(repository, owner, first.basis.game_id)?
+        else {
+            return Ok(RamCommandOutcome::NotRamEligible);
+        };
+        let mut flush_reason: Option<FlushReason> = None;
+        let outcome = {
+            let Ok(mut session) = session_arc.lock() else {
+                return Err(invalid());
+            };
+            let Some(seat_id) = session.seat_for_account(account_id, first.basis.context_id) else {
+                return Ok(RamCommandOutcome::Unavailable);
+            };
+            // Check if the batch was already accepted/rejected in RAM (retry idempotency).
+            if let Some(last) = originals.last()
+                && let Some((prior_cmd, prior_resp)) = session.receipts.get(&last.request_id)
+            {
+                let response = if prior_cmd.action == last.action {
+                    prior_resp.clone()
+                } else {
+                    refusal("request", "conflict")
+                };
+                let snapshot = if wants_view && matches!(response, ApiResponse::Success { .. }) {
+                    session
+                        .get_or_build_view(&self.programs, seat_id)
+                        .ok()
+                        .map(|v| Box::new(v.projection.snapshot().clone()))
+                } else {
+                    None
+                };
+                return Ok(RamCommandOutcome::Handled { response, snapshot });
+            }
+            let current = session.checkpoint.basis().clone();
+            if first.basis.epoch != current.epoch || first.basis.revision > current.revision {
+                return Ok(RamCommandOutcome::Handled {
+                    response: refusal("basis", "invalid"),
+                    snapshot: None,
+                });
+            }
+            if first.basis != current || session.checkpoint.state().outcome().is_some() {
+                return Ok(RamCommandOutcome::Handled {
+                    response: refusal("basis", "stale"),
+                    snapshot: None,
+                });
+            }
+
+            let cached = session.get_or_build_view(&self.programs, seat_id)?.clone();
+            let binding = session
+                .checkpoint
+                .binding(seat_id)
+                .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+            let dummy_ref = session.checkpoint.reference().clone();
+            let restored = RestoredNativeView::from_cached(
+                session.checkpoint.state(),
+                binding,
+                dummy_ref,
+                cached,
+            )
+            .map_err(|error| NativeSourceError(Failure::View(error)))?;
+            let batch = match restored.scope().prepare_cast_batch(originals) {
+                Ok(batch) => batch,
+                Err(error) => {
+                    return Ok(RamCommandOutcome::Handled {
+                        response: refusal("batch", &error.to_string()),
+                        snapshot: None,
+                    });
+                }
+            };
+
+            let mut staged_steps = Vec::with_capacity(originals.len());
+            let mut running = session.checkpoint.clone();
+            for (intent, step) in originals.iter().zip(batch.steps()) {
+                let mut step_cmd = intent.clone();
+                step_cmd.basis = running.basis().clone();
+                let input_bytes = step.record().to_vec();
+                let (input_ref, next_checkpoint) = running
+                    .append_in_memory(&input_bytes, NativeCheckpointInput::Player, seat_id)
+                    .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+                if next_checkpoint.candidate() != step.candidate() {
+                    return Err(invalid());
+                }
+                staged_steps.push(PendingRamStep {
+                    actor_seat_id: seat_id,
+                    account_id,
+                    original: step_cmd,
+                    input_bytes,
+                    input_ref,
+                    prior_checkpoint: running,
+                    next_checkpoint: next_checkpoint.clone(),
+                });
+                running = next_checkpoint;
+            }
+
+            let delta = u64::try_from(staged_steps.len()).unwrap_or(1);
+            let final_step = staged_steps.last().ok_or_else(invalid)?;
+            let final_basis = final_step.next_checkpoint.basis().clone();
+            let final_rev = final_basis.revision.get();
+            let final_request_id = final_step.original.request_id;
+            let final_original = final_step.original.clone();
+            let is_terminal = final_step.next_checkpoint.state().outcome().is_some();
+            let low_entropy = !is_terminal
+                && final_step
+                    .next_checkpoint
+                    .state()
+                    .entropy()
+                    .is_some_and(|tape| tape.remaining() < ENTROPY_REFILL_THRESHOLD);
+
+            for step in &staged_steps {
+                let ack = PlayerCommandAck {
+                    request_id: step.original.request_id,
+                    actor_seat_id: seat_id,
+                    basis: step.next_checkpoint.basis().clone(),
+                };
+                session.record_receipt(step.original.clone(), ApiResponse::Success { data: ack });
+            }
+            session.pending.extend(staged_steps);
+            session.checkpoint = running;
+            session.last_event_sequence = session
+                .last_event_sequence
+                .checked_add(&Amount::from(delta))
+                .map_err(|_| invalid())?;
+            session.views.clear();
+            session.views_revision = final_rev;
+            session.last_activity_at = Instant::now();
+
+            let response = ApiResponse::Success {
+                data: PlayerCommandAck {
+                    request_id: final_request_id,
+                    actor_seat_id: seat_id,
+                    basis: final_basis,
+                },
+            };
+            let _ = final_original;
+            let snapshot = if wants_view {
+                session
+                    .get_or_build_view(&self.programs, seat_id)
+                    .ok()
+                    .map(|v| Box::new(v.projection.snapshot().clone()))
+            } else {
+                None
+            };
+
+            if is_terminal {
+                flush_reason = Some(FlushReason::Terminal);
+            } else if low_entropy {
+                flush_reason = Some(FlushReason::EntropyLow {
+                    viewer: seat_id,
+                    owner: owner.clone(),
+                });
+            }
+            if flush_reason.is_some() {
+                self.flush_locked_session(repository, &mut session)?;
+            }
+
+            self.notify_game(first.basis.game_id, final_rev);
+            RamCommandOutcome::Handled { response, snapshot }
+        };
+
+        if let Some(reason) = flush_reason {
+            match reason {
+                FlushReason::Terminal => {
+                    self.remove_live_session(first.basis.game_id);
+                }
+                FlushReason::EntropyLow { viewer, owner } => {
+                    if let Err(err) = self.refill_entropy_best_effort(
+                        repository,
+                        &owner,
+                        viewer,
+                        first.basis.game_id,
+                    ) {
+                        tracing::warn!(
+                            game_id = %first.basis.game_id,
+                            error = %err,
+                            "best-effort mid-game entropy refill failed after RAM cast-batch flush"
+                        );
+                    }
+                    self.remove_live_session(first.basis.game_id);
+                }
+            }
+        }
+        Ok(outcome)
+    }
+
+    /// Flush all pending transitions for one game durably to Storage and Postgres.
+    /// Safe to call even if the game is not in RAM or already clean.
+    pub(crate) fn flush_live_game(
+        &self,
+        repository: &NativeSourceRepository,
+        game_id: Uuid,
+    ) -> Result<(), NativeSourceError> {
+        let Some(session_arc) = self.get_live_session(game_id) else {
+            return Ok(());
+        };
+        let mut evict = false;
+        let res = {
+            let Ok(mut session) = session_arc.lock() else {
+                return Ok(());
+            };
+            match self.flush_locked_session(repository, &mut session) {
+                Ok(()) => {
+                    if session.checkpoint.state().outcome().is_some() {
+                        evict = true;
+                    }
+                    Ok(())
+                }
+                Err(err) => {
+                    evict = true;
+                    Err(err)
+                }
+            }
+        };
+        if evict {
+            self.remove_live_session(game_id);
+        }
+        res
+    }
+
+    /// Periodic background sweep: flush dirty sessions that exceeded age/step/idle
+    /// thresholds and evict clean sessions idle for >10 minutes.
+    pub(crate) fn flush_due_live_games(&self, repository: &NativeSourceRepository) {
+        if !self.ram_mode {
+            return;
+        }
+        let candidates: Vec<(Uuid, Arc<Mutex<LiveGameSession>>)> = {
+            let Ok(guard) = self.live_games.lock() else {
+                return;
+            };
+            guard
+                .iter()
+                .map(|(id, arc)| (*id, Arc::clone(arc)))
+                .collect()
+        };
+        let mut to_evict = Vec::new();
+        for (game_id, session_arc) in candidates {
+            let Ok(mut session) = session_arc.lock() else {
+                continue;
+            };
+            if session.is_evictable() {
+                to_evict.push(game_id);
+                continue;
+            }
+            if !session.needs_background_flush() {
+                continue;
+            }
+            if let Err(err) = self.flush_locked_session(repository, &mut session) {
+                session.flush_failures = session.flush_failures.saturating_add(1);
+                tracing::warn!(
+                    game_id = %game_id,
+                    failures = session.flush_failures,
+                    error = %err,
+                    "background RAM live-game flush failed"
+                );
+                if session.flush_failures >= 3 {
+                    to_evict.push(game_id);
+                }
+            } else if session.checkpoint.state().outcome().is_some() {
+                to_evict.push(game_id);
+            }
+        }
+        if !to_evict.is_empty()
+            && let Ok(mut guard) = self.live_games.lock()
+        {
+            for game_id in to_evict {
+                guard.remove(&game_id);
+            }
+        }
+    }
+
+    /// Graceful `SIGTERM` drain: flush every dirty RAM live-game session concurrently
+    /// before process exit so Fly deploys never lose active match progress.
+    pub(crate) fn flush_all_live_games(&self, repository: &NativeSourceRepository) -> usize {
+        if !self.ram_mode {
+            return 0;
+        }
+        let sessions: Vec<(Uuid, Arc<Mutex<LiveGameSession>>)> = {
+            let Ok(guard) = self.live_games.lock() else {
+                return 0;
+            };
+            guard
+                .iter()
+                .map(|(id, arc)| (*id, Arc::clone(arc)))
+                .collect()
+        };
+        if sessions.is_empty() {
+            return 0;
+        }
+        let flushed = std::sync::atomic::AtomicUsize::new(0);
+        let chunk_size = sessions.len().div_ceil(16).max(1);
+        std::thread::scope(|scope| {
+            for chunk in sessions.chunks(chunk_size) {
+                let flushed_ref = &flushed;
+                scope.spawn(move || {
+                    for (game_id, session_arc) in chunk {
+                        let Ok(mut session) = session_arc.lock() else {
+                            continue;
+                        };
+                        if session.pending.is_empty() {
+                            continue;
+                        }
+                        match self.flush_locked_session(repository, &mut session) {
+                            Ok(()) => {
+                                flushed_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            }
+                            Err(err) => {
+                                tracing::warn!(
+                                    game_id = %game_id,
+                                    error = %err,
+                                    "shutdown RAM live-game flush failed"
+                                );
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        if let Ok(mut guard) = self.live_games.lock() {
+            guard.clear();
+        }
+        flushed.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn flush_locked_session(
+        &self,
+        repository: &NativeSourceRepository,
+        session: &mut LiveGameSession,
+    ) -> Result<(), NativeSourceError> {
+        if session.pending.is_empty() {
+            return Ok(());
+        }
+        let (op_owner, fence, _, _, _) = session.recovered_base.source().operational_basis();
+        let op_owner = op_owner.to_owned();
+        let fence = fence.clone();
+        let runtime_id = session.recovered_base.opening().runtime_id().to_owned();
+        let program_source_id = session
+            .recovered_base
+            .opening()
+            .program_source_id()
+            .to_owned();
+        let initial_ref = session.checkpoint.initial_reference().as_str().to_owned();
+
+        // Flush in chunks of at most RAM_MAX_BATCH_CHUNK (128) steps per SQL transaction.
+        while !session.pending.is_empty() {
+            let take = session.pending.len().min(RAM_MAX_BATCH_CHUNK);
+            let batch_slice = &session.pending[..take];
+
+            // Prepare all Storage artifacts (Input, State, Event, Results) and upload
+            // concurrently with fast 2xx retention (up to 8 parallel upload threads).
+            let mut uploads: Vec<(Uuid, Uuid, NativeArtifactRole, Vec<u8>)> =
+                Vec::with_capacity(batch_slice.len() * 4);
+            let mut step_payloads: Vec<serde_json::Value> = Vec::with_capacity(batch_slice.len());
+            let mut prior_paused: Option<BTreeMap<Uuid, bool>> =
+                session.last_flushed_paused.clone();
+
+            for step in batch_slice {
+                let event_proof = step
+                    .next_checkpoint
+                    .prepare_activity_event()
+                    .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+                let results_proof = step
+                    .next_checkpoint
+                    .prepare_activity_results()
+                    .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+                uploads.push((
+                    step.original.basis.game_id,
+                    step.original.basis.context_id,
+                    NativeArtifactRole::Input,
+                    step.input_bytes.clone(),
+                ));
+                uploads.push((
+                    step.original.basis.game_id,
+                    step.original.basis.context_id,
+                    NativeArtifactRole::State,
+                    step.next_checkpoint.original_bytes().to_vec(),
+                ));
+                uploads.push((
+                    step.original.basis.game_id,
+                    step.original.basis.context_id,
+                    NativeArtifactRole::Event,
+                    event_proof.original_bytes().to_vec(),
+                ));
+                uploads.push((
+                    step.original.basis.game_id,
+                    step.original.basis.context_id,
+                    NativeArtifactRole::Facts,
+                    results_proof.original_bytes().to_vec(),
+                ));
+
+                let (candidate, next_paused) =
+                    session.recovered_base.prepare_activity_candidate_between(
+                        &step.prior_checkpoint,
+                        &step.next_checkpoint,
+                        prior_paused.as_ref(),
+                    )?;
+                let raw_candidate: &serde_json::value::RawValue =
+                    serde_json::from_str(candidate.original_json()).map_err(|error| {
+                        NativeSourceError(Failure::Backend(BackendError::caused(
+                            "candidate",
+                            error,
+                        )))
+                    })?;
+                let prepared = json!({
+                    "version": "native-player-accept-v1",
+                    "basis": step.original.basis,
+                    "actorSeatId": step.actor_seat_id,
+                    "ramAuthoritative": true,
+                    "runtimeId": runtime_id,
+                    "programSourceId": program_source_id,
+                    "owner": op_owner,
+                    "fenceEpoch": fence,
+                    "inputRef": step.input_ref,
+                    "candidate": raw_candidate,
+                });
+                step_payloads.push(json!({
+                    "actorSeatId": step.actor_seat_id,
+                    "accountId": step.account_id,
+                    "original": step.original,
+                    "prepared": prepared,
+                }));
+                prior_paused = Some(next_paused);
+            }
+
+            // Concurrent bounded Storage uploads (max 8 threads per flush).
+            let worker_count = uploads.len().clamp(1, 8);
+            let chunk_len = uploads.len().div_ceil(worker_count);
+            let upload_error: Mutex<Option<NativeSourceError>> = Mutex::new(None);
+            std::thread::scope(|scope| {
+                let store = &self.store;
+                let err_slot = &upload_error;
+                for slice in uploads.chunks(chunk_len) {
+                    scope.spawn(move || {
+                        for (g, c, role, bytes) in slice {
+                            if err_slot.lock().is_ok_and(|g| g.is_some()) {
+                                return;
+                            }
+                            if let Err(error) = store.retain_new_fast(*g, *c, *role, bytes)
+                                && let Ok(mut slot) = err_slot.lock()
+                                && slot.is_none()
+                            {
+                                *slot = Some(NativeSourceError(Failure::Artifact(error)));
+                            }
+                        }
+                    });
+                }
+            });
+            if let Ok(mut slot) = upload_error.lock()
+                && let Some(err) = slot.take()
+            {
+                return Err(err);
+            }
+
+            let response: ObjectResponse<RamBatchAck> = repository
+                .backend
+                .rpc(
+                    "commit_native_ram_batch",
+                    &json!({
+                        "p_game": session.game_id,
+                        "p_owner": op_owner,
+                        "p_epoch": fence,
+                        "p_steps": step_payloads,
+                    }),
+                )
+                .map_err(|error| NativeSourceError(Failure::Backend(error)))?;
+
+            match response.0 {
+                ApiResponse::Success { data } if data.game_id == session.game_id => {
+                    let last_step = &session.pending[take - 1];
+                    let committed_rev = last_step.next_checkpoint.basis().revision.get();
+                    let committed_cp = last_step.next_checkpoint.clone();
+                    let next_evidence = match session.recovered_base.history_evidence() {
+                        NativeHistoryEvidence::HistoricalUnqualified => {
+                            NativeHistoryEvidence::HistoricalUnqualified
+                        }
+                        _ => NativeHistoryEvidence::ActivityTransitionsV1,
+                    };
+                    self.checkpoints.record(
+                        session.game_id,
+                        &initial_ref,
+                        self.programs.identity().hex(),
+                        committed_cp,
+                        Some((next_evidence, session.last_event_sequence.clone())),
+                    );
+                    session.pending.drain(..take);
+                    session.flushed_revision = committed_rev;
+                    session.last_flushed_paused = prior_paused;
+                    session.flush_failures = 0;
+                    session.last_flushed_at = Instant::now();
+                    let _ = (data.accepted_revision, data.committed_steps);
+                }
+                _ => {
+                    return Err(invalid());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+enum FlushReason {
+    Terminal,
+    EntropyLow {
+        viewer: Uuid,
+        owner: NativeHostOwner,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::player_wire::{NativeRevision, PlayerBasis};
+
+    #[test]
+    fn ram_cursor_progresses_monotonically_and_rejects_regression() {
+        let game_id = Uuid::from_u128(0x101);
+        let context_id = Uuid::from_u128(0x202);
+        let seat_id = Uuid::from_u128(0x303);
+        let basis_0 = PlayerBasis {
+            game_id,
+            context_id,
+            epoch: NativeRevision::from(0_u64),
+            revision: NativeRevision::from(0_u64),
+        };
+        let basis_1 = PlayerBasis {
+            revision: NativeRevision::from(1_u64),
+            ..basis_0.clone()
+        };
+        let c0 = IssuedNativeCursor::from_ram(basis_0, seat_id, Amount::from(0));
+        let c1 = IssuedNativeCursor::from_ram(basis_1, seat_id, Amount::from(1));
+
+        assert!(c0.cursor().token.as_str().starts_with("n1."));
+        assert!(c1.cursor().token.as_str().starts_with("n1."));
+        assert_ne!(c0.cursor().token.as_str(), c1.cursor().token.as_str());
+        assert!(c1.cursor().validate_progress_from(&c0.cursor()).is_ok());
+        assert!(c0.cursor().validate_progress_from(&c1.cursor()).is_err());
+    }
+}
