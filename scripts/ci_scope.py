@@ -101,6 +101,22 @@ TAURI_NATIVE_PREFIXES = (
     ".github/actions/setup-spellwake/",
 )
 
+MOBILE_EMULATOR_EXACT = {
+    "package.json",
+    "bun.lock",
+    "eslint.config.mjs",
+    "render-play.yaml",
+    "render.yaml",
+    "scripts/ci_scope.py",
+    "scripts/ci_staging.py",
+    ".github/workflows/tauri.yml",
+}
+MOBILE_EMULATOR_PREFIXES = (
+    "apps/play/",
+    "packages/",
+    ".github/actions/setup-spellwake/",
+)
+
 
 def _matches(paths: list[str], exact: set[str], prefixes: tuple[str, ...]) -> bool:
     for path in paths:
@@ -118,11 +134,11 @@ def _matches_script_ts(paths: list[str]) -> bool:
     return False
 
 
-def detect_pr_changed_files(run=subprocess.check_output) -> list[str] | None:
-    """Return NUL-delimited changed files (without rename folding or CR normalization) for the PR merge commit."""
+def detect_changed_files(base_ref: str = "HEAD^1", run=subprocess.check_output) -> list[str] | None:
+    """Return NUL-delimited changed files (without rename folding or CR normalization) between base_ref and HEAD."""
     try:
         raw = run(
-            ["git", "diff", "-z", "--no-renames", "--name-only", "HEAD^1", "HEAD"],
+            ["git", "diff", "-z", "--no-renames", "--name-only", base_ref, "HEAD"],
             timeout=30,
         )
     except (OSError, subprocess.SubprocessError):
@@ -132,6 +148,11 @@ def detect_pr_changed_files(run=subprocess.check_output) -> list[str] | None:
     else:
         raw_bytes = bytes(raw)
     return [os.fsdecode(entry) for entry in raw_bytes.split(b"\0") if entry]
+
+
+def detect_pr_changed_files(run=subprocess.check_output) -> list[str] | None:
+    """Return NUL-delimited changed files (without rename folding or CR normalization) for the PR merge commit."""
+    return detect_changed_files("HEAD^1", run=run)
 
 
 def _is_benchmark_pack_json(path: str) -> bool:
@@ -189,18 +210,57 @@ def _compute_benchmark_mode(
     return "targeted", ",".join(sorted(pack_ids))
 
 
+def _mobile_emulators_affected(changed_files: list[str] | None) -> bool:
+    """Fail closed when changed files relative to main cannot be determined."""
+    if changed_files is None:
+        return True
+    return _matches(changed_files, MOBILE_EMULATOR_EXACT, MOBILE_EMULATOR_PREFIXES)
+
+
 def compute_scope(
     env: dict[str, str],
     changed_files: list[str] | None = None,
     *,
     repo_root: Path = REPO_ROOT,
+    staging_mobile_verified: bool = False,
 ) -> dict[str, bool | str]:
     event = env.get("GITHUB_EVENT_NAME", "")
     base_ref = env.get("GITHUB_BASE_REF", "")
+    ref = env.get("GITHUB_REF", "")
     is_dev_pr = event == "pull_request" and base_ref == "dev"
+    is_promotion_pr = event == "pull_request" and base_ref in ("staging", "main")
     full = not is_dev_pr
 
+    if is_promotion_pr:
+        # Promotion PRs run full Rust, API, domain health, and Linux web/PWA qualification,
+        # while deferring 4-OS desktop bundling and real mobile emulators to the protected
+        # staging and main push runs (avoiding 4x redundant macOS/emulator builds per release).
+        return {
+            "full": True,
+            "rust_workspace": True,
+            "rust_reference": True,
+            "rust_release_build": True,
+            "benchmark_mode": "full",
+            "targeted_benchmark_ids": "",
+            "api_contracts": True,
+            "api_application": True,
+            "api_linux_release": True,
+            "web_validate": True,
+            "tauri_native_check": base_ref == "staging",
+            "desktop_packages": False,
+            "mobile_emulators": False,
+        }
+
     if full:
+        is_release_push = event == "push" and ref in ("refs/heads/staging", "refs/heads/main")
+        if is_release_push:
+            mobile_emulators = (
+                False
+                if (ref == "refs/heads/main" and staging_mobile_verified)
+                else _mobile_emulators_affected(changed_files)
+            )
+        else:
+            mobile_emulators = True
         return {
             "full": True,
             "rust_workspace": True,
@@ -214,7 +274,7 @@ def compute_scope(
             "web_validate": True,
             "tauri_native_check": False,
             "desktop_packages": True,
-            "mobile_emulators": True,
+            "mobile_emulators": mobile_emulators,
         }
 
     # Fail closed if changed files could not be determined for a dev PR,
@@ -261,11 +321,48 @@ def compute_scope(
     }
 
 
+def _check_staging_mobile_evidence(env: dict[str, str]) -> int | None:
+    """Return the verified staging tauri.yml run ID on main push attempt 1, or None."""
+    if (
+        env.get("GITHUB_EVENT_NAME") != "push"
+        or env.get("GITHUB_REF") != "refs/heads/main"
+        or env.get("GITHUB_RUN_ATTEMPT") != "1"
+        or env.get("GITHUB_REPOSITORY", "").lower() != "spellwake/spellwake"
+        or not env.get("GH_TOKEN")
+    ):
+        return None
+    try:
+        import ci_staging
+
+        tree = ci_staging.output("git", "rev-parse", "HEAD^{tree}")
+        return ci_staging.mobile_emulators_verified(env["GITHUB_REPOSITORY"], tree)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return None
+
+
 def main() -> int:
     env = dict(os.environ)
-    is_dev_pr = env.get("GITHUB_EVENT_NAME") == "pull_request" and env.get("GITHUB_BASE_REF") == "dev"
-    changed_files = detect_pr_changed_files() if is_dev_pr else None
-    scope = compute_scope(env, changed_files)
+    event = env.get("GITHUB_EVENT_NAME", "")
+    base_ref = env.get("GITHUB_BASE_REF", "")
+    ref = env.get("GITHUB_REF", "")
+    is_dev_pr = event == "pull_request" and base_ref == "dev"
+    is_staging_push = event == "push" and ref == "refs/heads/staging"
+    is_main_push = event == "push" and ref == "refs/heads/main"
+
+    if is_dev_pr or is_main_push:
+        changed_files = detect_changed_files("HEAD^1")
+    elif is_staging_push:
+        # Compare exact tree against origin/main when fetched by the workflow; fail closed if absent.
+        changed_files = detect_changed_files("refs/remotes/origin/main")
+    else:
+        changed_files = None
+
+    staging_mobile_run = _check_staging_mobile_evidence(env) if is_main_push else None
+    scope = compute_scope(
+        env,
+        changed_files,
+        staging_mobile_verified=staging_mobile_run is not None,
+    )
 
     output_path = env.get("GITHUB_OUTPUT")
     if output_path:
@@ -287,12 +384,19 @@ def main() -> int:
         f"enabled: {', '.join(enabled) if enabled else 'none (unaffected)'}"
     )
     print(summary_line)
+    notes: list[str] = []
     if is_dev_pr and changed_files is None:
-        print("Warning: could not compute PR diff against HEAD^1; failing closed for fast-tier checks.")
+        notes.append("Warning: could not compute PR diff against HEAD^1; failing closed for fast-tier checks.")
+    if staging_mobile_run is not None:
+        notes.append(f"Reused verified mobile emulator results from staging run {staging_mobile_run}.")
+    for note in notes:
+        print(note)
     summary_path = env.get("GITHUB_STEP_SUMMARY")
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as handle:
             handle.write(summary_line + "\n")
+            for note in notes:
+                handle.write(note + "\n")
     return 0
 
 

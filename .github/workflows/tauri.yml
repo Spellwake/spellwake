@@ -29,6 +29,9 @@ jobs:
     name: Determine application CI scope
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       full: ${{ steps.scope.outputs.full }}
       web_validate: ${{ steps.scope.outputs.web_validate }}
@@ -40,7 +43,12 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: Fetch main tree for staging diff scope
+        if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
+        run: git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main || true
       - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci_scope.py
 
   release-inputs:
@@ -106,6 +114,7 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Shared source and release preflight
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     outputs:
       version: ${{ needs.release-inputs.outputs.version }}
     steps:
@@ -142,6 +151,7 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-ubuntu24-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - name: Install Chromium and WebKit for browser qualification
+        timeout-minutes: 10
         run: bunx playwright install --with-deps chromium webkit
       - name: Verify sign-in, installation, offline recovery and safe updates
         timeout-minutes: 10
@@ -223,7 +233,7 @@ jobs:
       matrix:
         include:
           - name: macos-arm64
-            os: macos-15
+            os: macos-15-intel
             target: aarch64-apple-darwin
             bundles: app
           - name: macos-x64
@@ -238,10 +248,11 @@ jobs:
             os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             bundles: deb,appimage
-    # Keep native CPU coverage and use another image after an allocation failure.
-    runs-on: ${{ github.run_attempt > 1 && matrix.name == 'macos-arm64' && 'macos-26' || github.run_attempt > 1 && matrix.name == 'macos-x64' && 'macos-26-intel' || matrix.os }}
+    # Build both macOS architectures on Intel runners using Xcode's universal Apple SDKs
+    # to avoid hosted Apple silicon runner starvation, falling back to macos-26-intel on retries.
+    runs-on: ${{ github.run_attempt > 1 && startsWith(matrix.name, 'macos-') && 'macos-26-intel' || matrix.os }}
     # Intel packaging, notarization and cache upload can exceed an hour.
-    timeout-minutes: ${{ matrix.name == 'macos-x64' && 90 || 60 }}
+    timeout-minutes: ${{ startsWith(matrix.name, 'macos-') && 90 || 60 }}
     defaults:
       run:
         shell: bash
@@ -255,7 +266,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri
-          shared-key: tauri-${{ matrix.name }}-v1
+          shared-key: tauri-${{ matrix.name }}-${{ runner.arch }}-v2
           cache-on-failure: true
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         if: runner.os == 'macOS'
@@ -264,19 +275,35 @@ jobs:
       - name: Install Linux native dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf libfuse2t64 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools
-      - name: Verify native test architecture
+      - name: Verify target architecture
         run: |
           host=$(rustc -vV | awk '/^host:/ {print $2}' | tr -d '\r')
           echo "Running on $host, packaging ${{ matrix.target }}"
-          test "$host" = '${{ matrix.target }}'
+          if [[ "$host" != '${{ matrix.target }}' ]]; then
+            if [[ "$RUNNER_OS" != "macOS" || "$host" != "x86_64-apple-darwin" || '${{ matrix.target }}' != "aarch64-apple-darwin" ]]; then
+              echo "Unexpected cross-compilation pair: host=$host target=${{ matrix.target }}" >&2
+              exit 1
+            fi
+          fi
           rustup target add '${{ matrix.target }}'
       - run: bun run release:config
       - name: Format native host
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
       - name: Lint native host
-        run: bun run app:check
+        run: |
+          bun run app:check
+          host=$(rustc -vV | awk '/^host:/ {print $2}' | tr -d '\r')
+          if [[ "$host" != '${{ matrix.target }}' ]]; then
+            cargo clippy --locked --manifest-path src-tauri/Cargo.toml --target '${{ matrix.target }}' --all-targets -- -D warnings
+          fi
       - name: Test native host
-        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --target '${{ matrix.target }}'
+        run: |
+          host=$(rustc -vV | awk '/^host:/ {print $2}' | tr -d '\r')
+          if [[ "$host" == '${{ matrix.target }}' ]]; then
+            cargo test --locked --manifest-path src-tauri/Cargo.toml --target '${{ matrix.target }}'
+          else
+            cargo test --locked --manifest-path src-tauri/Cargo.toml
+          fi
       # GitHub's Mac runners lose Apple's HTTP/3 ticket connection (runner-images#14924).
       # This disposable runner must use TCP before Tauri's own app stapling runs, too.
       - name: Route Mac notarization tickets over TCP
@@ -432,12 +459,17 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$info")" = "com.spellwake.client"
           test "$(plutil -extract CFBundleShortVersionString raw "$info")" = "$VERSION"
           binary="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$info")"
-          test "$(lipo -archs "$binary")" = "$(uname -m)"
+          expected_arch="x86_64"
+          if [[ '${{ matrix.target }}' == "aarch64-apple-darwin" ]]; then
+            expected_arch="arm64"
+          fi
+          test "$(lipo -archs "$binary")" = "$expected_arch"
           codesign --verify --strict "$app"
           if [[ "$SIGNED_RELEASE" == true ]]; then
             spctl --assess --type execute "$app"
           fi
-          python3 - "$binary" <<'PY'
+          if [[ "$expected_arch" == "$(uname -m)" ]]; then
+            python3 - "$binary" <<'PY'
           import subprocess, sys
           with subprocess.Popen([sys.argv[1]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as app:
               try:
@@ -452,6 +484,9 @@ jobs:
               else:
                   raise SystemExit(f"Installed application exited during startup ({app.returncode})")
           PY
+          else
+            echo "Verified cross-compiled $expected_arch bundle (Finder layouts, Info.plist, lipo, codesign); native macOS launch is verified by macos-x64."
+          fi
       - name: Verify installed Windows payload and signatures
         if: runner.os == 'Windows'
         shell: pwsh
@@ -541,9 +576,8 @@ jobs:
     name: iPhone Safari PWA
     needs: [scope, validate]
     if: needs.scope.outputs.mobile_emulators == 'true'
-    # Keep the simulator on Apple silicon. Try a different image from
-    # the native ARM64 build first, then swap images on allocation retries.
-    runs-on: ${{ github.run_attempt == 2 && 'macos-15' || 'macos-26' }}
+    # Keep the iPhone simulator on Apple silicon and alternate images across allocation retries.
+    runs-on: ${{ (github.run_attempt == 2 || github.run_attempt == 4) && 'macos-26' || 'macos-15' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -643,7 +677,7 @@ jobs:
     name: Distribute the completed release
     if: github.event_name == 'workflow_dispatch' && inputs.publish
     needs: [validate, desktop, linux-install, signed-updates, android-web, safari-web]
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     env:
       SPELLWAKE_UPDATER_PUBLIC_KEY: ${{ vars.SPELLWAKE_UPDATER_PUBLIC_KEY }}
       RELEASE_VERSION: ${{ needs.validate.outputs.version }}

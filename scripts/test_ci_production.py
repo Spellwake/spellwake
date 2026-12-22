@@ -63,8 +63,9 @@ class ProductionChecks(unittest.TestCase):
         self.assertIsNone(prod.checked_run(self.runs + [failed], "abc"))
         with self.assertRaises(RuntimeError):
             prod.checked_run(self.runs + [failed], "abc", allow_retry=False)
+        self.assertIsNone(prod.checked_run(self.runs + [dict(failed, run_attempt=4)], "abc"))
         with self.assertRaises(RuntimeError):
-            prod.checked_run(self.runs + [dict(failed, run_attempt=3)], "abc")
+            prod.checked_run(self.runs + [dict(failed, run_attempt=5)], "abc")
 
     def test_history_drift_rejected(self):
         for remote in [["a", "c"], [], ["a", "x"], ["a", "b", "c", "d"]]:
