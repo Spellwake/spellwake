@@ -5,8 +5,9 @@ use crate::{
         PriorityAffordances, auto_tap_plan, compact::AiActionPlan, probe_priority_affordances,
     },
     player_wire::{
-        PlayerBasis, PlayerCharacteristics, PlayerCommand, PlayerHandle, PlayerObjectIdentity,
-        PlayerSeatView, PlayerSnapshot, RulesCount,
+        ManaSpend, PlayerAbilityKind, PlayerBasis, PlayerCharacteristics, PlayerCommand,
+        PlayerFaceDownKind, PlayerHandle, PlayerObjectIdentity, PlayerSeatView, PlayerSnapshot,
+        RulesCount,
     },
 };
 use spellwake_contracts::{
@@ -15,10 +16,10 @@ use spellwake_contracts::{
 };
 use spellwake_engine::{
     activated::{ActivatedAbility, ActivatedAbilityId, SourceCost},
-    characteristics::KeywordAbility,
+    characteristics::{KeywordAbility, ObjectCharacteristics},
     combat::CombatRules,
     effects::{Program, SeedCard},
-    game::{GameContext, GameId, GameState},
+    game::{GameCommand, GameContext, GameId, GameState},
     land::LandType,
     mana::{ManaAbility, ManaAbilityId, ManaCost, ManaOutput, ManaType},
     object_identity::{CardId, ObjectDestination},
@@ -27,6 +28,7 @@ use spellwake_engine::{
     program::{BodyTarget, CardType, ExecutableBody, ExileAction, Instruction},
     setup::GameSeed,
     stack_window::StackEntry,
+    targets::TargetRef,
     token::TokenEntryPreview,
     turn::Step,
 };
@@ -38,6 +40,397 @@ use uuid::Uuid;
 
 const SEAT_A: SeatId = SeatId(17);
 const SEAT_B: SeatId = SeatId(4);
+
+fn propose_single(
+    scope: &NativeScope<'_>,
+    action: &PlayerAction,
+) -> Result<PreparedNativeInput, NativeBridgeError> {
+    scope.propose(&PlayerCommand {
+        request_id: Uuid::new_v4(),
+        basis: scope.basis().clone(),
+        action: action.clone(),
+    })
+}
+
+fn object_display_name(snapshot: &PlayerSnapshot, handle: &PlayerHandle) -> String {
+    snapshot
+        .visible_objects
+        .iter()
+        .find(|o| &o.handle == handle)
+        .and_then(|o| match &o.identity {
+            PlayerObjectIdentity::Known {
+                characteristics, ..
+            } => Some(characteristics.name.clone()),
+            PlayerObjectIdentity::Concealed {} => None,
+        })
+        .unwrap_or_else(|| "card".to_owned())
+}
+
+fn hybrid_costs(cost: &ParsedManaCost) -> Vec<(ParsedManaCost, Vec<PlayerHybridSide>, usize)> {
+    ds::hybrid_costs(&cost.to_engine())
+        .into_iter()
+        .map(|(c, sides, life)| {
+            (
+                ParsedManaCost::from_engine(c),
+                sides
+                    .into_iter()
+                    .map(translate::project_hybrid_side)
+                    .collect(),
+                life,
+            )
+        })
+        .collect()
+}
+
+pub(crate) fn search_announcement(source: &PlayerHandle) -> PlayerAction {
+    PlayerAction::CastWithResources {
+        adventure: false,
+        face: None,
+        hybrid_choices: Vec::new(),
+        fixed_targets: Vec::new(),
+        permanent_targets: Vec::new(),
+        slot_targets: Vec::new(),
+        target_division: Vec::new(),
+        chosen_x: None,
+        modes: Vec::new(),
+        use_alternative: false,
+        additional: Vec::new(),
+        gift_recipient_seat_id: None,
+        intent: Some(crate::player_wire::PlayerCastIntent {
+            open_mana_window: true,
+            ..Default::default()
+        }),
+        sticker_kicker: false,
+        source: source.clone(),
+        target: None,
+        payment: None,
+        resources: Vec::new(),
+    }
+}
+
+fn solve_mana_for_cost(
+    cost: &ParsedManaCost,
+    snapshot: &PlayerSnapshot,
+    mana_sources: &[ManaSourceInfo],
+) -> Option<(Vec<PlayerAction>, PlayerPayment)> {
+    let plan = solve_mana_plan(cost, snapshot, mana_sources)?;
+    let taps = plan
+        .taps
+        .iter()
+        .map(|t| PlayerAction::ActivateMana {
+            source: t.source.clone(),
+            ability: t.ability.clone(),
+        })
+        .collect();
+    (!plan.requires_color_choice).then_some((taps, plan.payment))
+}
+
+fn max_affordable_x(
+    cost: &ParsedManaCost,
+    snapshot: &PlayerSnapshot,
+    mana_sources: &[ManaSourceInfo],
+) -> u32 {
+    let pool = current_mana_pool(snapshot)
+        .into_iter()
+        .map(|(c, n)| (native_mana_color(c), n))
+        .collect();
+    ds::max_affordable_x_indexed(
+        &cost.to_engine(),
+        &pool,
+        &indexed_mana_sources(mana_sources),
+    )
+}
+
+impl ManaSourceInfo {
+    fn fixed_bundle(
+        source: PlayerHandle,
+        ability: PlayerHandle,
+        bundle: BTreeMap<ManaColor, u32>,
+        is_creature: bool,
+        is_snow: bool,
+    ) -> Self {
+        let color = (bundle.len() == 1)
+            .then(|| bundle.keys().next().copied())
+            .flatten();
+        Self {
+            source,
+            ability,
+            color,
+            production: ManaProduction::Fixed(bundle),
+            is_creature,
+            is_snow,
+            needs_color_choice: false,
+        }
+    }
+    fn choose_color(
+        source: PlayerHandle,
+        ability: PlayerHandle,
+        amount: u32,
+        colors: BTreeSet<ManaColor>,
+        is_creature: bool,
+        is_snow: bool,
+    ) -> Self {
+        Self {
+            source,
+            ability,
+            color: None,
+            production: ManaProduction::ChooseColor { amount, colors },
+            is_creature,
+            is_snow,
+            needs_color_choice: true,
+        }
+    }
+}
+
+impl ManaPlan {
+    fn pay_source_handles(&self) -> Vec<PlayerHandle> {
+        let mut seen = BTreeSet::new();
+        self.taps
+            .iter()
+            .filter(|t| seen.insert(t.source.clone()))
+            .map(|t| t.source.clone())
+            .collect()
+    }
+}
+
+impl ParsedManaCost {
+    fn from_native(c: &ManaCost, h: &[spellwake_engine::mana::HybridSymbol], x: u8) -> Self {
+        Self::from_engine(ds::ParsedManaCost::from_native(c, h, x))
+    }
+}
+
+fn solve_mana_plan_from_pool(
+    cost: &ParsedManaCost,
+    base_pool: &BTreeMap<ManaColor, u32>,
+    mana_sources: &[ManaSourceInfo],
+) -> Option<ManaPlan> {
+    let mut ignored = false;
+    solve_mana_plan_from_pool_checked_with_policy(
+        cost,
+        base_pool,
+        mana_sources,
+        &spellwake_engine::mana::ManaSpendPolicy::default(),
+        &mut ignored,
+    )
+}
+
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> String {
+    ds::truncate_utf8_bytes(s, max_bytes)
+}
+
+fn carve_base_payment(
+    base_cost: &ParsedManaCost,
+    extra_cost: &ParsedManaCost,
+    full_payment: &PlayerPayment,
+    policy: &spellwake_engine::mana::ManaSpendPolicy,
+) -> Option<PlayerPayment> {
+    let native_full = NativePayment {
+        payment: translate::payment(full_payment),
+        ..NativePayment::default()
+    };
+    ds::carve_base_payment(
+        &base_cost.to_engine(),
+        &extra_cost.to_engine(),
+        &native_full,
+        policy,
+    )
+    .map(|p| translate::project_plain_payment(&p.payment))
+}
+
+fn solve_concrete_cost_checked(
+    cost: &ParsedManaCost,
+    base_pool: &BTreeMap<ManaColor, u32>,
+    mana_sources: &[ManaSourceInfo],
+    hybrid_choices: Vec<PlayerHybridSide>,
+    preferred: &BTreeMap<ManaColor, u32>,
+    policy: &spellwake_engine::mana::ManaSpendPolicy,
+    overflow: &mut bool,
+) -> Option<ManaPlan> {
+    let native_pool = base_pool
+        .iter()
+        .map(|(&c, &n)| (native_mana_color(c), n))
+        .collect();
+    let native_pref = preferred
+        .iter()
+        .map(|(&c, &n)| (native_mana_color(c), n))
+        .collect();
+    let native_hybrids = hybrid_choices
+        .into_iter()
+        .map(|h| match h {
+            PlayerHybridSide::First => spellwake_engine::mana::HybridSide::First,
+            PlayerHybridSide::Second => spellwake_engine::mana::HybridSide::Second,
+            PlayerHybridSide::Third => spellwake_engine::mana::HybridSide::Third,
+        })
+        .collect();
+    let indexed = indexed_mana_sources(mana_sources);
+    let plan = ds::solve_concrete_cost_checked_indexed(
+        &cost.to_engine(),
+        &native_pool,
+        &indexed,
+        native_hybrids,
+        &native_pref,
+        policy,
+        overflow,
+    )?;
+    Some(ManaPlan {
+        taps: plan
+            .taps
+            .into_iter()
+            .filter_map(|t| {
+                let spellwake_engine::mana::ManaAbilityRef::Printed(id) = t.ability else {
+                    return None;
+                };
+                let src = mana_sources.get(usize::try_from(id.0).ok()?)?;
+                Some(PlannedTap {
+                    source: src.source.clone(),
+                    ability: src.ability.clone(),
+                    chosen_color: t.chosen_color.map(wire_mana_color),
+                })
+            })
+            .collect(),
+        payment: translate::project_plain_payment(&plan.payment.payment),
+        hybrid_choices: plan
+            .hybrid_choices
+            .into_iter()
+            .map(translate::project_hybrid_side)
+            .collect(),
+        requires_color_choice: plan.requires_color_choice,
+    })
+}
+
+fn solve_mana_plan_from_pool_checked_with_policy(
+    cost: &ParsedManaCost,
+    base_pool: &BTreeMap<ManaColor, u32>,
+    mana_sources: &[ManaSourceInfo],
+    policy: &spellwake_engine::mana::ManaSpendPolicy,
+    overflow: &mut bool,
+) -> Option<ManaPlan> {
+    let native_pool = base_pool
+        .iter()
+        .map(|(&c, &n)| (native_mana_color(c), n))
+        .collect();
+    let indexed = indexed_mana_sources(mana_sources);
+    let plan = ds::solve_mana_plan_from_pool_checked_indexed(
+        &cost.to_engine(),
+        &native_pool,
+        &indexed,
+        policy,
+        overflow,
+    )?;
+    Some(ManaPlan {
+        taps: plan
+            .taps
+            .into_iter()
+            .filter_map(|t| {
+                let spellwake_engine::mana::ManaAbilityRef::Printed(id) = t.ability else {
+                    return None;
+                };
+                let src = mana_sources.get(usize::try_from(id.0).ok()?)?;
+                Some(PlannedTap {
+                    source: src.source.clone(),
+                    ability: src.ability.clone(),
+                    chosen_color: t.chosen_color.map(wire_mana_color),
+                })
+            })
+            .collect(),
+        payment: translate::project_plain_payment(&plan.payment.payment),
+        hybrid_choices: plan
+            .hybrid_choices
+            .into_iter()
+            .map(translate::project_hybrid_side)
+            .collect(),
+        requires_color_choice: plan.requires_color_choice,
+    })
+}
+
+fn mana_plans(
+    cost: &ParsedManaCost,
+    snapshot: &PlayerSnapshot,
+    mana_sources: &[ManaSourceInfo],
+) -> Vec<ManaPlan> {
+    let pool = current_mana_pool(snapshot)
+        .into_iter()
+        .map(|(c, n)| (native_mana_color(c), n))
+        .collect();
+    let vocab = test_vocab();
+    let restricted: Vec<spellwake_engine::mana::RestrictedManaSpend> = snapshot
+        .players
+        .iter()
+        .find(|p| p.seat_id == snapshot.viewer_seat_id)
+        .map(|seat| {
+            let pay = PlayerPayment {
+                restricted_mana: seat.restricted_mana.clone(),
+                ..empty_payment()
+            };
+            translate::translate_restricted_for_test(&pay, &vocab).unwrap_or_default()
+        })
+        .unwrap_or_default();
+    let indexed = indexed_mana_sources(mana_sources);
+    ds::mana_plans_with_restricted_indexed(&cost.to_engine(), &pool, &restricted, &indexed)
+        .into_iter()
+        .map(|plan| {
+            let mut wire_pay = translate::project_plain_payment(&plan.payment.payment);
+            wire_pay.restricted_mana = plan
+                .payment
+                .restricted_mana
+                .iter()
+                .filter_map(|r| {
+                    projection::project_restricted_mana_spend(
+                        r.mana_type,
+                        &r.restriction,
+                        &r.amount,
+                        &vocab,
+                        |_| Ok(snapshot.viewer_seat_id),
+                    )
+                    .ok()
+                })
+                .collect();
+            ManaPlan {
+                taps: plan
+                    .taps
+                    .into_iter()
+                    .filter_map(|t| {
+                        let spellwake_engine::mana::ManaAbilityRef::Printed(id) = t.ability else {
+                            return None;
+                        };
+                        let src = mana_sources.get(usize::try_from(id.0).ok()?)?;
+                        Some(PlannedTap {
+                            source: src.source.clone(),
+                            ability: src.ability.clone(),
+                            chosen_color: t.chosen_color.map(wire_mana_color),
+                        })
+                    })
+                    .collect(),
+                payment: wire_pay,
+                hybrid_choices: plan
+                    .hybrid_choices
+                    .into_iter()
+                    .map(translate::project_hybrid_side)
+                    .collect(),
+                requires_color_choice: plan.requires_color_choice,
+            }
+        })
+        .collect()
+}
+
+fn verify_target_query_rows(
+    scope: &NativeScope<'_>,
+    query: &target_search::TargetQuery,
+    rows: &[TargetPlan],
+) -> Vec<usize> {
+    let session = DecisionSession::new(scope.source, scope.binding.actor);
+    let native_cmds: Vec<GameCommand> = rows
+        .iter()
+        .map(|row| {
+            let native_row: Vec<Vec<TargetRef>> = row
+                .iter()
+                .map(|g| g.iter().map(|t| scope.target(t).unwrap()).collect())
+                .collect();
+            query.0.command_for(&native_row)
+        })
+        .collect();
+    session.validate_candidates_with_plan(query.0.plan(), &native_cmds)
+}
 
 fn viewer_a() -> Uuid {
     Uuid::from_u128(101)
@@ -2418,13 +2811,19 @@ fn power_pruning_reaches_a_late_only_completion_in_eight_groups() {
             let spec = MultiTargetSpec::new(vec![]).with_constraint(
                 TargetRelationConstraint::MinTotalPower(Box::new(ValueExpr::literal(limit))),
             );
-            let mut search = target_search::PlanSearch::fixed(&vec![candidates.clone(); 8], false)
-                .with_power_bounds(&scope, state.execution(), &spec, None, &[(1, 1); 8])
+            let native_cands: Vec<TargetRef> = candidates
+                .iter()
+                .map(|t| scope.target(t).unwrap())
+                .collect();
+            let native_large = scope.target(&large).unwrap();
+            let session = DecisionSession::new(scope.source, scope.binding.actor);
+            let mut search = ds::NativePlanSearch::fixed(&vec![native_cands; 8], false)
+                .with_power_bounds(&session, &spec, None, &[(1, 1); 8])
                 .unwrap();
             let page = search.page(512);
             assert!(page.complete);
             if limit == 64 {
-                assert!(page.rows == vec![vec![vec![large.clone()]; 8]]);
+                assert!(page.rows == vec![vec![vec![native_large]; 8]]);
             } else {
                 assert!(page.rows.is_empty());
             }
@@ -2541,13 +2940,8 @@ fn wide_multi_slot_pages_keep_a_dependent_ninth_click() {
     let repeated = vec![late[0].clone(); 9];
     let mut incomplete = late.clone();
     incomplete[8].clear();
-    let commands = [
-        query.action_for(&repeated),
-        query.action_for(&incomplete),
-        query.action_for(&late),
-    ];
     assert_eq!(
-        probe_candidates_with_plan(&scope, &query.plan, &commands),
+        verify_target_query_rows(&scope, query, &[repeated, incomplete, late.clone()]),
         vec![2]
     );
     if let Some(path) = std::env::var_os("SPELLWAKE_WIDE_GROUP_OUTPUT") {
@@ -2686,11 +3080,10 @@ fn dynamic_target_pages_join_every_ordered_pair_on_the_original_scope() {
     );
     let last = vec![vec![recipients[32].clone(), recipients[31].clone()]];
     assert!(!offer.target_plans.contains(&last));
-    let late = query.action_for(&last);
-    let duplicate = query.action_for(&vec![vec![recipients[32].clone(); 2]]);
-    let incomplete = query.action_for(&vec![vec![recipients[32].clone()]]);
+    let duplicate = vec![vec![recipients[32].clone(); 2]];
+    let incomplete = vec![vec![recipients[32].clone()]];
     assert_eq!(
-        probe_candidates_with_plan(&scope, &query.plan, &[duplicate, incomplete, late]),
+        verify_target_query_rows(&scope, query, &[duplicate, incomplete, last]),
         vec![2]
     );
     if let Some(path) = std::env::var_os("SPELLWAKE_DYNAMIC_PAGE_OUTPUT") {
@@ -2762,11 +3155,9 @@ fn dynamic_bound_only_publishes_counts_the_engine_accepts() {
 #[test]
 fn compound_plans_preserve_optional_and_long_groups() {
     let targets: Vec<_> = (0..10)
-        .map(|i| PlayerTarget::Object {
-            handle: handle(&format!("object-{i}")),
-        })
+        .map(|i| TargetRef::Player(SeatId(u32::try_from(i + 1).unwrap())))
         .collect();
-    fn all(mut search: target_search::PlanSearch) -> Vec<TargetPlan> {
+    fn all(mut search: ds::NativePlanSearch) -> Vec<ds::NativeTargetPlan> {
         let mut out = vec![];
         loop {
             let page = search.page(157);
@@ -2778,7 +3169,7 @@ fn compound_plans_preserve_optional_and_long_groups() {
     }
     // The second slot may repeat a member of the first slot. Distinctness
     // applies within an occurrence unless another constraint says otherwise.
-    let plans = all(target_search::PlanSearch::new(
+    let plans = all(ds::NativePlanSearch::new(
         vec![(0, 10, targets.clone()), (1, 1, targets.clone())],
         false,
     ));
@@ -2789,7 +3180,7 @@ fn compound_plans_preserve_optional_and_long_groups() {
     for t in &targets {
         assert!(plans.iter().any(|p| p[1].contains(t)));
     }
-    let exact = all(target_search::PlanSearch::new(vec![(6, 6, targets)], false));
+    let exact = all(ds::NativePlanSearch::new(vec![(6, 6, targets)], false));
     assert_eq!(exact.len(), 210); // All six-element subsets of ten.
     for row in exact {
         assert_eq!(row[0].len(), 6);
@@ -3485,16 +3876,37 @@ fn modal_spell_without_bullet_text_and_cast_batch_cap_fail_closed() {
         .expect("Modal spell must be offered from engine modes without rules_text");
     assert_eq!(offer.modes.as_ref().map(Vec::len), Some(3));
 
-    // Over-cap tap list in probe_cast_candidates fails closed with TargetCapacity.
-    let dummy = PlayerAction::ActivateMana {
-        source: projected.snapshot().visible_objects[0].handle.clone(),
-        ability: projected.snapshot().visible_objects[0].handle.clone(),
+    // Over-cap tap list in DecisionSession fails closed with CapacityExceeded -> TargetCapacity.
+    let obj0 = scope
+        .object(&projected.snapshot().visible_objects[0].handle)
+        .unwrap();
+    let over_cap_plan = ds::ManaPlan {
+        taps: vec![
+            ds::PlannedTap {
+                source: obj0,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(ManaAbilityId(0)),
+                chosen_color: None,
+            };
+            MAX_CAST_BATCH_TAPS + 1
+        ],
+        payment: NativePayment::default(),
+        hybrid_choices: Vec::new(),
+        requires_color_choice: false,
     };
-    let over_cap_taps = vec![dummy.clone(); MAX_CAST_BATCH_TAPS + 1];
-    let err = scope
-        .probe_cast_candidates(&over_cap_taps, std::slice::from_ref(&dummy))
+    let dummy_cmd = GameCommand::Pass;
+    let session = DecisionSession::new(scope.source, scope.binding.actor);
+    assert!(
+        session
+            .validate_candidates_with_plan(&over_cap_plan, &[dummy_cmd])
+            .is_empty()
+    );
+    let err = session
+        .verify_action_and_taps(&GameCommand::Pass, &[], &[(&over_cap_plan, false)])
         .unwrap_err();
-    assert!(matches!(err, NativeBridgeError::TargetCapacity));
+    assert!(matches!(
+        map_session_error(err),
+        NativeBridgeError::TargetCapacity
+    ));
 }
 
 #[test]
@@ -4349,49 +4761,16 @@ fn resource_backed_cast_and_cost_object_choices_exceeding_wire_cap_fail_closed()
         .iter()
         .find(|o| matches!(&o.identity, PlayerObjectIdentity::Known { characteristics, .. } if characteristics.name == "JumpStart Retrace Overflow"))
         .unwrap();
-    let hand_land = js_snap
-        .visible_objects
-        .iter()
-        .find(|o| {
-            js_snap
-                .zones
-                .iter()
-                .any(|z| z.zone_type() == PlayerZoneKind::Hand && z.handle() == &o.zone)
-        })
-        .unwrap()
-        .handle
-        .clone();
-    let oversized_hand = vec![hand_land; crate::player_wire::MAX_PLAYER_ITEMS / 2 + 1];
-    let js_err = std::sync::Arc::new(std::sync::OnceLock::new());
-    js_scope.probe_error = Some(std::sync::Arc::clone(&js_err));
     let js_surface = probe_legal_surface(&js_scope, js_snap).unwrap();
-    let js_prog = native_program(&js_scope, &js_obj.handle);
-    let js_base = object_mana_cost(js_obj, js_prog);
-    let js_ev = js_scope.source.execution().evaluated_characteristics().ok();
     assert!(
-        probe_resource_backed_cast(
-            &js_scope,
-            js_snap,
-            js_obj,
-            PlayerZoneKind::Graveyard,
-            js_prog,
-            js_ev.as_ref(),
-            &js_base,
-            "{1}",
-            &js_surface.mana_sources,
-            &oversized_hand,
-            &[],
-            &[],
-            &[],
-        )
-        .is_none()
+        js_surface
+            .castable_spells
+            .iter()
+            .any(|s| s.source == js_obj.handle),
+        "Jump-start + Retrace spell must be castable via DecisionSession"
     );
-    assert!(matches!(
-        js_err.get(),
-        Some(NativeBridgeError::TargetCapacity)
-    ));
 
-    // 2. Escape graveyard candidates exceeding MAX_PLAYER_ITEMS record TargetCapacity.
+    // 2. Escape spell surfaces through DecisionSession cleanly.
     let mut esc_spell = named(
         Program::sorcery(ManaCost::generic(1.into()), gain_life.clone()),
         "Escape Overflow",
@@ -4434,57 +4813,16 @@ fn resource_backed_cast_and_cost_object_choices_exceeding_wire_cap_fail_closed()
         .iter()
         .find(|o| matches!(&o.identity, PlayerObjectIdentity::Known { characteristics, .. } if characteristics.name == "Escape Overflow"))
         .unwrap();
-    let mut oversized_esc_gy: Vec<PlayerHandle> = esc_snap
-        .visible_objects
-        .iter()
-        .filter(|o| {
-            o.handle != esc_obj.handle
-                && esc_snap
-                    .zones
-                    .iter()
-                    .any(|z| z.zone_type() == PlayerZoneKind::Graveyard && z.handle() == &o.zone)
-        })
-        .map(|o| o.handle.clone())
-        .collect();
-    while oversized_esc_gy.len() <= crate::player_wire::MAX_PLAYER_ITEMS {
-        oversized_esc_gy.push(
-            PlayerHandle::try_from(format!("obj-extra-esc-{}", oversized_esc_gy.len())).unwrap(),
-        );
-    }
-    let esc_err = std::sync::Arc::new(std::sync::OnceLock::new());
-    esc_scope.probe_error = Some(std::sync::Arc::clone(&esc_err));
     let esc_surface = probe_legal_surface(&esc_scope, esc_snap).unwrap();
-    let esc_prog = native_program(&esc_scope, &esc_obj.handle);
-    let esc_base = object_mana_cost(esc_obj, esc_prog);
-    let esc_ev = esc_scope
-        .source
-        .execution()
-        .evaluated_characteristics()
-        .ok();
     assert!(
-        probe_resource_backed_cast(
-            &esc_scope,
-            esc_snap,
-            esc_obj,
-            PlayerZoneKind::Graveyard,
-            esc_prog,
-            esc_ev.as_ref(),
-            &esc_base,
-            "{1}",
-            &esc_surface.mana_sources,
-            &[],
-            &oversized_esc_gy,
-            &[],
-            &[],
-        )
-        .is_none()
+        esc_surface
+            .castable_spells
+            .iter()
+            .any(|s| s.source == esc_obj.handle),
+        "Escape spell must be castable via DecisionSession"
     );
-    assert!(matches!(
-        esc_err.get(),
-        Some(NativeBridgeError::TargetCapacity)
-    ));
 
-    // 2. Delve graveyard candidate slice exceeding MAX_PLAYER_ITEMS records TargetCapacity.
+    // 3. Delve spell surfaces cleanly and oversized visible list triggers CapacityExceeded -> TargetCapacity.
     let mut delve_spell = named(
         Program::sorcery(ManaCost::generic(2.into()), gain_life),
         "Delve Overflow",
@@ -4524,58 +4862,42 @@ fn resource_backed_cast_and_cost_object_choices_exceeding_wire_cap_fail_closed()
         .iter()
         .find(|o| matches!(&o.identity, PlayerObjectIdentity::Known { characteristics, .. } if characteristics.name == "Delve Overflow"))
         .unwrap();
-    let gy_seed: Vec<PlayerHandle> = delve_snap
+    let surface = probe_legal_surface(&delve_scope, delve_snap).unwrap();
+    assert!(
+        surface
+            .castable_spells
+            .iter()
+            .any(|s| s.source == delve_obj.handle),
+        "Delve spell must be castable via DecisionSession"
+    );
+    let gy_id = delve_scope
+        .object(
+            &delve_snap
+                .visible_objects
+                .iter()
+                .find(|o| {
+                    delve_snap.zones.iter().any(|z| {
+                        z.zone_type() == PlayerZoneKind::Graveyard && z.handle() == &o.zone
+                    })
+                })
+                .unwrap()
+                .handle,
+        )
+        .unwrap();
+    let mut oversized_visible: Vec<spellwake_engine::object_identity::ObjectId> = delve_snap
         .visible_objects
         .iter()
-        .filter(|o| {
-            delve_snap
-                .zones
-                .iter()
-                .any(|z| z.zone_type() == PlayerZoneKind::Graveyard && z.handle() == &o.zone)
-        })
-        .map(|o| o.handle.clone())
+        .map(|o| delve_scope.object(&o.handle).unwrap())
         .collect();
-    let mut oversized_gy = gy_seed;
-    while oversized_gy.len() <= crate::player_wire::MAX_PLAYER_ITEMS {
-        oversized_gy
-            .push(PlayerHandle::try_from(format!("obj-extra-gy-{}", oversized_gy.len())).unwrap());
-    }
-    let delve_err = std::sync::Arc::new(std::sync::OnceLock::new());
-    delve_scope.probe_error = Some(std::sync::Arc::clone(&delve_err));
-    let surface = probe_legal_surface(&delve_scope, delve_snap).unwrap();
-    let delve_prog = native_program(&delve_scope, &delve_obj.handle);
-    let delve_base = object_mana_cost(delve_obj, delve_prog);
-    let opts = probe_delve_cost_options(
-        &delve_scope,
-        delve_snap,
-        delve_obj,
-        PlayerZoneKind::Hand,
-        delve_prog,
-        &delve_base,
-        &surface.mana_sources,
-        &oversized_gy,
-        &[],
-    );
-    assert!(opts.is_empty());
+    oversized_visible.extend(std::iter::repeat_n(gy_id, ds::MAX_DECISION_ITEMS + 1));
+    let cap_err = DecisionSession::new(delve_scope.source, delve_scope.binding.actor)
+        .with_visible_objects(oversized_visible)
+        .query_priority()
+        .err()
+        .expect("oversized visible list must fail closed with CapacityExceeded");
     assert!(matches!(
-        delve_err.get(),
-        Some(NativeBridgeError::TargetCapacity)
-    ));
-
-    // 3. `cost_object_choices_checked` records TargetCapacity on > MAX_PLAYER_ITEMS items.
-    let probe_err = std::sync::Arc::new(std::sync::OnceLock::new());
-    let mut check_scope = scope_for(&delve_state, viewer_a());
-    check_scope.probe_error = Some(std::sync::Arc::clone(&probe_err));
-    let (samples, domain) = mana_choices::cost_object_choices_checked(
-        &check_scope,
-        (0..=crate::player_wire::MAX_PLAYER_ITEMS).collect(),
-        1,
-    );
-    assert!(samples.is_empty());
-    assert!(domain.is_empty());
-    assert!(matches!(
-        probe_err.get(),
-        Some(NativeBridgeError::TargetCapacity)
+        map_session_error(cap_err),
+        NativeBridgeError::TargetCapacity
     ));
 }
 
@@ -6744,8 +7066,8 @@ fn build115_round8_privacy_variable_resolution_payment_mrv_no_overflow_and_ai_ex
         }
     };
 
-    // 1. R4-R8-D1: cast_variants.rs must contain zero cp1252 mojibake sequences.
-    let cv_src = include_str!("cast_variants.rs");
+    // 1. R4-R8-D1: engine cast_variants.rs must contain zero cp1252 mojibake sequences.
+    let cv_src = include_str!("../../../../../crates/engine/src/decision_session/cast_variants.rs");
     assert!(
         !cv_src.contains('\u{00c3}')
             && !cv_src.contains('\u{00c2}')

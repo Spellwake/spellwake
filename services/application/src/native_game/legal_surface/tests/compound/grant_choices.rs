@@ -838,3 +838,300 @@ fn synthetic_novel_granted_ability_flows_end_to_end_through_engine_projection_le
         "Bear received +2/+2 in +1/+1 counters from novel granted ability"
     );
 }
+
+#[test]
+fn a2_2_synthetic_new_card_end_to_end_zero_service_code() {
+    use crate::{
+        ai_runtime::affordances::PriorityAffordances,
+        player_wire::{AttackerAssignment, PlayerChoice},
+    };
+    use spellwake_engine::{
+        activated::{ActivatedAbility, ActivatedAbilityId, ExtraActivationCost, SourceCost},
+        characteristics::{
+            BlockingRestriction, CombatDeclarationTax, CombatTaxDefenderScope, ControllerSelector,
+            KeywordAbility, PermanentSelector, StaticAbilityId, StaticContinuousAbility,
+            StaticPart, StaticParts,
+        },
+        effects::CounterKind,
+        mana::ManaCost,
+        program::{BodyTarget, CardType, ExecutableBody, Instruction, ObjectFilter, ValueExpr},
+        toolbox::{CounterOp, MutateObjectSpec, ObjectMutation, ObjectQuery},
+    };
+    use std::num::NonZeroU8;
+
+    let object_id = |state: &GameState, card_num: u64| {
+        state
+            .execution()
+            .window()
+            .cards()
+            .current_identity(CardId(card_num))
+            .unwrap()
+    };
+
+    // Synthetic Card A ("A2.2 Synthetic Engine Relic"): grants controlled creatures a
+    // brand-new combination of existing engine mechanics:
+    //   "{1}{G}, Sacrifice a creature: Put two +1/+1 counters on target creature."
+    // with ZERO lines of card-specific or rules-probing code in `services/application`.
+    let granted_ab = ActivatedAbility {
+        id: ActivatedAbilityId(0),
+        mana_cost: ManaCost {
+            generic: 1.into(),
+            required: BTreeMap::from([(ManaType::Green, 1.into())]),
+        },
+        source_cost: SourceCost::None,
+        body: ExecutableBody::new(
+            BodyTarget::filtered_permanent(ObjectFilter::creature()),
+            vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                ObjectQuery::Targets,
+                ObjectMutation::Counters(CounterOp::Add {
+                    kind: CounterKind::PlusOne,
+                    amount: ValueExpr::Literal(2.into()),
+                }),
+            )))],
+        ),
+    };
+    let mut synthetic_relic = named(Program::enchantment(None), "A2.2 Synthetic Engine Relic");
+    synthetic_relic.continuous = Some(StaticContinuousAbility::Battlefield {
+        id: StaticAbilityId(9902),
+        selector: PermanentSelector {
+            controller: ControllerSelector::SourceController,
+            required_types: BTreeSet::from([CardType::Creature]),
+            ..Default::default()
+        },
+        parts: StaticParts(vec![StaticPart::GrantActivatedRestricted {
+            ability: Box::new(granted_ab),
+            restriction: None,
+            extra_costs: vec![ExtraActivationCost::SacrificePermanent {
+                count: NonZeroU8::new(1),
+                filter: ObjectFilter::creature(),
+                distinct_names: false,
+                count_expr: None,
+            }],
+            hybrid_symbols: Vec::new(),
+            cost_reduction: None,
+        }]),
+    });
+
+    // Synthetic Card B ("A2.2 Synthetic Combat Ward"): imposes a {2} attack tax on all
+    // creatures attacking its controller, proved end-to-end through `DecisionSession` ->
+    // `/combat-probe` structured response with ZERO service rules logic.
+    let mut synthetic_ward = named(Program::enchantment(None), "A2.2 Synthetic Combat Ward");
+    synthetic_ward.continuous = Some(StaticContinuousAbility::Battlefield {
+        id: StaticAbilityId(9903),
+        selector: PermanentSelector {
+            required_types: BTreeSet::from([CardType::Creature]),
+            ..Default::default()
+        },
+        parts: StaticParts(vec![StaticPart::CombatDeclarationTax(Box::new(
+            CombatDeclarationTax {
+                applies_to_attack: true,
+                applies_to_block: false,
+                opposing_filter: None,
+                taxes_blockers_of_self: false,
+                defender_scope: CombatTaxDefenderScope::TaxControllerOnly,
+                generic_mana: Some(ValueExpr::Literal(2.into())),
+                life: None,
+                extra_cost: None,
+                tax_controller: None,
+                tax_source: None,
+            },
+        ))]),
+    });
+
+    // Synthetic Card C ("A2.2 Synthetic Forced March"): forces all creatures to attack each
+    // combat if able (CR 508.1d, without tax), proved through `/combat-probe`.
+    let mut synthetic_march = named(Program::enchantment(None), "A2.2 Synthetic Forced March");
+    synthetic_march.continuous = Some(StaticContinuousAbility::Battlefield {
+        id: StaticAbilityId(9904),
+        selector: PermanentSelector {
+            required_types: BTreeSet::from([CardType::Creature]),
+            ..Default::default()
+        },
+        parts: StaticParts(vec![StaticPart::BlockingRestriction(
+            BlockingRestriction::MustAttackEachCombatIfAble,
+        )]),
+    });
+
+    let bear = |label: &str| {
+        let mut prog = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
+        prog.printed_keywords.insert(KeywordAbility::Haste);
+        named(prog, label)
+    };
+    let board_a = ObjectDestination::Battlefield { controller: SEAT_A };
+    let board_b = ObjectDestination::Battlefield { controller: SEAT_B };
+
+    // Phase 1: Priority projection + AI affordances on Synthetic Card A.
+    let state = main_phase_state(vec![
+        seed_card(1, SEAT_A, board_a, synthetic_relic),
+        seed_card(2, SEAT_A, board_a, bear("A2.2 Bear Alpha")),
+        seed_card(3, SEAT_A, board_a, bear("A2.2 Bear Beta")),
+        seed_card(
+            4,
+            SEAT_A,
+            board_a,
+            Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+        ),
+        seed_card(
+            5,
+            SEAT_A,
+            board_a,
+            Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+        ),
+    ]);
+    let mut scope = scope_for(&state, viewer_a());
+    let view = scope
+        .project_with_facts(&live_metadata(&state), &TestDisplay::new(&state))
+        .expect("project synthetic card A");
+    let snap = view.snapshot();
+    let alpha_h = scope.handle_of_object(object_id(&state, 2)).unwrap();
+    let beta_h = scope.handle_of_object(object_id(&state, 3)).unwrap();
+    let alpha_obj = snap
+        .visible_objects
+        .iter()
+        .find(|o| o.handle == alpha_h)
+        .unwrap();
+    let granted_view = alpha_obj
+        .abilities
+        .iter()
+        .find(|a| a.can_activate == Some(true) && !a.object_cost_steps.is_empty())
+        .expect("DecisionSession + projection must surface granted sacrifice+target ability");
+    assert!(
+        granted_view.object_cost_steps[0]
+            .candidates
+            .contains(&beta_h)
+    );
+
+    // AI affordances receive the exact same engine-owned discovery & verifier.
+    let aff = PriorityAffordances::from_legal_surface(view.legal_surface().unwrap());
+    assert!(
+        aff.activatable_abilities
+            .contains(&(alpha_h.clone(), granted_view.handle.clone())),
+        "AI affordances must expose the synthetic granted ability with zero service rules code"
+    );
+
+    let advance_to_combat_decision = |mut st: GameState| -> GameState {
+        while st.pending_decision().is_none() {
+            let holder = match st.execution().window().phase() {
+                spellwake_engine::stack_window::WindowPhase::Priority(
+                    spellwake_engine::priority::PriorityPhase::Ready { holder },
+                ) => holder,
+                other => panic!("unexpected phase advancing to DeclareAttackers: {other:?}"),
+            };
+            st = st
+                .advance(GameInput {
+                    basis: st.basis().clone(),
+                    actor: holder,
+                    command: GameCommand::Pass,
+                })
+                .expect("pass to DeclareAttackers")
+                .into_state();
+        }
+        st
+    };
+
+    // Phase 2a: Structured `/combat-probe` on Synthetic Card C (mandatory attack without tax).
+    let march_state = advance_to_combat_decision(scheduled_state(
+        vec![
+            seed_card(1, SEAT_A, board_a, bear("A2.2 Mandatory Attacker")),
+            seed_card(2, SEAT_B, board_b, synthetic_march),
+        ],
+        vec![],
+        Step::BeginningCombat,
+    ));
+    let mut mscope = scope_for(&march_state, viewer_a());
+    let mview = mscope
+        .project_with_facts(
+            &live_metadata(&march_state),
+            &TestDisplay::new(&march_state),
+        )
+        .expect("project synthetic mandatory combat state");
+    let msnap = mview.snapshot();
+    let mdec = msnap.decisions[0].decision.clone();
+    let empty_probe = crate::api::probe_test(
+        &mscope,
+        msnap,
+        serde_json::json!({
+            "viewerSeatId": viewer_a(),
+            "command": {
+                "basis": msnap.basis,
+                "requestId": Uuid::new_v4(),
+                "action": {
+                    "kind": "choose",
+                    "decision": mdec,
+                    "response": { "kind": "attackers", "assignments": [] }
+                }
+            }
+        }),
+    )
+    .expect("structured mandatory combat probe response");
+    assert_eq!(empty_probe["canSubmit"], serde_json::json!(false));
+    assert_eq!(empty_probe["requiresDeclaration"], serde_json::json!(true));
+    assert!(
+        empty_probe["reasons"].as_array().is_some_and(|rs| rs
+            .iter()
+            .any(|r| r["kind"] == "attack-requirement-unsatisfied")),
+        "structured combat probe must report attack-requirement-unsatisfied: {empty_probe}"
+    );
+
+    // Phase 2b: Structured `/combat-probe` on Synthetic Card B ({2} attack tax).
+    let combat_state = advance_to_combat_decision(scheduled_state(
+        vec![
+            seed_card(1, SEAT_A, board_a, bear("A2.2 Taxed Attacker")),
+            seed_card(2, SEAT_B, board_b, synthetic_ward),
+            seed_card(
+                3,
+                SEAT_A,
+                board_a,
+                Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+            ),
+            seed_card(
+                4,
+                SEAT_A,
+                board_a,
+                Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+            ),
+        ],
+        vec![],
+        Step::BeginningCombat,
+    ));
+    let mut cscope = scope_for(&combat_state, viewer_a());
+    let cview = cscope
+        .project_with_facts(
+            &live_metadata(&combat_state),
+            &TestDisplay::new(&combat_state),
+        )
+        .expect("project synthetic combat state");
+    let csnap = cview.snapshot();
+    let dec = csnap.decisions[0].decision.clone();
+    let atk_h = cscope
+        .handle_of_object(object_id(&combat_state, 1))
+        .unwrap();
+
+    // Valid attackers draft -> canSubmit=true + structured taxes.generic == "2".
+    let full_probe = crate::api::probe_test(
+        &cscope,
+        csnap,
+        serde_json::json!({
+            "viewerSeatId": viewer_a(),
+            "command": {
+                "basis": csnap.basis,
+                "requestId": Uuid::new_v4(),
+                "action": {
+                    "kind": "choose",
+                    "decision": dec,
+                    "response": PlayerChoice::Attackers {
+                        assignments: vec![AttackerAssignment {
+                            attacker: atk_h,
+                            defender: PlayerTarget::Seat { seat_id: viewer_b() },
+                            band: None,
+                        }]
+                    }
+                }
+            }
+        }),
+    )
+    .expect("structured valid combat probe response");
+    assert_eq!(full_probe["canSubmit"], serde_json::json!(true));
+    assert_eq!(full_probe["taxes"]["generic"], serde_json::json!("2"));
+    assert_eq!(full_probe["taxes"]["payable"], serde_json::json!(true));
+}

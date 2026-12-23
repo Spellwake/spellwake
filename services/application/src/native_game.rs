@@ -453,10 +453,6 @@ pub struct NativeScope<'a> {
     // Set only while building a new surface. An individual probe may skip
     // invalid proposals, but a host limitation invalidates the whole result.
     probe_error: Option<Arc<std::sync::OnceLock<NativeBridgeError>>>,
-    // Private continuations exist only during one legal surface computation.
-    target_queries:
-        std::sync::Mutex<Vec<std::sync::Arc<legal_surface::target_search::TargetQuery>>>,
-    price_queries: std::sync::Mutex<legal_surface::prices::Registry>,
     source: &'a GameState,
     binding: NativeBinding,
     // Recovered states may not carry a sealed engine cache. The scope borrows
@@ -478,8 +474,6 @@ impl<'a> NativeScope<'a> {
         binding.validate_source(source)?;
         Ok(Self {
             probe_error: None,
-            target_queries: Default::default(),
-            price_queries: Default::default(),
             source,
             binding,
             evaluated: std::sync::OnceLock::new(),
@@ -499,8 +493,6 @@ impl<'a> NativeScope<'a> {
     fn staged_probe(&self) -> Self {
         Self {
             probe_error: Some(Default::default()),
-            target_queries: Default::default(),
-            price_queries: Default::default(),
             source: self.source,
             evaluated: self.evaluated.clone(),
             binding: self.binding.clone(),
