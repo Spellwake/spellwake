@@ -3,7 +3,7 @@ use super::native_delivery_routes as delivery;
 use super::*;
 use crate::{
     native_game::{NativeReadOutcome, NativeReplayRead},
-    player_wire::{MAX_COMPLETED_REPLAY_BYTES, PlayerReplayMode, PlayerReplayRequest},
+    player_wire::{MAX_COMPLETED_FRAME_BYTES, PlayerReplayMode, PlayerReplayRequest},
 };
 
 pub(super) async fn read(
@@ -50,7 +50,7 @@ pub(super) async fn read(
             let response = match runtime.replay_frame(&repository, &actor, &query) {
                 Ok(NativeReadOutcome::Ready(NativeReplayRead::Frame(frame))) => {
                     if query.mode == PlayerReplayMode::CompletedFullInformation {
-                        delivery::bounded_success_with_limit(*frame, MAX_COMPLETED_REPLAY_BYTES)
+                        delivery::bounded_success_with_limit(*frame, MAX_COMPLETED_FRAME_BYTES)
                     } else {
                         delivery::bounded_success(*frame)
                     }

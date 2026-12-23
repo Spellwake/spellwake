@@ -1429,6 +1429,7 @@ fn cluster2_clone_of_face_down_morph_and_turn_face_up() {
                 basis: g.basis().clone(),
                 actor: P0,
                 command: GameCommand::CastFaceDown {
+                    restricted_mana: Vec::new(),
                     spell: find_card(&g, morph_c),
                     kind: FaceDownKind::Morph,
                     payment: Some(spend(&[(ManaType::White, 3)])),
@@ -7079,5 +7080,1204 @@ fn cluster4_2hg_team_aware_enchant_opponent_creature_and_equipment_roi_sba() {
             (2.into(), 2.into()),
             "Bear must drop back 4/4 -> 2/2 after Equipment detaches!"
         );
+    });
+}
+
+/// A tentative replacement can have its own decisions. The chosen branch
+/// may itself require a decision before the triggering input can commit.
+fn game_with_draw_replacement(body: Vec<spellwake_engine::program::Instruction>) -> GameState {
+    draw_replacement_game(
+        body,
+        P0,
+        spellwake_engine::program::AffectedPlayers::One(
+            spellwake_engine::program::ResolvingPlayer::Controller,
+        ),
+        false,
+        None,
+    )
+}
+
+fn draw_replacement_game(
+    body: Vec<spellwake_engine::program::Instruction>,
+    controller: SeatId,
+    affected: spellwake_engine::program::AffectedPlayers,
+    team: bool,
+    spell: Option<Program>,
+) -> GameState {
+    use spellwake_engine::{
+        characteristics::{
+            ReplaceableEvent, StaticAbilityId, StaticContinuousAbility, StaticReplacementAction,
+        },
+        program::{BodyTarget, ExecutableBody},
+    };
+    let v = matrix_vocab();
+    let mut enchantment = compile_face(&v, "Replace", "Enchantment", Some("{1}"), None, None, "");
+    enchantment.continuous = Some(StaticContinuousAbility::EventReplacement {
+        id: StaticAbilityId(1),
+        event: ReplaceableEvent::Draw { player: affected },
+        condition: None,
+        action: StaticReplacementAction::ReplaceWithBody {
+            optional: false,
+            body: Box::new(ExecutableBody::new(BodyTarget::None, body)),
+        },
+    });
+    let draw = spell.unwrap_or_else(|| {
+        compile_face(
+            &v,
+            "Cantrip",
+            "Instant",
+            Some("{0}"),
+            None,
+            None,
+            "Draw a card.",
+        )
+    });
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: controller,
+            destination: ObjectDestination::Battlefield { controller },
+            program: enchantment,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: P0,
+            destination: ObjectDestination::Hand,
+            program: draw,
+        },
+    ];
+    let plains = compile_face(
+        &v,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        None,
+        "",
+    );
+    seeds.extend(filler_library(P0, 200, 10, &plains));
+    seeds.extend(filler_library(P1, 300, 10, &plains));
+    if team {
+        seeds.extend(filler_library(P2, 400, 10, &plains));
+        seeds.extend(filler_library(P3, 500, 10, &plains));
+        return make_game(
+            984154,
+            vec![P0, P1, P2, P3],
+            P0,
+            seeds,
+            vec![CardId(1)],
+            30,
+            TableVariant::TwoHeadedGiant,
+            BTreeMap::from([
+                (P0, TeamId(0)),
+                (P1, TeamId(0)),
+                (P2, TeamId(1)),
+                (P3, TeamId(1)),
+            ]),
+            None,
+            Step::PrecombatMain,
+            &v,
+        );
+    }
+    make_game(
+        984153,
+        vec![P0, P1],
+        P0,
+        seeds,
+        vec![CardId(1)],
+        20,
+        TableVariant::StandardFfa,
+        BTreeMap::new(),
+        None,
+        Step::PrecombatMain,
+        &v,
+    )
+}
+
+#[test]
+fn replacement_choices_suspend_replay_and_commit_only_the_selected_branch() {
+    with_large_stack(|| {
+        use spellwake_engine::{
+            program::{BodyTarget, ExecutableBody, Instruction, ResolvingPlayer, ValueExpr},
+            toolbox::{
+                AdjustLifeSpec, LifeOp, PlayerSelector, PromptChoiceReply, PromptChoiceSpec,
+                ResolvedPromptDomain,
+            },
+        };
+        let actor = ResolvingPlayer::Controller;
+        let gain = |amount: i64| {
+            Instruction::AdjustLife(Box::new(AdjustLifeSpec::new(
+                PlayerSelector::Resolving(actor),
+                LifeOp::Gain(ValueExpr::Literal(amount.into())),
+            )))
+        };
+        let branch = |options: &[(i64, &str)]| {
+            Instruction::PromptChoice(Box::new(PromptChoiceSpec::choose_option(
+                actor,
+                options
+                    .iter()
+                    .map(|&(n, label)| {
+                        (
+                            label.to_owned(),
+                            ExecutableBody::new(BodyTarget::None, vec![gain(n)]),
+                        )
+                    })
+                    .collect(),
+            )))
+        };
+        let game = game_with_draw_replacement(vec![
+            gain(1),
+            branch(&[(2, "Two"), (3, "Three")]),
+            branch(&[(5, "Five"), (7, "Seven")]),
+        ]);
+        let cast = game
+            .advance(GameInput {
+                basis: game.basis().clone(),
+                actor: P0,
+                command: GameCommand::CastUntargeted {
+                    spell: find_card(&game, CardId(2)),
+                    payment: None,
+                },
+            })
+            .unwrap()
+            .into_state();
+        let waiting = pass_once(pass_once(cast));
+        let reply = |state: &GameState, actor, index, expected: &str| {
+            let pending = state.pending_decision().unwrap();
+            let RuleFrame::PromptChoice(frame) = pending.frame() else {
+                panic!("missing replacement choice")
+            };
+            let ResolvedPromptDomain::Options { labels, .. } = &frame.domain else {
+                panic!("missing branches")
+            };
+            assert_eq!(labels[1], expected);
+            state.advance(GameInput {
+                basis: state.basis().clone(),
+                actor,
+                command: GameCommand::Reply {
+                    decision: pending.id(),
+                    choice: DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![index])),
+                },
+            })
+        };
+        assert!(matches!(
+            reply(&waiting, P1, 1, "Three"),
+            Err(GameError::WrongChooser)
+        ));
+        assert!(reply(&waiting, P0, 2, "Three").is_err());
+        assert_eq!(waiting.execution().life_total(P0), Some(&20.into()));
+        let second = reply(&waiting, P0, 1, "Three").unwrap().into_state();
+        assert_eq!(second.execution().life_total(P0), Some(&20.into()));
+        assert_ne!(
+            second.pending_decision().unwrap().id(),
+            waiting.pending_decision().unwrap().id()
+        );
+        let end = reply(&second, P0, 1, "Seven").unwrap().into_state();
+        assert_eq!(end.execution().life_total(P0), Some(&31.into()));
+        assert_eq!(end.execution().window().cards().library(P0).len(), 10);
+        let alternate = reply(&second, P0, 0, "Seven").unwrap().into_state();
+        assert_eq!(alternate.execution().life_total(P0), Some(&29.into()));
+    });
+}
+
+#[test]
+fn inline_options_bind_original_indices_and_replay_random_draw_once() {
+    with_large_stack(|| {
+        use spellwake_engine::{
+            program::{
+                BodyTarget, DynamicModalCount, ExecutableBody, Instruction, ResolvingPlayer,
+                ValueExpr,
+            },
+            shuffle::EntropyTape,
+            toolbox::{
+                AdjustLifeSpec, LifeOp, PlayerSelector, PromptChoiceReply, PromptChoiceSpec,
+                PromptDomain, ResolvedPromptDomain,
+            },
+        };
+        let actor = ResolvingPlayer::Controller;
+        let options = |dynamic, secret| {
+            let mut spec = PromptChoiceSpec::choose_option(
+                actor,
+                [1i64, 2, 4, 8]
+                    .into_iter()
+                    .map(|n| {
+                        let gain = Instruction::AdjustLife(Box::new(AdjustLifeSpec::new(
+                            PlayerSelector::Resolving(actor),
+                            LifeOp::Gain(ValueExpr::Literal(n.into())),
+                        )));
+                        (
+                            n.to_string(),
+                            ExecutableBody::new(BodyTarget::None, vec![gain]),
+                        )
+                    })
+                    .collect(),
+            );
+            let PromptDomain::Options {
+                exclude_used_on_source,
+                dynamic_count,
+                secret: private,
+                ..
+            } = &mut spec.domain
+            else {
+                unreachable!()
+            };
+            *exclude_used_on_source = true;
+            *dynamic_count = Some(Box::new(dynamic));
+            *private = secret;
+            Instruction::PromptChoice(Box::new(spec))
+        };
+        let game = game_with_draw_replacement(vec![
+            options(DynamicModalCount::Random(1), false),
+            options(
+                DynamicModalCount::ExactExpr(ValueExpr::Literal(2.into())),
+                true,
+            ),
+        ])
+        .with_entropy(EntropyTape::new(vec![1]));
+        let cast = game
+            .advance(GameInput {
+                basis: game.basis().clone(),
+                actor: P0,
+                command: GameCommand::CastUntargeted {
+                    spell: find_card(&game, CardId(2)),
+                    payment: None,
+                },
+            })
+            .unwrap()
+            .into_state();
+        let waiting = pass_once(pass_once(cast));
+        let pending = waiting.pending_decision().expect("second choice");
+        let RuleFrame::PromptChoice(frame) = pending.frame() else {
+            panic!("expected player choice")
+        };
+        let ResolvedPromptDomain::Options {
+            labels, min, max, ..
+        } = &frame.domain
+        else {
+            panic!("expected available branches")
+        };
+        assert_eq!(labels, &["1", "4", "8"]);
+        assert_eq!((*min, *max), (2, 2));
+        assert_eq!(waiting.entropy().unwrap().position(), 0);
+        let reply = |indices| {
+            waiting.advance(GameInput {
+                basis: waiting.basis().clone(),
+                actor: P0,
+                command: GameCommand::Reply {
+                    decision: pending.id(),
+                    choice: DecisionReply::PromptChoice(PromptChoiceReply::Options(indices)),
+                },
+            })
+        };
+        assert!(reply(vec![0]).is_err());
+        assert!(reply(vec![1, 1]).is_err());
+        assert!(reply(vec![1, 3]).is_err());
+        let end = reply(vec![2, 1]).unwrap().into_state();
+        assert_eq!(end.execution().life_total(P0), Some(&34.into()));
+        assert_eq!(end.entropy().unwrap().position(), 1);
+    });
+}
+
+#[test]
+fn inline_search_suspends_before_spending_entropy_or_disclosing_the_selected_card() {
+    use spellwake_engine::{
+        effects::LibraryTopReply,
+        program::{Instruction, LibrarySearch, ResolvingPlayer, ValueExpr},
+        shuffle::EntropyTape,
+        toolbox::{AdjustLifeSpec, LifeOp, PlayerSelector},
+    };
+    with_large_stack(|| {
+        for reveal in [false, true] {
+            let mut filter = LibrarySearch::any_to_hand(std::num::NonZeroU8::MIN);
+            filter.reveal = reveal;
+            let game = game_with_draw_replacement(vec![
+                Instruction::AdjustLife(Box::new(AdjustLifeSpec::new(
+                    PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    LifeOp::Gain(ValueExpr::Literal(1.into())),
+                ))),
+                Instruction::SearchLibrary {
+                    filter: Box::new(filter),
+                },
+            ])
+            .with_entropy(EntropyTape::new(vec![0; 128]));
+            let cast = game
+                .advance(GameInput {
+                    basis: game.basis().clone(),
+                    actor: P0,
+                    command: GameCommand::CastUntargeted {
+                        spell: find_card(&game, CardId(2)),
+                        payment: None,
+                    },
+                })
+                .unwrap()
+                .into_state();
+            let waiting = pass_once(pass_once(cast));
+            let pending = waiting.pending_decision().unwrap();
+            let RuleFrame::LibraryTop(frame) = pending.frame() else {
+                panic!("expected replacement search")
+            };
+            let library = game.execution().window().cards().library(P0);
+            assert_eq!(frame.chooser(), P0);
+            assert_eq!(frame.eligible_results(), library);
+            assert!(frame.requires_search_result());
+            let selected = *library.last().unwrap();
+            let card = game
+                .execution()
+                .window()
+                .cards()
+                .get(selected)
+                .unwrap()
+                .card_id()
+                .unwrap();
+            let answer = |actor, selected| {
+                waiting.advance(GameInput {
+                    basis: waiting.basis().clone(),
+                    actor,
+                    command: GameCommand::Reply {
+                        decision: pending.id(),
+                        choice: DecisionReply::LibraryTop(LibraryTopReply::Search { selected }),
+                    },
+                })
+            };
+            assert!(matches!(
+                answer(P1, Some(selected)),
+                Err(GameError::WrongChooser)
+            ));
+            assert!(answer(P0, None).is_err());
+            assert!(answer(P0, Some(find_card(&game, CardId(300)))).is_err());
+            assert_eq!(waiting.execution().life_total(P0), Some(&20.into()));
+            assert_eq!(waiting.entropy(), game.entropy());
+            assert!(waiting.search_reveal().is_none());
+            let transition = answer(P0, Some(selected)).unwrap();
+            assert_eq!(transition.shuffle_journal().len(), 1);
+            let end = transition.state();
+            assert_eq!(end.execution().life_total(P0), Some(&21.into()));
+            assert_eq!(zone_of(end, card), Some(ObjectZone::Hand(P0)));
+            assert_ne!(find_card(end, card), selected);
+            assert_eq!(
+                end.execution().window().cards().library(P0).len() + 1,
+                library.len()
+            );
+            assert_ne!(end.entropy(), waiting.entropy());
+            assert_eq!(
+                end.search_reveal().map(|(card, _)| card.id()),
+                reveal.then_some(selected)
+            );
+        }
+    });
+}
+
+#[test]
+fn teammate_draw_replacement_distinguishes_opponents_from_other_players() {
+    use spellwake_engine::{
+        program::{AffectedPlayers, Instruction, ResolvingPlayer},
+        toolbox::{
+            PlayerSelector, PromptChoiceReply, PromptChoiceSpec, PromptDomain, ResolvedPromptDomain,
+        },
+    };
+    with_large_stack(|| {
+        for (event, group, expected) in [
+            (
+                AffectedPlayers::EachOpponent,
+                AffectedPlayers::EachPlayer,
+                vec![],
+            ),
+            (
+                AffectedPlayers::EachOtherPlayer,
+                AffectedPlayers::EachOpponent,
+                vec![P2, P3],
+            ),
+            (
+                AffectedPlayers::EachOtherPlayer,
+                AffectedPlayers::EachOtherPlayer,
+                vec![P0, P2, P3],
+            ),
+            (
+                AffectedPlayers::EachOtherPlayer,
+                AffectedPlayers::OpponentsOf(ResolvingPlayer::UniqueRelatedPlayer),
+                vec![P2, P3],
+            ),
+            (
+                AffectedPlayers::EachOtherPlayer,
+                AffectedPlayers::EachPlayerExcept(ResolvingPlayer::UniqueRelatedPlayer),
+                vec![P1, P2, P3],
+            ),
+        ] {
+            let prompt = PromptChoiceSpec::choose_value(
+                ResolvingPlayer::Controller,
+                PromptDomain::Players {
+                    selector: PlayerSelector::Group(group),
+                    min: 1,
+                    max: 1,
+                    random: false,
+                    append_to: None,
+                },
+            );
+            let game = draw_replacement_game(
+                vec![Instruction::PromptChoice(Box::new(prompt))],
+                P1,
+                event,
+                true,
+                None,
+            );
+            let library_len = game.execution().window().cards().library(P0).len();
+            let mut waiting = game
+                .advance(GameInput {
+                    basis: game.basis().clone(),
+                    actor: P0,
+                    command: GameCommand::CastUntargeted {
+                        spell: find_card(&game, CardId(2)),
+                        payment: None,
+                    },
+                })
+                .unwrap()
+                .into_state();
+            while waiting.pending_decision().is_none()
+                && !waiting.execution().window().entries().is_empty()
+            {
+                waiting = pass_once(waiting);
+            }
+            if expected.is_empty() {
+                assert!(waiting.pending_decision().is_none());
+                assert_eq!(
+                    waiting.execution().window().cards().library(P0).len(),
+                    library_len - 1
+                );
+                continue;
+            }
+            let pending = waiting
+                .pending_decision()
+                .expect("teammate should replace the draw");
+            let RuleFrame::PromptChoice(frame) = pending.frame() else {
+                panic!("missing player decision")
+            };
+            assert_eq!(frame.chooser(), P1);
+            let ResolvedPromptDomain::Players { candidates, .. } = &frame.domain else {
+                panic!("missing player candidates")
+            };
+            assert_eq!(candidates, &expected);
+            for seat in [P0, P1, P2, P3] {
+                let response = waiting.advance(GameInput {
+                    basis: waiting.basis().clone(),
+                    actor: P1,
+                    command: GameCommand::Reply {
+                        decision: pending.id(),
+                        choice: DecisionReply::PromptChoice(PromptChoiceReply::Players(vec![seat])),
+                    },
+                });
+                assert_eq!(response.is_ok(), expected.contains(&seat));
+                if let Ok(transition) = response {
+                    assert_eq!(
+                        transition
+                            .state()
+                            .execution()
+                            .window()
+                            .cards()
+                            .library(P0)
+                            .len(),
+                        library_len
+                    );
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn die_results_beyond_byte_pages_and_roll_limits_are_reachable_in_stack_and_replacement_bodies() {
+    use spellwake_engine::{
+        program::{
+            BodyTarget, DieRollBand, DieRollMode, ExecutableBody, Instruction, ResolvingPlayer,
+            ValueExpr,
+        },
+        shuffle::EntropyTape,
+        toolbox::{
+            AdjustLifeSpec, LifeOp, MutatePlayerSpec, PlayerMutation, PlayerSelector,
+            PromptChoiceReply, RandomEventOp, ResolvedPromptDomain,
+        },
+    };
+    with_large_stack(|| {
+        let actor = PlayerSelector::Resolving(ResolvingPlayer::Controller);
+        for inline in [true, false] {
+            for count in [65, 257] {
+                let roll = Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                    actor.clone(),
+                    PlayerMutation::RandomEvent(RandomEventOp::RollDie {
+                        sides: std::num::NonZeroU16::new(6).unwrap(),
+                        count: ValueExpr::Literal(RulesInteger::from_usize(count)),
+                        mode: DieRollMode::ChooseOne,
+                        bonus: Some(ValueExpr::literal(1)),
+                        bands: vec![DieRollBand {
+                            min: 7,
+                            max: 7,
+                            roll_again: None,
+                            roll_again_times: 0,
+                            body: ExecutableBody::new(
+                                BodyTarget::None,
+                                vec![Instruction::AdjustLife(Box::new(AdjustLifeSpec::new(
+                                    actor.clone(),
+                                    LifeOp::Gain(ValueExpr::literal(5)),
+                                )))],
+                            ),
+                        }],
+                    }),
+                )));
+                let start = if inline {
+                    game_with_draw_replacement(vec![roll])
+                } else {
+                    let spell = spellwake_engine::effects::Program::instant(
+                        spellwake_engine::mana::ManaCost::free(),
+                        ExecutableBody::new(BodyTarget::None, vec![roll]),
+                    );
+                    make_game(
+                        984155,
+                        vec![P0, P1],
+                        P0,
+                        vec![SeedCard {
+                            card: CardId(2),
+                            owner: P0,
+                            destination: ObjectDestination::Hand,
+                            program: spell,
+                        }],
+                        vec![],
+                        20,
+                        TableVariant::StandardFfa,
+                        BTreeMap::new(),
+                        None,
+                        Step::PrecombatMain,
+                        &matrix_vocab(),
+                    )
+                };
+                let mut words = vec![0; count];
+                words[count - 1] = 5;
+                let start = start.with_entropy(EntropyTape::new(words));
+                let cast = start
+                    .advance(GameInput {
+                        basis: start.basis().clone(),
+                        actor: P0,
+                        command: GameCommand::CastUntargeted {
+                            spell: find_card(&start, CardId(2)),
+                            payment: None,
+                        },
+                    })
+                    .unwrap()
+                    .into_state();
+                let mut game = pass_once(pass_once(cast));
+                for page in 0..if count > 255 { 2 } else { 1 } {
+                    let pending = game.pending_decision().expect("choose one die");
+                    let labels = match pending.frame() {
+                        RuleFrame::OptionIndex(frame) if !inline => frame.labels(),
+                        RuleFrame::PromptChoice(frame) if inline => {
+                            let ResolvedPromptDomain::Options { labels, .. } = &frame.domain else {
+                                panic!("expected list")
+                            };
+                            labels.as_slice()
+                        }
+                        _ => panic!("wrong roll decision"),
+                    };
+                    if count > 255 && page == 0 {
+                        assert_eq!(labels.len(), 129);
+                    } else {
+                        assert_eq!(labels.last().map(String::as_str), Some("Result: 6"));
+                    }
+                    let answer = |index| {
+                        game.advance(GameInput {
+                            basis: game.basis().clone(),
+                            actor: P0,
+                            command: GameCommand::Reply {
+                                decision: pending.id(),
+                                choice: if inline {
+                                    DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![
+                                        index,
+                                    ]))
+                                } else {
+                                    DecisionReply::OptionIndex(index)
+                                },
+                            },
+                        })
+                    };
+                    assert!(answer(u8::MAX).is_err());
+                    game = answer(u8::try_from(labels.len() - 1).unwrap())
+                        .unwrap()
+                        .into_state();
+                }
+                assert!(game.pending_decision().is_none());
+                assert_eq!(game.entropy().unwrap().position(), count);
+                assert_eq!(game.execution().life_total(P0), Some(&25.into()));
+            }
+        }
+    });
+}
+
+#[test]
+fn extra_die_costs_commit_the_entire_batch_or_spend_nothing() {
+    use spellwake_engine::{
+        activated::ExtraActivationCost,
+        occurrence::{RulesOccurrence, RulesRecord},
+        shuffle::EntropyTape,
+    };
+    with_large_stack(|| {
+        let mut spell = compile_face(
+            &matrix_vocab(),
+            "Cantrip",
+            "Instant",
+            Some("{0}"),
+            None,
+            None,
+            "Draw a card.",
+        );
+        spell.extra_cast_costs.push(ExtraActivationCost::RollDie {
+            sides: std::num::NonZeroU8::new(6).unwrap(),
+            count: std::num::NonZeroU8::new(65).unwrap(),
+        });
+        let start = make_game(
+            984156,
+            vec![P0, P1],
+            P0,
+            vec![SeedCard {
+                card: CardId(2),
+                owner: P0,
+                destination: ObjectDestination::Hand,
+                program: spell,
+            }],
+            vec![],
+            20,
+            TableVariant::StandardFfa,
+            BTreeMap::new(),
+            None,
+            Step::PrecombatMain,
+            &matrix_vocab(),
+        );
+        let attempt = |game: &GameState| {
+            game.advance(GameInput {
+                basis: game.basis().clone(),
+                actor: P0,
+                command: GameCommand::CastUntargeted {
+                    spell: find_card(game, CardId(2)),
+                    payment: None,
+                },
+            })
+        };
+        let short = start.clone().with_entropy(EntropyTape::new(vec![0; 64]));
+        assert!(attempt(&short).is_err());
+        assert_eq!(short.entropy().unwrap().position(), 0);
+        assert_eq!(zone_of(&short, CardId(2)), Some(ObjectZone::Hand(P0)));
+        let mut words = vec![0; 65];
+        words[64] = 5;
+        let ready = start.with_entropy(EntropyTape::new(words));
+        let cast = attempt(&ready).unwrap();
+        let mut results = vec![];
+        for record in &cast.rules_journal().records {
+            if let RulesRecord::Event(event) = record {
+                for occurrence in &event.occurrences {
+                    if let RulesOccurrence::DieRolled {
+                        player,
+                        sides,
+                        result,
+                    } = occurrence.value
+                    {
+                        assert_eq!((player, sides), (P0, 6));
+                        results.push(result);
+                    }
+                }
+            }
+        }
+        let mut expected = vec![1; 65];
+        expected[64] = 6;
+        assert_eq!(results, expected);
+        let state = cast.into_state();
+        assert_eq!(state.entropy().unwrap().position(), 65);
+        assert_eq!(zone_of(&state, CardId(2)), Some(ObjectZone::Stack));
+    })
+}
+
+#[test]
+fn coin_totals_continue_beyond_256_and_mixed_results_wait_for_the_player() {
+    use spellwake_engine::{
+        occurrence::{RulesOccurrence, RulesRecord},
+        program::{
+            BodyTarget, CoinFlipMode, ExecutableBody, Instruction, ResolvingPlayer, ValueExpr,
+        },
+        shuffle::EntropyTape,
+        toolbox::{MutatePlayerSpec, PlayerMutation, PlayerSelector, RandomEventOp},
+    };
+    with_large_stack(|| {
+        let vocab = matrix_vocab();
+        let play = |mode, words, thumbs: u64| {
+            let flips = Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                PlayerMutation::RandomEvent(RandomEventOp::FlipCoins {
+                    mode,
+                    win_body: None,
+                    lose_body: None,
+                    lose_destination: None,
+                }),
+            )));
+            let mut cards = vec![SeedCard {
+                card: CardId(1),
+                owner: P0,
+                destination: ObjectDestination::Hand,
+                program: Program::instant(
+                    spellwake_engine::mana::ManaCost::free(),
+                    ExecutableBody::new(BodyTarget::None, vec![flips]),
+                ),
+            }];
+            let mut order = vec![];
+            let lens = compile_face(
+                &vocab,
+                "Coin Lens",
+                "Artifact",
+                Some("{2}"),
+                None,
+                None,
+                "If you would flip a coin, instead flip two coins and ignore one.",
+            );
+            for i in 0..thumbs {
+                order.push(CardId(2 + i));
+                cards.push(SeedCard {
+                    card: CardId(2 + i),
+                    owner: P0,
+                    destination: ObjectDestination::Battlefield { controller: P0 },
+                    program: lens.clone(),
+                });
+            }
+            let base = make_game(
+                984157,
+                vec![P0, P1],
+                P0,
+                cards,
+                order,
+                20,
+                TableVariant::StandardFfa,
+                BTreeMap::new(),
+                None,
+                Step::PrecombatMain,
+                &vocab,
+            )
+            .with_entropy(EntropyTape::new(words));
+            let cast = base
+                .advance(GameInput {
+                    basis: base.basis().clone(),
+                    actor: P0,
+                    command: GameCommand::CastUntargeted {
+                        spell: find_card(&base, CardId(1)),
+                        payment: None,
+                    },
+                })
+                .unwrap()
+                .into_state();
+            let ready = pass_once(cast);
+            ready
+                .advance(GameInput {
+                    basis: ready.basis().clone(),
+                    actor: P1,
+                    command: GameCommand::Pass,
+                })
+                .unwrap()
+        };
+        let outcomes = |transition: &spellwake_engine::game::NativeCandidate| {
+            let mut outcomes = vec![];
+            for record in &transition.rules_journal().records {
+                if let RulesRecord::Event(event) = record {
+                    for row in &event.occurrences {
+                        if let RulesOccurrence::CoinFlipped { player, won } = row.value {
+                            assert_eq!(player, P0);
+                            outcomes.push(won);
+                        }
+                    }
+                }
+            }
+            outcomes
+        };
+        for mode in [
+            CoinFlipMode::Count(ValueExpr::literal(257)),
+            CoinFlipMode::UntilLose,
+        ] {
+            let mut words = vec![1; 257];
+            words[256] = 0;
+            let resolved = play(mode, words, 0);
+            assert_eq!(resolved.state().entropy().unwrap().position(), 257);
+            let mut expected = vec![true; 257];
+            expected[256] = false;
+            assert_eq!(outcomes(&resolved), expected);
+        }
+        let mut words = vec![0; 64];
+        words[31] = 1;
+        let offered = play(CoinFlipMode::UntilLose, words, 5);
+        assert!(outcomes(&offered).is_empty());
+        let state = offered.state();
+        let choice = state.pending_decision().unwrap();
+        assert!(matches!(choice.frame(), RuleFrame::OptionIndex(_)));
+        let answer = |index| {
+            state.advance(GameInput {
+                basis: state.basis().clone(),
+                actor: P0,
+                command: GameCommand::Reply {
+                    decision: choice.id(),
+                    choice: DecisionReply::OptionIndex(index),
+                },
+            })
+        };
+        assert!(answer(2).is_err());
+        let keep_loss = answer(1).unwrap();
+        assert_eq!(outcomes(&keep_loss), vec![false]);
+        assert_eq!(keep_loss.state().entropy().unwrap().position(), 32);
+        let keep_win = answer(0).unwrap();
+        assert_eq!(outcomes(&keep_win), vec![true, false]);
+        assert_eq!(keep_win.state().entropy().unwrap().position(), 64);
+        assert_eq!(state.entropy().unwrap().position(), 32);
+    })
+}
+
+#[test]
+fn replacement_randomness_continues_from_the_previous_instruction() {
+    use spellwake_engine::{
+        program::{
+            AffectedPlayers, BodyTarget, CoinFlipMode, DynamicModalCount, ExecutableBody,
+            Instruction, ResolvingPlayer, ValueExpr,
+        },
+        shuffle::EntropyTape,
+        toolbox::{
+            AdjustLifeSpec, DrawCardsSpec, LifeOp, MutatePlayerSpec, PlayerMutation,
+            PlayerSelector, PromptChoiceSpec, PromptDomain, RandomEventOp,
+        },
+    };
+    with_large_stack(|| {
+        let actor = ResolvingPlayer::Controller;
+        let you = PlayerSelector::Resolving(actor);
+        let flip = Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+            you.clone(),
+            PlayerMutation::RandomEvent(RandomEventOp::FlipCoins {
+                mode: CoinFlipMode::Single,
+                win_body: None,
+                lose_body: None,
+                lose_destination: None,
+            }),
+        )));
+        let draw = Instruction::DrawCards(Box::new(DrawCardsSpec::simple(
+            you.clone(),
+            ValueExpr::literal(1),
+        )));
+        let spell = Program::instant(
+            spellwake_engine::mana::ManaCost::free(),
+            ExecutableBody::new(BodyTarget::None, vec![flip, draw]),
+        );
+        let mut options = PromptChoiceSpec::choose_option(
+            actor,
+            [1i64, 7]
+                .into_iter()
+                .map(|n| {
+                    let gain = Instruction::AdjustLife(Box::new(AdjustLifeSpec::new(
+                        you.clone(),
+                        LifeOp::Gain(ValueExpr::Literal(n.into())),
+                    )));
+                    (
+                        n.to_string(),
+                        ExecutableBody::new(BodyTarget::None, vec![gain]),
+                    )
+                })
+                .collect(),
+        );
+        let PromptDomain::Options { dynamic_count, .. } = &mut options.domain else {
+            unreachable!()
+        };
+        *dynamic_count = Some(Box::new(DynamicModalCount::Random(1)));
+        let start = draw_replacement_game(
+            vec![Instruction::PromptChoice(Box::new(options))],
+            P0,
+            AffectedPlayers::One(actor),
+            false,
+            Some(spell),
+        );
+        for (words, life) in [(vec![0, 1], 27i64), (vec![1, 0], 21)] {
+            let base = start.clone().with_entropy(EntropyTape::new(words));
+            let cast = base
+                .advance(GameInput {
+                    basis: base.basis().clone(),
+                    actor: P0,
+                    command: GameCommand::CastUntargeted {
+                        spell: find_card(&base, CardId(2)),
+                        payment: None,
+                    },
+                })
+                .unwrap()
+                .into_state();
+            let ready = pass_once(cast);
+            let end = pass_once(ready);
+            assert!(end.pending_decision().is_none());
+            assert_eq!(end.entropy().unwrap().position(), 2);
+            assert_eq!(
+                end.execution().life_total(P0),
+                Some(&RulesInteger::from(life))
+            );
+            assert_eq!(end.execution().window().cards().library(P0).len(), 10);
+        }
+    });
+}
+
+#[test]
+fn mana_damage_uses_the_live_tape_and_redeclaration_retains_random_results() {
+    use spellwake_engine::{
+        game::AttackManaId,
+        mana::{
+            ManaAbility, ManaAbilityId, ManaAbilityRef, ManaOutput, ManaOutputModifier,
+            ManaSideEffect,
+        },
+        shuffle::EntropyTape,
+    };
+    with_large_stack(|| {
+        let v = matrix_vocab();
+        let tax = compile_face(
+            &v,
+            "Toll",
+            "Enchantment",
+            Some("{2}{U}"),
+            None,
+            None,
+            "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you.",
+        );
+        let attacker = compile_face(
+            &v,
+            "Hasty Bear",
+            "Creature — Bear",
+            Some("{1}{R}"),
+            Some(("2", "2")),
+            None,
+            "Haste",
+        );
+        let mut roller = compile_face(
+            &v,
+            "Rolling Wizard",
+            "Creature — Wizard",
+            Some("{3}{R}"),
+            Some(("1", "1")),
+            None,
+            "If this creature would deal damage to a permanent or player, it deals that much damage plus the result of a six-sided die roll to that permanent or player instead.",
+        );
+        let output = ManaOutput::Fixed([(ManaType::Colourless, 1.into())].into());
+        let ability = |output| ManaAbility {
+            id: ManaAbilityId(0),
+            output,
+        };
+        roller.printed_keywords.insert(KeywordAbility::Haste);
+        roller.mana.push(ability(output.clone().with_modifier(
+            ManaOutputModifier::SideEffect(ManaSideEffect::DamageController(1.into())),
+        )));
+        let plain = Program::land(Default::default(), vec![ability(output)]);
+        let card = |n, owner, program| SeedCard {
+            card: CardId(n),
+            owner,
+            destination: ObjectDestination::Battlefield { controller: owner },
+            program,
+        };
+        let base = make_game(
+            984158,
+            vec![P0, P1],
+            P0,
+            vec![
+                card(1, P0, attacker),
+                card(2, P1, tax),
+                card(3, P0, roller),
+                card(4, P0, plain),
+            ],
+            vec![CardId(1), CardId(2), CardId(3), CardId(4)],
+            20,
+            TableVariant::StandardFfa,
+            BTreeMap::new(),
+            None,
+            Step::PrecombatMain,
+            &v,
+        );
+        let tap = |state: &GameState, n| {
+            state.advance(GameInput {
+                basis: state.basis().clone(),
+                actor: P0,
+                command: GameCommand::ActivateMana {
+                    source: find_card(state, CardId(n)),
+                    ability: ManaAbilityRef::Printed(ManaAbilityId(0)),
+                },
+            })
+        };
+        let reply = |state: &GameState, choice| {
+            state.advance(GameInput {
+                basis: state.basis().clone(),
+                actor: P0,
+                command: GameCommand::Reply {
+                    decision: state.pending_decision().unwrap().id(),
+                    choice,
+                },
+            })
+        };
+        let dry = base.clone().with_entropy(EntropyTape::new(vec![]));
+        assert!(matches!(
+            tap(&dry, 3),
+            Err(GameError::Effect(EffectError::Window(
+                spellwake_engine::stack_window::StackWindowError::Objects(
+                    spellwake_engine::object_identity::ObjectIdentityError::Entropy(
+                        spellwake_engine::shuffle::EntropyError::Exhausted
+                    )
+                )
+            )))
+        ));
+        assert_eq!(dry.entropy().unwrap().position(), 0);
+        assert_eq!(dry.execution().mana(P0, ManaType::Colourless), 0.into());
+        let base = base.with_entropy(EntropyTape::new(vec![4]));
+        let direct = tap(&base, 3).unwrap().into_state();
+        assert_eq!(direct.execution().life_total(P0), Some(&14.into()));
+        assert_eq!(direct.entropy().unwrap().position(), 1);
+        let declare = pass_until_step(base, 1, Step::DeclareAttackers);
+        let payment = reply(
+            &declare,
+            DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+                attacker: find_card(&declare, CardId(1)),
+                defender: P1,
+                defending_planeswalker: None,
+            }]),
+        )
+        .unwrap()
+        .into_state();
+        let first = tap(&payment, 3).unwrap().into_state();
+        let second = tap(&first, 4).unwrap().into_state();
+        assert_eq!(
+            second
+                .attack_mana_choices()
+                .map(|a| a.reversible)
+                .collect::<Vec<_>>(),
+            vec![false, true]
+        );
+        assert!(
+            reply(
+                &second,
+                DecisionReply::RedeclareReversingMana(vec![AttackManaId(0)])
+            )
+            .is_err()
+        );
+        for choice in [
+            DecisionReply::RedeclareAttackers,
+            DecisionReply::RedeclareReversingMana(vec![AttackManaId(1)]),
+        ] {
+            let reset = reply(&second, choice).unwrap().into_state();
+            assert_eq!(reset.execution().life_total(P0), Some(&14.into()));
+            assert_eq!(reset.execution().mana(P0, ManaType::Colourless), 1.into());
+            assert_eq!(reset.entropy().unwrap().position(), 1);
+            assert!(reset.attack_mana_choices().next().is_none());
+            assert!(tap(&reset, 3).is_err());
+        }
+    });
+}
+
+#[test]
+fn as_enters_land_roll_replays_once_before_the_actual_move() {
+    use spellwake_engine::{
+        occurrence::{RulesOccurrence, RulesRecord},
+        program::{
+            AsEntersSpec, BodyTarget, DieRollBand, DieRollMode, ExecutableBody, Instruction,
+            ProgramKind, ResolvingPlayer, ValueExpr,
+        },
+        shuffle::EntropyTape,
+        toolbox::{
+            AdjustLifeSpec, LifeOp, MutatePlayerSpec, PlayerMutation, PlayerSelector, RandomEventOp,
+        },
+    };
+    with_large_stack(|| {
+        let v = matrix_vocab();
+        let mut land = plains_prog(&v);
+        let ProgramKind::Permanent(definition) = &mut land.kind else {
+            unreachable!()
+        };
+        let you = PlayerSelector::Resolving(ResolvingPlayer::Controller);
+        let gain = Instruction::AdjustLife(Box::new(AdjustLifeSpec::new(
+            you.clone(),
+            LifeOp::Gain(ValueExpr::literal(2)),
+        )));
+        let roll = Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+            you,
+            PlayerMutation::RandomEvent(RandomEventOp::RollDie {
+                sides: std::num::NonZeroU16::new(6).unwrap(),
+                count: ValueExpr::literal(1),
+                mode: DieRollMode::Sum,
+                bonus: None,
+                bands: vec![DieRollBand {
+                    min: 5,
+                    max: 6,
+                    body: ExecutableBody::new(BodyTarget::None, vec![gain]),
+                    roll_again: None,
+                    roll_again_times: 0,
+                }],
+            }),
+        )));
+        definition.as_enters_body = Some(Box::new(AsEntersSpec {
+            body: Box::new(ExecutableBody::new(BodyTarget::None, vec![roll])),
+            require_condition: None,
+            fallback_dest: None,
+        }));
+        let base = make_game(
+            984159,
+            vec![P0, P1],
+            P0,
+            vec![SeedCard {
+                card: CardId(1),
+                owner: P0,
+                destination: ObjectDestination::Hand,
+                program: land,
+            }],
+            vec![],
+            20,
+            TableVariant::StandardFfa,
+            BTreeMap::new(),
+            None,
+            Step::PrecombatMain,
+            &v,
+        );
+        let play = |game: &GameState| {
+            game.advance(GameInput {
+                basis: game.basis().clone(),
+                actor: P0,
+                command: GameCommand::PlayLand {
+                    land: find_card(game, CardId(1)),
+                },
+            })
+        };
+        let dry = base.clone().with_entropy(EntropyTape::new(vec![]));
+        assert!(play(&dry).is_err());
+        assert_eq!(zone_of(&dry, CardId(1)), Some(ObjectZone::Hand(P0)));
+        for (word, expected) in [(1u64, 20i64), (4, 22)] {
+            let start = base.clone().with_entropy(EntropyTape::new(vec![word]));
+            let resolved = play(&start).unwrap();
+            let replay = play(&start).unwrap();
+            assert_eq!(resolved.rules_journal(), replay.rules_journal());
+            assert_eq!(
+                zone_of(resolved.state(), CardId(1)),
+                Some(ObjectZone::Battlefield)
+            );
+            assert_eq!(resolved.state().entropy().unwrap().position(), 1);
+            assert_eq!(
+                resolved.state().execution().life_total(P0),
+                Some(&RulesInteger::from(expected))
+            );
+            let mut order = vec![];
+            for record in &resolved.rules_journal().records {
+                if let RulesRecord::Event(event) = record {
+                    for occurrence in &event.occurrences {
+                        match &occurrence.value {
+                            RulesOccurrence::DieRolled {
+                                player,
+                                sides,
+                                result,
+                            } => {
+                                assert_eq!(
+                                    (*player, *sides, u64::from(*result)),
+                                    (P0, 6, word + 1)
+                                );
+                                order.push("roll");
+                            }
+                            RulesOccurrence::ZoneChange(_) => order.push("move"),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            assert_eq!(order, vec!["roll", "move"]);
+        }
     });
 }

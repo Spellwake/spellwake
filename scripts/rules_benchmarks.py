@@ -81,6 +81,7 @@ VALID_ACTION_KINDS = {
     "attempt-illegal-activation",
     "special-action",
     "declare-attackers",
+    "pay-attack-cost",
     "attempt-illegal-attack",
     "declare-blockers",
     "attempt-illegal-block",

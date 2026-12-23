@@ -1,4 +1,5 @@
 //! Accepted historical cut projections, separate from current command authority.
+use super::replay_archive::{MAX_CUTS_PER_PAGE, StagedArchivePage};
 use super::rpc::RecordBudget;
 use super::*;
 use crate::player_wire::PlayerTerminal;
@@ -6,7 +7,7 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc::{channel, sync_channel},
+        mpsc::{Receiver, Sender, channel, sync_channel},
     },
     thread,
 };
@@ -197,6 +198,89 @@ pub(super) struct ArchivePerspective {
     pub(super) seat: Uuid,
     pub(super) disclosure: NativeDisclosure,
     pub(super) observations: Vec<NativeHistoricalObservation>,
+    pub(super) pages: Vec<StagedArchivePage>,
+    pub(super) produced: usize,
+}
+
+impl ArchivePerspective {
+    fn new(seat: Uuid, disclosure: NativeDisclosure) -> Self {
+        Self {
+            seat,
+            disclosure,
+            observations: Vec::new(),
+            pages: Vec::new(),
+            produced: 0,
+        }
+    }
+}
+
+type ArchiveItem<T> = ((usize, usize), T);
+type ArchiveResult = ArchiveItem<Result<NativeHistoricalObservation, NativeSourceError>>;
+
+fn ordered_archive_batch<T>(
+    results: impl IntoIterator<Item = ArchiveItem<Result<T, NativeSourceError>>>,
+    perspectives: usize,
+) -> Result<Vec<ArchiveItem<T>>, NativeSourceError> {
+    let limit = perspectives
+        .checked_mul(MAX_CUTS_PER_PAGE)
+        .ok_or_else(invalid)?;
+    let mut rendered = Vec::new();
+    for (index, result) in results {
+        if index.0 >= perspectives || rendered.len() >= limit {
+            return Err(invalid());
+        }
+        rendered.push((index, result?));
+    }
+    rendered.sort_unstable_by_key(|entry| entry.0);
+    if rendered.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+        return Err(invalid());
+    }
+    Ok(rendered)
+}
+type ArchiveBatch = (Sender<ArchiveResult>, Receiver<ArchiveResult>);
+
+// Each job owns the only additional sender for its batch. Closing the
+// producer endpoint lets a drain terminate even if a job failed or was
+// skipped after an oversized disclosure. A missing reply is never success.
+fn finish_archive_batch(
+    batch: &mut ArchiveBatch,
+    perspectives: &mut [ArchivePerspective],
+    through: usize,
+    oversized: &AtomicBool,
+    mut staging: Option<&mut NativeRecoveryBudget>,
+) -> Result<(), NativeSourceError> {
+    let (sender, results) = std::mem::replace(batch, channel());
+    drop(sender);
+    let rendered = ordered_archive_batch(results, perspectives.len())?;
+    let omit_full = oversized.load(Ordering::Acquire);
+    for ((perspective, cut_index), observation) in rendered {
+        let part = perspectives.get_mut(perspective).ok_or_else(invalid)?;
+        if omit_full && part.disclosure == NativeDisclosure::CompletedParticipant {
+            continue;
+        }
+        if cut_index != part.produced
+            || observation.projection.snapshot().viewer_seat_id != part.seat
+            || part.observations.len() >= MAX_CUTS_PER_PAGE
+        {
+            return Err(invalid());
+        }
+        part.produced += 1;
+        part.observations.push(observation);
+    }
+    for part in perspectives {
+        if omit_full && part.disclosure == NativeDisclosure::CompletedParticipant {
+            part.observations.clear();
+            part.pages.clear();
+            continue;
+        }
+        if part.produced != through {
+            return Err(invalid());
+        }
+        if let Some(budget) = staging.as_deref_mut() {
+            part.stage_page(budget)?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) struct ArchiveHistory {
@@ -209,6 +293,96 @@ pub(super) struct ArchiveHistory {
 // in that case. Every seat-filtered cut must still pass all checks.
 fn full_view_too_large(full: bool, error: &NativeSourceError) -> bool {
     full && matches!(error.0, Failure::View(NativeViewError::Size))
+}
+
+// Reserve the requesting participant's historical view. Full disclosure is
+// optional and includes every hand and library. Charge all such views against
+// the existing shared archive budget, regardless of which seat opened replay.
+fn reserved_seat_view(requester: bool, full: bool) -> bool {
+    requester && !full
+}
+
+#[test]
+fn full_replay_batch_preserves_page_order_and_a_fixed_six_seat_window() {
+    // Six live and six completed perspectives return in reverse order.
+    let mut reconstructed = vec![Vec::new(); 12];
+    let mut peak = 0;
+    for start in (0..175).step_by(MAX_CUTS_PER_PAGE) {
+        let jobs = (start..(start + MAX_CUTS_PER_PAGE).min(175))
+            .rev()
+            .flat_map(|cut| {
+                (0..12)
+                    .rev()
+                    .map(move |seat| ((seat, cut), Ok(seat * 1000 + cut)))
+            });
+        let sorted = ordered_archive_batch(jobs, 12).unwrap();
+        peak = peak.max(sorted.len());
+        for ((seat, _), value) in sorted {
+            reconstructed[seat].push(value);
+        }
+    }
+    assert_eq!(peak, 12 * 64);
+    for (seat, timeline) in reconstructed.iter().enumerate() {
+        assert_eq!(
+            *timeline,
+            (0..175).map(|i| seat * 1000 + i).collect::<Vec<_>>()
+        );
+    }
+    assert!(ordered_archive_batch((0..65).map(|i| ((0, i), Ok(i))), 1).is_err());
+    assert!(ordered_archive_batch([((0, 0), Ok(1)), ((0, 0), Ok(2))], 1).is_err());
+    assert!(ordered_archive_batch([((1, 0), Ok(1))], 1).is_err());
+}
+
+#[test]
+fn full_replay_batch_cannot_skip_live_work_or_reclassify_a_storage_failure() {
+    let mut batch: ArchiveBatch = channel();
+    let oversized = AtomicBool::new(false);
+    let mut parts = [ArchivePerspective::new(
+        Uuid::from_u128(1),
+        NativeDisclosure::LiveParticipant,
+    )];
+    assert!(finish_archive_batch(&mut batch, &mut parts, 1, &oversized, None).is_err());
+
+    // An oversize optional disclosure can only drop completed perspectives.
+    oversized.store(true, Ordering::Release);
+    let mut full = [ArchivePerspective::new(
+        Uuid::from_u128(1),
+        NativeDisclosure::CompletedParticipant,
+    )];
+    finish_archive_batch(&mut batch, &mut full, 1, &oversized, None).unwrap();
+    assert!(finish_archive_batch(&mut batch, &mut parts, 1, &oversized, None).is_err());
+
+    let error = NativeSourceError(Failure::Checkpoint(NativeCheckpointError::Budget));
+    assert!(batch.0.send(((0, 0), Err(error))).is_ok());
+    assert!(matches!(
+        finish_archive_batch(&mut batch, &mut full, 1, &oversized, None),
+        Err(NativeSourceError(Failure::Checkpoint(
+            NativeCheckpointError::Budget
+        )))
+    ));
+}
+
+#[test]
+fn full_replay_reserves_only_the_requesters_private_view() {
+    // A long six-seat game can exhaust one allowance for a single full
+    // perspective even when all the views together fit the planned budget.
+    let mut reserved = 0;
+    let mut shared = 0;
+    for seat in 0..6 {
+        for full in [false, true] {
+            let bytes = 51 * 2 * if full { 762_000 } else { 50_000 };
+            if reserved_seat_view(seat == 3, full) {
+                reserved += bytes;
+            } else {
+                shared += bytes;
+            }
+        }
+    }
+    assert_eq!(reserved, 51 * 2 * 50_000);
+    assert_eq!(shared, 51 * 2 * (5 * 50_000 + 6 * 762_000));
+    assert!(reserved < 64 * 1024 * 1024);
+    assert!(shared < 11 * 64 * 1024 * 1024);
+    assert!(!reserved_seat_view(false, false));
 }
 
 #[test]
@@ -406,6 +580,7 @@ impl NativeSourceRepository {
         mut native_budget: NativeRecoveryBudget,
         first_budget: &Mutex<NativeRecoveryBudget>,
         shared_budget: &Mutex<NativeRecoveryBudget>,
+        mut staging: NativeRecoveryBudget,
         cache: Option<(&super::view::VerifiedViewCache, &str)>,
     ) -> Result<Option<ArchiveHistory>, NativeSourceError> {
         let proof = &authority.proof;
@@ -413,33 +588,27 @@ impl NativeSourceRepository {
         let mut perspectives: Vec<_> = authority
             .humans
             .iter()
-            .map(|&seat| ArchivePerspective {
-                seat,
-                disclosure: NativeDisclosure::LiveParticipant,
-                observations: Vec::new(),
-            })
+            .map(|&seat| ArchivePerspective::new(seat, NativeDisclosure::LiveParticipant))
             .collect();
         if proof.full_allowed {
-            perspectives.extend(authority.roster.iter().map(|&seat| ArchivePerspective {
-                seat,
-                disclosure: NativeDisclosure::CompletedParticipant,
-                observations: Vec::new(),
+            perspectives.extend(authority.roster.iter().map(|&seat| {
+                ArchivePerspective::new(seat, NativeDisclosure::CompletedParticipant)
             }));
         }
         let physical_start = native_budget.remaining();
         let failed = AtomicBool::new(false);
         let oversized = AtomicBool::new(false);
-        let mut cut_count = 0;
-        let (recovered, rendered) = thread::scope(|scope| {
+        let mut cut_count = 0usize;
+        let recovered = thread::scope(|scope| {
             // One cut can wait in the queue. At most six extra jobs are active,
             // and each job shares the verified native State for its cut.
-            let (send, receive) = sync_channel::<ArchiveViewJob>(perspectives.len());
+            let (send, receive) =
+                sync_channel::<(ArchiveViewJob, Sender<ArchiveResult>)>(perspectives.len());
             let queue = Arc::new(Mutex::new(receive));
-            let (output, results) = channel();
+            let mut batch: ArchiveBatch = channel();
             let mut workers = Vec::new();
             for _ in 0..perspectives.len().min(6) {
                 let queue = Arc::clone(&queue);
-                let output = output.clone();
                 let failed = &failed;
                 let oversized = &oversized;
                 let worker = thread::Builder::new()
@@ -447,15 +616,14 @@ impl NativeSourceRepository {
                     .spawn_scoped(scope, move || {
                         loop {
                             let task = queue.lock().map_err(|_| invalid())?.recv();
-                            let Ok(job) = task else { break };
+                            let Ok((job, output)) = task else { break };
                             let full = job.full;
                             if failed.load(Ordering::Relaxed)
                                 || (full && oversized.load(Ordering::Relaxed))
                             {
                                 continue;
                             }
-                            let first =
-                                job.binding.viewer == viewer && job.full == proof.full_allowed;
+                            let first = reserved_seat_view(job.binding.viewer == viewer, job.full);
                             let budget = if first { first_budget } else { shared_budget };
                             let index = (job.perspective, job.cut_index);
                             let result = job.render(
@@ -469,12 +637,15 @@ impl NativeSourceRepository {
                             );
                             if let Err(error) = &result {
                                 if full_view_too_large(full, error) {
-                                    oversized.store(true, Ordering::Relaxed);
+                                    oversized.store(true, Ordering::Release);
                                     continue;
                                 }
                                 failed.store(true, Ordering::Relaxed);
                             }
-                            output.send((index, result)).map_err(|_| invalid())?;
+                            if output.send((index, result)).is_err() {
+                                // The collector has already refused this batch.
+                                break;
+                            }
                         }
                         Ok::<(), NativeSourceError>(())
                     })
@@ -487,7 +658,6 @@ impl NativeSourceRepository {
                 workers.push(worker);
             }
             drop(queue);
-            drop(output);
             let recovered = self.recover_observed(
                 proof.access.basis().game_id,
                 store,
@@ -496,6 +666,17 @@ impl NativeSourceRepository {
                 &mut |source, opening, group, checkpoint, _| {
                     if failed.load(Ordering::Relaxed) {
                         return Err(invalid());
+                    }
+                    // Keep the final batch for the original tip checks. Pack
+                    // complete earlier pages before queuing another cut.
+                    if cut_count != 0 && cut_count.is_multiple_of(MAX_CUTS_PER_PAGE) {
+                        finish_archive_batch(
+                            &mut batch,
+                            &mut perspectives,
+                            cut_count,
+                            &oversized,
+                            Some(&mut staging),
+                        )?;
                     }
                     let shared = Arc::new(checkpoint.clone());
                     for (index, perspective) in perspectives.iter().enumerate() {
@@ -509,11 +690,9 @@ impl NativeSourceRepository {
                             perspective.seat,
                             Some((proof, full)),
                         )?;
-                        send.send(ArchiveViewJob::new(
-                            index,
-                            cut_count,
-                            Arc::clone(&shared),
-                            cut,
+                        send.send((
+                            ArchiveViewJob::new(index, cut_count, Arc::clone(&shared), cut),
+                            batch.0.clone(),
                         ))
                         .map_err(|_| invalid())?;
                     }
@@ -532,34 +711,23 @@ impl NativeSourceRepository {
                     worker_failure.get_or_insert(error);
                 }
             }
-            let mut rendered = Vec::new();
-            for (index, result) in results {
-                rendered.push((index, result?));
-            }
             if let Some(error) = worker_failure {
                 return Err(error);
             }
-            Ok::<_, NativeSourceError>((recovered?, rendered))
-        })?;
-        let mut rendered = rendered;
-        if oversized.into_inner() {
-            // Human views form the contiguous prefix before full views.
-            perspectives.truncate(authority.humans.len());
-            rendered.retain(|((index, _), _)| *index < perspectives.len());
-        }
-        rendered.sort_unstable_by_key(|entry| entry.0);
-        for ((perspective, cut_index), observation) in rendered {
-            let part = perspectives.get_mut(perspective).ok_or_else(invalid)?;
-            if cut_index != part.observations.len() {
-                return Err(invalid());
+            if recovered.is_err() {
+                // Surface the specific worker failure before the generic
+                // cancellation observed by the native producer.
+                drop(batch.0);
+                for (_, result) in batch.1 {
+                    result?;
+                }
+            } else {
+                finish_archive_batch(&mut batch, &mut perspectives, cut_count, &oversized, None)?;
             }
-            part.observations.push(observation);
-        }
-        if perspectives
-            .iter()
-            .any(|part| part.observations.len() != cut_count)
-        {
-            return Err(invalid());
+            recovered
+        })?;
+        if oversized.into_inner() {
+            perspectives.truncate(authority.humans.len());
         }
         let Some(recovered) = recovered else {
             return Ok(None);

@@ -1,10 +1,12 @@
 import type { PlayerCommand, PlayerObject, PlayerSnapshot } from "@spellwake/application-contracts";
 import type { MatchActionCommand } from "./match-sources";
+import { matchesOfferedAction } from "./object-cost";
 import { paymentOffer, paymentTaps } from "./automatic-payment";
 
 type Activate = Extract<MatchActionCommand, { kind: "activate-mana" }>;
 export type PlannedMana = Activate & {
   color: NonNullable<PlayerObject["abilities"][number]["manaColor"]>;
+  traitsKey: string;
 };
 
 /** Preview one intrinsic basic-land tap. Other mana abilities can have
@@ -16,24 +18,39 @@ export function basicTap(obj: PlayerObject, ability: string): PlannedMana | null
       obj.faceDown || obj.tapped || !ab?.canActivate || ab.kind !== "mana" || ab.activation ||
       !ab.input?.tapsSource || !ab.manaColor || ab.input.selectedCost ||
       ab.input.chosenX || ab.input.needsTarget || ab.exhausted) return null;
-  return { kind: "activate-mana", source: obj.handle, ability, color: ab.manaColor };
+  const traitsKey = `${[...props.supertypes].sort().join(",")}|${[...props.cardTypes].sort().join(",")}`;
+  return { kind: "activate-mana", source: obj.handle, ability, color: ab.manaColor, traitsKey };
 }
 
 /** A teammate may still act after passing, until the whole team passes.
  * Pass itself always uses prioritySeatIds. */
 export function mayActWithPriority(view: PlayerSnapshot): boolean {
-  return Boolean(view.turn && (
-    view.turn.prioritySeatIds.includes(view.viewerSeatId) ||
-    (view.hasPriorityAction && view.landPlayOffers !== undefined)
-  ));
+  const holders = view.turn?.prioritySeatIds;
+  if (!holders?.length) return false;
+  if (holders.includes(view.viewerSeatId)) return true;
+  if (view.landPlayOffers === undefined) return false;
+  if (view.hasPriorityAction) return true;
+  // The auto-pass hint excludes mana-only actions. An issued mana offer
+  // remains usable until the last teammate passes.
+  const team = view.players.find(p => p.seatId === view.viewerSeatId)?.teamId;
+  return team !== undefined &&
+    view.players.some(p => p.teamId === team && holders.includes(p.seatId)) &&
+    view.visibleObjects.some(o => o.abilities.some(a => a.kind === "mana" && a.canActivate));
+}
+
+/** Undo the indicated land, or the most recent tap for the keyboard shortcut. */
+export function withoutTap(plan: readonly PlannedMana[], handle = plan.at(-1)?.source) {
+  return plan.filter(tap => tap.source !== handle);
 }
 
 export function validManaPlan(view: PlayerSnapshot, plan: readonly PlannedMana[]) {
   return plan.length <= 32 && new Set(plan.map(t => t.source)).size === plan.length &&
     plan.every(t => {
       const object = view.visibleObjects.find(o => o.handle === t.source);
+      const basic = object && basicTap(object, t.ability);
       return object?.controllerSeatId === view.viewerSeatId &&
-        basicTap(object, t.ability)?.color === t.color;
+        basic?.color === t.color &&
+        basic?.traitsKey === t.traitsKey;
     });
 }
 
@@ -52,11 +69,30 @@ export function previewMana(view: PlayerSnapshot, plan: readonly PlannedMana[]):
   };
 }
 
+/** Explicit mana converters depend on the authoritative live pool and must not
+ * be silently batched behind previewed basic-land taps without a real transition. */
+export function requiresCommittedManaBeforeDraft(action: MatchActionCommand): boolean {
+  return (
+    action.kind === "activate-mana-with-payment" ||
+    action.kind === "activate-hybrid-mana" ||
+    action.kind === "activate-mana-with-bundle" ||
+    action.kind === "activate-mana-with-cost-objects" ||
+    action.kind === "activate-mana-for-player"
+  );
+}
+
+/** Flush only the staged basic-land taps so the server produces an authoritative
+ * post-tap snapshot before drafting or quoting an explicit mana converter. */
+export function flushManaPlan(plan: readonly PlannedMana[]): MatchActionCommand | null {
+  const last = plan.at(-1);
+  return last ? { kind: "activate-mana", source: last.source, ability: last.ability } : null;
+}
+
 /** Preserve the selected lands and pay once, in the same issued view. Never
  * fall back to sequential taps when the server rejects the final command. */
 export function plannedCommands(view: PlayerSnapshot, plan: readonly PlannedMana[],
   action: MatchActionCommand, autoTap: boolean): PlayerCommand[] | null {
-  if (!plan.length || !validManaPlan(view, plan)) return null;
+  if (!plan.length || !validManaPlan(view, plan) || requiresCommittedManaBeforeDraft(action)) return null;
   const command = (action: MatchActionCommand): PlayerCommand =>
     ({ action, basis: view.basis, requestId: crypto.randomUUID() });
   const prefix = plan.map(({ kind, source, ability }) => command({ kind, source, ability }));
@@ -69,7 +105,7 @@ export function plannedCommands(view: PlayerSnapshot, plan: readonly PlannedMana
   // the exact offer identity so a stale or substituted payment cannot match.
   const extra = ["activate-emblem", "cast-face-down", "turn-face-up", "activate-modal-ability",
     "pay-to-ignore-static", "companion-put-into-hand", "augment"].includes(action.kind)
-    ? view.actionOffers?.find(row => row.action === action) : undefined;
+    ? view.actionOffers?.find(row => matchesOfferedAction(row, action)) : undefined;
   const offer = extra ? {
     taps: extra.taps, paySources: extra.taps?.map(t => t.source), payment: undefined,
   } : paymentOffer(view, action);
@@ -85,8 +121,10 @@ export function plannedCommands(view: PlayerSnapshot, plan: readonly PlannedMana
       continue;
     }
     const obj = view.visibleObjects.find(o => o.handle === tap.source);
-    const color = obj && basicTap(obj, tap.ability)?.color;
-    const replacement = available.findIndex(t => t.color === color);
+    const basic = obj && basicTap(obj, tap.ability);
+    const replacement = basic
+      ? available.findIndex(t => t.color === basic.color && t.traitsKey === basic.traitsKey)
+      : -1;
     if (replacement >= 0) {
       available.splice(replacement, 1);
       continue;

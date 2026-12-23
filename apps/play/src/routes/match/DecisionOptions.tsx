@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { ActionButton, TextField } from "@spellwake/ui";
-import type {
-  PlayerChoicePage,
-  PlayerDecision,
+import {
+  PLAYER_PROMPT_NAME_BYTES,
+  type PlayerChoicePage,
+  type PlayerDecision,
 } from "@spellwake/application-contracts";
 import type { ReadyMatch } from "../../match/match-sources";
 import { useCardSearch, useDeckLabels } from "../../data/catalogue";
-import { nameChoices } from "../../match/decision-display";
+import { nameChoices, offeredNameChoices, type NameFilter } from "../../match/decision-display";
 import { promptCardNameReady, promptCardNameReply } from "../../match/decision-drafts";
 import { DecisionWorkspace, DecisionStage } from "./DecisionStage";
 import { ColorChoices, type Domain, type Shared } from "./DecisionCard";
@@ -53,49 +54,59 @@ function ChoiceResults({ options, choice, pending, select }: {
 /** Free-name replies use strings, unlike the server's indexed entry choices.
  * The playable catalogue can suggest names but is not the full vocabulary. */
 export function CardNamePrompt({
-  title, face, nonlandOnly, pending, onChoose,
-}: Pick<Shared, "face" | "pending" | "onChoose"> & { title: string; nonlandOnly: boolean }) {
+  title, face, nonlandOnly, creatureOnly, nameFilter, pending, onChoose,
+}: Pick<Shared, "face" | "pending" | "onChoose"> & { title: string; nonlandOnly: boolean; creatureOnly: boolean; nameFilter: NameFilter }) {
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
   const [manual, setManual] = useState(false);
+  const [limit, setLimit] = useState(40);
   const value = text.trim();
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(value), 180);
     return () => window.clearTimeout(timer);
   }, [value]);
-  const search = useCardSearch(query);
-  const exactSearch = useCardSearch(query, true);
+  const allowed = nameFilter?.allowedNames;
+  const search = useCardSearch(allowed ? "" : query);
+  const exactSearch = useCardSearch(allowed ? "" : query, true);
   const cards = [
     ...(exactSearch.data?.pages[0]?.items ?? []),
     ...(search.data?.pages.flatMap((page) => page.items) ?? []),
   ];
-  const types = useDeckLabels(nonlandOnly
+  const restricted = nonlandOnly || creatureOnly || !!nameFilter;
+  const types = useDeckLabels(restricted
     ? cards.map(({ id }) => ({ definitionId: id, printingId: null })) : []);
-  const byId = new Map(types.data?.cards.map((card) => [card.id, card.typeLine]));
-  const entries = cards.flatMap((card) =>
-    nameChoices(card.name, card.typeLine ?? byId.get(card.id), nonlandOnly),
-  );
-  const exact = entries.find(({ label }) => label.toLowerCase() === value.toLowerCase());
-  const busy = !!value && (query !== value || search.isFetching || exactSearch.isFetching ||
-    (nonlandOnly && !!cards.length && types.isFetching));
+  const byId = new Map(types.data?.cards.map((card) => [card.id, card]));
+  const entries = allowed
+    ? offeredNameChoices(allowed, value)
+    : cards.flatMap((card) =>
+        nameChoices(card.name, card.typeLine ?? byId.get(card.id)?.typeLine, nonlandOnly, creatureOnly,
+          nameFilter, card.manaValue ?? byId.get(card.id)?.manaValue),
+      );
+  const matches = entries.filter(({ label }) => label.toLowerCase() === value.toLowerCase());
+  const exact = matches.find((entry) => !entry.excluded) ?? matches[0];
+  const busy = !allowed && !!value && (query !== value || search.isFetching || exactSearch.isFetching ||
+    (restricted && !!cards.length && types.isFetching));
   const names = [...new Set(entries.filter((e) => !e.excluded).map((e) => e.label))];
-  const chosen = busy || exact?.excluded ? null : exact?.label ?? (manual ? value : null);
+  const chosen = busy || exact?.excluded ? null : exact?.label ?? (!allowed && manual ? value : null);
   const valid = !!chosen && promptCardNameReady(chosen);
   return (
     <DecisionWorkspace title={title} face={face} pending={pending} enabled={valid}
       onConfirm={() => { if (valid && chosen) onChoose(promptCardNameReply(chosen)); }}>
       <TextField label="Search card names" placeholder="Search card names" type="search"
-        treatment="compact-form" hideLabel value={text} maxLength={256} disabled={pending}
-        onValueChange={(v) => { setText(v); setManual(false); }} />
-      {busy ? <p className={p.promptHint} role="status">Searching…</p> : value && (
+        treatment="compact-form" hideLabel value={text} maxLength={PLAYER_PROMPT_NAME_BYTES} disabled={pending}
+        onValueChange={(v) => { setText(v); setManual(false); setLimit(40); }} />
+      {busy ? <p className={p.promptHint} role="status">Searching…</p> : (value || allowed) && (
         <>
-          {exact?.excluded && <p role="status" className={p.promptHint}>Choose a nonland card.</p>}
+          {exact?.excluded && <p role="status" className={p.promptHint}>{nameFilter ? "That card does not match." : creatureOnly ? "Choose a creature card." : "Choose a nonland card."}</p>}
+          {allowed && !names.length && <p role="status" className={p.promptHint}>No matching names.</p>}
           {!!names.length && <ChoiceResults
-            options={names.map((label) => ({ handle: label, label }))}
+            options={(allowed ? names.slice(0, limit) : names).map((label) => ({ handle: label, label }))}
             choice={chosen} pending={pending} select={(name) => { setText(name); setManual(false); }} />}
-          {search.hasNextPage && <ActionButton disabled={pending}
+          {allowed && names.length > limit && <ActionButton disabled={pending}
+            onClick={() => setLimit((count) => count + 40)}>More names</ActionButton>}
+          {!allowed && search.hasNextPage && <ActionButton disabled={pending}
             onClick={() => void search.fetchNextPage()}>More names</ActionButton>}
-          {!exact && promptCardNameReady(value) && (
+          {!allowed && !exact && promptCardNameReady(value) && (
             <ActionButton disabled={pending} aria-pressed={manual} onClick={() => setManual(!manual)}>
               Use unverified name “{value}”
             </ActionButton>
@@ -124,7 +135,6 @@ export function DecisionOptions({
   const [choice, setChoice] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [history, setHistory] = useState<string[]>([]);
-  const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{
     key: string;
     page: PlayerChoicePage | null;
@@ -133,22 +143,28 @@ export function DecisionOptions({
   const cursor = history.at(-1) ?? null;
   const { decision: id, basis, kind } = decision;
   const query = domain.query;
-  const key = JSON.stringify([basis, id, query, filter, cursor, attempt]);
+  const key = JSON.stringify([basis, id, query, filter, cursor]);
   const page = result?.key === key ? result.page : undefined;
   useEffect(() => {
     if (!query) return;
     const controller = new AbortController();
     const { signal } = controller;
+    let delay = 1000;
     const load = async () => {
       const request = { basis, decision: id, query, cursor, limit: "8" };
       try {
         const response = await search?.(request, filter, signal);
-        if (!signal.aborted) setResult({ key, page: response ?? null });
+        if (signal.aborted) return;
+        setResult({ key, page: response ?? null });
+        if (response) return;
       } catch {
-        if (!signal.aborted) setResult({ key, page: null });
+        if (signal.aborted) return;
+        setResult({ key, page: null });
       }
+      if (search) timer = window.setTimeout(() => void load(), delay);
+      delay = Math.min(delay * 2, 8000);
     };
-    const timer = window.setTimeout(() => void load(), filter ? 180 : 0);
+    let timer = window.setTimeout(() => void load(), filter ? 180 : 0);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -176,7 +192,6 @@ export function DecisionOptions({
     options.every((o) =>
       /^(white|blue|black|red|green|colorless)$/i.test(o.label),
     );
-  const retry = query && page === null;
   if (!searchList && !colors && options.length)
     return (
       <DecisionStage
@@ -192,11 +207,10 @@ export function DecisionOptions({
       title={title}
       face={face}
       pending={pending}
-      confirmLabel={retry && !chosen ? "Retry" : "Confirm"}
-      enabled={!!chosen || !!retry}
+      confirmLabel="Confirm"
+      enabled={!!chosen}
       onConfirm={() => {
         if (chosen) onChoose({ kind: "option", option: chosen.handle });
-        else if (retry) setAttempt((n) => n + 1);
       }}
     >
       {searchList && (
@@ -231,17 +245,7 @@ export function DecisionOptions({
         )
       )}
       {query && page === null ? (
-        <div className={s.decisionRow} role="alert">
-          <span>Couldn’t load choices.</span>
-          {chosen && (
-            <ActionButton
-              disabled={pending}
-              onClick={() => setAttempt((n) => n + 1)}
-            >
-              Retry
-            </ActionButton>
-          )}
-        </div>
+        <p role="status" className={p.promptHint}>Reconnecting to choices…</p>
       ) : query && !page ? (
         <p role="status" className={p.promptHint}>
           Searching…

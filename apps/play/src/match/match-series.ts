@@ -62,7 +62,8 @@ function matchOutcome(detail: MatchDetail): GameResult["outcome"] {
   const recorded = detail.result;
   if (!recorded || recorded.outcome === "no_contest") return "no-result";
   if (recorded.outcome === "draw") return "draw";
-  return recorded.winnerSeatIds?.includes(detail.ownSeatId) ? "won" : "lost";
+  if (!recorded.winnerSeatIds?.length) return "no-result";
+  return recorded.winnerSeatIds.includes(detail.ownSeatId) ? "won" : "lost";
 }
 
 /**

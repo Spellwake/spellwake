@@ -98,7 +98,13 @@ impl EffectWindow {
                         }
                     }
                     crate::program::ControllerFilter::Opponent => {
-                        if departed.object.controller().is_none_or(|c| c == controller) {
+                        if departed.object.controller().is_none_or(|c| {
+                            !self.characteristics.is_opponent_of(
+                                self.window.participants(),
+                                controller,
+                                c,
+                            )
+                        }) {
                             return false;
                         }
                     }
@@ -418,7 +424,18 @@ impl EffectWindow {
                     return false;
                 }
             }
-            ControllerFilter::Opponent | ControllerFilter::NotYou => {
+            ControllerFilter::Opponent => {
+                if !source_controller.is_some_and(|p| {
+                    self.characteristics.is_opponent_of(
+                        self.window.participants(),
+                        prevention_controller,
+                        p,
+                    )
+                }) {
+                    return false;
+                }
+            }
+            ControllerFilter::NotYou => {
                 if !source_controller.is_some_and(|p| {
                     p != prevention_controller && self.window.participants().contains(&p)
                 }) {
@@ -653,8 +670,11 @@ impl EffectWindow {
                                         .and_then(|source| source.object.controller()),
                                 };
                                 source_controller.is_some_and(|player| {
-                                    player != controller
-                                        && self.window.participants().contains(&player)
+                                    self.characteristics.is_opponent_of(
+                                        self.window.participants(),
+                                        controller,
+                                        player,
+                                    )
                                 })
                             }
                         }

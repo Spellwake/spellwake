@@ -7,6 +7,11 @@ import {
   type LiveMatchSceneHandle,
   type TablePoint,
 } from "@spellwake/game-scene";
+import {
+  setMatchMusicIntensity,
+  type MatchMusicIntensity,
+} from "../../audio/audio-ducking";
+import { deriveMatchMusicIntensity } from "../../audio/client-music";
 import { createMatchAudioEngine, type MatchAudioEngine } from "../../match/match-audio";
 import {
   diffMatchFeedback,
@@ -65,6 +70,7 @@ export function useMatchFeedback({
 }: MatchFeedbackOptions): void {
   const audioRef = useRef<MatchAudioEngine | null>(null);
   const cursorRef = useRef<MatchEventCursor | null>(null);
+  const intensityRef = useRef<MatchMusicIntensity | null>(null);
 
   useEffect(() => {
     const engine = createMatchAudioEngine();
@@ -72,6 +78,8 @@ export function useMatchFeedback({
     return () => {
       engine.close();
       if (audioRef.current === engine) audioRef.current = null;
+      intensityRef.current = null;
+      setMatchMusicIntensity(null);
     };
   }, []);
 
@@ -81,8 +89,15 @@ export function useMatchFeedback({
 
   useEffect(() => {
     if (!active) {
+      // Keep the last published music intensity across brief reconnect blips; only clear on unmount.
       cursorRef.current = null;
       return;
+    }
+
+    if (!outcome) {
+      const nextIntensity = deriveMatchMusicIntensity(snapshot, intensityRef.current);
+      intensityRef.current = nextIntensity;
+      setMatchMusicIntensity(nextIntensity);
     }
 
     const { cursor, events } = diffMatchFeedback(cursorRef.current, snapshot, {
@@ -315,6 +330,11 @@ export function useMatchFeedback({
             });
           }
           audio?.play({ kind: "turn-start", isViewer: event.isViewer });
+          break;
+        }
+
+        case "dice-roll": {
+          audio?.play({ kind: "dice-roll" });
           break;
         }
 

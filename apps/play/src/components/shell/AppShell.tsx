@@ -51,6 +51,7 @@ import { useShellNotifications } from "./use-shell-notifications";
 import { useActiveSystemEvent } from "./use-active-system-event";
 import { SystemAnnouncements } from "./SystemAnnouncements";
 import { useGlobalGamepad } from "./use-global-gamepad";
+import { useClientMusic } from "../../audio/use-client-music";
 import * as s from "./shell.css";
 
 /**
@@ -79,6 +80,11 @@ export function AppShell(): ReactElement {
   );
   const frame = isEntering || isRestricted || taskActive ? "focus" : routeFrame;
   const hasChrome = frame === "browse";
+  useClientMusic({
+    pathname: location.pathname,
+    isEntering,
+    isRestricted,
+  });
   useGlobalGamepad({
     disabled: frame === "immersive",
     canNavigateBack:

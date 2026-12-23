@@ -5,7 +5,7 @@ import {
   playerBasisRegresses,
   samePlayerWireValue,
 } from "./player-primitives.ts";
-import { uniquePlayerValues } from "./player-actions.ts";
+import { PLAYER_ITEMS, uniquePlayerValues } from "./player-actions.ts";
 import {
   playerSnapshotSchema,
   validPlayerSnapshot,
@@ -14,7 +14,7 @@ import {
 import { type PlayerCursor } from "./player-reconnect.ts";
 import {
   playerHistoryQuerySchema,
-  playerHistoryPageSchema,
+  completedHistoryPageSchema,
   validPlayerHistoryQuery,
   validPlayerHistoryPage,
   type PlayerHistoryFacts,
@@ -61,13 +61,19 @@ export function validPlayerReplayRequest(
         BigInt(request.atEventSequence))
   );
 }
-export const playerReplayFrameSchema = z.strictObject({
-  request: playerReplayRequestSchema,
-  releaseId: identifierSchema,
-  schemaRevision: playerReplayCodecSchema,
-  snapshot: playerSnapshotSchema,
-  history: playerHistoryPageSchema,
-});
+export const playerReplayFrameSchema = z
+  .strictObject({
+    request: playerReplayRequestSchema,
+    releaseId: identifierSchema,
+    schemaRevision: playerReplayCodecSchema,
+    snapshot: playerSnapshotSchema,
+    history: completedHistoryPageSchema,
+  })
+  .refine(
+    (frame) =>
+      frame.request.mode === "completed-full-information" ||
+      frame.history.events.every((e) => e.changes.length <= PLAYER_ITEMS),
+  );
 export type PlayerReplayFrame = z.infer<typeof playerReplayFrameSchema>;
 /** Resolved original archive/context lineage. Never deserialize this as source proof. */
 export type PlayerReplaySource = {

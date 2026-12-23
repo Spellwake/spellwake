@@ -351,11 +351,9 @@ fn lower_granted_face_inner(
                     },
                     parts: StaticParts(vec![StaticPart::GrantLoyalty {
                         ability: Box::new(ab),
-                        loyalty: if variable_loyalty {
-                            None
-                        } else {
-                            Some(loyalty_delta)
-                        },
+                        // A variable cost is still a loyalty cost. Its printed
+                        // delta is zero until the chosen X is bound.
+                        loyalty: Some(loyalty_delta),
                         variable_loyalty,
                     }]),
                 });
@@ -8838,7 +8836,7 @@ fn lower_die_roll_table_rows(
                         max: Box::new(EngineValueExpr::literal(1)),
                         constraint: None,
                         category: spellwake_engine::toolbox::ChoiceCategory::Search,
-                        hidden: false,
+                        hidden: true,
                     },
                     destination: dest,
                     bind_moved: None,

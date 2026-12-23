@@ -166,7 +166,9 @@ impl NativeGameRuntime {
                     ConfigError::Invalid
                 })?;
         }
-        let store = NativeArtifactStore::new(backend, bucket).map_err(ConfigError::Artifact)?;
+        let store = NativeArtifactStore::new(backend, bucket)
+            .and_then(NativeArtifactStore::with_r2_from_env)
+            .map_err(ConfigError::Artifact)?;
         Ok(Self::new(programs, store, budget))
     }
 }

@@ -45,14 +45,17 @@ SEAT-SCOPED KNOWLEDGE & DECKLIST:\n\
 \n\
 BOUNDARY RULE (CRITICAL):\n\
 - Check \"boundary\" FIRST.\n\
-- If \"boundary\" is \"required_decision\" (\"decisions\" is non-empty), you MUST return {\"kind\": \"choose\", \"decision\": \"d1\", \"response\": ...}.\n\
+- For \"required_decision\", use {\"kind\":\"choose\",\"decision\":\"d1\",\"response\":...}. To fund it first, use \"activate-mana\" from can_tap_for_mana or {\"kind\":\"mana-offer\",\"index\":0,\"objects\":[]} from payment_activations. Empty objects uses the exact offer. Only replace objects with an equal number of distinct objectCandidates. When payment_activations also exposes manaInputs or manaBundle (in required decisions or priority), you may also pass \"payment\":{\"spend\":[...],\"restrictedLots\":[{\"color\":...,\"index\":0,\"amount\":...}]} and/or \"bundle\":{\"spend\":[...]} (or null to keep the default) to select beyond the sample witness. Recheck the refreshed decision after each activation.\n\
+- For attack-cost use payment_pool (unrestricted floating mana only). Fixed life plus twice lifeSymbols must fit lifeBudget. Decline restarts the declaration. To retain taps use redeclare-keeping-mana, or select reversible activations and their dependents with redeclare-reversing-mana. During declarations decline is available only when allowRestart.\n\
 - If \"boundary\" is \"priority\" (\"decisions\" is empty), NEVER return \"choose\". Return \"pass\", a land play (\"play-land\" / \"play-land-with-entry-color\" / \"play-land-with-entry-reveal\"), a spell cast (\"cast-untargeted\" / \"cast-targeted\" / \"cast-with-resources\" / \"cast-face-down\" / \"cast-batch\"), an activated ability, or a legal special action (\"foretell\", \"plot\", \"suspend\", \"cycle\", \"ninjutsu\", \"transmute\", \"turn-face-up\", \"discard-special-action\", etc.).\n\
 \n\
 LEGAL AFFORDANCES & AUTO-TAP:\n\
 - \"can_play_lands\" lists every land in any legal zone you can play right now.\n\
 - \"can_cast\" lists every spell across ALL legal zones (hand, graveyard, exile, command, library) verified legal to cast right now, with its \"name\", \"action\", optional \"zone\", exact legal \"targets\" handle list (for targeted spells), and optional \"sample_action\" for complex casts.\n\
 - \"can_activate\" lists non-mana activated abilities across all zones, and \"can_special_actions\" lists verified legal special actions and complex activations (Foretell, Plot, Suspend, Cycle, Ninjutsu, Transmute, TurnFaceUp, CastFaceDown, Crew/Saddle/Station, Emblems, etc.).\n\
-- NEVER cast a card NOT in \"can_cast\", NEVER pick a target handle NOT in that spell's \"targets\" list, and NEVER play a land NOT in \"can_play_lands\".\n\
+- Use only cards and targets from the current offers. For \"cast-with-resources\", follow \"sample_action\" or the action at one price under \"ordered_targets\" with payment null for its quoted taps. If offered, replace extra-cost sources only with distinct resourceSources or choose the same number of distinct resources from resourceChoices. Supply slotTargets as [[first],[second],...] for that price. Use a listed tuple or choose first[i] and second[j] where bit j%32 of secondTargetMasks[i][floor(j/32)] is set (zero-based). For slots choose one from each list, avoid repeats if distinctSlots, and hit every requireEachOf set. links[k] is the equivalent mask from slots[k] to slots[k+1].\n\
+- For three slots with thirdTargetMasks, use secondTargetMasks for i,j and choose k where bit k%32 of thirdTargetMasks[(i*slots[1].length+j)*ceil(slots[2].length/32)+floor(k/32)] is set.\n\
+- For target_prices select a recipient from target, or distinct permanentTargets within one price's bounds satisfying every requireEachOf set for nonempty picks. Use payment null for that selection.\n\
 - AUTO-TAP: For \"cast-untargeted\" and \"cast-targeted\", pass \"payment\": null and the runtime automatically taps optimal lands (preferring lands over mana creatures and preserving colored mana needed for instant-speed spells in your hand). Use explicit \"cast-batch\" whenever you want exact manual tapping.\n\
 \n\
 ACTION EXAMPLES:\n\
@@ -236,6 +239,10 @@ pub fn resolve_queued_follow_up(
         QueuedFollowUp::CastUntargeted { card_name } => {
             let spell = affordances.castable_spells.iter().find(|sp| {
                 sp.untargeted
+                    && !matches!(
+                        &sp.sample_action,
+                        Some(PlayerAction::CastWithResources { .. })
+                    )
                     && snapshot.visible_objects.iter().any(|o| {
                         o.handle == sp.source && object_name(o) == Some(card_name.as_str())
                     })
@@ -299,9 +306,29 @@ pub struct ExpandedAiReply {
     pub chat_reply: Option<String>,
 }
 
+#[derive(Clone)]
+struct PaymentActivationEntry {
+    action: Value,
+    offer: crate::player_wire::PlayerActionOffer,
+}
+
+impl fmt::Debug for PaymentActivationEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PaymentActivationEntry")
+            .field("candidates", &self.offer.object_candidates.len())
+            .field("mana_inputs", &self.offer.mana_inputs.len())
+            .field("has_mana_bundle", &self.offer.mana_bundle.is_some())
+            .field("quote_mana_output", &self.offer.quote_mana_output)
+            .finish()
+    }
+}
+
 /// Bidirectional scope-local handle table for one snapshot.
 #[derive(Debug, Default, Clone)]
 pub struct HandleCodec {
+    // Native action examples paired with the authorized replacement handles.
+    // Preserve exact paid bundles, restricted lots and recipients in this scope.
+    payment_activations: Vec<PaymentActivationEntry>,
     native_to_short: BTreeMap<String, String>,
     short_to_native: BTreeMap<String, String>,
     short_to_card_meta: BTreeMap<String, (String, Option<Uuid>)>,
@@ -309,6 +336,220 @@ pub struct HandleCodec {
 }
 
 impl HandleCodec {
+    fn expand_single_action(&self, raw: &Value) -> Result<PlayerAction, CompactError> {
+        let expanded = if raw.get("kind").and_then(Value::as_str) == Some("mana-offer") {
+            let invalid = || CompactError::InvalidReplyShape("invalid payment activation".into());
+            let obj = raw.as_object().ok_or_else(invalid)?;
+            if !obj.keys().all(|k| {
+                matches!(
+                    k.as_str(),
+                    "kind" | "index" | "objects" | "payment" | "bundle"
+                )
+            }) {
+                return Err(invalid());
+            }
+            let PaymentActivationEntry { action, offer } = obj
+                .get("index")
+                .and_then(Value::as_u64)
+                .and_then(|index| usize::try_from(index).ok())
+                .and_then(|index| self.payment_activations.get(index))
+                .ok_or_else(invalid)?;
+            let mut selected = action.clone();
+            let objects = obj
+                .get("objects")
+                .and_then(Value::as_array)
+                .ok_or_else(invalid)?;
+            if !objects.is_empty() {
+                let expected = selected
+                    .get("objects")
+                    .and_then(Value::as_array)
+                    .ok_or_else(invalid)?;
+                let replacements = objects
+                    .iter()
+                    .map(|item| {
+                        let native = item
+                            .as_str()
+                            .and_then(|s| self.short_to_native.get(s))
+                            .ok_or_else(invalid)?;
+                        if !offer
+                            .object_candidates
+                            .iter()
+                            .any(|cand| cand.as_str() == native.as_str())
+                        {
+                            return Err(invalid());
+                        }
+                        Ok(native)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                if replacements.len() != expected.len()
+                    || replacements.iter().collect::<BTreeSet<_>>().len() != expected.len()
+                {
+                    return Err(invalid());
+                }
+                selected["objects"] = json!(replacements);
+            }
+            if let Some(raw_payment) = obj.get("payment").filter(|v| !v.is_null()) {
+                if offer.mana_inputs.is_empty() {
+                    return Err(invalid());
+                }
+                let pay_obj = raw_payment.as_object().ok_or_else(invalid)?;
+                if !pay_obj
+                    .keys()
+                    .all(|k| matches!(k.as_str(), "spend" | "restrictedLots"))
+                {
+                    return Err(invalid());
+                }
+                let spend: Vec<crate::player_wire::ManaSpend> =
+                    serde_json::from_value(pay_obj.get("spend").cloned().ok_or_else(invalid)?)
+                        .map_err(|_| invalid())?;
+                let mut restricted_mana = Vec::new();
+                if let Some(lots) = pay_obj.get("restrictedLots").filter(|v| !v.is_null()) {
+                    let entries = lots.as_array().ok_or_else(invalid)?;
+                    let mut seen = BTreeSet::new();
+                    for entry in entries {
+                        let lot_obj = entry.as_object().ok_or_else(invalid)?;
+                        if lot_obj.len() != 3 {
+                            return Err(invalid());
+                        }
+                        let color: crate::player_wire::ManaColor = serde_json::from_value(
+                            lot_obj.get("color").cloned().ok_or_else(invalid)?,
+                        )
+                        .map_err(|_| invalid())?;
+                        let lot_index = lot_obj
+                            .get("index")
+                            .and_then(Value::as_u64)
+                            .and_then(|i| usize::try_from(i).ok())
+                            .ok_or_else(invalid)?;
+                        if !seen.insert((color, lot_index)) {
+                            return Err(invalid());
+                        }
+                        let amount: crate::player_wire::RulesCount = serde_json::from_value(
+                            lot_obj.get("amount").cloned().ok_or_else(invalid)?,
+                        )
+                        .map_err(|_| invalid())?;
+                        let band = offer
+                            .mana_inputs
+                            .iter()
+                            .find(|band| band.color == color)
+                            .ok_or_else(invalid)?;
+                        let template = band.restricted.get(lot_index).ok_or_else(invalid)?;
+                        if !amount.as_rules_integer().is_positive()
+                            || amount.as_rules_integer() > template.amount.as_rules_integer()
+                        {
+                            return Err(invalid());
+                        }
+                        let mut chosen = template.clone();
+                        chosen.amount = amount;
+                        restricted_mana.push(chosen);
+                    }
+                }
+                let payment = crate::player_wire::PlayerPayment {
+                    from_lots: BTreeMap::new(),
+                    graveyard_permission: None,
+                    use_granted_flashback: false,
+                    exile_cast_type: None,
+                    alternative_cost_source: None,
+                    spend,
+                    restricted_mana,
+                };
+                if !payment
+                    .spend
+                    .iter()
+                    .all(|s| offer.mana_inputs.iter().any(|band| band.color == s.color))
+                    || !offer.mana_inputs.iter().all(|band| band.contains(&payment))
+                {
+                    return Err(invalid());
+                }
+                let base_total = match &offer.action {
+                    PlayerAction::ActivateManaWithPayment { payment: base, .. }
+                    | PlayerAction::ActivateHybridMana { payment: base, .. }
+                    | PlayerAction::ActivateManaWithCostObjects {
+                        payment: Some(base),
+                        ..
+                    } => base
+                        .spend
+                        .iter()
+                        .fold(crate::player_wire::RulesInteger::from(0), |n, s| {
+                            n.plus(s.amount.as_rules_integer())
+                        }),
+                    _ => return Err(invalid()),
+                };
+                let new_total = payment
+                    .spend
+                    .iter()
+                    .fold(crate::player_wire::RulesInteger::from(0), |n, s| {
+                        n.plus(s.amount.as_rules_integer())
+                    });
+                if new_total != base_total {
+                    return Err(invalid());
+                }
+                selected["payment"] =
+                    serde_json::to_value(&payment).map_err(CompactError::SerializeSnapshot)?;
+            }
+            if let Some(raw_bundle) = obj.get("bundle").filter(|v| !v.is_null()) {
+                let range = offer.mana_bundle.as_ref().ok_or_else(invalid)?;
+                let bundle_obj = raw_bundle.as_object().ok_or_else(invalid)?;
+                if bundle_obj.len() != 1 || !bundle_obj.contains_key("spend") {
+                    return Err(invalid());
+                }
+                let spend: Vec<crate::player_wire::ManaSpend> =
+                    serde_json::from_value(bundle_obj.get("spend").cloned().ok_or_else(invalid)?)
+                        .map_err(|_| invalid())?;
+                let bundle = crate::player_wire::PlayerPayment {
+                    from_lots: BTreeMap::new(),
+                    graveyard_permission: None,
+                    use_granted_flashback: false,
+                    exile_cast_type: None,
+                    alternative_cost_source: None,
+                    spend,
+                    restricted_mana: Vec::new(),
+                };
+                if offer.quote_mana_output {
+                    if !bundle.spend.iter().all(|s| {
+                        range.colors.contains(&s.color) && s.amount.as_rules_integer().is_positive()
+                    }) {
+                        return Err(invalid());
+                    }
+                } else if !range.contains(&bundle) {
+                    return Err(invalid());
+                }
+                match &offer.action {
+                    PlayerAction::ActivateHybridMana { .. } => {
+                        if offer.quote_mana_output && bundle.spend.is_empty() {
+                            selected["kind"] = Value::String("activate-mana-with-payment".into());
+                            if let Some(map) = selected.as_object_mut() {
+                                map.remove("bundle");
+                            }
+                        } else {
+                            selected["bundle"] = serde_json::to_value(&bundle)
+                                .map_err(CompactError::SerializeSnapshot)?;
+                        }
+                    }
+                    PlayerAction::ActivateManaWithBundle { .. } => {
+                        selected["bundle"] = serde_json::to_value(&bundle)
+                            .map_err(CompactError::SerializeSnapshot)?;
+                    }
+                    PlayerAction::ActivateManaWithCostObjects { .. } => {
+                        if offer.quote_mana_output && bundle.spend.is_empty() {
+                            if let Some(map) = selected.as_object_mut() {
+                                map.remove("bundle");
+                            }
+                        } else {
+                            selected["bundle"] = serde_json::to_value(&bundle)
+                                .map_err(CompactError::SerializeSnapshot)?;
+                        }
+                    }
+                    _ => return Err(invalid()),
+                }
+            }
+            selected
+        } else {
+            self.expand_value_to_native(raw, None)?
+        };
+        serde_json::from_value(expanded)
+            .map_err(|e| CompactError::InvalidNativeCommand(e.to_string()))
+    }
+
     /// Allocate or return the existing deterministic short handle for `native` under `prefix`.
     fn alias(&mut self, native: &str, prefix: &str) -> String {
         if let Some(existing) = self.native_to_short.get(native) {
@@ -574,9 +815,7 @@ impl HandleCodec {
             commands.push(cast_cmd);
             AiActionPlan::CastBatch(commands)
         } else {
-            let expanded = self.expand_value_to_native(action_val, None)?;
-            let action: PlayerAction = serde_json::from_value(expanded)
-                .map_err(|e| CompactError::InvalidNativeCommand(e.to_string()))?;
+            let action = self.expand_single_action(action_val)?;
             let cmd = PlayerCommand {
                 request_id: Uuid::new_v4(),
                 basis: basis.clone(),
@@ -701,10 +940,8 @@ impl HandleCodec {
                 .map_err(|e| CompactError::InvalidNativeCommand(e.to_string()))?;
             Ok(ProbeCandidatePlan::CastBatch { taps, cast })
         } else {
-            let expanded = self.expand_value_to_native(raw, None)?;
-            let action: PlayerAction = serde_json::from_value(expanded)
-                .map_err(|e| CompactError::InvalidNativeCommand(e.to_string()))?;
-            Ok(ProbeCandidatePlan::Single(action))
+            self.expand_single_action(raw)
+                .map(ProbeCandidatePlan::Single)
         }
     }
 }
@@ -716,6 +953,7 @@ fn is_free_text_or_meta_key(key: Option<&str>) -> bool {
         key,
         Some(
             "name"
+                | "creatureType"
                 | "value"
                 | "note"
                 | "text"
@@ -737,7 +975,8 @@ fn looks_like_compact_handle(s: &str) -> bool {
         return true;
     }
     const PREFIXES: &[&str] = &[
-        "opp", "elib", "lib", "opt", "oh", "eg", "so", "st", "h", "b", "e", "g", "m", "a", "d", "x",
+        "opp", "ally", "elib", "lib", "opt", "oh", "eg", "so", "st", "ab", "h", "b", "e", "g", "m",
+        "a", "d", "x",
     ];
     for prefix in PREFIXES {
         if let Some(rest) = s.strip_prefix(prefix)
@@ -1515,7 +1754,65 @@ pub fn compact_prompt_with_knowledge_and_chat(
                 {
                     entry.insert("zone".into(), zval);
                 }
-                if sp.untargeted && sp.legal_targets.is_empty() {
+                if matches!(&sp.sample_action, Some(PlayerAction::CastWithResources { .. })) {
+                    entry.insert("action".into(), Value::String("cast-with-resources".into()));
+                    let mut ordered_prices = Vec::new();
+                    let mut last_slots = None;
+                    for price in sp.ordered_prices() {
+                        let slots = price.slots;
+                        let mut action = serde_json::to_value(price.action).unwrap_or_default();
+                        action["slotTargets"] = json!([]);
+                        action["payment"] = Value::Null;
+                        let mut template = json!({"action": action});
+                        if !price.candidates.is_empty() {
+                            template["resourceSources"] = json!(price.candidates);
+                        }
+                        if !price.x_resources.is_empty() {
+                            template["resourceChoices"] = json!(price.x_resources);
+                        }
+                        let short_price = codec.rewrite_value_to_short(&template);
+                        if last_slots == Some(slots)
+                            && let Some(Value::Object(row)) = ordered_prices.last_mut()
+                            && let Some(Value::Array(prices)) = row.get_mut("prices") {
+                            prices.push(short_price);
+                            continue;
+                        }
+                        last_slots = Some(slots);
+                        let mut short_target = |t: &crate::player_wire::PlayerTarget| match t {
+                            crate::player_wire::PlayerTarget::Seat { seat_id } => codec.alias(&seat_id.to_string(), "opp"),
+                            crate::player_wire::PlayerTarget::Object { handle } => codec.alias(handle.as_str(), "x"),
+                            crate::player_wire::PlayerTarget::Stack { handle } => codec.alias(handle.as_str(), "st"),
+                        };
+                        let mut ordered = if !slots[0].tuples.is_empty() {
+                            let pairs = slots[0].tuples.iter().map(|row| {
+                                row.iter().map(&mut short_target).collect::<Vec<_>>()
+                            }).collect::<Vec<_>>();
+                            json!({ "tuples": pairs })
+                        } else if !slots[0].second_target_masks.is_empty() && slots.len() == 2 {
+                            json!({
+                                "first": slots[0].targets.iter().map(&mut short_target).collect::<Vec<_>>(),
+                                "second": slots[1].targets.iter().map(&mut short_target).collect::<Vec<_>>(),
+                                "secondTargetMasks": slots[0].second_target_masks,
+                            })
+                        } else {
+                            let domains = slots.iter().map(|s| s.targets.iter().map(&mut short_target).collect::<Vec<_>>()).collect::<Vec<_>>();
+                            let required = slots[0].require_each_of.iter().map(|r| r.iter().map(&mut short_target).collect::<Vec<_>>()).collect::<Vec<_>>();
+                            let mut row = json!({"slots": domains, "distinctSlots": slots[0].distinct_slots, "requireEachOf": required});
+                            if !slots[0].third_target_masks.is_empty() {
+                                row["secondTargetMasks"] = json!(slots[0].second_target_masks);
+                                row["thirdTargetMasks"] = json!(slots[0].third_target_masks);
+                            } else if !slots[0].second_target_masks.is_empty() {
+                                row["links"] = json!(slots[..slots.len()-1].iter().map(|s| &s.second_target_masks).collect::<Vec<_>>());
+                            }
+                            row
+                        };
+                        ordered["prices"] = json!([short_price]);
+                        ordered_prices.push(ordered);
+                    }
+                    if !ordered_prices.is_empty() {
+                        entry.insert("ordered_targets".into(), Value::Array(ordered_prices));
+                    }
+                } else if sp.untargeted && sp.legal_targets.is_empty() {
                     entry.insert("action".into(), Value::String("cast-untargeted".into()));
                 } else {
                     let targets: Vec<Value> = sp
@@ -1540,6 +1837,87 @@ pub fn compact_prompt_with_knowledge_and_chat(
                     };
                     entry.insert("action".into(), Value::String(action_kind.into()));
                     entry.insert("targets".into(), Value::Array(targets));
+                }
+                if let Some(options) = sp.scalar_x_prices() {
+                    let prices = options.iter().map(|p|
+                        codec.rewrite_value_to_short(&json!({"chosenX":p.x.to_string(),"cost":p.cost,"target":p.targets}))
+                    ).collect();
+                    entry.insert("target_prices".into(),Value::Array(prices));
+                }
+                if let Some(options) = sp.target_prices() {
+                    let prices = options.iter().map(|option| {
+                        let mut price = json!({"cost":option.cost});
+                        if let Some(slots) = &option.slots {
+                            let first = &slots[0];
+                            let max = first.maximum.map_or(slots.len(),usize::from);
+                            price["permanentTargets"] = json!(first.targets);
+                            price["minimum"] = json!(first.minimum.map_or(max,usize::from));
+                            price["maximum"] = json!(max);
+                            price["requireEachOf"] = json!(first.require_each_of);
+                        } else {
+                            price["target"] = json!(option.targets);
+                        }
+                        codec.rewrite_value_to_short(&price)
+                    }).collect();
+                    entry.insert("target_prices".into(),Value::Array(prices));
+                } else if !entry.contains_key("ordered_targets")
+                    && !entry.contains_key("target_prices")
+                    && let Some(options) = sp.cost_options.as_deref()
+                    && options.len() > 1
+                {
+                    let prices: Vec<Value> = options
+                        .iter()
+                        .filter(|option| {
+                            option.slots.is_none()
+                                && option.target_plans.is_empty()
+                                && option.mode_slots.is_empty()
+                                && option.candidates.is_empty()
+                        })
+                        .map(|option| {
+                            let action = PlayerAction::CastWithResources {
+                                source: sp.source.clone(),
+                                target: None,
+                                face: option.face,
+                                adventure: option.adventure,
+                                payment: None,
+                                additional: option.additional.clone(),
+                                intent: option.intent.clone(),
+                                chosen_x: option
+                                    .x
+                                    .and_then(|x| crate::player_wire::RulesCount::try_from(x.to_string()).ok()),
+                                resources: option.resources.clone(),
+                                hybrid_choices: option.hybrid_choices.clone(),
+                                fixed_targets: vec![],
+                                permanent_targets: vec![],
+                                slot_targets: vec![],
+                                target_division: vec![],
+                                modes: vec![],
+                                use_alternative: option.use_alternative,
+                                gift_recipient_seat_id: option.gift_recipient_seat_id,
+                                sticker_kicker: false,
+                            };
+                            let mut row = json!({
+                                "label": option.label,
+                                "cost": option.cost,
+                                "action": action,
+                            });
+                            if let Some(targets) = &option.targets {
+                                row["targets"] = json!(targets);
+                            }
+                            codec.rewrite_value_to_short(&row)
+                        })
+                        .collect();
+                    if !prices.is_empty() {
+                        entry.insert("cost_options".into(), Value::Array(prices));
+                    }
+                }
+                if snapshot
+                    .cast_offers
+                    .iter()
+                    .flatten()
+                    .any(|offer| offer.source == sp.source && offer.has_more_prices)
+                {
+                    entry.insert("has_more_prices".into(), Value::Bool(true));
                 }
                 if let Some(sample) = &sp.sample_action {
                     let has_special_payment = match sample {
@@ -1586,10 +1964,28 @@ pub fn compact_prompt_with_knowledge_and_chat(
                 .short_of(ab.as_str())
                 .map(str::to_owned)
                 .unwrap_or_else(|| codec.alias(ab.as_str(), "a"));
-            json!({
-                "source": s,
-                "ability": a,
-            })
+            let mut action = json!({"source": s, "ability": a});
+            if let Some(offer) = super::affordances::activation_quote(snapshot, src, ab)
+                && let Some(slots) = offer.slots.as_deref()
+                && let Some(first) = slots.first()
+                && first.group.is_some()
+                && !offer.use_slot_targets
+                && offer.target_plans.is_empty()
+                && slots
+                    .iter()
+                    .all(|slot| slot.group == first.group && slot.targets == first.targets)
+            {
+                let max = first.maximum.map_or(slots.len(), usize::from);
+                action["activate-permanent-targets"] = codec.rewrite_value_to_short(&json!({
+                    "minimum": first.minimum.map_or(max, usize::from),
+                    "maximum": max,
+                    "distinct": true,
+                    "targets": first.targets,
+                    "requireEachOf": first.require_each_of,
+                    "payment": offer.payment,
+                }));
+            }
+            action
         })
         .collect();
     let can_special_actions: Vec<Value> = affordances
@@ -1708,7 +2104,72 @@ pub fn compact_prompt_with_knowledge_and_chat(
     );
     state.insert("players".into(), Value::Array(players));
     state.insert("mana_pool".into(), mana_pool);
-    if !mana_available.is_empty() {
+    if crate::native_game::legal_surface::is_mana_decision(snapshot)
+        || snapshot.decisions.is_empty()
+    {
+        let mut activations = Vec::new();
+        for offer in payment_activation_offers(snapshot) {
+            let action =
+                serde_json::to_value(&offer.action).map_err(CompactError::SerializeSnapshot)?;
+            let choices: Vec<_> = offer
+                .object_candidates
+                .iter()
+                .map(|h| codec.alias(h.as_str(), "x"))
+                .collect();
+            let mut entry = Map::new();
+            entry.insert("index".into(), Value::from(activations.len()));
+            entry.insert("action".into(), codec.rewrite_value_to_short(&action));
+            entry.insert("objectCandidates".into(), json!(choices));
+            if !offer.mana_inputs.is_empty() {
+                entry.insert(
+                    "manaInputs".into(),
+                    serde_json::to_value(&offer.mana_inputs)
+                        .map_err(CompactError::SerializeSnapshot)?,
+                );
+            }
+            if let Some(bundle) = &offer.mana_bundle {
+                entry.insert(
+                    "manaBundle".into(),
+                    serde_json::to_value(bundle).map_err(CompactError::SerializeSnapshot)?,
+                );
+            }
+            if offer.quote_mana_output {
+                entry.insert("quoteManaOutput".into(), Value::Bool(true));
+            }
+            activations.push(Value::Object(entry));
+            codec.payment_activations.push(PaymentActivationEntry {
+                action,
+                offer: offer.clone(),
+            });
+        }
+        if !activations.is_empty() {
+            state.insert("payment_activations".into(), Value::Array(activations));
+        }
+    }
+    if crate::native_game::legal_surface::is_mana_decision(snapshot) {
+        if let Some(me) = snapshot
+            .players
+            .iter()
+            .find(|p| p.seat_id == snapshot.viewer_seat_id)
+        {
+            let pool: Vec<_> = me
+                .mana_pool
+                .iter()
+                .filter_map(|entry| {
+                    let free = me
+                        .restricted_mana
+                        .iter()
+                        .filter(|lot| lot.color == entry.color)
+                        .fold(entry.amount.as_rules_integer().clone(), |n, lot| {
+                            n.minus(lot.amount.as_rules_integer())
+                        });
+                    free.is_positive()
+                        .then(|| json!({"color":entry.color, "amount":free}))
+                })
+                .collect();
+            state.insert("payment_pool".into(), Value::Array(pool));
+        }
+    } else if !mana_available.is_empty() {
         state.insert("mana_available".into(), Value::Object(mana_available));
     }
     if !opp_mana_open.is_empty() {
@@ -1720,7 +2181,7 @@ pub fn compact_prompt_with_knowledge_and_chat(
     if !can_activate.is_empty() {
         state.insert("can_activate".into(), Value::Array(can_activate));
     }
-    if !can_special_actions.is_empty() {
+    if !can_special_actions.is_empty() && snapshot.decisions.is_empty() {
         state.insert(
             "can_special_actions".into(),
             Value::Array(can_special_actions),
@@ -1832,6 +2293,21 @@ fn insert_card_definition(cards: &mut BTreeMap<String, Value>, ch: &PlayerCharac
     });
 }
 
+fn payment_activation_offers(
+    snapshot: &PlayerSnapshot,
+) -> impl Iterator<Item = &crate::player_wire::PlayerActionOffer> {
+    snapshot.action_offers.iter().filter(|offer| {
+        matches!(
+            offer.action,
+            PlayerAction::ActivateManaWithCostObjects { .. }
+                | PlayerAction::ActivateManaForPlayer { .. }
+                | PlayerAction::ActivateManaWithPayment { .. }
+                | PlayerAction::ActivateHybridMana { .. }
+                | PlayerAction::ActivateManaWithBundle { .. }
+        )
+    })
+}
+
 /// Select the boundary-locked (and decision-kind-locked) strict JSON schema for `snapshot`.
 ///
 /// Locks `required_decision` replies to the exact decision domain kind (`attackers`,
@@ -1839,12 +2315,12 @@ fn insert_card_definition(cards: &mut BTreeMap<String, Value>, ch: &PlayerCharac
 /// `prompt-choice` sub-domains, etc.) so models cannot emit mismatched decision response shapes.
 pub fn compact_reply_schema_for_snapshot(snapshot: &PlayerSnapshot) -> Value {
     let Some(first_decision) = snapshot.decisions.first() else {
-        return compact_priority_reply_schema();
+        return build_compact_reply_schema(SchemaMode::PriorityOnly, Some(snapshot));
     };
-    build_compact_reply_schema(schema_mode_for_domain(
-        &first_decision.domain,
-        first_decision.kind,
-    ))
+    build_compact_reply_schema(
+        schema_mode_for_domain(&first_decision.domain, first_decision.kind),
+        Some(snapshot),
+    )
 }
 
 fn serialized_action_kind(action: &PlayerAction) -> Option<String> {
@@ -2028,8 +2504,12 @@ fn schema_mode_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> SchemaMo
         }
         PlayerDomain::Distribution { .. } => SchemaMode::DecisionDistribution,
         PlayerDomain::AttackCost { .. } => SchemaMode::DecisionAttackCost,
-        PlayerDomain::Attackers { .. } => SchemaMode::DecisionAttackers,
-        PlayerDomain::Blockers { .. } => SchemaMode::DecisionBlockers,
+        PlayerDomain::Attackers { allow_restart, .. } => {
+            SchemaMode::DecisionAttackers(*allow_restart)
+        }
+        PlayerDomain::Blockers { allow_restart, .. } => {
+            SchemaMode::DecisionBlockers(*allow_restart)
+        }
         PlayerDomain::CombatDamage { .. } => SchemaMode::DecisionCombatDamage,
         PlayerDomain::Prevention { .. } => SchemaMode::DecisionPrevention,
         PlayerDomain::PromptChoice { prompt, .. } => match prompt {
@@ -2050,17 +2530,17 @@ fn schema_mode_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> SchemaMo
 
 /// Strict JSON schema allowing only `choose` actions for `required_decision` boundaries.
 pub fn compact_decision_reply_schema() -> Value {
-    build_compact_reply_schema(SchemaMode::DecisionOnly)
+    build_compact_reply_schema(SchemaMode::DecisionOnly, None)
 }
 
 /// Strict JSON schema allowing only priority actions (never `choose`) for `priority` boundaries.
 pub fn compact_priority_reply_schema() -> Value {
-    build_compact_reply_schema(SchemaMode::PriorityOnly)
+    build_compact_reply_schema(SchemaMode::PriorityOnly, None)
 }
 
 /// Strict JSON schema allowing all compact action variants (used for offline testing).
 pub fn compact_reply_json_schema() -> Value {
-    build_compact_reply_schema(SchemaMode::All)
+    build_compact_reply_schema(SchemaMode::All, None)
 }
 
 #[derive(Clone, Copy)]
@@ -2091,8 +2571,8 @@ enum SchemaMode {
     DecisionPaymentMandatory,
     DecisionDistribution,
     DecisionAttackCost,
-    DecisionAttackers,
-    DecisionBlockers,
+    DecisionAttackers(bool),
+    DecisionBlockers(bool),
     DecisionCombatDamage,
     DecisionPrevention,
     DecisionPromptObjects,
@@ -2108,7 +2588,7 @@ enum SchemaMode {
 }
 
 #[allow(clippy::too_many_lines)]
-fn build_compact_reply_schema(mode: SchemaMode) -> Value {
+fn build_compact_reply_schema(mode: SchemaMode, snapshot: Option<&PlayerSnapshot>) -> Value {
     fn strict_obj(props: Vec<(&str, Value)>) -> Value {
         let mut required = Vec::with_capacity(props.len());
         let mut map = Map::new();
@@ -2226,6 +2706,13 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
     let additional_cost = strict_obj(vec![("index", u16_int()), ("times", s())]);
     let cast_resource = json!({
         "anyOf": [
+            variant(
+                "remove-counter-for-reduction",
+                vec![
+                    ("source", s()),
+                    ("count", json!({ "type": "integer", "minimum": 1, "maximum": u32::MAX })),
+                ],
+            ),
             variant("splice", vec![("source", s()), ("target", opt_target.clone())]),
             variant("convoke", vec![("source", s()), ("color", opt_mana_color.clone())]),
             strict_obj(vec![
@@ -2234,6 +2721,8 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
                     json!({
                         "type": "string",
                         "enum": [
+                            "offering",
+                            "casualty",
                             "web-slinging",
                             "emerge",
                             "sneak",
@@ -2284,9 +2773,17 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
             strict_obj(vec![("custom", s())])
         ]
     });
-    let counter_quantity = strict_obj(vec![("kind", counter_kind), ("count", u8_int())]);
+    let counter_quantity = strict_obj(vec![
+        ("kind", counter_kind),
+        (
+            "count",
+            json!({ "type": "integer", "minimum": 1, "maximum": 255 }),
+        ),
+    ]);
     let search_entry_color = strict_obj(vec![("object", s()), ("color", mana_color.clone())]);
     let search_entry_reveal = strict_obj(vec![("object", s()), ("card", opt_s())]);
+
+    let division_share = || json!({ "anyOf": [u16_int(), s()] });
 
     // All 31 PlayerChoice variants.
     let choice_counter_removal = variant(
@@ -2302,6 +2799,8 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
         vec![
             ("adventure", b()),
             ("face", opt_cast_face.clone()),
+            ("slotTargets", arr(arr(target.clone(), 100), 32)),
+            ("targetDivision", arr(division_share(), 100)),
             ("chosenX", opt_s()),
             ("target", opt_target.clone()),
             ("payment", opt_payment.clone()),
@@ -2319,7 +2818,7 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
             ("fixedTargets", arr(target.clone(), 100)),
             ("permanentTargets", arr(target.clone(), 100)),
             ("slotTargets", arr(arr(target.clone(), 100), 32)),
-            ("targetDivision", arr(u16_int(), 100)),
+            ("targetDivision", arr(division_share(), 100)),
             ("chosenX", opt_s()),
             ("modes", arr(cast_mode.clone(), 100)),
             ("useAlternative", b()),
@@ -2334,6 +2833,8 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
         vec![
             ("adventure", b()),
             ("face", opt_cast_face.clone()),
+            ("slotTargets", arr(arr(target.clone(), 100), 32)),
+            ("targetDivision", arr(division_share(), 100)),
             ("chosenX", opt_s()),
             ("target", opt_target.clone()),
             ("payment", opt_payment.clone()),
@@ -2398,7 +2899,7 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
                     "minItems": 2,
                     "maxItems": 2
                 }),
-                256,
+                crate::player_wire::MAX_PLAYER_ITEMS as u64,
             ),
         )],
     );
@@ -2425,14 +2926,18 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
         vec![
             ("targets", arr(target.clone(), 1000)),
             ("slotTargets", arr(arr(target.clone(), 1000), 32)),
-            ("targetDivision", arr(u16_int(), 1000)),
+            ("targetDivision", arr(division_share(), 1000)),
         ],
     );
     let choice_target = variant("target", vec![("target", target.clone())]);
     let choice_legend = variant("legend", vec![("conflict", s()), ("keep", s())]);
     let choice_pay_attack_cost = variant(
         "pay-attack-cost",
-        vec![("lifeSymbols", s()), ("payment", payment.clone())],
+        vec![
+            ("lifeSymbols", s()),
+            ("payment", payment.clone()),
+            ("selectedObjects", arr(s(), 1000)),
+        ],
     );
     let choice_pay = variant("pay", vec![("payment", payment.clone())]);
     let choice_redeclare_keeping_mana = variant("redeclare-keeping-mana", vec![]);
@@ -2549,6 +3054,25 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
             ("payment", opt_payment.clone()),
         ],
     );
+    let cast_intent = strict_obj(vec![
+        ("creatureType", opt_s()),
+        ("lifeSource", opt_s()),
+        ("extraLifeSources", arr(s(), 1000)),
+        ("counterSource", opt_s()),
+        ("counterMana", opt_u32()),
+        (
+            "extraCounterPayments",
+            arr(
+                json!({
+                    "type": "array", "items": {"anyOf": [s(),u32_int()]},
+                    "minItems": 2, "maxItems": 2
+                }),
+                1000,
+            ),
+        ),
+        ("assistantSeatId", opt_s()),
+        ("openManaWindow", b()),
+    ]);
     let cast_with_resources = variant(
         "cast-with-resources",
         vec![
@@ -2558,11 +3082,14 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
             ("fixedTargets", arr(target.clone(), 100)),
             ("permanentTargets", arr(target.clone(), 100)),
             ("slotTargets", arr(arr(target.clone(), 100), 32)),
-            ("targetDivision", arr(u16_int(), 100)),
+            ("targetDivision", arr(division_share(), 100)),
             ("chosenX", opt_s()),
             ("modes", arr(cast_mode.clone(), 100)),
             ("useAlternative", b()),
             ("additional", arr(additional_cost, 100)),
+            ("giftRecipientSeatId", opt_s()),
+            ("intent", json!({"anyOf":[cast_intent,{"type":"null"}]})),
+            ("stickerKicker", b()),
             ("source", s()),
             ("target", opt_target.clone()),
             ("payment", opt_payment.clone()),
@@ -2583,7 +3110,7 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
         variant("play-land", vec![("source", s())]),
         variant(
             "play-land-with-entry-color",
-            vec![("source", s()), ("color", mana_color)],
+            vec![("source", s()), ("color", mana_color.clone())],
         ),
         variant(
             "play-land-with-entry-reveal",
@@ -2653,6 +3180,7 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
             vec![
                 ("source", s()),
                 ("ability", s()),
+                ("chosenX", opt_s()),
                 ("payment", opt_payment.clone()),
             ],
         ),
@@ -2695,6 +3223,7 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
             ],
         ),
         variant("discard-special-action", vec![("source", s())]),
+        variant("roll-planar-die", vec![]),
         variant(
             "activate-ability",
             vec![
@@ -2718,6 +3247,7 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
                 ("source", s()),
                 ("ability", s()),
                 ("creatures", arr(s(), 100)),
+                ("useCounter", b()),
             ],
         ),
         variant(
@@ -2780,7 +3310,7 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
         variant(
             "cast-batch",
             vec![
-                ("mana", arr(mana, MAX_CAST_BATCH_TAPS as u64)),
+                ("mana", arr(mana.clone(), MAX_CAST_BATCH_TAPS as u64)),
                 (
                     "cast",
                     json!({
@@ -2796,7 +3326,7 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
         ),
     ];
 
-    let action = match mode {
+    let mut action = match mode {
         SchemaMode::DecisionOnly => choose_variant,
         SchemaMode::DecisionCounterRemoval => choose_with(choice_counter_removal),
         SchemaMode::DecisionTriggerModes => choose_with(choice_trigger_modes),
@@ -2849,8 +3379,14 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
                 choice_redeclare_reversing_mana
             ]
         })),
-        SchemaMode::DecisionAttackers => choose_with(choice_attackers),
-        SchemaMode::DecisionBlockers => choose_with(choice_blockers),
+        SchemaMode::DecisionAttackers(false) => choose_with(choice_attackers),
+        SchemaMode::DecisionBlockers(false) => choose_with(choice_blockers),
+        SchemaMode::DecisionAttackers(true) => {
+            choose_with(json!({"anyOf":[choice_attackers, choice_decline]}))
+        }
+        SchemaMode::DecisionBlockers(true) => {
+            choose_with(json!({"anyOf":[choice_blockers, choice_decline]}))
+        }
         SchemaMode::DecisionCombatDamage => choose_with(choice_combat_damage),
         SchemaMode::DecisionPrevention => choose_with(choice_prevention),
         SchemaMode::DecisionPromptObjects => choose_with(choice_prompt(prompt_reply_objects)),
@@ -2871,6 +3407,82 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
             json!({ "anyOf": all })
         }
     };
+    let mana_offer_variant = |offers: &[&crate::player_wire::PlayerActionOffer]| {
+        let mut fields = vec![
+            (
+                "index",
+                json!({"type":"integer", "minimum":0, "maximum":offers.len() - 1}),
+            ),
+            (
+                "objects",
+                arr(s(), crate::player_wire::MAX_PLAYER_ITEMS as u64),
+            ),
+        ];
+        if offers
+            .iter()
+            .any(|o| !o.mana_inputs.is_empty() || o.mana_bundle.is_some())
+        {
+            let spend_list = arr(
+                strict_obj(vec![("color", mana_color.clone()), ("amount", s())]),
+                6,
+            );
+            let restricted_lot = strict_obj(vec![
+                ("color", mana_color.clone()),
+                ("index", u16_int()),
+                ("amount", s()),
+            ]);
+            let offer_payment = strict_obj(vec![
+                ("spend", spend_list.clone()),
+                (
+                    "restrictedLots",
+                    json!({ "anyOf": [arr(restricted_lot, crate::player_wire::MAX_PLAYER_ITEMS as u64), { "type": "null" }] }),
+                ),
+            ]);
+            let offer_bundle = strict_obj(vec![("spend", spend_list)]);
+            fields.push((
+                "payment",
+                json!({ "anyOf": [offer_payment, { "type": "null" }] }),
+            ));
+            fields.push((
+                "bundle",
+                json!({ "anyOf": [offer_bundle, { "type": "null" }] }),
+            ));
+        }
+        variant("mana-offer", fields)
+    };
+    if let Some(snapshot) =
+        snapshot.filter(|s| crate::native_game::legal_surface::is_mana_decision(s))
+    {
+        let mut alternatives = Vec::new();
+        if snapshot
+            .visible_objects
+            .iter()
+            .flat_map(|o| &o.abilities)
+            .any(|a| {
+                a.kind == crate::player_wire::PlayerAbilityKind::Mana
+                    && a.can_activate == Some(true)
+            })
+        {
+            alternatives.push(mana);
+        }
+        let offers: Vec<_> = payment_activation_offers(snapshot).collect();
+        if !offers.is_empty() {
+            alternatives.push(mana_offer_variant(&offers));
+        }
+        if !alternatives.is_empty() {
+            alternatives.push(action);
+            action = json!({"anyOf":alternatives});
+        }
+    } else if matches!(mode, SchemaMode::PriorityOnly)
+        && let Some(snapshot) = snapshot
+    {
+        let offers: Vec<_> = payment_activation_offers(snapshot).collect();
+        if !offers.is_empty()
+            && let Some(any_of) = action.get_mut("anyOf").and_then(Value::as_array_mut)
+        {
+            any_of.push(mana_offer_variant(&offers));
+        }
+    }
     let wake_schema = arr(
         json!({
             "type": "string",
@@ -3329,6 +3941,75 @@ mod tests {
     }
 
     #[test]
+    fn compact_cast_schema_keeps_prices_and_resolves_only_current_aliases() {
+        let schema = compact_reply_json_schema();
+        let cast = schema["properties"]["action"]["anyOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["properties"]["kind"]["enum"][0] == "cast-with-resources")
+            .unwrap();
+        for field in [
+            "intent",
+            "giftRecipientSeatId",
+            "stickerKicker",
+            "slotTargets",
+            "chosenX",
+            "resources",
+        ] {
+            assert!(cast["properties"].get(field).is_some());
+        }
+        let resources = cast["properties"]["resources"].to_string();
+        for kind in [
+            "offering",
+            "casualty",
+            "remove-counter-for-reduction",
+            "extra-cost",
+        ] {
+            assert!(resources.contains(kind));
+        }
+        let mut codec = HandleCodec::default();
+        let hand = h(500);
+        let board = h(501);
+        let second = h(502);
+        codec.alias(hand.as_str(), "h");
+        codec.alias(board.as_str(), "b");
+        codec.alias(second.as_str(), "b");
+        let opponent = Uuid::from_u128(503);
+        codec.bind_exact(&opponent.to_string(), "opp");
+        let mut reply = json!({"action": {
+            "kind":"cast-with-resources","source":"h1","target":null,"payment":null,
+            "slotTargets":[["b1"],["opp"]],"giftRecipientSeatId":"opp",
+            "intent":{"creatureType":"b1","counterSource":"b1","counterMana":1,"extraCounterPayments":[["b2",2]]},
+            "resources":[{"kind":"remove-counter-for-reduction","source":"b2","count":1}]
+        }});
+        let expanded = codec
+            .expand_reply(&reply.to_string(), &sample_basis())
+            .unwrap();
+        let AiActionPlan::Single(cmd) = expanded.plan else {
+            panic!("command")
+        };
+        let PlayerAction::CastWithResources {
+            gift_recipient_seat_id,
+            intent: Some(intent),
+            ..
+        } = cmd.action
+        else {
+            panic!("price")
+        };
+        assert_eq!(gift_recipient_seat_id, Some(opponent));
+        assert_eq!(intent.creature_type.as_deref(), Some("b1"));
+        assert!(intent.counter_source == Some(board));
+        assert!(intent.extra_counter_payments == vec![(second, 2)]);
+        reply["action"]["resources"][0]["source"] = json!("b99");
+        assert!(
+            codec
+                .expand_reply(&reply.to_string(), &sample_basis())
+                .is_err()
+        );
+    }
+
+    #[test]
     fn compact_schema_covers_all_38_actions_and_all_31_choices() {
         let all_schema = compact_reply_json_schema();
         let action_variants = all_schema["properties"]["action"]["anyOf"]
@@ -3369,11 +4050,11 @@ mod tests {
             "play-land-with-entry-color",
             "play-land-with-entry-reveal",
             "discard-special-action",
+            "roll-planar-die",
             "pay-to-ignore-static",
             "reveal-companion",
             "companion-put-into-hand",
             "augment",
-            "roll-planar-die",
             "pass",
             "choose",
             "cast-batch",
@@ -3491,7 +4172,10 @@ mod tests {
                         fixed_targets: None,
                         target_slots: None,
                         generic: rc("0"),
+                        generic_offset: None,
+                        minimum_total: None,
                         required: vec![],
+                        mana_spend: None,
                         target_required: false,
                         targets: vec![],
                     }),
@@ -3530,7 +4214,10 @@ mod tests {
                     x_mana_symbols: None,
                     spell: h(611),
                     generic: rc("0"),
+                    generic_offset: None,
+                    minimum_total: None,
                     required: vec![],
+                    mana_spend: None,
                     target_required: false,
                     targets: vec![],
                 },
@@ -3629,6 +4316,7 @@ mod tests {
             (
                 DecisionKind::OrderTriggers,
                 PlayerDomain::Ordering {
+                    oldest_first: false,
                     objects: vec![h(610)],
                     labels: vec![opt.clone().into()],
                 },
@@ -3675,11 +4363,13 @@ mod tests {
             (
                 DecisionKind::ResolutionPayment,
                 PlayerDomain::Payment {
+                    payer_seat_id: None,
                     minimum_spend: vec![],
                     maximum_spend: vec![],
                     total: rc("0"),
                     allow_decline: true,
                     up_to: false,
+                    mana_spend: None,
                 },
                 "pay",
             ),
@@ -3697,18 +4387,38 @@ mod tests {
                 PlayerDomain::AttackCost {
                     generic: rc("2"),
                     white_phyrexian: rc("0"),
+                    life_budget: None,
                     life: None,
                     extra_costs: vec![],
                     activations: vec![],
+                    mana_spend: None,
+                },
+                "pay-attack-cost",
+            ),
+            (
+                DecisionKind::DeclareBlockers,
+                PlayerDomain::AttackCost {
+                    generic: rc("2"),
+                    white_phyrexian: rc("0"),
+                    life_budget: None,
+                    life: None,
+                    extra_costs: vec![],
+                    activations: vec![],
+                    mana_spend: None,
                 },
                 "pay-attack-cost",
             ),
             (
                 DecisionKind::DeclareAttackers,
                 PlayerDomain::Attackers {
+                    staged_plan: vec![],
                     capped_defenders: vec![],
                     prices: vec![],
                     single_attacker: false,
+                    attack_limits: vec![],
+                    max_attackers: None,
+                    forbid_odd_attack_count: None,
+                    requires_attack: false,
                     allow_restart: false,
                     choices: vec![],
                     required: vec![],
@@ -3720,9 +4430,15 @@ mod tests {
                 PlayerDomain::Blockers {
                     defending_seat_id: None,
                     single_blocker: false,
+                    max_blockers: None,
+                    staged_attackers: vec![],
+                    staged_plan: vec![],
                     allow_restart: false,
                     choices: vec![],
                     required: vec![],
+                    at_most_one_blocker: vec![],
+                    block_limits: vec![],
+                    requires_block: false,
                     minimum_if_blocked: vec![],
                 },
                 "blockers",
@@ -3744,7 +4460,12 @@ mod tests {
                 DecisionKind::PromptChoice,
                 PlayerDomain::PromptChoice {
                     category: PlayerPromptCategory::Generic,
-                    prompt: PlayerPromptDomain::CardName { nonland_only: true },
+                    prompt: PlayerPromptDomain::CardName {
+                        nonland_only: true,
+                        creature_only: false,
+                        name_filter: None,
+                        suggested_name: Some("Lightning Bolt".into()),
+                    },
                 },
                 "card-name",
             ),
@@ -3800,11 +4521,313 @@ mod tests {
             });
             let schema = compact_reply_schema_for_snapshot(&snap);
             let serialized = serde_json::to_string(&schema).unwrap();
+            if expected_token == "pay-attack-cost" {
+                assert!(serialized.contains("\"selectedObjects\""));
+                assert!(serialized.contains("\"redeclare-reversing-mana\""));
+                assert!(!serialized.contains("\"activate-mana\""));
+            }
+            if let PlayerDomain::Attackers { allow_restart, .. }
+            | PlayerDomain::Blockers { allow_restart, .. } = &mut snap.decisions[0].domain
+            {
+                assert!(!serialized.contains("\"decline\""));
+                *allow_restart = true;
+                assert!(
+                    compact_reply_schema_for_snapshot(&snap)
+                        .to_string()
+                        .contains("\"decline\"")
+                );
+            }
             assert!(
                 serialized.contains(&format!("\"{expected_token}\"")),
                 "expected schema to contain {expected_token} for {kind:?}, got {serialized}"
             );
         }
+    }
+
+    #[test]
+    fn compact_payment_activations_preserve_paid_offers_and_late_object_choices() {
+        use crate::player_wire::{
+            DecisionVisibility, ManaColor, ManaSpend, PlayerActionOffer, PlayerDecision,
+            PlayerManaRestriction, PlayerPayment, PlayerRestrictedManaSpend,
+        };
+        let viewer = Uuid::from_u128(801);
+        let opp = Uuid::from_u128(802);
+        let mut snap = empty_snapshot(viewer, opp);
+        snap.decisions.push(PlayerDecision {
+            sector_subject: None,
+            copy_preview: None,
+            decision: h(803),
+            subject_label: None,
+            casting_source: None,
+            basis: sample_basis(),
+            responding_seat_ids: vec![viewer],
+            visibility: DecisionVisibility::RespondingSeat,
+            kind: DecisionKind::DeclareBlockers,
+            domain: PlayerDomain::AttackCost {
+                generic: rc("2"),
+                white_phyrexian: rc("0"),
+                life: None,
+                life_budget: None,
+                extra_costs: vec![],
+                activations: vec![],
+                mana_spend: None,
+            },
+            deadline_at: None,
+        });
+        let restricted = PlayerRestrictedManaSpend {
+            spell_number: None,
+            source_watermark: None,
+            additional_restriction: None,
+            color: ManaColor::Blue,
+            restriction: PlayerManaRestriction::NotNonartifactSpell,
+            creature_type: None,
+            min_mana_value: None,
+            predicate: None,
+            amount: rc("1"),
+        };
+        snap.players[0].mana_pool.push(ManaSpend {
+            color: ManaColor::Blue,
+            amount: rc("2"),
+        });
+        snap.players[0].restricted_mana.push(restricted.clone());
+        let mut payment: PlayerPayment =
+            serde_json::from_value(json!({"spend":[{"color":"blue","amount":"1"}]})).unwrap();
+        payment.restricted_mana.push(restricted);
+        let bundle: PlayerPayment =
+            serde_json::from_value(json!({"spend":[{"color":"white","amount":"1"}]})).unwrap();
+        for action in [
+            PlayerAction::ActivateManaWithCostObjects {
+                payment: Some(payment.clone()),
+                bundle: None,
+                source: h(805),
+                ability: h(806),
+                objects: vec![h(900)],
+            },
+            PlayerAction::ActivateManaForPlayer {
+                source: h(807),
+                ability: h(808),
+                recipient_seat_id: opp,
+            },
+            PlayerAction::ActivateManaWithPayment {
+                source: h(809),
+                ability: h(810),
+                payment: payment.clone(),
+            },
+            PlayerAction::ActivateHybridMana {
+                source: h(811),
+                ability: h(812),
+                payment,
+                bundle: bundle.clone(),
+            },
+            PlayerAction::ActivateManaWithBundle {
+                source: h(813),
+                ability: h(814),
+                bundle,
+            },
+        ] {
+            snap.action_offers.push(PlayerActionOffer {
+                mana_bundle: None,
+                quote_mana_output: false,
+                mana_inputs: Vec::new(),
+                action,
+                object_candidates: vec![],
+                object_cost_steps: vec![],
+                taps: vec![],
+                sacrifice_to_turn_up: false,
+            });
+        }
+        snap.action_offers[0].object_candidates = (900..1030).map(h).collect();
+        let (prompt, codec) =
+            compact_prompt_with_affordances(&snap, &PriorityAffordances::default(), &[], None)
+                .unwrap();
+        let state: Value =
+            serde_json::from_str(prompt.split_once("\nSTATE:\n").unwrap().1).unwrap();
+        assert_eq!(
+            state["payment_pool"],
+            json!([{"color":"blue","amount":"1"}])
+        );
+        assert!(state.get("mana_available").is_none());
+        for (index, offer) in snap.action_offers.iter().enumerate() {
+            let compact = json!({"kind":"mana-offer","index":index,"objects":[]});
+            let ProbeCandidatePlan::Single(probe) = codec.expand_probe_candidate(&compact).unwrap()
+            else {
+                panic!("expected one action");
+            };
+            assert!(probe == offer.action);
+            let AiActionPlan::Single(reply) = codec
+                .expand_reply(&json!({"action":compact}).to_string(), &snap.basis)
+                .unwrap()
+                .plan
+            else {
+                panic!("expected one action");
+            };
+            assert!(reply.action == offer.action);
+        }
+        let last = &state["payment_activations"][0]["objectCandidates"][129];
+        let late = json!({"kind":"mana-offer","index":0,"objects":[last]});
+        assert!(
+            matches!(codec.expand_probe_candidate(&late).unwrap(), ProbeCandidatePlan::Single(PlayerAction::ActivateManaWithCostObjects { objects, payment: Some(price), .. }) if objects == vec![h(1029)] && price.restricted_mana.len() == 1)
+        );
+        assert!(
+            codec
+                .expand_probe_candidate(
+                    &json!({"kind":"mana-offer","index":0,"objects":[last,last]})
+                )
+                .is_err()
+        );
+        snap.action_offers.clear();
+        assert!(
+            !compact_reply_schema_for_snapshot(&snap)
+                .to_string()
+                .contains("\"mana-offer\"")
+        );
+        let (_, refreshed) =
+            compact_prompt_with_affordances(&snap, &PriorityAffordances::default(), &[], None)
+                .unwrap();
+        assert!(refreshed.expand_probe_candidate(&late).is_err());
+    }
+
+    #[test]
+    fn compact_mana_offers_select_non_witness_restricted_lots_and_bundles_on_priority() {
+        use crate::player_wire::{
+            ManaColor, PlayerActionOffer, PlayerManaBundle, PlayerManaInput, PlayerManaRestriction,
+            PlayerPayment, PlayerRestrictedManaSpend,
+        };
+        let viewer = Uuid::from_u128(851);
+        let opp = Uuid::from_u128(852);
+        let mut snap = empty_snapshot(viewer, opp);
+        let restricted = PlayerRestrictedManaSpend {
+            spell_number: None,
+            source_watermark: None,
+            additional_restriction: None,
+            color: ManaColor::Blue,
+            restriction: PlayerManaRestriction::NotNonartifactSpell,
+            creature_type: None,
+            min_mana_value: None,
+            predicate: None,
+            amount: rc("1"),
+        };
+        let default_payment: PlayerPayment =
+            serde_json::from_value(json!({"spend":[{"color":"red","amount":"1"}]})).unwrap();
+        let default_bundle: PlayerPayment =
+            serde_json::from_value(json!({"spend":[{"color":"white","amount":"2"}]})).unwrap();
+        snap.action_offers.push(PlayerActionOffer {
+            action: PlayerAction::ActivateHybridMana {
+                source: h(860),
+                ability: h(861),
+                payment: default_payment,
+                bundle: default_bundle,
+            },
+            object_candidates: vec![],
+            object_cost_steps: vec![],
+            taps: vec![],
+            sacrifice_to_turn_up: false,
+            quote_mana_output: true,
+            mana_inputs: vec![
+                PlayerManaInput {
+                    color: ManaColor::Blue,
+                    minimum: rc("0"),
+                    maximum: rc("1"),
+                    unrestricted: rc("1"),
+                    restricted: vec![restricted.clone()],
+                },
+                PlayerManaInput {
+                    color: ManaColor::Red,
+                    minimum: rc("0"),
+                    maximum: rc("1"),
+                    unrestricted: rc("1"),
+                    restricted: vec![],
+                },
+            ],
+            mana_bundle: Some(PlayerManaBundle {
+                colors: vec![ManaColor::White, ManaColor::Green],
+                minimum: rc("2"),
+                maximum: rc("2"),
+            }),
+        });
+        let schema = compact_reply_schema_for_snapshot(&snap).to_string();
+        assert!(schema.contains("\"mana-offer\""));
+        assert!(schema.contains("\"restrictedLots\""));
+        let (prompt, codec) =
+            compact_prompt_with_affordances(&snap, &PriorityAffordances::default(), &[], None)
+                .unwrap();
+        let state: Value =
+            serde_json::from_str(prompt.split_once("\nSTATE:\n").unwrap().1).unwrap();
+        assert_eq!(state["payment_activations"][0]["quoteManaOutput"], true);
+        assert_eq!(
+            state["payment_activations"][0]["manaInputs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            state["payment_activations"][0]["manaBundle"]["maximum"],
+            "2"
+        );
+
+        // Select non-witness restricted Blue lot + non-witness Green output bundle.
+        let non_witness = json!({
+            "kind": "mana-offer",
+            "index": 0,
+            "objects": [],
+            "payment": {
+                "spend": [{"color": "blue", "amount": "1"}],
+                "restrictedLots": [{"color": "blue", "index": 0, "amount": "1"}]
+            },
+            "bundle": {
+                "spend": [{"color": "green", "amount": "2"}]
+            }
+        });
+        let ProbeCandidatePlan::Single(PlayerAction::ActivateHybridMana {
+            payment, bundle, ..
+        }) = codec.expand_probe_candidate(&non_witness).unwrap()
+        else {
+            panic!("expected ActivateHybridMana");
+        };
+        assert_eq!(payment.spend.len(), 1);
+        assert!(payment.spend[0].color == ManaColor::Blue);
+        assert!(payment.restricted_mana == vec![restricted]);
+        assert!(bundle.spend[0].color == ManaColor::Green);
+        assert_eq!(String::from(bundle.spend[0].amount.clone()), "2");
+
+        // Dynamic zero-output transition collapses ActivateHybridMana -> ActivateManaWithPayment.
+        let zero_out = json!({
+            "kind": "mana-offer",
+            "index": 0,
+            "objects": [],
+            "payment": {
+                "spend": [{"color": "blue", "amount": "1"}],
+                "restrictedLots": null
+            },
+            "bundle": {"spend": []}
+        });
+        assert!(matches!(
+            codec.expand_probe_candidate(&zero_out).unwrap(),
+            ProbeCandidatePlan::Single(PlayerAction::ActivateManaWithPayment { .. })
+        ));
+
+        // Fail-closed rejections: out-of-range lot index, wrong total, illegal bundle color.
+        assert!(codec.expand_probe_candidate(&json!({
+            "kind": "mana-offer", "index": 0, "objects": [],
+            "payment": {"spend": [{"color": "blue", "amount": "1"}], "restrictedLots": [{"color": "blue", "index": 1, "amount": "1"}]}
+        })).is_err());
+        assert!(
+            codec
+                .expand_probe_candidate(&json!({
+                    "kind": "mana-offer", "index": 0, "objects": [],
+                    "payment": {"spend": [{"color": "blue", "amount": "2"}], "restrictedLots": null}
+                }))
+                .is_err()
+        );
+        assert!(
+            codec
+                .expand_probe_candidate(&json!({
+                    "kind": "mana-offer", "index": 0, "objects": [],
+                    "bundle": {"spend": [{"color": "black", "amount": "2"}]}
+                }))
+                .is_err()
+        );
     }
 
     #[test]
@@ -3816,6 +4839,7 @@ mod tests {
         let foretell_card = h(711);
         let aff = PriorityAffordances {
             castable_spells: vec![crate::ai_runtime::affordances::CastableSpell {
+                target_query: None,
                 target_plans: Vec::new(),
                 source: gy_spell.clone(),
                 zone: PlayerZoneKind::Graveyard,
@@ -4067,6 +5091,7 @@ mod tests {
                 false,
             ));
         aff.castable_spells.push(crate::ai_runtime::CastableSpell {
+            target_query: None,
             target_plans: Vec::new(),
             x_resources: vec![],
             source: h(9303),
@@ -4146,5 +5171,112 @@ mod tests {
             Some("Truce for 1, 2 turns?")
         );
         assert_eq!(sanitize_chat_reply("   \n\t  "), None);
+    }
+
+    #[test]
+    fn build111_activate_with_creatures_use_counter_boolean_and_positive_counts() {
+        let schema = compact_reply_json_schema();
+        let action_variants = schema["properties"]["action"]["anyOf"]
+            .as_array()
+            .expect("action anyOf");
+        let activate_creatures = action_variants
+            .iter()
+            .find(|v| v["properties"]["kind"]["enum"][0] == "activate-with-creatures")
+            .expect("activate-with-creatures schema");
+        assert_eq!(
+            activate_creatures["properties"]["useCounter"]["type"],
+            json!("boolean"),
+            "activate-with-creatures.useCounter must be a boolean schema"
+        );
+        let cast_with_res = action_variants
+            .iter()
+            .find(|v| v["properties"]["kind"]["enum"][0] == "cast-with-resources")
+            .expect("cast-with-resources schema");
+        let remove_counter_schema = cast_with_res["properties"]["resources"]["items"]["anyOf"]
+            .as_array()
+            .expect("resources anyOf")
+            .iter()
+            .find(|v| v["properties"]["kind"]["enum"][0] == "remove-counter-for-reduction")
+            .expect("remove-counter-for-reduction schema");
+        assert_eq!(
+            remove_counter_schema["properties"]["count"]["minimum"],
+            json!(1),
+            "remove-counter-for-reduction.count must require minimum 1"
+        );
+        let choose_variant = action_variants
+            .iter()
+            .find(|v| v["properties"]["kind"]["enum"][0] == "choose")
+            .expect("choose schema");
+        let counter_removal = choose_variant["properties"]["response"]["anyOf"]
+            .as_array()
+            .expect("choice anyOf")
+            .iter()
+            .find(|v| v["properties"]["kind"]["enum"][0] == "counter-removal")
+            .expect("counter-removal schema");
+        assert_eq!(
+            counter_removal["properties"]["counters"]["items"]["properties"]["count"]["minimum"],
+            json!(1),
+            "counter-removal.counters[].count must require minimum 1"
+        );
+
+        let mut codec = HandleCodec::default();
+        let vehicle = h(901);
+        let ability = h(902);
+        let pilot = h(903);
+        let pilot2 = h(904);
+        codec.bind_exact(vehicle.as_str(), "b1");
+        codec.bind_exact(ability.as_str(), "a1");
+        codec.bind_exact(pilot.as_str(), "b2");
+        codec.bind_exact(pilot2.as_str(), "b3");
+
+        let reply_false = json!({
+            "action": {
+                "kind": "activate-with-creatures",
+                "source": "b1",
+                "ability": "a1",
+                "creatures": ["b2", "b3"],
+                "useCounter": false
+            }
+        });
+        let expanded_false = codec
+            .expand_reply(&reply_false.to_string(), &sample_basis())
+            .expect("useCounter: false must expand cleanly");
+        let AiActionPlan::Single(cmd_false) = expanded_false.plan else {
+            panic!("expected Single plan for useCounter: false");
+        };
+        assert!(matches!(
+            &cmd_false.action,
+            PlayerAction::ActivateWithCreatures {
+                source,
+                ability: ab,
+                creatures,
+                use_counter: false
+            } if *source == vehicle && *ab == ability && *creatures == vec![pilot.clone(), pilot2.clone()]
+        ));
+
+        let reply_true = json!({
+            "action": {
+                "kind": "activate-with-creatures",
+                "source": "b1",
+                "ability": "a1",
+                "creatures": ["b2"],
+                "useCounter": true
+            }
+        });
+        let expanded_true = codec
+            .expand_reply(&reply_true.to_string(), &sample_basis())
+            .expect("useCounter: true must expand cleanly");
+        let AiActionPlan::Single(cmd_true) = expanded_true.plan else {
+            panic!("expected Single plan for useCounter: true");
+        };
+        assert!(matches!(
+            &cmd_true.action,
+            PlayerAction::ActivateWithCreatures {
+                source,
+                ability: ab,
+                creatures,
+                use_counter: true
+            } if *source == vehicle && *ab == ability && *creatures == vec![pilot.clone()]
+        ));
     }
 }

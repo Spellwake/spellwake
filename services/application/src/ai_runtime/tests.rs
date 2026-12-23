@@ -373,6 +373,7 @@ fn native_rust_ai_pipeline_compacts_decides_schedules_and_advances_real_game() {
                 cache_key: "test".into(),
                 effort_override: None,
                 model_override: None,
+                images: Vec::new(),
             })
             .unwrap();
         let expanded = codec.expand_reply(&resp.raw_json, &snap.basis).unwrap();
@@ -418,6 +419,7 @@ fn native_rust_ai_pipeline_compacts_decides_schedules_and_advances_real_game() {
             cache_key: "test".into(),
             effort_override: None,
             model_override: None,
+            images: Vec::new(),
         })
         .unwrap();
     let expanded = codec.expand_reply(&resp.raw_json, &snap.basis).unwrap();
@@ -474,8 +476,8 @@ fn native_rust_ai_pipeline_compacts_decides_schedules_and_advances_real_game() {
 }
 
 /// Live end-to-end Rust verification against the local pinned Codex CLI binary for BOTH
-/// Normal AI (`gpt-6-luna` medium) and Advanced AI (`gpt-6.1-terra` medium) playing real
-/// Spellwake native turns with zero Python in the loop.
+/// Normal AI (`gpt-6-luna` low) and Advanced AI playing real Spellwake native turns with
+/// zero Python in the loop.
 #[test]
 #[ignore = "requires local Codex CLI binary via SPELLWAKE_AI_CODEX_CLI"]
 fn live_codex_cli_normal_and_advanced_native_turns() {
@@ -490,7 +492,7 @@ fn live_codex_cli_normal_and_advanced_native_turns() {
     };
     let tiers = [AiTier::Normal, AiTier::Advanced];
 
-    // Execute 4 live native boundaries: Seat 0 (Normal/Luna) mulligan, Seat 1 (Advanced/Terra)
+    // Execute 4 live native boundaries: Seat 0 (Normal) mulligan, Seat 1 (Advanced)
     // mulligan, plus Turn 1 upkeep/main priority turns.
     for step in 0_u64..4 {
         let actor = current_actor(&state);
@@ -517,6 +519,7 @@ fn live_codex_cli_normal_and_advanced_native_turns() {
                 cache_key: format!("rust-live-smoke:{}:{}", tier.as_str(), seat_idx),
                 effort_override: None,
                 model_override: None,
+                images: Vec::new(),
             })
             .expect("live codex decision succeeded");
         eprintln!(
@@ -557,8 +560,8 @@ fn live_codex_cli_normal_and_advanced_native_turns() {
 
 /// Live end-to-end Rust verification of the production persistent ChatGPT-login
 /// `CodexAppServerProvider` playing BOTH Normal AI (`gpt-6-luna`) and Advanced AI
-/// (`gpt-6.1-terra`) across 6 native Spellwake boundaries, proving prompt cache
-/// hits (`cached_input_tokens > 0`) on reused per-seat ephemeral threads with
+/// across 6 native Spellwake boundaries, proving prompt cache hits
+/// (`cached_input_tokens > 0`) on reused per-seat ephemeral threads with
 /// zero OpenAI API key and zero Python in the loop.
 #[test]
 #[ignore = "requires local ChatGPT-logged-in Codex CLI via SPELLWAKE_AI_CODEX_CLI"]
@@ -610,6 +613,7 @@ fn live_chatgpt_app_server_normal_and_advanced_with_cache_hits() {
                 cache_key: format!("rust-chatgpt-smoke:{}:{}", tier.as_str(), seat_idx),
                 effort_override: None,
                 model_override: None,
+                images: Vec::new(),
             })
             .expect("live ChatGPT app-server decision succeeded");
         if resp.usage.cached_input_tokens > 0 {

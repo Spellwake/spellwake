@@ -11,6 +11,7 @@ use spellwake_engine::{
 
 fn hide(game: &GameState) -> GameCommand {
     GameCommand::CastFaceDown {
+        restricted_mana: Vec::new(),
         spell: object(game, 100),
         kind: FaceDownKind::Morph,
         payment: Some(payment(&[(ManaType::Colourless, 3)])),

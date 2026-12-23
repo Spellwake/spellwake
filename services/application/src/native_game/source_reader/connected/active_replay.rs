@@ -1,7 +1,7 @@
 //! Actual HTTP own-seat replay of a game still in progress: frames come from a
 //! fresh original walk, never publish a manifest, and refuse full-information
 //! and other-seat perspectives. Expected values come from verified live walks.
-use super::replay_frames::{events_through, request, sequence};
+use super::replay_frames::{assert_interval, events_through, request, sequence};
 use super::*;
 use serde_json::Value;
 
@@ -62,16 +62,12 @@ pub(super) fn run(
                 serde_json::to_value(expected.observations()[at].projection().snapshot()).unwrap()
             );
             let events = events_through(&expected, at);
-            let page = data["history"]["events"].as_array().unwrap();
-            assert!(page.len() <= events.len() && page[..] == events[..page.len()]);
-            assert!(!page.is_empty() || events.is_empty());
-            assert_eq!(data["history"]["hasMore"], json!(page.len() < events.len()));
-            if page.len() == events.len() {
-                assert_eq!(
-                    data["history"]["scannedThrough"]["throughEventSequence"],
-                    sequence(&expected, at)
-                );
-            }
+            assert_interval(
+                &data["history"],
+                &Value::Null,
+                &sequence(&expected, at),
+                &events,
+            );
             frames += 1;
         }
         // Paging at the tip continues the same live cursor without gaps.
@@ -79,9 +75,10 @@ pub(super) fn run(
         let events = events_through(&expected, last);
         let mut cursor = Value::Null;
         let mut seen = Vec::new();
-        for _ in 0..=events.len() {
+        for _ in 0..=last {
             let body = request(reservation, &tip, seat, "historical-seat", &cursor, 3);
             let data = http.replay(Some(token), game, &body, 200)["data"].clone();
+            assert_interval(&data["history"], &cursor, &tip, &events);
             seen.extend(
                 data["history"]["events"]
                     .as_array()
@@ -96,6 +93,7 @@ pub(super) fn run(
             }
         }
         assert_eq!(seen, events);
+        assert_eq!(cursor["throughEventSequence"], tip);
         // A cursor past the requested coordinate is unavailable, never truncated.
         if last > 0 {
             let body = request(

@@ -72,6 +72,7 @@ impl TriggerCauseMember {
             | TriggerRelated::CombatDamageToPlaneswalker { amount, .. }
             | TriggerRelated::SubtypeCombatDamage { amount, .. }
             | TriggerRelated::AttachedCreatureDamaged { amount, .. }
+            | TriggerRelated::NonObjectDamage { amount, .. }
             | TriggerRelated::DamageToOpponent { amount, .. }
             | TriggerRelated::DamageReceived { amount, .. }
             | TriggerRelated::ReflexiveDiscardDamage { amount } => amount.clone(),

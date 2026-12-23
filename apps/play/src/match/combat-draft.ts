@@ -1,4 +1,12 @@
-import { validAttackBand, type PlayerDomain } from "@spellwake/application-contracts";
+import {
+  attackLimit,
+  blockLimit,
+  validBlocks,
+  remainingAttackPlaces,
+  validAttackBand,
+  validAttackCount,
+  type PlayerDomain,
+} from "@spellwake/application-contracts";
 
 /**
  * Declaring attackers and blockers, as approved (AT-01 to AT-11, BL-01 to
@@ -34,53 +42,34 @@ export const EMPTY_ATTACK: AttackDraft = { pending: null, assigned: new Map() };
 const offeredAttacker = (domain: AttackDomain, handle: string) =>
   domain.choices.find((choice) => choice.attacker === handle);
 
-/** A capped seat can receive at most one attacking creature. */
-function capped(domain: AttackDomain, target: CombatTarget): boolean {
-  return (
-    target.kind === "seat" && !!domain.cappedDefenders?.includes(target.seatId)
-  );
-}
-
 /** Compute legal click targets once, without simulating a draft for each rim. */
 export function eligibleAttackers(
   draft: AttackDraft,
   domain: AttackDomain,
   targets = attackTargets(draft, domain),
 ): Set<string> {
-  if (domain.singleAttacker && domain.required.length)
-    return new Set(domain.required);
-  const shared =
-    draft.pending && !domain.singleAttacker
-      ? new Set(
-          targets.filter((target) => !capped(domain, target)).map(targetKey),
-        )
-      : null;
-  const taken = new Set<string>();
-  if (!domain.singleAttacker && domain.cappedDefenders?.length) {
-    for (const target of draft.assigned.values())
-      if (capped(domain, target)) taken.add(targetKey(target));
+  // Single-attacker mode replaces the prior selection on the next click.
+  const { assigned, pending } = domain.singleAttacker ? EMPTY_ATTACK : draft;
+  const eligible = new Set([...draft.assigned.keys(), ...(draft.pending ?? [])]);
+  const needed = (pending?.size ?? 0) + 1;
+  if (assigned.size + needed > attackLimit(domain)) return eligible;
+  const remaining = remainingAttackPlaces(domain, assigned.values());
+  if (!remaining) return eligible;
+  const shared = pending
+    ? new Set(targets.filter(target => remaining(target) >= needed).map(targetKey))
+    : null;
+  const required = domain.singleAttacker && domain.required.length ? new Set(domain.required) : null;
+  for (const { attacker, defenders } of domain.choices) {
+    if (required && !required.has(attacker)) continue;
+    if (defenders.some(target => shared ? shared.has(targetKey(target)) : remaining(target) >= needed))
+      eligible.add(attacker);
   }
-  return new Set(
-    domain.choices
-      .filter(
-        ({ attacker, defenders }) =>
-          draft.pending?.has(attacker) ||
-          defenders.some((target) =>
-            shared
-              ? shared.has(targetKey(target))
-              : !taken.has(targetKey(target)),
-          ),
-      )
-      .map(({ attacker }) => attacker),
-  );
+  return eligible;
 }
 
 /** Build a draft only. Never choose among multiple defenders for the player. */
 export function attackWithAll(domain: AttackDomain): AttackDraft | null {
-  if (
-    !domain.choices.length ||
-    (domain.singleAttacker && domain.choices.length > 1)
-  )
+  if (!domain.choices.length || !validAttackCount(domain, domain.choices.length))
     return null;
   if (domain.choices.every(({ defenders }) => defenders.length === 1)) {
     const assigned = new Map<string, CombatTarget>();
@@ -136,7 +125,8 @@ export function attackTargets(
   domain: AttackDomain,
 ): readonly CombatTarget[] {
   const { pending } = draft;
-  if (!pending?.size || (domain.singleAttacker && pending.size > 1)) return [];
+  // Reserve pending places but allow either parity while splitting defenders.
+  if (!pending?.size || draft.assigned.size + pending.size > attackLimit(domain)) return [];
   const selected = domain.choices.filter(({ attacker }) =>
     pending.has(attacker),
   );
@@ -149,11 +139,11 @@ export function attackTargets(
   )
     return [];
   const others = rest.map(({ defenders }) => new Set(defenders.map(targetKey)));
-  const taken = new Set([...draft.assigned.values()].map(targetKey));
+  const remaining = remainingAttackPlaces(domain, draft.assigned.values());
+  if (!remaining) return [];
   return first.defenders.filter(
     (target) =>
-      (!capped(domain, target) ||
-        (!rest.length && !taken.has(targetKey(target)))) &&
+      remaining(target) >= pending.size &&
       others.every((keys) => keys.has(targetKey(target))),
   );
 }
@@ -176,24 +166,14 @@ export function attackTarget(
 
 /** Attack can be sent: something attacks, nothing waits, and every required creature attacks. */
 export function canAttack(draft: AttackDraft, domain: AttackDomain): boolean {
-  if (!draft.assigned.size || draft.pending !== null) return false;
+  if (!draft.assigned.size || draft.pending !== null || !validAttackCount(domain, draft.assigned.size)) return false;
+  if (!remainingAttackPlaces(domain, draft.assigned.values())) return false;
   for (const [id, defender] of draft.assigned) {
     if (!offeredAttacker(domain, id)?.defenders.some(t => targetKey(t) === targetKey(defender)))
       return false;
   }
   if (domain.singleAttacker) {
-    return (
-      draft.assigned.size === 1 &&
-      (!domain.required.length ||
-        domain.required.some((handle) => draft.assigned.has(handle)))
-    );
-  }
-  const taken = new Set<string>();
-  for (const target of draft.assigned.values()) {
-    if (!capped(domain, target)) continue;
-    const key = targetKey(target);
-    if (taken.has(key)) return false;
-    taken.add(key);
+    return !domain.required.length || domain.required.some((handle) => draft.assigned.has(handle));
   }
   return domain.required.every((handle) => draft.assigned.has(handle));
 }
@@ -238,7 +218,21 @@ export function attackBands(
 
 /** Declaring no attackers is offered only when no creature must attack. */
 export const canSkipAttack = (domain: AttackDomain): boolean =>
-  domain.required.length === 0;
+  validAttackCount(domain, 0);
+
+/** Explain count restrictions when a completed assignment cannot be sent. */
+export function attackCountIssue(draft: AttackDraft, domain: AttackDomain): string | null {
+  const count = draft.assigned.size;
+  const limit = attackLimit(domain);
+  if (domain.maxAttackers === 0) return "No more attackers allowed";
+  if (count > limit) return `Choose at most ${limit} attacker${limit === 1 ? "" : "s"}`;
+  if (!remainingAttackPlaces(domain, draft.assigned.values()))
+    return "Too many attackers for one defender";
+  if (!count || validAttackCount(domain, count)) return null;
+  return domain.forbidOddAttackCount
+    ? "Choose an even number of attackers"
+    : "Choose an odd number of attackers";
+}
 
 /** After the game changes: keep what is still offered, and never pick a new defender. */
 export function reconcileAttack(
@@ -273,6 +267,12 @@ const offeredBlocker = (domain: BlockDomain, handle: string) =>
   domain.choices.find((choice) => choice.blocker === handle);
 const limit = (text: string): number => Number(text) || 0;
 
+/** At a one-creature limit, selecting another blocker replaces the first. */
+export function canSelectBlocker(draft: BlockDraft, domain: BlockDomain, handle: string): boolean {
+  const cap = blockLimit(domain);
+  return draft.assigned.has(handle) || cap === 1 || draft.assigned.size < cap;
+}
+
 /** Click one of your creatures while declaring blockers. */
 export function blockWithCreature(
   draft: BlockDraft,
@@ -292,9 +292,20 @@ export function blockWithCreature(
       assigned,
     };
   }
-  if (domain.singleBlocker && draft.assigned.size > 0)
+  if (!canSelectBlocker(draft, domain, handle)) return draft;
+  if (blockLimit(domain) === 1 && draft.assigned.size > 0)
     return { pending: handle, assigned: new Map() };
   return { ...draft, pending: handle };
+}
+
+function availableAttacker(domain: BlockDomain, assigned: BlockDraft["assigned"], attacker: string, blocker: string) {
+  const cap = domain.atMostOneBlocker?.includes(attacker)
+    ? 1 : domain.blockLimits?.find(row => row.attacker === attacker)?.maximum;
+  if (cap === undefined) return true;
+  let count = 0;
+  for (const [other, targets] of assigned)
+    if (other !== blocker && targets.includes(attacker) && ++count >= cap) return false;
+  return true;
 }
 
 /** The attacking creatures the selected blocker may block. */
@@ -302,12 +313,13 @@ export function blockTargets(
   draft: BlockDraft,
   domain: BlockDomain,
 ): readonly string[] {
-  if (!draft.pending) return [];
+  if (!draft.pending || (!draft.assigned.has(draft.pending) && draft.assigned.size >= blockLimit(domain))) return [];
   const choice = offeredBlocker(domain, draft.pending);
   if (!choice) return [];
   const chosen = draft.assigned.get(draft.pending) ?? [];
   // At capacity only linked attackers can be clicked to remove a link.
-  return chosen.length >= limit(choice.maximum) ? chosen : choice.attackers;
+  return chosen.length >= limit(choice.maximum) ? chosen :
+    choice.attackers.filter(a => availableAttacker(domain, draft.assigned, a, draft.pending!));
 }
 
 /** Click an attacking creature for the selected blocker. */
@@ -329,7 +341,9 @@ export function blockAttacker(
     else assigned.delete(draft.pending);
     return { pending: draft.pending, assigned };
   }
-  if (current.length >= limit(choice.maximum)) return draft;
+  if ((!current.length && assigned.size >= blockLimit(domain)) ||
+      current.length >= limit(choice.maximum) ||
+      !availableAttacker(domain, draft.assigned, attacker, draft.pending)) return draft;
   assigned.set(draft.pending, [...current, attacker]);
   // An ordinary blocker is finished by its one link.
   return { pending: many ? draft.pending : null, assigned };
@@ -343,35 +357,29 @@ export const cancelPending = <Draft extends AttackDraft | BlockDraft>(
 /** Block can be sent: the whole set meets every count the source set. */
 export function canBlock(draft: BlockDraft, domain: BlockDomain): boolean {
   if (draft.assigned.size === 0) return false;
-  if (domain.singleBlocker && draft.assigned.size > 1) return false;
-  // A selected blocker with no link yet is still waiting for its first.
   if (draft.pending && !draft.assigned.has(draft.pending)) return false;
-  for (const [handle, attackers] of draft.assigned) {
-    const choice = offeredBlocker(domain, handle);
-    if (!choice || new Set(attackers).size !== attackers.length ||
-        !attackers.every(target => choice.attackers.includes(target))) return false;
-    if (attackers.length < Math.max(1, limit(choice.minimum))) return false;
-    if (attackers.length > limit(choice.maximum)) return false;
-  }
-  if (!domain.required.every((handle) => draft.assigned.has(handle)))
-    return false;
-  return !missingBlockers(draft, domain);
+  return validBlocks(domain, [...draft.assigned].map(([blocker, attackers]) => ({ blocker, attackers })));
 }
 
-/** Only partially satisfied restrictions matter. An unblocked creature
- * with menace is not a reason to reject an otherwise valid declaration. */
+/** Staged groups are already blocked, even with no links from this seat yet. */
 export function missingBlockers(draft: BlockDraft, domain: BlockDomain) {
+  const staged = new Set(domain.stagedAttackers);
   for (const rule of domain.minimumIfBlocked ?? []) {
     let count = 0;
     for (const targets of draft.assigned.values())
       if (targets.includes(rule.attacker)) count++;
     const missing = limit(rule.minimum) - count;
-    if (count && missing > 0) return { attacker: rule.attacker, missing };
+    if ((count || staged.has(rule.attacker)) && missing > 0)
+      return { attacker: rule.attacker, missing };
+    staged.delete(rule.attacker);
   }
+  for (const targets of draft.assigned.values())
+    for (const target of targets) staged.delete(target);
+  for (const attacker of staged) return { attacker, missing: 1 };
   return null;
 }
 export const canSkipBlock = (domain: BlockDomain): boolean =>
-  domain.required.length === 0;
+  validBlocks(domain, []);
 
 export function reconcileBlock(
   draft: BlockDraft,
@@ -382,8 +390,8 @@ export function reconcileBlock(
   for (const [handle, attackers] of draft.assigned) {
     const choice = offeredBlocker(domain, handle);
     const kept =
-      choice && limit(choice.maximum) > 0
-        ? attackers.filter((attacker) => choice.attackers.includes(attacker))
+      choice && assigned.size < blockLimit(domain) && limit(choice.maximum) > 0
+        ? attackers.filter((attacker) => choice.attackers.includes(attacker) && availableAttacker(domain, assigned, attacker, handle))
         : [];
     if (kept.length !== attackers.length) changed = true;
     if (kept.length > 0) assigned.set(handle, kept);
@@ -396,20 +404,23 @@ export function reconcileBlock(
   return { draft: changed ? { pending, assigned } : draft, changed };
 }
 
-/** Base costs published per defender. A later payment decision includes
- * additional costs specific to the individual attackers. */
+/** Sum each defender's price and the assigned creature's own surcharge.
+ * The server locks the actual total after declaration taps. */
 export function defenderTax(draft: AttackDraft, domain: AttackDomain): string | null {
-  if (!domain.prices?.length) return null;
-  const prices = new Map(domain.prices.map(price => [targetKey(price.defender), price]));
+  const prices = new Map(domain.prices?.map(price => [targetKey(price.defender), price]));
+  const byAttacker = new Map(domain.choices.map(c => [c.attacker, c.prices]));
   let mana = 0n, phyrexian = 0n, life = 0n;
   const extras = { sacrifice: 0, tap: 0, "return-to-hand": 0 };
-  for (const defender of draft.assigned.values()) {
-    const price = prices.get(targetKey(defender));
-    if (!price) continue;
-    mana += BigInt(price.generic);
-    phyrexian += BigInt(price.whitePhyrexian);
-    life += BigInt(price.life ?? 0);
-    for (const { kind, count } of price.extraCosts ?? []) extras[kind] += count;
+  for (const [attacker, defender] of draft.assigned) {
+    const target = targetKey(defender);
+    const extra = byAttacker.get(attacker)?.find(p => targetKey(p.defender) === target);
+    for (const price of [prices.get(target), extra]) {
+      if (!price) continue;
+      mana += BigInt(price.generic);
+      phyrexian += BigInt(price.whitePhyrexian);
+      life += BigInt(price.life ?? 0);
+      for (const { kind, count } of price.extraCosts ?? []) extras[kind] += count;
+    }
   }
   const parts: string[] = [];
   if (mana) parts.push(`${mana} mana`);

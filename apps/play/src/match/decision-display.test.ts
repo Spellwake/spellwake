@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { decisionOrder, timestampNames, orderedSearchChoices, disclosedPrints, nameChoices, orderTitle, secretCandidate } from "./decision-display";
+import { decisionOrder, timestampNames, orderedSearchChoices, disclosedPrints, nameChoices, namePromptTitle, offeredNameChoices, orderTitle, secretCandidate } from "./decision-display";
 import { matchPrint } from "./match-prints";
 
 test("timestamp identities survive moves without reversing the submitted order", () => {
@@ -18,15 +18,49 @@ test("library search keeps all ordered slots draggable when the filter changes",
 test("a nonland name prompt checks the type of each face independently", () => {
   expect(nameChoices("Mountain", "Basic Land — Mountain", true)[0]?.excluded).toBe(true);
   expect(nameChoices("Mountain", "Basic Land — Mountain", false)[0]?.excluded).toBe(false);
+  expect(nameChoices("Dryad // Sea", "Land Creature — Forest // Land", false, true)).toEqual([
+    { label: "Dryad", excluded: false }, { label: "Sea", excluded: true },
+  ]);
+  expect(nameChoices("Unknown", undefined, false, true)[0]?.excluded).toBe(false);
   expect(nameChoices("Spell // Coast", "Instant // Land", true)).toEqual([
     { label: "Spell", excluded: false },
     { label: "Coast", excluded: true },
   ]);
 });
 
+test("same-cost prompts browse only public eligible faces and prioritize late exact hits", () => {
+  const filter = { required: [], alternatives: ["Creature"], excluded: [], sameCostAsHost: true };
+  expect(namePromptTitle(filter)).toBe("Name a creature card with the same mana cost");
+  const allowed = [...Array.from({ length: 60 }, (_, i) => "Outsider " + i), "Outsider"];
+  expect(offeredNameChoices(allowed, "").map((choice) => choice.label)).toEqual(allowed);
+  expect(offeredNameChoices(allowed, " OUTSIDER ")[0]?.label).toBe("Outsider");
+  expect(offeredNameChoices(allowed, "Wrong Color")).toEqual([]);
+  expect(allowed.at(-1)).toBe("Outsider");
+});
+
+test("filtered names require every qualifier on the same face", () => {
+  const filter = { required: ["Legendary", "Creature"], excluded: [], alternatives: [], manaValue: "2" };
+  expect(namePromptTitle(filter)).toBe("Name a legendary creature card with mana value 2");
+  const excluded = (line: string, value: number) =>
+    nameChoices("Example", line, false, false, filter, value)[0]?.excluded;
+  expect(excluded("Legendary Creature", 2)).toBe(false);
+  expect(excluded("Legendary Creature", 1)).toBe(true);
+  expect(excluded("Legendary Sorcery", 2)).toBe(true);
+  expect(excluded("Creature", 2)).toBe(true);
+  expect(nameChoices("A // B", "Legendary Artifact // Creature", false, false, filter, 2)
+    .every(face => face.excluded)).toBe(true);
+  const spells = { required: [], alternatives: ["Instant", "Sorcery"], excluded: ["Artifact"] };
+  expect(nameChoices("A // B", "Instant // Artifact Sorcery", false, false, spells)).toEqual([
+    { label: "A", excluded: false }, { label: "B", excluded: true },
+  ]);
+});
+
 test("secret replies show a responder's own known hand without identifying blind picks", () => {
   const aura = { name: "Aura", src: "known-face", inHand: true };
   expect(secretCandidate(aura, 0)).toBe(aura);
+  const top = { name: "Visible top", src: "looked-at", inHand: false, inspectedLibraryCard: true };
+  expect(secretCandidate(top, 1)).toBe(top);
+  expect(secretCandidate({ ...top, inspectedLibraryCard: false }, 1)).toEqual({ name: "Hidden card 2" });
   expect(secretCandidate(null, 2)).toEqual({ name: "Hidden card 3" });
   expect(secretCandidate({ ...aura, inHand: false }, 0)).toEqual({ name: "Hidden card 1" });
   expect(secretCandidate({ name: "Unconfirmed", src: "unknown" }, 1)).toEqual({ name: "Hidden card 2" });
@@ -51,6 +85,7 @@ test("library pictures are limited to offered labels and never match by position
 
 test("resolution order inverts exactly once for trigger pushes and never for physical piles", () => {
   const original = ["a", "b", "c"];
+  expect(decisionOrder("order-triggers", ["b","c","a"], true)).toEqual(["b","c","a"]);
   expect(decisionOrder("order-triggers", original)).toEqual(["c", "b", "a"]);
   expect(decisionOrder("order-triggers", ["b", "c", "a"])).toEqual(["a", "c", "b"]);
   expect(decisionOrder("linked-return-order", original)).toEqual(["a", "b", "c"]);

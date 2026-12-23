@@ -2234,7 +2234,7 @@ impl EffectWindow {
                 None,
                 |_, clause, target| {
                     self.mentor_target(clause, target, source, &evaluated)
-                        && !Self::protected_target(target, &protection_source, &evaluated)
+                        && !self.protected_target_in_window(target, &protection_source, &evaluated)
                         && self.legal_body_target_in_with_source(
                             clause,
                             target,
@@ -2434,6 +2434,7 @@ impl EffectWindow {
         let empty_kicker_counts = BTreeMap::new();
         let protection = self.waiting_protection_source(source, frame.chooser(), &evaluated);
         let multi_ctx = super::modes::ModalMultiTargetContext {
+            mode_slots: None,
             actor: frame.chooser(),
             source_ctx: TargetSourceContext {
                 id: source.map(|s| s.object.id()),
@@ -3159,13 +3160,17 @@ impl EffectWindow {
     }
 
     fn player_relation_matches(
+        &self,
         relation: crate::program::PlayerRelation,
         source_controller: SeatId,
         target: SeatId,
     ) -> bool {
         match relation {
             crate::program::PlayerRelation::Controller => source_controller == target,
-            crate::program::PlayerRelation::Opponent => source_controller != target,
+            crate::program::PlayerRelation::Opponent => self
+                .opponents_of(source_controller)
+                .is_ok_and(|opps| opps.contains(&target)),
+            crate::program::PlayerRelation::OtherPlayer => source_controller != target,
             crate::program::PlayerRelation::AnyParticipant => true,
         }
     }
@@ -3187,7 +3192,7 @@ impl EffectWindow {
                                     ..
                                 },
                                 ..
-                            } if Self::player_relation_matches(*player, src_ctrl, target_player)
+                            } if self.player_relation_matches(*player, src_ctrl, target_player)
                         )
                     })
                 })
@@ -3244,7 +3249,7 @@ impl EffectWindow {
                                 owner,
                             },
                             ..
-                        } if Self::player_relation_matches(*owner, src_ctrl, token_owner)
+                        } if self.player_relation_matches(*owner, src_ctrl, token_owner)
                     )
                 })
         });
@@ -3257,7 +3262,7 @@ impl EffectWindow {
                 crate::characteristics::StaticContinuousAbility::Modifier {
                     rule: crate::characteristics::StaticModifierRule::TokensBecomeCards { owner },
                     ..
-                } if Self::player_relation_matches(*owner, temp.controller, token_owner)
+                } if self.player_relation_matches(*owner, temp.controller, token_owner)
             )
         }) {
             return true;
@@ -3272,7 +3277,7 @@ impl EffectWindow {
                                 owner,
                             },
                             ..
-                        } if Self::player_relation_matches(*owner, active.controller, token_owner)
+                        } if self.player_relation_matches(*owner, active.controller, token_owner)
                     )
                 })
         })
@@ -3312,7 +3317,7 @@ impl EffectWindow {
                             },
                         ..
                     } = ab
-                        && Self::player_relation_matches(*player, src_ctrl, roller)
+                        && self.player_relation_matches(*player, src_ctrl, roller)
                     {
                         total = total.saturating_add(i32::from(*delta));
                     }
@@ -3325,7 +3330,7 @@ impl EffectWindow {
                     crate::characteristics::StaticModifierRule::ModifyDieRollResult { player, delta },
                 ..
             } = &temp.ability
-                && Self::player_relation_matches(*player, temp.controller, roller)
+                && self.player_relation_matches(*player, temp.controller, roller)
             {
                 total = total.saturating_add(i32::from(*delta));
             }
@@ -3766,7 +3771,10 @@ impl EffectWindow {
                             ..
                         } if match rel {
                             crate::program::PlayerRelation::Controller => rule_ctrl == player,
-                            crate::program::PlayerRelation::Opponent => rule_ctrl != player,
+                            crate::program::PlayerRelation::Opponent => self
+                                .opponents_of(rule_ctrl)
+                                .is_ok_and(|opps| opps.contains(&player)),
+                            crate::program::PlayerRelation::OtherPlayer => rule_ctrl != player,
                             crate::program::PlayerRelation::AnyParticipant => true,
                         }
                     )

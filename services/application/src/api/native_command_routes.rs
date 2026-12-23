@@ -129,8 +129,8 @@ pub(super) async fn execute(
                             wants_view,
                             config,
                             &read_cache,
-                            config.native_views.as_deref(),
-                            &repository,
+                            config.native_views.as_ref(),
+                            repository,
                             &actor,
                             &token,
                         );
@@ -182,8 +182,8 @@ pub(super) async fn execute(
                     wants_view,
                     config,
                     &read_cache,
-                    Some(runtime.as_ref()),
-                    &repository,
+                    Some(runtime),
+                    repository,
                     &actor,
                     &token,
                 ),
@@ -196,7 +196,7 @@ pub(super) async fn execute(
         .await
 }
 
-/// `POST /v1/games/{game}/cast-batch`: atomically pre-validate 0..=32 own mana
+/// `POST /v1/games/{game}/cast-batch`: atomically pre-validate 0..=64 own mana
 /// activations followed by one cast/activation, committing in a single client roundtrip.
 pub(super) async fn execute_batch(
     State(state): State<ApiState>,
@@ -276,8 +276,8 @@ pub(super) async fn execute_batch(
                             wants_view,
                             config,
                             &read_cache,
-                            config.native_views.as_deref(),
-                            &repository,
+                            config.native_views.as_ref(),
+                            repository,
                             &actor,
                             &token,
                         );
@@ -324,8 +324,8 @@ pub(super) async fn execute_batch(
                     wants_view,
                     config,
                     &read_cache,
-                    Some(runtime.as_ref()),
-                    &repository,
+                    Some(runtime),
+                    repository,
                     &actor,
                     &token,
                 ),
@@ -444,8 +444,8 @@ fn reply_with_optional_view(
     wants_view: bool,
     config: &ApiConfig,
     read_cache: &shared_read_cache::SharedReadCache,
-    runtime: Option<&NativeGameRuntime>,
-    repository: &NativeSourceRepository,
+    runtime: Option<&std::sync::Arc<NativeGameRuntime>>,
+    repository: NativeSourceRepository,
     actor: &RequestActor,
     token: &str,
 ) -> Response {
@@ -463,18 +463,18 @@ fn reply_with_optional_view(
         context_id: ack.basis.context_id,
     };
     let outcome = runtime.with_human_view_options(
-        repository,
+        &repository,
         actor,
         &query,
         read_cache.is_enabled(),
-        |_, _, issued| {
+        |access, _, issued| {
             let snapshot = native_view_routes::participant_snapshot(issued.into_snapshot());
             let fresh = read_cache.resolve_actor_result(config, token);
-            Ok((snapshot, fresh))
+            Ok((snapshot, fresh, access.pending_archive()))
         },
     );
-    if let Ok(NativeReadOutcome::Ready((snapshot, fresh))) = outcome
-        && native_delivery_routes::verified_actor(actor, fresh).is_ok()
+    if let Ok(NativeReadOutcome::Ready((snapshot, fresh, pending))) = outcome
+        && let Ok(verified) = native_delivery_routes::verified_actor(actor, fresh)
     {
         let payload = ApiResponse::Success {
             data: PlayerCommandWithView {
@@ -487,6 +487,7 @@ fn reply_with_optional_view(
         if let Ok(body) = serde_json::to_vec(&payload)
             && body.len() <= MAX_PLAYER_WIRE_BYTES
         {
+            runtime.archive_after_delivery(repository, verified, pending);
             return (
                 StatusCode::ACCEPTED,
                 [(header::CONTENT_TYPE, "application/json")],

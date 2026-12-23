@@ -971,6 +971,7 @@ impl Bindings {
                                         | TriggerRelated::SpellCopied { .. }
                                         | TriggerRelated::TargetingEntry(_)
                                         | TriggerRelated::TargetedPermanent(_)
+                                        | TriggerRelated::NonObjectDamage { .. }
                                         | TriggerRelated::DamageSource(_)
                                         | TriggerRelated::StateTriggerSource(_)
                                         | TriggerRelated::FinalSagaChapter { .. }

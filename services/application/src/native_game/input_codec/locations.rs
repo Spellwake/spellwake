@@ -93,10 +93,10 @@ fn current(
     object: ObjectId,
 ) -> Result<spellwake_engine::characteristics::ObjectCharacteristics, NativeCodecError> {
     scope
-        .source
-        .execution()
-        .current_characteristics(object)
-        .map_err(|cause| NativeBridgeError::Observation(Box::new(cause)))?
+        .evaluated_source()?
+        .objects
+        .get(&object)
+        .cloned()
         .ok_or(NativeCodecError::InvalidRecord)
 }
 #[derive(Serialize, Deserialize)]
@@ -161,10 +161,6 @@ pub(super) enum Location {
         index: NativeRevision,
     },
     Stack {
-        index: NativeRevision,
-    },
-    GrantedAbility {
-        object: NativeRevision,
         index: NativeRevision,
     },
     AdditionalContinuous {
@@ -283,7 +279,10 @@ impl Location {
             }
             NativeReference::TriggeredAbility { source, ability } => Self::Triggered {
                 object: object_index(scope, source)?,
-                index: find(&current(scope, source)?.abilities.triggered, &ability)?,
+                index: find(
+                    &current(scope, source)?.effective_triggered_keys(),
+                    &ability,
+                )?,
             },
             NativeReference::ContinuousAbility { source, ability } => {
                 let roster = current(scope, source)?.abilities;
@@ -304,19 +303,12 @@ impl Location {
             NativeReference::Stack(value) => Self::Stack {
                 index: stack_index(scope, value)?,
             },
-            NativeReference::GrantedAbility { source, effect } => Self::GrantedAbility {
-                object: object_index(scope, source)?,
-                index: ordinal(
-                    current(scope, source)?
-                        .granted_activated
-                        .keys()
-                        .position(|key| *key == effect)
-                        .ok_or(NativeCodecError::InvalidRecord)?,
-                )?,
-            },
             NativeReference::ActivatedAbility { source, ability } => Self::Activated {
                 object: object_index(scope, source)?,
-                index: find(&current(scope, source)?.abilities.activated, &ability)?,
+                index: find(
+                    &current(scope, source)?.effective_activated_keys(),
+                    &ability,
+                )?,
             },
             NativeReference::ManaAbility { source, ability } => Self::Mana {
                 object: object_index(scope, source)?,
@@ -518,7 +510,7 @@ impl Location {
                 let source = object_at(scope, *object)?;
                 NativeReference::TriggeredAbility {
                     source,
-                    ability: at(&current(scope, source)?.abilities.triggered, *index)?,
+                    ability: at(&current(scope, source)?.effective_triggered_keys(), *index)?,
                 }
             }
             Self::Continuous { object } => {
@@ -533,18 +525,6 @@ impl Location {
             }
             Self::Object { index } => NativeReference::Object(object_at(scope, *index)?),
             Self::Stack { index } => NativeReference::Stack(stack_at(scope, *index)?),
-            Self::GrantedAbility { object, index } => {
-                let source = object_at(scope, *object)?;
-                let effects = current(scope, source)?
-                    .granted_activated
-                    .keys()
-                    .copied()
-                    .collect::<Vec<_>>();
-                NativeReference::GrantedAbility {
-                    source,
-                    effect: at(&effects, *index)?,
-                }
-            }
             Self::AdditionalContinuous { object, index } => {
                 let source = object_at(scope, *object)?;
                 NativeReference::ContinuousAbility {
@@ -561,7 +541,7 @@ impl Location {
                 let source = object_at(scope, *object)?;
                 NativeReference::ActivatedAbility {
                     source,
-                    ability: at(&current(scope, source)?.abilities.activated, *index)?,
+                    ability: at(&current(scope, source)?.effective_activated_keys(), *index)?,
                 }
             }
             Self::Mana { object, index } => {

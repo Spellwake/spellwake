@@ -9,7 +9,7 @@ import { tokenKey } from "../data/token-key";
 import tokenPrints from "../data/token-prints.json";
 import schemePrints from "../data/scheme-prints.json";
 import planarPrints from "../data/planar-prints.json";
-import { scryfallImage, setSymbolImage } from "../data/scryfall-images";
+import { scryfallImage, setSymbolImage, toArtCropUrl } from "../data/scryfall-images";
 
 /** Keep the finish with the printing. Several finishes can share the same scan. */
 export function matchPrint(
@@ -114,7 +114,7 @@ export function customMatchPrint(
 }
 
 type PrintSource = Pick<PlayerObject, "identity"> &
-  Partial<Pick<PlayerObject, "faceDown" | "publicProperties">>;
+  Partial<Pick<PlayerObject, "faceDown" | "exiledFaceDown" | "foretoldOnTurn" | "publicProperties">>;
 const colors = { white: "W", blue: "U", black: "B", red: "R", green: "G", colourless: "" };
 const tokenIds: Readonly<Record<string, string>> = tokenPrints;
 const schemeIds: Readonly<Record<string, string>> = schemePrints;
@@ -173,7 +173,7 @@ export function tokenReconstructionFallbackPrint(object: PrintSource) {
   return id ? resolveCachedTokenPrint(id) : undefined;
 }
 
-function matchesPrintCardName(printCardName: string, liveName: string): boolean {
+export function matchesPrintCardName(printCardName: string, liveName: string): boolean {
   const normLive = liveName.trim().toLowerCase();
   if (!normLive) return true;
   const normPrint = printCardName.trim().toLowerCase();
@@ -194,6 +194,70 @@ function tokenPrint(object: PrintSource) {
   return id ? resolveCachedTokenPrint(id) : undefined;
 }
 
+function canUseNamedFace(object: PrintSource) {
+  return object.identity.kind === "known" && !object.identity.customCardRevisionId &&
+    !object.faceDown && !object.exiledFaceDown && object.foretoldOnTurn === undefined;
+}
+
+/** A previous frame may still have a cached physical printing. Only current,
+ * visible faces may supply aliases to other objects, including in replays. */
+export function visibleMatchPrints(resolved: MatchPrints, objects: readonly PrintSource[]) {
+  const now = new Map<string, MatchPrint>();
+  for (const object of objects) {
+    const { identity } = object;
+    if (identity.kind !== "known" || identity.customCardRevisionId) continue;
+    const key = identity.printingId ?? "def:" + identity.definitionId;
+    const print = resolved.get(key);
+    if (!print) continue;
+    now.set(key, print);
+    if (!print.cardName || !canUseNamedFace(object)) continue;
+    const name = print.cardName.trim().toLowerCase();
+    now.set("name:" + name, print);
+    for (const face of name.split("//")) now.set("name:" + face.trim(), print);
+  }
+  return now;
+}
+
+/** Copies keep their host's physical printing. Only a visible, named
+ * definition can supply an alternative face. Never search the catalogue
+ * for a concealed object or for a custom revision. */
+export function missingCopyNames(prints: MatchPrints, objects: readonly PrintSource[]) {
+  const names = new Set<string>();
+  for (const object of objects) {
+    const { identity } = object;
+    if (identity.kind !== "known" || !canUseNamedFace(object)) continue;
+    const { name, typeLine } = identity.characteristics;
+    if (!name.trim() || /^(?:Token|Plane|Phenomenon|Ongoing Scheme|Scheme|Emblem)\b/i.test(typeLine)) continue;
+    if (identity.printingId || identity.definitionId) {
+      const physical = prints.get(identity.printingId ?? "def:" + identity.definitionId);
+      if (!physical?.cardName || matchesPrintCardName(physical.cardName, name)) continue;
+    }
+    if (!prints.has("name:" + name.trim().toLowerCase())) names.add(name);
+  }
+  return [...names].sort();
+}
+
+/** A copied face isn't itself a transforming card. A copy of a reverse
+ * side must use its back scan and crop even on a single-faced host. */
+function copiedFace(prints: MatchPrints, object: PrintSource): MatchPrint | undefined {
+  if (object.identity.kind !== "known" || !canUseNamedFace(object)) return;
+  const name = object.identity.characteristics.name.trim().toLowerCase();
+  const donor = prints.get("name:" + name);
+  if (!donor?.cardName || !matchesPrintCardName(donor.cardName, name)) return;
+  if (!donor.backUrl) return donor;
+  const faces = donor.cardName.toLowerCase().split(/\s*\/\/\s*/);
+  const back = faces[1] === name;
+  return {
+    ...donor,
+    cardName: object.identity.characteristics.name,
+    layout: "normal",
+    typeLine: donor.typeLine?.split(/\s*\/\/\s*/)[back ? 1 : 0] ?? object.identity.characteristics.typeLine,
+    url: back ? donor.backUrl : donor.url,
+    artCropUrl: back ? toArtCropUrl(donor.backUrl) : donor.artCropUrl,
+    backUrl: null,
+  };
+}
+
 /** Never infer a finish from rules characteristics or a concealed identity. */
 export function visiblePrint(
   prints: MatchPrints,
@@ -211,29 +275,16 @@ export function visiblePrint(
   if (!identity.printingId && /^(?:Ongoing )?Scheme\b/i.test(identity.characteristics.typeLine)) {
     return object.faceDown ? undefined : schemePrint(identity.characteristics.name);
   }
-  if (identity.printingId) {
-    const physical = prints.get(identity.printingId);
-    // Copy effects (Clone, Vesuva, Spark Double, Sakashima, etc.) retain the
-    // physical card's printingId while `identity.characteristics` reflects the
-    // copied permanent. Prefer the copied card's printing when available.
-    if (
-      physical?.cardName &&
-      !matchesPrintCardName(physical.cardName, identity.characteristics.name)
-    ) {
-      const copyName = identity.characteristics.name.trim().toLowerCase();
-      const copiedPrint =
-        (copyName ? prints.get("name:" + copyName) : undefined) ??
-        tokenPrint(object);
-      if (copiedPrint) return copiedPrint;
+  if (!identity.printingId) {
+    const token = tokenPrint(object);
+    if (token) return token;
+  }
+  if (identity.printingId || identity.definitionId) {
+    const physical = prints.get(identity.printingId ?? "def:" + identity.definitionId);
+    if (physical?.cardName && !matchesPrintCardName(physical.cardName, identity.characteristics.name)) {
+      return copiedFace(prints, object) ?? tokenPrint(object);
     }
     return physical;
   }
-  const token = tokenPrint(object);
-  if (token) return token;
-  if (identity.definitionId) {
-    const defPrint = prints.get("def:" + identity.definitionId);
-    if (defPrint) return defPrint;
-  }
-  const copyName = identity.characteristics.name.trim().toLowerCase();
-  return copyName ? prints.get("name:" + copyName) : undefined;
+  return copiedFace(prints, object);
 }

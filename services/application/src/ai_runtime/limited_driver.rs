@@ -1,16 +1,18 @@
 //! AI decision orchestration for Booster/Cube Draft, Sealed/Limited Deckbuilding,
 //! and Best-of-3 Sideboarding.
 //!
-//! Dispatches structured `ai-worker-v2` requests through the configured
-//! `AiDecisionProvider` (including Cloudflare Dynamic Worker Code Mode with
-//! visual `spellwake.screenshot({ view: "draft" | "deckbuild" | "sideboard" })`
-//! and `spellwake.validateDeck(...)`), validates every returned pick/deck/sideboard
+//! Dispatches structured requests with pure-Rust player-perspective visual
+//! screenshots (`draft`, `deckbuild`, `sideboard`) through the configured
+//! `AiDecisionProvider`, validates every returned pick/deck/sideboard
 //! fail-closed against pool and deck-size invariants, and provides deterministic
 //! rules-valid fallbacks so AI seats never stall an event or match.
 
 use super::{
-    provider::{AiDecisionProvider, AiModelRequest},
+    provider::{AiDecisionProvider, AiModelImage, AiModelRequest, AiScreenshotMode},
     quota::AiTier,
+    screenshot::{
+        render_deckbuild_screenshot, render_draft_screenshot, render_sideboard_screenshot,
+    },
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -224,7 +226,7 @@ pub fn build_draft_pick_request(work: &AiDraftWorkItem) -> AiModelRequest {
     };
 
     let prompt = format!(
-        "SYSTEM:\nYou are drafting a Magic: The Gathering Limited deck. Prioritize bombs, efficient removal, evasion, solid 2-color mana curve, and open lane signals.{burn_guidance} You may inspect cards or request a visual draft screenshot via spellwake.screenshot({{ view: \"draft\" }}).\n\nSTATE:\n{}",
+        "SYSTEM:\nYou are drafting a Magic: The Gathering Limited deck. Prioritize bombs, efficient removal, evasion, solid 2-color mana curve, and open lane signals.{burn_guidance} A player-perspective visual draft screenshot is attached alongside this state when available.\n\nSTATE:\n{}",
         serde_json::to_string(&compact_state).unwrap_or_else(|_| "{}".to_owned())
     );
 
@@ -245,6 +247,16 @@ pub fn build_draft_pick_request(work: &AiDraftWorkItem) -> AiModelRequest {
         }
     });
 
+    let images = if AiScreenshotMode::from_env().should_attach_limited() {
+        vec![AiModelImage::from_screenshot(render_draft_screenshot(
+            &compact_state,
+            None,
+            None,
+        ))]
+    } else {
+        Vec::new()
+    };
+
     AiModelRequest {
         tier: work.ai_tier,
         game_id: work.event_id,
@@ -255,6 +267,7 @@ pub fn build_draft_pick_request(work: &AiDraftWorkItem) -> AiModelRequest {
         schema,
         effort_override: None,
         model_override: None,
+        images,
     }
 }
 
@@ -439,7 +452,7 @@ pub fn build_limited_deckbuild_request(work: &AiDeckbuildWorkItem) -> AiModelReq
     });
 
     let prompt = format!(
-        "SYSTEM:\nBuild an optimal {min_size}-card Limited deck (typically 23 spells + 17 lands for 40-card Limited) from your card pool plus unlimited basic lands (Plains, Island, Swamp, Mountain, Forest). Every cardDefinitionId quantity across mainboard+sideboard must not exceed its pool quantity. You may use spellwake.screenshot({{ view: \"deckbuild\" }}) and spellwake.validateDeck(...) in Code Mode.\n\nSTATE:\n{}",
+        "SYSTEM:\nBuild an optimal {min_size}-card Limited deck (typically 23 spells + 17 lands for 40-card Limited) from your card pool plus unlimited basic lands (Plains, Island, Swamp, Mountain, Forest). Every cardDefinitionId quantity across mainboard+sideboard must not exceed its pool quantity. A player-perspective visual deckbuild screenshot is attached alongside this state when available.\n\nSTATE:\n{}",
         serde_json::to_string(&compact_state).unwrap_or_else(|_| "{}".to_owned())
     );
 
@@ -487,6 +500,16 @@ pub fn build_limited_deckbuild_request(work: &AiDeckbuildWorkItem) -> AiModelReq
         }
     });
 
+    let images = if AiScreenshotMode::from_env().should_attach_limited() {
+        vec![AiModelImage::from_screenshot(render_deckbuild_screenshot(
+            &compact_state,
+            None,
+            None,
+        ))]
+    } else {
+        Vec::new()
+    };
+
     AiModelRequest {
         tier: work.ai_tier,
         game_id: work.event_id,
@@ -500,6 +523,7 @@ pub fn build_limited_deckbuild_request(work: &AiDeckbuildWorkItem) -> AiModelReq
         schema,
         effort_override: None,
         model_override: None,
+        images,
     }
 }
 
@@ -720,7 +744,7 @@ pub fn build_sideboard_request(work: &AiBetweenGameWorkItem) -> AiModelRequest {
     };
 
     let prompt = format!(
-        "SYSTEM:\nYou are sideboarding between Best-of-3 games in Magic: The Gathering. {limited_note} You may request a visual sideboard layout via spellwake.screenshot({{ view: \"sideboard\" }}) and verify counts with spellwake.validateDeck(...). Set keepDeck=true to keep your current 60/40 unchanged, or keepDeck=false with full updated mainboard and sideboard arrays.\n\nSTATE:\n{}",
+        "SYSTEM:\nYou are sideboarding between Best-of-3 games in Magic: The Gathering. {limited_note} A player-perspective visual sideboard layout screenshot is attached alongside this state when available. Set keepDeck=true to keep your current 60/40 unchanged, or keepDeck=false with full updated mainboard and sideboard arrays.\n\nSTATE:\n{}",
         serde_json::to_string(&compact_state).unwrap_or_else(|_| "{}".to_owned())
     );
 
@@ -769,6 +793,16 @@ pub fn build_sideboard_request(work: &AiBetweenGameWorkItem) -> AiModelRequest {
         }
     });
 
+    let images = if AiScreenshotMode::from_env().should_attach_limited() {
+        vec![AiModelImage::from_screenshot(render_sideboard_screenshot(
+            &compact_state,
+            None,
+            None,
+        ))]
+    } else {
+        Vec::new()
+    };
+
     AiModelRequest {
         tier: work.ai_tier,
         game_id: work.match_id,
@@ -779,6 +813,7 @@ pub fn build_sideboard_request(work: &AiBetweenGameWorkItem) -> AiModelRequest {
         schema,
         effort_override: None,
         model_override: None,
+        images,
     }
 }
 
@@ -1084,45 +1119,69 @@ mod tests {
     }
 
     #[test]
-    fn worker_response_unwraps_limited_draft_deckbuild_and_sideboard_without_action_wrapper() {
-        use crate::ai_runtime::worker_provider::{
-            AI_WORKER_PROTOCOL_VERSION, AiWorkerDecisionResponse, response_to_model_response,
+    fn limited_requests_attach_player_perspective_png_screenshots() {
+        let draft_work = AiDraftWorkItem {
+            event_id: Uuid::from_u128(1),
+            participant_id: Uuid::from_u128(2),
+            seat_index: 0,
+            pod_index: 0,
+            ai_tier: AiTier::Advanced,
+            card_source: "booster_draft".to_owned(),
+            pack_id: Uuid::from_u128(3),
+            pack_number: 1,
+            pick_number: 1,
+            pick_mode: "one_pick".to_owned(),
+            picks_required: 1,
+            burn_required: false,
+            pass_direction: "left".to_owned(),
+            pack: vec![AiDraftPackCard {
+                item_id: Uuid::from_u128(10),
+                slot_index: 0,
+                card_definition_id: Some(Uuid::from_u128(11)),
+                printing_id: None,
+                name: "Lightning Bolt".to_owned(),
+                mana_cost: "{R}".to_owned(),
+                type_line: "Instant".to_owned(),
+                rarity: "uncommon".to_owned(),
+                oracle_text: "Lightning Bolt deals 3 damage to any target.".to_owned(),
+            }],
+            pool: Vec::new(),
         };
+        let draft_req = build_draft_pick_request(&draft_work);
+        assert_eq!(draft_req.images.len(), 1);
+        assert_eq!(draft_req.images[0].mime_type, "image/png");
+        assert!(draft_req.images[0].bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
 
-        let pick_id = Uuid::from_u128(0xAAAA);
-        let burn_id = Uuid::from_u128(0xBBBB);
-        let draft_resp = AiWorkerDecisionResponse {
-            protocol_version: AI_WORKER_PROTOCOL_VERSION.to_owned(),
-            plan: json!({
-                "pickItemIds": [pick_id],
-                "burnItemId": burn_id,
-            })
-            .as_object()
-            .unwrap()
-            .clone(),
-            scheduling: None,
-            telemetry: None,
+        let deck_work = AiDeckbuildWorkItem {
+            event_id: Uuid::from_u128(1),
+            participant_id: Uuid::from_u128(2),
+            seat_index: 0,
+            ai_tier: AiTier::Normal,
+            format_key: "sealed".to_owned(),
+            card_source: "official".to_owned(),
+            min_deck_size: 40,
+            pool: sample_pool_cards(6, "{R}"),
         };
-        let model_resp = response_to_model_response(AiTier::Advanced, draft_resp, 25)
-            .expect("draft worker response converts cleanly");
-        let parsed: Value = serde_json::from_str(&model_resp.raw_json).unwrap();
-        assert!(parsed.get("action").is_none());
-        assert_eq!(parsed["pickItemIds"][0], json!(pick_id));
-        assert_eq!(parsed["burnItemId"], json!(burn_id));
+        let deck_req = build_limited_deckbuild_request(&deck_work);
+        assert_eq!(deck_req.images.len(), 1);
+        assert!(deck_req.images[0].bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
 
-        let sb_resp = AiWorkerDecisionResponse {
-            protocol_version: AI_WORKER_PROTOCOL_VERSION.to_owned(),
-            plan: json!({ "keepDeck": false, "mainboard": [], "sideboard": [], "basics": {} })
-                .as_object()
-                .unwrap()
-                .clone(),
-            scheduling: None,
-            telemetry: None,
+        let sb_work = AiBetweenGameWorkItem {
+            decision_id: Uuid::from_u128(100),
+            match_id: Uuid::from_u128(3),
+            seat_id: Uuid::from_u128(4),
+            after_game_id: Uuid::from_u128(101),
+            expected_revision: "1".to_owned(),
+            source_revision_id: Uuid::from_u128(102),
+            ai_tier: AiTier::Advanced,
+            format_key: "standard".to_owned(),
+            is_limited: false,
+            min_deck_size: 60,
+            mainboard: sample_pool_cards(4, "{R}"),
+            sideboard: sample_pool_cards(2, "{G}"),
         };
-        let sb_model = response_to_model_response(AiTier::Normal, sb_resp, 15)
-            .expect("sideboard worker response converts cleanly");
-        let sb_parsed: Value = serde_json::from_str(&sb_model.raw_json).unwrap();
-        assert!(sb_parsed.get("action").is_none());
-        assert_eq!(sb_parsed["keepDeck"], json!(false));
+        let sb_req = build_sideboard_request(&sb_work);
+        assert_eq!(sb_req.images.len(), 1);
+        assert!(sb_req.images[0].bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
     }
 }

@@ -119,7 +119,6 @@ jobs:
           SPELLWAKE_SUPABASE_URL: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_SUPABASE_URL || '' }}
           SPELLWAKE_SUPABASE_SECRET_KEY: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_SUPABASE_SECRET_KEY || '' }}
           WEB_RELEASE_URL: ${{ github.event_name != 'pull_request' && secrets.WEB_RELEASE_URL || '' }}
-          SPELLWAKE_CANARY_AI_WORKER_URL: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_CANARY_AI_WORKER_URL || '' }}
           SPELLWAKE_CANARY_SUPABASE_URL: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_CANARY_SUPABASE_URL || '' }}
           SPELLWAKE_CANARY_SUPABASE_ANON_KEY: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_CANARY_SUPABASE_ANON_KEY || '' }}
           SPELLWAKE_CANARY_EMAIL: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_CANARY_EMAIL || '' }}

@@ -459,6 +459,8 @@ pub(crate) struct BindingEnv {
     pub last_milled_binding: Option<BindingId>,
     /// Most recent draw result binding (survives subsequent moves and isolates drawn cards from prior object choices).
     pub last_drawn_binding: Option<BindingId>,
+    /// A draw whose requested count came from the damage that triggered this body.
+    pub damage_draw_binding: Option<BindingId>,
     /// Most recent discard result binding (survives subsequent draws/moves, e.g. Chains of Mephistopheles).
     pub last_discarded_binding: Option<BindingId>,
 }

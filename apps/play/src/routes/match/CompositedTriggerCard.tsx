@@ -15,6 +15,7 @@ export interface CompositedTriggerCardSpec {
   readonly typeLine: string;
   readonly oracleText: string;
   readonly artUrl?: string | null | undefined;
+  readonly artist?: string | null | undefined;
   readonly manaCost?: string | null | undefined;
   readonly frameAccent?: CardFrameAccent | undefined;
   readonly colorIndicator?: readonly ("W" | "U" | "B" | "R" | "G")[] | undefined;
@@ -42,6 +43,7 @@ export function buildFrameInput(
       typeLine: spec.typeLine,
       oracleText: spec.oracleText,
       artUrl: spec.artUrl ?? null,
+      artist: spec.artist ?? null,
       ...(spec.colorIndicator?.length
         ? { colorIndicator: [...spec.colorIndicator] }
         : {}),

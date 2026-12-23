@@ -12,7 +12,7 @@ use crate::{
     stack_window::StackEntry,
     toolbox::{
         BindingId, ChoiceCategory, ObjectQuery, PromptChoiceFrame, PromptChoiceReply, PromptDomain,
-        ResolvedPromptDomain, SubtypeChoiceKind, ZoneSelection,
+        ResolvedPromptDomain, ZoneSelection,
     },
 };
 use std::collections::VecDeque;
@@ -59,6 +59,13 @@ pub(super) enum AsEntersOrigin {
         resume_cursor: Box<ResolutionCursor>,
         remaining: Vec<(ObjectId, SeatId, AsEntersSpec)>,
     },
+}
+
+pub(super) struct InlinePrompt<'a> {
+    pub(super) rep: &'a event_replacement::EventBodyReplacement,
+    pub(super) inline_env: &'a mut event_replacement::InlineReplacementEnv,
+    pub(super) entry: StackEntryId,
+    pub(super) amount: Option<&'a RulesInteger>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,16 +148,6 @@ pub(super) fn as_enters_instructions_need_prompt(instructions: &[Instruction]) -
         }
         _ => false,
     })
-}
-
-fn color_to_mana(color: Color) -> ManaType {
-    match color {
-        Color::White => ManaType::White,
-        Color::Blue => ManaType::Blue,
-        Color::Black => ManaType::Black,
-        Color::Red => ManaType::Red,
-        Color::Green => ManaType::Green,
-    }
 }
 
 fn mana_to_color(mana: ManaType) -> Option<Color> {
@@ -449,7 +446,7 @@ impl EffectWindow {
         append: &mut RulesJournal,
     ) -> Result<Option<PromptChoiceFrame>, EffectError> {
         while let Some(top) = work.frames.last_mut() {
-            if work.steps >= 256 || self.won_by_effect.is_some() {
+            if self.won_by_effect.is_some() {
                 work.frames.clear();
                 break;
             }
@@ -530,6 +527,9 @@ impl EffectWindow {
                     let cur_pc = *pc;
                     let cur_optional_end = *optional_end;
                     let instruction = instructions[cur_pc].clone();
+                    if work.steps >= Self::INLINE_REPLACEMENT_STEP_LIMIT {
+                        return Err(EffectError::ReplacementWorkExceeded);
+                    }
                     match instruction {
                         Instruction::Jump { destination } => {
                             work.steps += 1;
@@ -659,22 +659,48 @@ impl EffectWindow {
                             let mut skip_optional_to: Option<usize> = None;
                             if let Some(reply) = work.pending_reply.take() {
                                 work.steps += 1;
-                                self.apply_as_enters_prompt_reply(
+                                self.apply_inline_prompt_reply(
                                     &spec,
                                     chooser,
                                     reply,
-                                    work,
+                                    InlinePrompt {
+                                        entry: work.entry_id(),
+                                        rep: &work.rep,
+                                        inline_env: &mut work.inline_env,
+                                        amount: None,
+                                    },
                                     &mut pushed_branches,
                                 )?;
-                            } else if let Some(frame) = self.build_as_enters_prompt_frame(
+                            } else if let Some(frame) = self.build_inline_prompt_frame(
                                 &spec,
                                 chooser,
                                 cur_pc,
                                 cur_optional_end,
-                                work,
+                                InlinePrompt {
+                                    entry: work.entry_id(),
+                                    rep: &work.rep,
+                                    inline_env: &mut work.inline_env,
+                                    amount: None,
+                                },
                                 &mut skip_optional_to,
                             )? {
-                                return Ok(Some(frame));
+                                let Some(reply) = self.automatic_inline_reply(&spec, &frame)?
+                                else {
+                                    return Ok(Some(frame));
+                                };
+                                work.steps += 1;
+                                self.apply_inline_prompt_reply(
+                                    &spec,
+                                    chooser,
+                                    reply,
+                                    InlinePrompt {
+                                        entry: work.entry_id(),
+                                        rep: &work.rep,
+                                        inline_env: &mut work.inline_env,
+                                        amount: None,
+                                    },
+                                    &mut pushed_branches,
+                                )?;
                             } else {
                                 work.steps += 1;
                             }
@@ -720,7 +746,8 @@ impl EffectWindow {
                                 min,
                                 max,
                                 constraint,
-                                ..
+                                category,
+                                hidden,
                             } = &spec.selection
                             else {
                                 unreachable!();
@@ -752,6 +779,11 @@ impl EffectWindow {
                                     PromptChoiceReply::Objects(objs) => objs,
                                     _ => return Err(EffectError::WrongDecisionKind),
                                 };
+                                if let Some(rule) = constraint
+                                    && !self.satisfies_selection_constraint(&chosen, *rule)?
+                                {
+                                    return Err(EffectError::IllegalTarget);
+                                }
                                 let unchosen: Vec<ObjectId> = candidates
                                     .iter()
                                     .copied()
@@ -866,12 +898,12 @@ impl EffectWindow {
                                 entry: work.entry_id(),
                                 instruction: cur_pc,
                                 chooser,
-                                category: ChoiceCategory::Generic,
+                                category: *category,
                                 domain: ResolvedPromptDomain::Objects {
                                     candidates,
                                     min: min_n.min(max_n),
                                     max: max_n,
-                                    hidden: false,
+                                    hidden: *hidden,
                                 },
                             };
                             return Ok(Some(frame));
@@ -909,13 +941,58 @@ impl EffectWindow {
         Ok(None)
     }
 
-    fn build_as_enters_prompt_frame(
+    pub(super) fn inline_prompt_limits(
+        &self,
+        domain: &PromptDomain,
+        rep: &event_replacement::EventBodyReplacement,
+        amount: Option<&RulesInteger>,
+        env: &event_replacement::InlineReplacementEnv,
+    ) -> Result<Option<PromptObjectLimits>, EffectError> {
+        let PromptDomain::Objects {
+            constraint,
+            min_total_power,
+            max_total_power,
+            ..
+        } = domain
+        else {
+            return Ok(None);
+        };
+        let resolve = |expr: &crate::program::ValueExpr| {
+            self.resolve_inline_value_expr_env(rep, expr, amount, env)
+        };
+        Ok(Some(PromptObjectLimits {
+            constraint: *constraint,
+            minimum_power: min_total_power.as_deref().map(resolve).transpose()?,
+            maximum_power: max_total_power.as_deref().map(resolve).transpose()?,
+        }))
+    }
+
+    pub(super) fn entry_prompt_limits(
+        &self,
+        work: &AsEntersBodyWork,
+    ) -> Result<Option<PromptObjectLimits>, EffectError> {
+        let Some(AsEntersFrame::Block {
+            pc, instructions, ..
+        }) = work.frames.last()
+        else {
+            return Ok(None);
+        };
+        match instructions.get(*pc) {
+            Some(Instruction::PromptChoice(spec)) => {
+                self.inline_prompt_limits(&spec.domain, &work.rep, None, &work.inline_env)
+            }
+            Some(Instruction::ZoneOp(spec)) => Ok(PromptObjectLimits::for_zone(&spec.selection)),
+            _ => Ok(None),
+        }
+    }
+
+    pub(super) fn build_inline_prompt_frame(
         &mut self,
         spec: &crate::toolbox::PromptChoiceSpec,
         chooser: SeatId,
         cur_pc: usize,
         optional_end: Option<usize>,
-        work: &mut AsEntersBodyWork,
+        work: InlinePrompt<'_>,
         skip_optional_to: &mut Option<usize>,
     ) -> Result<Option<PromptChoiceFrame>, EffectError> {
         let domain = match &spec.domain {
@@ -924,21 +1001,39 @@ impl EffectWindow {
                 min,
                 max,
                 append_bindings,
+                hidden,
                 ..
             } => {
-                let candidates =
-                    self.eval_inline_object_query(query, &work.rep, None, &work.inline_env)?;
+                let mut candidates =
+                    self.eval_inline_object_query(query, work.rep, work.amount, work.inline_env)?;
+                let evaluated = self.evaluated_characteristics()?;
+                candidates.retain(|id| !evaluated.get(*id).is_some_and(|obj| obj.cant_be_chosen));
+                let limits = self
+                    .inline_prompt_limits(&spec.domain, work.rep, work.amount, work.inline_env)?
+                    .ok_or(EffectError::WrongDecisionKind)?;
+                let cap = if limits.constraint
+                    == Some(crate::toolbox::SelectionConstraint::DistinctPowers)
+                {
+                    self.distinct_power_count(&candidates)?
+                } else {
+                    candidates.len()
+                };
                 let min_n = self
-                    .resolve_inline_value_expr_env(&work.rep, min, None, &work.inline_env)?
+                    .resolve_inline_value_expr_env(work.rep, min, work.amount, work.inline_env)?
                     .max(0.into())
                     .to_usize()
                     .unwrap_or(0);
                 let max_n = self
-                    .resolve_inline_value_expr_env(&work.rep, max, None, &work.inline_env)?
+                    .resolve_inline_value_expr_env(work.rep, max, work.amount, work.inline_env)?
                     .max(0.into())
                     .to_usize()
                     .unwrap_or(candidates.len())
-                    .min(candidates.len());
+                    .min(cap);
+                if let Some(limit) = limits.minimum_power.as_ref()
+                    && !self.power_threshold_possible(&candidates, max_n, limit)?
+                {
+                    candidates.clear();
+                }
                 if let Some(end_pc) = optional_end
                     && (candidates.len() < min_n || (min_n == 0 && candidates.is_empty()))
                 {
@@ -960,14 +1055,14 @@ impl EffectWindow {
                     candidates,
                     min: min_n.min(max_n),
                     max: max_n,
-                    hidden: false,
+                    hidden: *hidden,
                 }
             }
             PromptDomain::Players {
                 selector, min, max, ..
             } => {
                 let candidates =
-                    self.resolve_inline_players_env(selector, &work.rep, &work.inline_env)?;
+                    self.resolve_inline_players_env(selector, work.rep, work.inline_env)?;
                 if candidates.is_empty() {
                     work.inline_env
                         .player_bindings
@@ -987,25 +1082,49 @@ impl EffectWindow {
                 min,
                 max,
                 allow_repeat,
+                exclude_used_on_source,
+                dynamic_count,
                 ..
             } => {
-                if labels.is_empty() {
+                let indices =
+                    self.available_option_indices(work.rep.source, labels, *exclude_used_on_source);
+                if indices.is_empty() {
+                    work.inline_env.last_action_count = Some(0);
                     return Ok(None);
                 }
-                let max_n = (*max).min(u8::try_from(labels.len()).unwrap_or(u8::MAX));
-                let min_n = (*min).min(max_n);
-                ResolvedPromptDomain::Options {
-                    labels: labels.clone(),
-                    min: min_n,
-                    max: max_n,
-                    allow_repeat: *allow_repeat,
-                }
+                let offered = indices
+                    .into_iter()
+                    .map(|idx| labels[usize::from(idx)].clone())
+                    .collect();
+                Self::option_prompt_domain(
+                    offered,
+                    *min,
+                    *max,
+                    *allow_repeat,
+                    dynamic_count.as_deref(),
+                    |expr| {
+                        self.resolve_inline_value_expr_env(
+                            work.rep,
+                            expr,
+                            work.amount,
+                            work.inline_env,
+                        )
+                    },
+                )?
             }
             PromptDomain::Number { min, max } => {
-                let min_v =
-                    self.resolve_inline_value_expr_env(&work.rep, min, None, &work.inline_env)?;
-                let max_v =
-                    self.resolve_inline_value_expr_env(&work.rep, max, None, &work.inline_env)?;
+                let min_v = self.resolve_inline_value_expr_env(
+                    work.rep,
+                    min,
+                    work.amount,
+                    work.inline_env,
+                )?;
+                let max_v = self.resolve_inline_value_expr_env(
+                    work.rep,
+                    max,
+                    work.amount,
+                    work.inline_env,
+                )?;
                 let lo = min_v.clone().min(max_v.clone());
                 let hi = min_v.max(max_v);
                 ResolvedPromptDomain::Number { min: lo, max: hi }
@@ -1029,95 +1148,28 @@ impl EffectWindow {
                     allow_repeat: false,
                 }
             }
-            PromptDomain::Color { allowed } => {
-                let set: BTreeSet<ManaType> = Color::ALL
-                    .into_iter()
-                    .filter(|c| allowed.is_empty() || allowed.contains(*c))
-                    .map(color_to_mana)
-                    .collect();
-                ResolvedPromptDomain::Color { allowed: set }
+            PromptDomain::Color { .. }
+            | PromptDomain::CardType { .. }
+            | PromptDomain::Subtype { .. } => {
+                self.public_type_prompt(&spec.domain, work.rep.source, None)?
             }
-            PromptDomain::CardType { allowed, .. } => {
-                let types = if allowed.is_empty() {
-                    vec![
-                        CardType::Artifact,
-                        CardType::Battle,
-                        CardType::Creature,
-                        CardType::Enchantment,
-                        CardType::Instant,
-                        CardType::Kindred,
-                        CardType::Land,
-                        CardType::Planeswalker,
-                        CardType::Sorcery,
-                    ]
-                } else {
-                    allowed.clone()
-                };
-                ResolvedPromptDomain::CardType { allowed: types }
-            }
-            PromptDomain::Subtype {
-                kind, excluding, ..
-            } => match kind {
-                SubtypeChoiceKind::Creature => {
-                    let allowed: Vec<CreatureTypeId> = self
-                        .creature_vocabulary
-                        .members()
-                        .iter()
-                        .filter_map(|m| self.creature_vocabulary.resolve_label(m))
-                        .filter(|id| !excluding.contains(id))
-                        .collect();
-                    ResolvedPromptDomain::CreatureType { allowed }
-                }
-                SubtypeChoiceKind::BasicLand => ResolvedPromptDomain::BasicLandType {
-                    allowed: vec![
-                        crate::land::LandType::Plains,
-                        crate::land::LandType::Island,
-                        crate::land::LandType::Swamp,
-                        crate::land::LandType::Mountain,
-                        crate::land::LandType::Forest,
-                    ],
-                },
-                SubtypeChoiceKind::NonbasicLand | SubtypeChoiceKind::Land => {
-                    let nonbasic_only = matches!(kind, SubtypeChoiceKind::NonbasicLand);
-                    let mut set: BTreeSet<crate::land::LandType> = BTreeSet::new();
-                    if !nonbasic_only {
-                        set.extend([
-                            crate::land::LandType::Plains,
-                            crate::land::LandType::Island,
-                            crate::land::LandType::Swamp,
-                            crate::land::LandType::Mountain,
-                            crate::land::LandType::Forest,
-                        ]);
-                    }
-                    for prog in self.programs.values() {
-                        for &lt in &prog.land_subtypes {
-                            if !nonbasic_only || lt.basic().is_none() {
-                                set.insert(lt);
-                            }
-                        }
-                    }
-                    if set.is_empty() {
-                        set.insert(crate::land::LandType::Cave);
-                    }
-                    ResolvedPromptDomain::BasicLandType {
-                        allowed: set.into_iter().collect(),
-                    }
-                }
-                SubtypeChoiceKind::Planeswalker => {
-                    let mut set: BTreeSet<crate::program::PlaneswalkerSubtype> = BTreeSet::new();
-                    for prog in self.programs.values() {
-                        set.extend(prog.planeswalker_subtypes.iter().copied());
-                    }
-                    if set.is_empty() {
-                        set.insert(crate::program::PlaneswalkerSubtype::Ajani);
-                    }
-                    ResolvedPromptDomain::PlaneswalkerType {
-                        allowed: set.into_iter().collect(),
-                    }
-                }
-            },
-            PromptDomain::CardName { nonland_only } => ResolvedPromptDomain::CardName {
+            PromptDomain::CardName {
+                nonland_only,
+                filter,
+            } => ResolvedPromptDomain::CardName {
                 nonland_only: *nonland_only,
+                vocabulary: self.name_prompt_vocabulary(
+                    work.rep.source,
+                    filter.as_deref(),
+                    |value| {
+                        self.resolve_inline_value_expr_env(
+                            work.rep,
+                            value,
+                            work.amount,
+                            work.inline_env,
+                        )
+                    },
+                )?,
             },
             PromptDomain::YesNo { .. } => ResolvedPromptDomain::Options {
                 labels: vec!["Yes".to_owned(), "No".to_owned()],
@@ -1130,9 +1182,14 @@ impl EffectWindow {
             },
             _ => return Ok(None),
         };
+        if matches!(&domain, ResolvedPromptDomain::CardName { nonland_only, vocabulary: Some(names) }
+            if names.prompt_names(*nonland_only).is_empty())
+        {
+            return Ok(None);
+        }
         Ok(Some(PromptChoiceFrame {
             revision: self.revision,
-            entry: work.entry_id(),
+            entry: work.entry,
             instruction: cur_pc,
             chooser,
             category: spec.category,
@@ -1140,12 +1197,92 @@ impl EffectWindow {
         }))
     }
 
-    fn apply_as_enters_prompt_reply(
+    // Native actions own one deterministic tape. Tentative replays start at
+    // the same cut, and only a committed action advances the tape.
+    pub(super) fn inline_random_index(&mut self, bound: usize) -> Result<usize, EffectError> {
+        if bound == 1 {
+            return Ok(0);
+        }
+        let error = |e| {
+            EffectError::Window(StackWindowError::Objects(
+                crate::object_identity::ObjectIdentityError::Entropy(e),
+            ))
+        };
+        let tape = self
+            .cost_entropy
+            .as_ref()
+            .ok_or_else(|| error(crate::shuffle::EntropyError::Exhausted))?;
+        let (idx, next) = tape.uniform_index(bound).map_err(error)?;
+        self.cost_entropy = Some(next);
+        Ok(idx)
+    }
+
+    pub(super) fn random_inline_selection<T>(
+        &mut self,
+        mut items: Vec<T>,
+        count: usize,
+    ) -> Result<(Vec<T>, Vec<T>), EffectError> {
+        let mut chosen = Vec::with_capacity(count.min(items.len()));
+        for _ in 0..count.min(items.len()) {
+            let index = self.inline_random_index(items.len())?;
+            chosen.push(items.remove(index));
+        }
+        Ok((chosen, items))
+    }
+
+    pub(super) fn automatic_inline_reply(
+        &mut self,
+        spec: &crate::toolbox::PromptChoiceSpec,
+        frame: &PromptChoiceFrame,
+    ) -> Result<Option<PromptChoiceReply>, EffectError> {
+        match (&spec.domain, &frame.domain) {
+            (
+                PromptDomain::Players { random: true, .. },
+                ResolvedPromptDomain::Players {
+                    candidates, max, ..
+                },
+            ) => {
+                let (chosen, _) =
+                    self.random_inline_selection(candidates.clone(), usize::from(*max))?;
+                Ok(Some(PromptChoiceReply::Players(chosen)))
+            }
+            (
+                PromptDomain::Options {
+                    dynamic_count: Some(count),
+                    ..
+                },
+                ResolvedPromptDomain::Options {
+                    labels,
+                    max,
+                    allow_repeat,
+                    ..
+                },
+            ) if matches!(count.as_ref(), crate::program::DynamicModalCount::Random(_)) => {
+                let mut indices = (0..labels.len())
+                    .map(|n| u8::try_from(n).map_err(|_| EffectError::InconsistentProgram))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let mut picked = Vec::with_capacity(usize::from(*max));
+                for _ in 0..*max {
+                    let index = self.inline_random_index(indices.len())?;
+                    picked.push(if *allow_repeat {
+                        indices[index]
+                    } else {
+                        indices.remove(index)
+                    });
+                }
+                Ok(Some(PromptChoiceReply::Options(picked)))
+            }
+            _ if spec.auto_resolve_trivial => Ok(Self::trivial_prompt_reply(&frame.domain)),
+            _ => Ok(None),
+        }
+    }
+
+    pub(super) fn apply_inline_prompt_reply(
         &mut self,
         spec: &crate::toolbox::PromptChoiceSpec,
         chooser: SeatId,
         reply: PromptChoiceReply,
-        work: &mut AsEntersBodyWork,
+        work: InlinePrompt<'_>,
         pushed_branches: &mut Vec<Vec<Instruction>>,
     ) -> Result<(), EffectError> {
         let src = work.rep.source;
@@ -1154,12 +1291,38 @@ impl EffectWindow {
                 PromptDomain::Objects {
                     query,
                     append_bindings,
+                    constraint,
                     ..
                 },
                 PromptChoiceReply::Objects(chosen),
             ) => {
+                if let Some(constraint) = constraint
+                    && !self.satisfies_selection_constraint(&chosen, *constraint)?
+                {
+                    return Err(EffectError::IllegalTarget);
+                }
+                let limits = self
+                    .inline_prompt_limits(&spec.domain, work.rep, work.amount, work.inline_env)?
+                    .ok_or(EffectError::WrongDecisionKind)?;
+                if limits.minimum_power.is_some() || limits.maximum_power.is_some() {
+                    let total = self
+                        .selection_total_power(&chosen)?
+                        .ok_or(EffectError::SelectionOutsideDomain)?;
+                    if limits
+                        .minimum_power
+                        .as_ref()
+                        .is_some_and(|min| &total < min)
+                        || !chosen.is_empty()
+                            && limits
+                                .maximum_power
+                                .as_ref()
+                                .is_some_and(|max| &total > max)
+                    {
+                        return Err(EffectError::SelectionOutsideDomain);
+                    }
+                }
                 let candidates =
-                    self.eval_inline_object_query(query, &work.rep, None, &work.inline_env)?;
+                    self.eval_inline_object_query(query, work.rep, work.amount, work.inline_env)?;
                 let unchosen: Vec<ObjectId> = candidates
                     .into_iter()
                     .filter(|id| !chosen.contains(id))
@@ -1184,7 +1347,14 @@ impl EffectWindow {
                     }
                 }
             }
-            (PromptDomain::Players { .. }, PromptChoiceReply::Players(chosen)) => {
+            (PromptDomain::Players { append_to, .. }, PromptChoiceReply::Players(chosen)) => {
+                if let Some(key) = append_to {
+                    work.inline_env
+                        .player_bindings
+                        .entry(*key)
+                        .or_default()
+                        .extend(chosen.iter().copied());
+                }
                 if let Some(src_id) = src
                     && let Some(&seat) = chosen.first()
                 {
@@ -1194,18 +1364,43 @@ impl EffectWindow {
                 }
                 work.inline_env.player_bindings.insert(spec.bind_to, chosen);
             }
-            (PromptDomain::Options { .. }, PromptChoiceReply::Options(idxs)) => {
-                if let Some(src_id) = src
-                    && let Some(&first_idx) = idxs.first()
-                {
-                    self.characteristics
-                        .entry_player_option_choices
-                        .insert((src_id, chooser), first_idx);
-                    self.characteristics
-                        .entry_option_choices
-                        .insert(src_id, first_idx);
+            (
+                PromptDomain::Options {
+                    labels,
+                    exclude_used_on_source,
+                    ..
+                },
+                PromptChoiceReply::Options(idxs),
+            ) => {
+                let indices = self.available_option_indices(src, labels, *exclude_used_on_source);
+                let selected = idxs
+                    .into_iter()
+                    .map(|idx| {
+                        indices
+                            .get(usize::from(idx))
+                            .copied()
+                            .ok_or(EffectError::SelectionOutsideDomain)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                work.inline_env.last_action_count = Some(selected.len());
+                if *exclude_used_on_source && let Some(source) = src {
+                    self.mark_used_options(source, &selected);
                 }
-                for idx in idxs {
+                // Secret answers are usable by the program, never emitted as public option history.
+                if let Some(&first_idx) = selected.first() {
+                    work.inline_env
+                        .int_bindings
+                        .insert(spec.bind_to, i64::from(first_idx).into());
+                    if let Some(src_id) = src {
+                        self.characteristics
+                            .entry_player_option_choices
+                            .insert((src_id, chooser), first_idx);
+                        self.characteristics
+                            .entry_option_choices
+                            .insert(src_id, first_idx);
+                    }
+                }
+                for idx in selected {
                     if let Some(branch) = spec.option_branches.get(usize::from(idx)) {
                         pushed_branches.push(branch.instructions.clone());
                     }

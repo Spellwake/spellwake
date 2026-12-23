@@ -148,7 +148,7 @@ export function WatchGame({
   const snapshot = useMemo(() => viewingSnapshot(frame), [frame]);
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const view = useGameView(snapshot);
+  const view = useGameView(snapshot, { spectating: !replay });
   const watchTitle = useMemo(() => {
     const names = snapshot.players
       .map((p) => source.seatNames.get(p.seatId)?.trim() || "")
@@ -183,7 +183,7 @@ export function WatchGame({
   });
   useEffect(() => {
     if (viewingCards) setPlaying(false);
-    if (inspection && !inspection.stack && !inspected) setInspection(null);
+    if (inspection?.handle && !inspected) setInspection(null);
   }, [viewingCards, inspection, inspected, setInspection]);
   useLayoutEffect(() => {
     setInspection(null);

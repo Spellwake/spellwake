@@ -295,7 +295,47 @@ fn counter_replacement(value: &spellwake_engine::effects::CounterReplacementChoi
         }),
     )
 }
-tree!(effect,EffectError,[OpponentActionProhibited,SpellCastLimitReached,ChosenNameProhibitsCasting,CastingFromZoneProhibited,ArtifactActivationProhibited,LoyaltyAlreadyActivated,InsufficientLoyalty,LibraryTopChoiceRequired,WrongLibraryTopFrame,InvalidLibraryPartition,InconsistentLibraryTopWork,SelectionRequired,WrongSelectionFrame,InvalidSelectionCount,DuplicateSelection,SelectionOutsideDomain,InvalidGraveyardPermutation,InconsistentSelectionWork,OptionalEffectChoiceRequired,ResolutionPaymentChoiceRequired,WrongOptionalEffectFrame,WrongResolutionPaymentFrame,IllegalOptionalEffect,InvalidResolvingPlayer,TokenDefenderRequired,TransformTimestampOrderRequired,TimestampOrderRequired,WrongTimestampOrderFrame,IllegalTimestampOrder,TokenCapacity,PlayerLossPending,InvalidSetup,UnknownObject,UnknownConjureCard,NotCastableSpell,SplitSecond,LegendarySpellPrerequisite,TargetRequired,UnexpectedTarget,NotLand,NotAbilitySource,CreatureTapRestricted,UnknownActivatedAbility,NotManaSource,UnknownManaAbility,ManaColorChoiceRequired,MissingCommanderColorIdentity,IllegalHybridManaPayment,IllegalManaBundle,ManaActivationConditionNotMet,EntryColorChoiceRequired,IllegalEntryColor,WrongManaColorFrame,IllegalManaColor,NotOwnHand,IllegalTarget,InsufficientMana,ManaPaymentRequired,WrongPhase,AlreadyExhausted,ActivationConditionNotMet,InvalidPowerContributors,InvalidCastResource,InconsistentProgram,CopyChoiceRequired,UnexpectedCopyChoice,WrongChooser,WrongResolutionFrame,WrongDamageFrame,WrongDecisionKind,DamageChoiceRequired,TriggerTargetChoiceRequired,CreatureTypeChoiceRequired,WrongCreatureTypeFrame,IllegalCreatureType],[CounterReplacementRequired=>counter_replacement,ZoneReplacement=>zone_replacement,Trigger=>trigger,Check=>check,Combat=>combat,Window=>window,Timing=>timing,InvalidManaPayment=>payment,Characteristics=>characteristics,CharacteristicInvariant=>characteristic_invariant,Damage=>damage]);
+fn replacement_prompt(
+    (value, _): &(
+        spellwake_engine::toolbox::PromptChoiceFrame,
+        Option<spellwake_engine::effects::PromptObjectLimits>,
+    ),
+) -> Node {
+    Node {
+        path: Vec::new(),
+        domain: "EffectError",
+        variant: "ReplacementPromptRequired",
+        data: json!({
+            "chooser": value.chooser().0, "revision": value.revision,
+            "entry": format!("{:?}", value.entry), "instruction": value.instruction,
+        }),
+    }
+}
+fn replacement_search(value: &spellwake_engine::effects::LibraryTopFrame) -> Node {
+    Node {
+        path: Vec::new(),
+        domain: "EffectError",
+        variant: "ReplacementSearchRequired",
+        data: json!({
+            "chooser": value.chooser().0, "revision": value.revision(),
+            "entry": format!("{:?}", value.entry()), "instruction": value.instruction(),
+        }),
+    }
+}
+fn mana_bundle_required(value: &spellwake_engine::mana::ManaBundleDomain) -> Node {
+    Node {
+        path: Vec::new(),
+        domain: "EffectError",
+        variant: "ManaBundleRequired",
+        data: json!({
+            "colors": value.colors.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
+            "minimum": String::from(value.minimum.clone()),
+            "maximum": String::from(value.maximum.clone()),
+            "distinct": value.distinct,
+        }),
+    }
+}
+tree!(effect,EffectError,[ReplacementWorkExceeded,OpponentActionProhibited,SpellCastLimitReached,ChosenNameProhibitsCasting,CastingFromZoneProhibited,ArtifactActivationProhibited,LoyaltyAlreadyActivated,InsufficientLoyalty,LibraryTopChoiceRequired,WrongLibraryTopFrame,InvalidLibraryPartition,InconsistentLibraryTopWork,SelectionRequired,WrongSelectionFrame,InvalidSelectionCount,DuplicateSelection,SelectionOutsideDomain,InvalidGraveyardPermutation,InconsistentSelectionWork,OptionalEffectChoiceRequired,ResolutionPaymentChoiceRequired,WrongOptionalEffectFrame,WrongResolutionPaymentFrame,IllegalOptionalEffect,InvalidResolvingPlayer,TokenDefenderRequired,TransformTimestampOrderRequired,TimestampOrderRequired,WrongTimestampOrderFrame,IllegalTimestampOrder,TokenCapacity,PlayerLossPending,InvalidSetup,UnknownObject,UnknownConjureCard,NotCastableSpell,SplitSecond,LegendarySpellPrerequisite,TargetRequired,UnexpectedTarget,NotLand,NotAbilitySource,CreatureTapRestricted,UnknownActivatedAbility,NotManaSource,UnknownManaAbility,ManaColorChoiceRequired,MissingCommanderColorIdentity,IllegalHybridManaPayment,IllegalManaBundle,ManaActivationConditionNotMet,EntryColorChoiceRequired,IllegalEntryColor,WrongManaColorFrame,IllegalManaColor,NotOwnHand,IllegalTarget,InsufficientMana,ManaPaymentRequired,WrongPhase,AlreadyExhausted,ActivationConditionNotMet,InvalidPowerContributors,InvalidCastResource,InconsistentProgram,CopyChoiceRequired,UnexpectedCopyChoice,WrongChooser,WrongResolutionFrame,WrongDamageFrame,WrongDecisionKind,DamageChoiceRequired,TriggerTargetChoiceRequired,CreatureTypeChoiceRequired,WrongCreatureTypeFrame,IllegalCreatureType],[ManaBundleRequired=>mana_bundle_required,ReplacementSearchRequired=>replacement_search,ReplacementPromptRequired=>replacement_prompt,CounterReplacementRequired=>counter_replacement,ZoneReplacement=>zone_replacement,Trigger=>trigger,Check=>check,Combat=>combat,Window=>window,Timing=>timing,InvalidManaPayment=>payment,Characteristics=>characteristics,CharacteristicInvariant=>characteristic_invariant,Damage=>damage]);
 tree!(
     opening,
     OpeningError,

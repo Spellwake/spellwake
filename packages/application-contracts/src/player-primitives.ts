@@ -20,6 +20,24 @@ export const rulesCountSchema = rulesIntegerSchema.refine(
   (value) => !value.startsWith("-"),
   { abort: true },
 );
+/** Legacy shares use u16 JSON numbers. Larger amounts are exact decimal counts. */
+export const divisionAmountSchema = z.union([z.number().int().min(0).max(65535), rulesCountSchema]);
+export type DivisionAmount = z.infer<typeof divisionAmountSchema>;
+
+export function divisionAmount(value: bigint): DivisionAmount {
+  return value >= 0n && value <= 65535n ? Number(value) : String(value);
+}
+
+export function validDivision(
+  shares: readonly DivisionAmount[],
+  count: number,
+  total?: DivisionAmount,
+): boolean {
+  if (total === undefined || !count) return !shares.length;
+  return shares.length === count && shares.every(n => divisionAmountSchema.safeParse(n).success && BigInt(n) > 0n)
+    && shares.reduce((sum, n) => sum + BigInt(n), 0n) === BigInt(total);
+}
+
 /** Checked native counter; an application host fence is a separate authority. */
 export const nativeRevisionSchema = rulesCountSchema.refine(
   (value) => BigInt(value) <= 18_446_744_073_709_551_615n,

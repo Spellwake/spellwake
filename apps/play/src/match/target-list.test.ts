@@ -164,3 +164,16 @@ test("flat target lists keep click order and permit choosing none only when opti
     targets: [b, a],
   });
 });
+
+test("expanded slots share one exact total even above a machine integer", () => {
+  const total = "90071992547409930000000001";
+  const domain = { ...plain, targets: [], maximum: "2", targetSlots: [a, b].map(target => ({
+    slotIndex: 0, minimum: 1, maximum: 1, targets: [target], divisionTotal: total,
+  })) };
+  const both = toggleTargetRow(domain, toggleTargetRow(domain, empty, 0, a), 1, b);
+  const view = targetListView(domain, both);
+  expect(view.left).toBe(0);
+  expect(view.shares).toEqual(["45035996273704965000000001", "45035996273704965000000000"]);
+  expect(accepted(domain, both)).toMatchObject({ targetDivision: view.shares });
+  expect(targetListView(domain, { ...both, shares: [1, 65534] }).reply).toBeNull();
+});

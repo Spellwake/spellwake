@@ -16,7 +16,9 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = '' AS $$
       AND NOT m.allow_custom_cards
       AND (m.event_id IS NULL OR (
         e.origin = 'player' AND e.play_mode = 'open' AND NOT e.is_ranked
-        AND e.tournament_structure = 'single_match' AND NOT e.is_two_headed_giant
+        AND e.tournament_structure = 'single_match'
+        -- Only private tables can opt into a local Giant test position.
+        AND (NOT e.is_two_headed_giant OR r.visibility = 'private')
         AND e.prize_fee_per_player_coins = 0 AND e.system_entry_coins = 0
         AND e.system_house_bonus_coins = 0 AND e.host_extra_fee_coins = 0
       ))
@@ -30,14 +32,16 @@ DO $$
 DECLARE
   validator text := pg_get_functiondef('app.native_player_original_is_valid(jsonb)'::regprocedure);
   submitter text := pg_get_functiondef('app.submit_native_player_command(uuid,uuid,uuid,numeric,text,jsonb,jsonb)'::regprocedure);
-  anchor text := 'IF is_accept AND(p_prepared->>''owner'' IS DISTINCT FROM source';
+  -- pg_get_functiondef preserves whitespace in the PL/pgSQL body.
+  anchor text := substring(submitter FROM
+    'IF is_accept AND[[:space:]]*\([[:space:]]*p_prepared->>''owner'' IS DISTINCT FROM source');
 BEGIN
   IF position('''developer''' IN validator) = 0 THEN
     IF position('''concede'')' IN validator) = 0 THEN RAISE EXCEPTION 'Unknown local command validator'; END IF;
     EXECUTE replace(validator, '''concede'')', '''concede'',''developer'')');
   END IF;
   IF position('app.local_developer_seat' IN submitter) = 0 THEN
-    IF position(anchor IN submitter) = 0 THEN RAISE EXCEPTION 'Unknown local command fence'; END IF;
+    IF anchor IS NULL THEN RAISE EXCEPTION 'Unknown local command fence'; END IF;
     EXECUTE overlay(submitter PLACING $guard$
       IF p_original->'action'->>'kind' = 'developer'
         AND (NOT is_human OR NOT app.local_developer_seat(native_game_id, native_seat_id)) THEN

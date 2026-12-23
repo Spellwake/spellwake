@@ -13,6 +13,7 @@ import {
   playerCardTypeSchema,
   playerEnglishLabelSchema,
   rulesCountSchema,
+  divisionAmountSchema,
   rulesIntegerSchema,
   type PlayerBasis,
 } from "./player-primitives.ts";
@@ -24,6 +25,7 @@ import {
   playerTargetKey,
   playerCastFaceSchema,
   offeredActionSchema,
+  playerCommandSchema,
   playerManaColorSchema,
   playerManaLotEffectSchema,
   playerManaSpendSchema,
@@ -133,20 +135,148 @@ export const playerCastKickerOfferSchema = z.strictObject({
   payment: playerPaymentSchema.optional(),
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
 }).refine(k => k.secondIndex === undefined || (k.times === 1 && k.index < k.secondIndex));
-const playerTargetPlansSchema = z.array(z.array(z.array(playerTargetSchema).max(PLAYER_ITEMS)
-    .refine(group => uniquePlayerValues(group, playerTargetKey))).min(1).max(8)).min(1).max(PLAYER_ITEMS).optional();
+// A focused plan uses the same grouped envelope as the submitted slotTargets.
+// Tuple masks and their compact slot indexes are separate encodings.
+const playerTargetPlanSchema = z.array(z.array(playerTargetSchema).max(PLAYER_ITEMS)
+    .refine(group => uniquePlayerValues(group, playerTargetKey))).min(1).max(PLAYER_ITEMS);
+const playerTargetPlansSchema = z.array(playerTargetPlanSchema).min(1).max(PLAYER_ITEMS).optional();
+
+// A cursor is only a position within an already issued choice. The server
+// rechecks viewer, basis, route, bounds, and every submitted target.
+const targetIndex = z.number().int().nonnegative().max(PLAYER_ITEMS);
+export const playerPricePositionSchema = z.strictObject({
+  family: z.number().int().nonnegative().max(0xffffffff),
+  values: z.array(z.number().int().nonnegative().max(0xffffffff)).min(1).max(PLAYER_ITEMS),
+});
+export const playerPriceSelectionSchema = z.strictObject({
+  source: playerHandleSchema,
+  cursor: playerPricePositionSchema.nullable(),
+});
+export const playerPricePageRequestSchema = z.strictObject({
+  basis: playerBasisSchema,
+  viewerSeatId: identifierSchema,
+  selection: playerPriceSelectionSchema,
+});
+export type PlayerPricePosition = z.infer<typeof playerPricePositionSchema>;
+export type PlayerPriceSelection = z.infer<typeof playerPriceSelectionSchema>;
+export type PlayerPricePageRequest = z.infer<typeof playerPricePageRequestSchema>;
+
+export const playerTargetPageRequestSchema = z.object({
+  basis: playerBasisSchema,
+  viewerSeatId: identifierSchema,
+  query: z.number().int().nonnegative().max(0xffffffff),
+  price: playerPriceSelectionSchema.optional(),
+  prefix: playerTargetPlanSchema.optional(),
+  cursor: z.object({
+    picks: z.array(z.array(targetIndex).max(PLAYER_ITEMS)).max(PLAYER_ITEMS),
+    slot: targetIndex,
+    next: targetIndex,
+    triedEnd: z.boolean(),
+  }).strict().nullable(),
+}).strict();
+export const playerTargetPageSchema = playerTargetPageRequestSchema.extend({
+  plans: z.array(playerTargetPlanSchema).max(PLAYER_ITEMS),
+});
+export type PlayerTargetPageRequest = z.infer<typeof playerTargetPageRequestSchema>;
+export type PlayerTargetPage = z.infer<typeof playerTargetPageSchema>;
+
 export const playerCastSlotOfferSchema = z.strictObject({
-  group: z.number().int().min(0).max(7).optional(),
+  minimum: z.number().int().min(0).max(PLAYER_ITEMS).optional(),
+  maximum: z.number().int().min(9).max(PLAYER_ITEMS).optional(),
+  group: z.number().int().min(0).max(255).optional(),
   division: z.strictObject({
-    total: z.number().int().positive().max(65535),
+    total: divisionAmountSchema.refine(n => BigInt(n) > 0n),
     maximum: z.number().int().positive().max(65535),
-  }).refine(({ total, maximum }) => maximum <= total).optional(),
-  tuples: z.array(z.array(playerTargetSchema).min(1).max(8)).max(PLAYER_ITEMS).optional(),
+    requireOneOf: z.array(playerTargetSchema).min(1).max(PLAYER_ITEMS)
+      .refine(xs => uniquePlayerValues(xs, playerTargetKey)).optional(),
+  }).refine(d => BigInt(d.maximum) <= BigInt(d.total)).optional(),
+  requireEachOf: z.array(z.array(playerTargetSchema).min(1).max(PLAYER_ITEMS)
+    .refine(xs => uniquePlayerValues(xs, playerTargetKey))).min(1).max(PLAYER_ITEMS).optional(),
+  tuples: z.array(z.array(playerTargetSchema).min(1).max(PLAYER_ITEMS)).max(PLAYER_ITEMS).optional(),
+  secondTargetMasks: z.array(z.array(z.number().int().min(0).max(0xffffffff))
+    .min(1).max(Math.ceil(PLAYER_ITEMS / 32))).min(1).max(PLAYER_ITEMS).optional(),
+  thirdTargetMasks: z.array(z.number().int().min(0).max(0xffffffff))
+    .min(1).max(PLAYER_ITEMS * Math.ceil(PLAYER_ITEMS / 32)).optional(),
+  distinctSlots: z.literal(true).optional(),
   ask: playerDisplayTextSchema(128).refine((v) => v.length > 0),
   targets: z.array(playerTargetSchema).min(1).max(PLAYER_ITEMS),
-});
+}).refine(slot => slot.maximum === undefined
+  ? (slot.minimum ?? 0) <= 8
+  : slot.group === 0 && slot.minimum !== undefined && slot.minimum <= slot.maximum &&
+    slot.maximum <= slot.targets.length && !slot.tuples?.length && !slot.division &&
+    slot.targets.every(t => t.kind === "object") && uniquePlayerValues(slot.targets, playerTargetKey));
+
+function validCompactGroup(offer: {
+  slots?: readonly PlayerCastSlotOffer[] | undefined;
+  useSlotTargets?: boolean | undefined;
+  targetPlans?: readonly unknown[] | undefined;
+  targets?: readonly unknown[] | undefined;
+  modes?: readonly unknown[] | undefined;
+  modeSlots?: readonly unknown[] | undefined;
+}) {
+  if (offer.slots?.some(s => s.thirdTargetMasks) &&
+      (offer.slots.length !== 3 || !offer.slots[0]?.secondTargetMasks ||
+       !offer.slots[0]?.thirdTargetMasks || offer.slots[1]?.secondTargetMasks ||
+       offer.slots.slice(1).some(s => s.thirdTargetMasks))) return false;
+  if (offer.slots?.some(s => s.distinctSlots)) {
+    const first = offer.slots[0]!;
+    return !!first.distinctSlots && !!offer.useSlotTargets && !offer.targetPlans && !offer.targets &&
+      !offer.modes && !offer.modeSlots && offer.slots.length >= 3 &&
+      new Set(offer.slots.flatMap(slot => slot.targets.map(playerTargetKey))).size >= offer.slots.length &&
+      offer.slots.every((slot, i) =>
+        (i === 0 || (!slot.distinctSlots && !slot.requireEachOf)) && slot.group === i &&
+        slot.minimum === undefined && slot.maximum === undefined && !slot.tuples?.length &&
+        !slot.secondTargetMasks && !slot.division && uniquePlayerValues(slot.targets, playerTargetKey));
+  }
+  if (offer.slots?.some(s => s.secondTargetMasks)) {
+    if (offer.slots.length < 2 || offer.slots.at(-1)?.secondTargetMasks ||
+        !offer.useSlotTargets || offer.targetPlans || offer.targets || offer.modes || offer.modeSlots ||
+        offer.slots.some((slot, i) =>
+          slot.group !== i || slot.minimum !== undefined || slot.maximum !== undefined ||
+          slot.division || slot.tuples?.length || slot.requireEachOf ||
+          !uniquePlayerValues(slot.targets, playerTargetKey))) return false;
+    let budget = PLAYER_ITEMS * Math.ceil(PLAYER_ITEMS / 32);
+    for (let k = 0; k + 1 < offer.slots.length; k++) {
+      const first = offer.slots[k]!;
+      const masks = first.secondTargetMasks;
+      const n = offer.slots[k+1]!.targets.length;
+      const width = Math.ceil(n / 32);
+      const covered = new Uint32Array(width);
+      const third = k === 1 && offer.slots[0]!.thirdTargetMasks;
+      if (third) {
+        const starts = offer.slots[0]!.secondTargetMasks!;
+        const count = first.targets.length;
+        if (third.length !== starts.length * count * width || third.length > budget) return false;
+        for (let i = 0; i < starts.length; i++) for (let j = 0; j < count; j++) {
+          const enabled = !!(starts[i]![j >>> 5]! & (1 << (j & 31)));
+          let any = 0;
+          for (let w = 0; w < width; w++) {
+            const word = third[(i * count + j) * width + w]!;
+            covered[w] = covered[w]! | word;
+            any |= word;
+          }
+          if (!!any !== enabled) return false;
+        }
+      } else {
+        if (!masks || masks.length !== first.targets.length) return false;
+        budget -= width * masks.length;
+        if (budget < 0) return false;
+        for (const row of masks) {
+          if (row.length !== width || !row.some(Boolean)) return false;
+          row.forEach((word, i) => { covered[i] = covered[i]! | word; });
+        }
+      }
+      if (!covered.every((word, i) => word === (0xffffffff >>> Math.max(0, (i + 1) * 32 - n)))) return false;
+    }
+    return true;
+  }
+  return !offer.slots?.some(slot => slot.maximum !== undefined) ||
+    (offer.slots.length === 1 && !offer.useSlotTargets && !offer.targetPlans && !offer.targets &&
+      !offer.modes && !offer.modeSlots);
+}
 export const playerCastXOfferSchema = z.strictObject({
-  slots: z.array(playerCastSlotOfferSchema).min(1).max(8).optional(),
+  slots: z.array(playerCastSlotOfferSchema).min(1).max(PLAYER_ITEMS).optional(),
+  targetQuery: z.number().int().nonnegative().max(0xffffffff).optional(),
   targetPlans: playerTargetPlansSchema,
   useSlotTargets: z.boolean().optional(),
   hybridChoices: z.array(z.enum(["first", "second", "third"])).max(PLAYER_ITEMS).optional(),
@@ -160,9 +290,10 @@ export const playerCastXOfferSchema = z.strictObject({
     .optional(),
   payment: playerPaymentSchema.optional(),
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
-}).refine(x => !x.slots || (!x.targets && !x.targetPlans));
+}).refine(validCompactGroup).refine(x => !x.slots || (!x.targets && !x.targetPlans));
 export const playerCastCostOptionSchema = z.strictObject({
   modeSlots: z.array(z.tuple([z.number().int().min(0).max(7), z.boolean()])).min(1).max(8).optional(),
+  targetQuery: z.number().int().nonnegative().max(0xffffffff).optional(),
   targetPlans: playerTargetPlansSchema,
   giftRecipientSeatId: identifierSchema.optional(),
   intent: playerCastIntentSchema.optional(),
@@ -186,20 +317,32 @@ export const playerCastCostOptionSchema = z.strictObject({
   payment: playerPaymentSchema.optional(),
   resources: z.array(playerCastResourceSchema).max(PLAYER_ITEMS).optional(),
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
-  slots: z.array(playerCastSlotOfferSchema).min(1).max(8).optional(),
+  slots: z.array(playerCastSlotOfferSchema).min(1).max(PLAYER_ITEMS).optional(),
   useSlotTargets: z.boolean().optional(),
-}).refine(option => !option.modeSlots || (
+}).refine(validCompactGroup).refine(option => !option.modeSlots || (
   !option.targets && !option.useSlotTargets &&
-  option.modeSlots.every(([mode], i, modes) => !i || modes[i - 1]![0] < mode) &&
+  option.modeSlots.every(([mode], i, modes) => !i || modes[i - 1]![0] <= mode) &&
   option.modeSlots.filter(([, targeted]) => targeted).length === (option.slots?.length ?? 0)
 ));
+export const playerPricePageSchema = z.strictObject({
+  basis: playerBasisSchema,
+  viewerSeatId: identifierSchema,
+  source: playerHandleSchema,
+  from: playerPricePositionSchema.nullable(),
+  options: z.array(playerCastCostOptionSchema).max(PLAYER_ITEMS)
+    .refine(rows => uniquePlayerValues(rows, option => option.id)),
+  cursor: playerPricePositionSchema.nullable(),
+});
+export type PlayerPricePage = z.infer<typeof playerPricePageSchema>;
 export const playerCastOfferSchema = z.strictObject({
+  hasMorePrices: z.literal(true).optional(),
   xResources: z.array(playerCastResourceSchema).min(1).max(PLAYER_ITEMS).optional(),
+  targetQuery: z.number().int().nonnegative().max(0xffffffff).optional(),
   targetPlans: playerTargetPlansSchema,
   hybridChoices: z.array(z.enum(["first", "second", "third"])).max(PLAYER_ITEMS).optional(),
   source: playerHandleSchema,
   targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
-  slots: z.array(playerCastSlotOfferSchema).min(1).max(8).optional(),
+  slots: z.array(playerCastSlotOfferSchema).min(1).max(PLAYER_ITEMS).optional(),
   useSlotTargets: z.boolean().optional(),
   modes: z.array(playerCastModeOfferSchema).max(16).optional(),
   choose: z.number().int().min(1).max(8).optional(),
@@ -216,7 +359,7 @@ export const playerCastOfferSchema = z.strictObject({
     .optional(),
   taps: z.array(playerManaTapSchema).max(PLAYER_ITEMS).optional(),
   payment: playerPaymentSchema.optional(),
-});
+}).refine(validCompactGroup);
 export type PlayerCastSlotOffer = z.infer<typeof playerCastSlotOfferSchema>;
 export type PlayerCastCostOption = z.infer<typeof playerCastCostOptionSchema>;
 export type PlayerCastKickerOffer = z.infer<typeof playerCastKickerOfferSchema>;
@@ -227,6 +370,11 @@ export const playerCounterSchema = z.strictObject({
   name: playerDisplayTextSchema(128).refine((v) => v.length > 0),
   count: rulesCountSchema,
 });
+const objectCostStepsSchema = z.array(z.strictObject({
+  kind: z.enum(["reveal", "sacrifice", "discard", "return", "exile", "tap", "untap"]),
+  count: z.number().int().min(1).max(PLAYER_ITEMS),
+  candidates: z.array(playerHandleSchema).min(1).max(PLAYER_ITEMS),
+})).min(1).max(PLAYER_ITEMS).optional();
 export const playerAbilityViewSchema = z.strictObject({
   oracleText: abilityOracleText,
   input: z.strictObject({
@@ -239,6 +387,8 @@ export const playerAbilityViewSchema = z.strictObject({
     selectedCost: z.boolean(),
   }).optional(),
   canActivate: z.boolean().optional(),
+  objectCostSteps: objectCostStepsSchema,
+  objectCostOnTarget: z.literal(true).optional(),
   powerCost: z.strictObject({
     minimum: rulesCountSchema,
     contributors: z.array(z.strictObject({
@@ -260,10 +410,36 @@ export const playerAbilityViewSchema = z.strictObject({
       uniquePlayerValues(rows, (row) => row.color) && rows.every((row) => BigInt(row.amount) > 0n)),
   }).optional(),
   exhausted: z.boolean().optional(),
+  stableKey: z.string().regex(/^ab\.[0-9a-f]{16}$/).optional(),
   handle: playerHandleSchema,
   kind: playerAbilityKindSchema,
   label: playerDisplayTextSchema(1024).refine((v) => v.length > 0),
-});
+}).refine(validAbilityGroup);
+
+function validAbilityGroup(ability: {
+  activation?: PlayerCastOffer | undefined;
+  objectCostSteps?: readonly unknown[] | undefined;
+  objectCostOnTarget?: boolean | undefined;
+}) {
+  const offer = ability.activation;
+  if (ability.objectCostOnTarget && !offer?.slots) return false;
+  if (offer?.slots) {
+    const [slot] = offer.slots;
+    if (!slot || offer.targets || offer.targetPlans || offer.useSlotTargets || offer.xChoices ||
+        !validCompactGroup(offer) ||
+        offer.slots.some((row, i) => row.group !== 0 || row.division || row.tuples?.length ||
+          row.secondTargetMasks || row.thirdTargetMasks || row.distinctSlots ||
+          (i !== 0 && row.minimum !== undefined) || row.targets.length !== slot.targets.length ||
+          !uniquePlayerValues(row.targets, playerTargetKey) ||
+          row.targets.some((t, j) => playerTargetKey(t) !== playerTargetKey(slot.targets[j]!)))) return false;
+    const maximum = slot.maximum ?? offer.slots.length;
+    if (ability.objectCostSteps
+      ? offer.slots.length !== 1 || slot.minimum !== 0 || slot.maximum !== undefined || slot.requireEachOf?.length
+      : (slot.minimum ?? maximum) > maximum || maximum > slot.targets.length) return false;
+  }
+  return true;
+}
+
 export const playerKeywordSchema = z.enum([
   ...playerStaticManaKeywordSchema.options,
   "exalted",
@@ -375,7 +551,7 @@ export const playerObjectIdentitySchema = z.discriminatedUnion("kind", [
           return left.length - right.length;
         }),
       ),
-  }),
+  }).refine((id) => !(id.definitionId !== null && id.customCardRevisionId !== undefined)),
   z.strictObject({ kind: z.literal("concealed") }),
 ]);
 // Live projections include all engine artifact and enchantment subtypes.
@@ -483,7 +659,14 @@ export const playerObjectSchema = z.strictObject({
   abilities: z
     .array(playerAbilityViewSchema)
     .max(PLAYER_ITEMS)
-    .refine((xs) => uniquePlayerValues(xs, (x) => x.handle)),
+    .refine(
+      (xs) =>
+        uniquePlayerValues(xs, (x) => x.handle) &&
+        uniquePlayerValues(
+          xs.flatMap((x) => (x.stableKey ? [x.stableKey] : [])),
+          (key) => key,
+        ),
+    ),
   damageMarked: rulesCountSchema,
   attachedTo: playerVisibleSubjectSchema.nullable(),
   saddled: z.boolean().optional(),
@@ -558,7 +741,7 @@ export const playerSeatViewSchema = z.strictObject({
     keywords: z.array(playerKeywordSchema).max(playerKeywordSchema.options.length).refine((xs) => uniquePlayerValues(xs, (x) => x)),
   }), z.strictObject({
     kind: z.literal("authored"),
-    label: playerDisplayTextSchema(1024).refine((v) => v.length > 0),
+    label: playerDisplayTextSchema(512).refine((v) => v.length > 0),
   })])).max(PLAYER_ITEMS).optional(),
   monarch: z.boolean().optional(),
   cityBlessing: z.boolean().optional(),
@@ -603,6 +786,7 @@ export const playerTurnSchema = z.strictObject({
   step: playerStepSchema,
 });
 export const playerStackEntrySchema = z.strictObject({
+  newest: z.boolean().optional(),
   awaitingPayment: z.boolean().optional(),
   oracleText: abilityOracleText,
   handle: playerHandleSchema,
@@ -644,6 +828,124 @@ export const playerCombatSchema = z.strictObject({
     .optional(),
 });
 export type PlayerCombat = z.infer<typeof playerCombatSchema>;
+export const playerActionOfferSchema = z.strictObject({
+    action: offeredActionSchema,
+    quoteManaOutput: z.literal(true).optional(),
+    manaInputs: z.array(z.strictObject({
+      color: playerManaColorSchema,
+      minimum: rulesCountSchema,
+      maximum: rulesCountSchema,
+      unrestricted: rulesCountSchema,
+      restricted: z.array(playerRestrictedManaSpendSchema).max(PLAYER_ITEMS),
+    })).min(1).max(6).optional(),
+    manaBundle: z.strictObject({
+      colors: z.array(playerManaColorSchema).min(1).max(6),
+      minimum: rulesCountSchema,
+      maximum: rulesCountSchema,
+    }).optional(),
+    objectCandidates: z.array(playerHandleSchema).min(1).max(PLAYER_ITEMS).optional(),
+    objectCostSteps: objectCostStepsSchema,
+    sacrificeToTurnUp: z.boolean().optional(),
+    taps: z.array(playerManaTapSchema).max(PLAYER_ITEMS).optional(),
+  }).refine(({ action, manaBundle, manaInputs, objectCandidates, quoteManaOutput }) => {
+    if (quoteManaOutput) {
+      if (action.kind === "activate-hybrid-mana" || action.kind === "activate-mana-with-payment") {
+        if (!manaInputs) return false;
+      } else if (action.kind === "activate-mana-with-cost-objects") {
+        if (!manaInputs && !objectCandidates) return false;
+      } else {
+        return false;
+      }
+    }
+    if (manaInputs) {
+      if ((action.kind !== "activate-hybrid-mana" && action.kind !== "activate-mana-with-payment" &&
+          action.kind !== "activate-mana-with-cost-objects") || !action.payment) return false;
+      const { spend } = action.payment;
+      if (!uniquePlayerValues(manaInputs, row => row.color) ||
+          spend.some(row => !manaInputs.some(input => input.color === row.color))) return false;
+      for (const input of manaInputs) {
+        const min = BigInt(input.minimum);
+        const max = BigInt(input.maximum);
+        const free = BigInt(input.unrestricted);
+        const amount = BigInt(spend.find(row => row.color === input.color)?.amount ?? "0");
+        if (max <= 0n || amount < min || amount > max || free > max) return false;
+        let genericCapable = free;
+        let coloredOnly = 0n;
+        for (const row of input.restricted) {
+          const lot = BigInt(row.amount);
+          const noGeneric = Boolean(row.predicate?.disallowGeneric ||
+            row.additionalRestriction?.predicate?.disallowGeneric);
+          if (row.color !== input.color || lot <= 0n || lot > (noGeneric ? min : max)) return false;
+          if (noGeneric) coloredOnly += lot;
+          else genericCapable += lot;
+        }
+        const capacity = genericCapable + (coloredOnly < min ? coloredOnly : min);
+        if (max > capacity) return false;
+      }
+    }
+    if (manaBundle) {
+      const output = action.kind === "activate-mana-with-bundle" || action.kind === "activate-hybrid-mana"
+        ? action.bundle
+        : action.kind === "activate-mana-with-cost-objects" ? action.bundle : undefined;
+      if (!output) return false;
+      const { spend } = output;
+      if (!uniquePlayerValues(manaBundle.colors, color => color) ||
+          !uniquePlayerValues(spend, row => row.color) ||
+          spend.some(row => !manaBundle.colors.includes(row.color) || BigInt(row.amount) <= 0n)) return false;
+      const sum = spend.reduce((n, row) => n + BigInt(row.amount), 0n);
+      if (sum < BigInt(manaBundle.minimum) || sum > BigInt(manaBundle.maximum)) return false;
+    }
+    return true;
+  });
+
+export const playerManaQuoteRequestSchema = z.strictObject({
+  viewerSeatId: identifierSchema,
+  command: playerCommandSchema.refine(({ action }) =>
+    action.kind === "activate-mana-with-payment" ||
+    (action.kind === "activate-mana-with-cost-objects" && action.bundle === undefined)),
+});
+export type PlayerManaQuoteRequest = z.infer<typeof playerManaQuoteRequestSchema>;
+export const playerManaQuoteSchema = z.strictObject({
+  basis: playerBasisSchema,
+  viewerSeatId: identifierSchema,
+  requestId: identifierSchema,
+  offer: playerActionOfferSchema.refine(({action, quoteManaOutput, manaInputs, manaBundle,
+      objectCandidates, objectCostSteps, taps, sacrificeToTurnUp}) =>
+    !quoteManaOutput && !manaInputs && !objectCandidates && !objectCostSteps && !taps?.length &&
+    !sacrificeToTurnUp && (action.kind === "activate-mana-with-cost-objects"
+      ? Boolean(manaBundle) === Boolean(action.bundle)
+      : manaBundle ? action.kind === "activate-hybrid-mana" : action.kind === "activate-mana-with-payment")),
+});
+export type PlayerManaQuote = z.infer<typeof playerManaQuoteSchema>;
+
+type Payment = z.infer<typeof playerPaymentSchema>;
+export function sameManaPayment(left: Payment, right: Payment) {
+  const canonical = (payment: Payment) =>
+    playerPaymentSchema.safeParse({ ...payment, restrictedMana: payment.restrictedMana ?? [] });
+  const a = canonical(left), b = canonical(right);
+  return a.success && b.success && JSON.stringify(a.data) === JSON.stringify(b.data);
+}
+
+export function validPlayerManaQuote(answer: PlayerManaQuote, request: PlayerManaQuoteRequest) {
+  const { action, basis, requestId } = request.command;
+  const issued = answer.offer.action;
+  if (answer.viewerSeatId !== request.viewerSeatId || !samePlayerBasis(answer.basis, basis) ||
+      answer.requestId !== requestId) return false;
+  if (action.kind === "activate-mana-with-cost-objects") {
+    return issued.kind === "activate-mana-with-cost-objects" &&
+      issued.source === action.source && issued.ability === action.ability &&
+      issued.objects.length === action.objects.length &&
+      issued.objects.every((h, i) => h === action.objects[i]) &&
+      (action.payment === undefined
+        ? issued.payment === undefined
+        : issued.payment !== undefined && sameManaPayment(issued.payment, action.payment));
+  }
+  return action.kind === "activate-mana-with-payment" &&
+    (issued.kind === "activate-hybrid-mana" || issued.kind === "activate-mana-with-payment") &&
+    issued.source === action.source && issued.ability === action.ability &&
+    sameManaPayment(issued.payment, action.payment);
+}
+
 export const playerSnapshotSchema = z.strictObject({
   basis: playerBasisSchema,
   viewerSeatId: identifierSchema,
@@ -655,10 +957,7 @@ export const playerSnapshotSchema = z.strictObject({
   decisions: z.array(playerDecisionSchema).max(PLAYER_ITEMS),
   combat: playerCombatSchema.optional(),
   castOffers: z.array(playerCastOfferSchema).max(PLAYER_ITEMS).optional(),
-  actionOffers: z.array(z.strictObject({
-    action: offeredActionSchema,
-    taps: z.array(playerManaTapSchema).max(PLAYER_ITEMS).optional(),
-  })).max(PLAYER_ITEMS).optional(),
+  actionOffers: z.array(playerActionOfferSchema).max(PLAYER_ITEMS).optional(),
   landPlayOffers: z.array(playerHandleSchema).max(PLAYER_ITEMS).optional(),
   hasPriorityAction: z.boolean().optional(),
   archenemy: z.strictObject({
@@ -787,7 +1086,10 @@ function validProjectedMana(seat: PlayerSnapshot["players"][number], facts: Play
       seat.manaPool.some((entry) => lots.filter((lot) => lot.color === entry.color)
         .reduce((sum, lot) => sum + BigInt(lot.amount), 0n) > BigInt(entry.amount))) return false;
   const validType = (label?: string) => label === undefined || facts.creatureTypeMembers.includes(label);
-  return (seat.restrictedMana ?? []).every(({ creatureType, predicate }) => {
+  const validRestriction = (
+    creatureType: string | undefined,
+    predicate: NonNullable<PlayerSnapshot["players"][number]["restrictedMana"]>[number]["predicate"],
+  ): boolean => {
     const rider = predicate?.spendRider;
     if (!validType(creatureType) ||
         predicate?.spellClauses?.some((clause) => !validType(clause.creatureType)) ||
@@ -805,7 +1107,11 @@ function validProjectedMana(seat: PlayerSnapshot["players"][number], facts: Play
         return validType(quality.clause.subtype.subtype);
     }
     return true;
-  });
+  };
+  return (seat.restrictedMana ?? []).every(({ creatureType, predicate, additionalRestriction }) =>
+    validRestriction(creatureType, predicate) &&
+    (!additionalRestriction || validRestriction(additionalRestriction.creatureType, additionalRestriction.predicate)),
+  );
 }
 /** Validate parsed projected records against independently supplied accepted-state facts. */
 export function validPlayerSnapshot(
@@ -905,7 +1211,7 @@ export function validPlayerSnapshot(
       !zoneObjects(zone).includes(object.handle) ||
       (zone.ownerSeatId !== null && zone.ownerSeatId !== object.ownerSeatId) ||
       !f.roster.includes(object.ownerSeatId) ||
-      (zone.zoneType !== "battlefield" && (object.ringBearer || object.goaded || object.spaceSector !== undefined)) ||
+      (zone.zoneType !== "battlefield" && (object.ringBearer || object.goaded || object.spaceSector !== undefined || object.timesMutated !== undefined)) ||
       (object.commander !== undefined && !object.commander.combatDamage.every((hit)=>f.roster.includes(hit.seatId))) ||
       (object.protectorSeatId !== undefined && (!f.roster.includes(object.protectorSeatId) || zone.zoneType !== "battlefield" || !object.publicProperties?.cardTypes.includes("battle"))) ||
       (object.controllerSeatId !== null &&
@@ -984,6 +1290,23 @@ export function validPlayerSnapshot(
       v.landPlayOffers.some((handle) => !objects.has(handle)))
   )
     return false;
+  const validSlots = (slots: readonly PlayerCastSlotOffer[] | undefined, grouped = false) =>
+    slots === undefined ||
+    slots.every((slot, index) =>
+      (!slot.requireEachOf || index === 0) &&
+      !(slot.division?.requireOneOf && slots[0]?.requireEachOf) &&
+      [slot.division?.requireOneOf, ...(slot.requireEachOf ?? [])].every(row =>
+        !row || row.every(t =>
+          slots.some(other => other.targets.some(v => playerTargetKey(v) === playerTargetKey(t))))) &&
+      (!slot.division || (!slot.tuples?.length && (slots.length === 1 || (grouped &&
+        slots.every((other, j) => other.group !== undefined && !other.tuples?.length &&
+          (index === j || (!other.division && other.group !== slot.group))))))) &&
+      slot.targets.every((t) => playerTargetIn(t, objects, stack, f.roster)) &&
+      (!slot.tuples?.length || (index === 0 && slot.tuples.every(row =>
+        row.length === slots.length && row.every((t, i) =>
+          slots[i]!.targets.some(candidate => playerTargetKey(candidate) === playerTargetKey(t)))))),
+
+    );
   const validTaps = (offer: PlayerCastOffer) => !offer.taps?.length ||
     (offer.taps.length === offer.paySources?.length &&
       offer.taps.every((tap, index) => tap.source === offer.paySources?.[index] &&
@@ -994,10 +1317,17 @@ export function validPlayerSnapshot(
       if (ability.canActivate === false && (ability.activation || ability.manaColor)) return false;
       if (ability.canActivate && (ability.exhausted || ability.kind === "triggered" || ability.kind === "continuous")) return false;
       if (ability.manaColor && ability.kind !== "mana") return false;
+      if (ability.objectCostSteps && (!ability.canActivate || !ability.activation ||
+        !["activated", "activated-untargeted"].includes(ability.kind) ||
+        ability.objectCostSteps.reduce((n, step) => n + step.count, 0) > PLAYER_ITEMS ||
+        ability.objectCostSteps.some(step => step.count > step.candidates.length ||
+          !uniquePlayerValues(step.candidates, h => h) ||
+          step.candidates.some(h => !objects.has(h))))) return false;
       if (ability.powerCost && (!ability.canActivate ||
         !["crew", "saddle", "station"].includes(ability.kind) ||
         ability.powerCost.contributors.some(row => !objects.has(row.source)))) return false;
       const offer = ability.activation;
+      if (!validAbilityGroup(ability) || !validSlots(offer?.slots)) return false;
       if (offer && (offer.source !== obj.handle || offer.cost !== "" ||
         offer.xResources || offer.xChoices?.some(x => x.slots) || offer.targetPlans?.some(plan => plan.length !== offer.targetPlans?.[0]?.length ||
           (!offer.useSlotTargets && plan.length !== 1) ||
@@ -1007,13 +1337,36 @@ export function validPlayerSnapshot(
         return false;
     }
   }
-  for (const { action, taps } of v.actionOffers ?? []) {
+  for (const { action, taps, objectCandidates, objectCostSteps, sacrificeToTurnUp } of v.actionOffers ?? []) {
+    if (objectCostSteps) {
+      if (action.kind !== "turn-face-up" || objectCandidates || !action.selectedObjects) return false;
+      let offset = 0;
+      const spent = new Set<string>();
+      for (const step of objectCostSteps) {
+        const picks = action.selectedObjects.slice(offset, offset + step.count);
+        if (picks.length !== step.count || !uniquePlayerValues(picks, h => h) ||
+            !uniquePlayerValues(step.candidates, h => h) ||
+            step.candidates.some(h => !objects.has(h)) ||
+            picks.some(h => spent.has(h) || !step.candidates.includes(h))) return false;
+        if (step.kind !== "reveal") for (const h of picks) spent.add(h);
+        offset += step.count;
+      }
+      if (offset !== action.selectedObjects.length) return false;
+    }
+    if (sacrificeToTurnUp && (action.kind !== "turn-face-up" || !objectCandidates)) return false;
+    if (objectCandidates) {
+      const sample = action.kind === "activate-mana-with-cost-objects" ? action.objects
+        : action.kind === "turn-face-up" ? action.selectedObjects : null;
+      if (!sample?.length || !uniquePlayerValues(sample, h => h) || !uniquePlayerValues(objectCandidates, h => h) ||
+          objectCandidates.some(h => !objects.has(h)) ||
+          sample.some(h => !objectCandidates.includes(h))) return false;
+    }
     if (action.kind === "activate-emblem" && (!action.payment ||
       v.players.find(p => p.seatId === v.viewerSeatId)?.emblems?.[action.emblemIndex]?.kind !== "sacrifice-creature-gain-life-draw")) return false;
     const source = "card" in action ? action.card : "creature" in action ? action.creature : action.source;
     if (!objects.has(source) || !validTaps({ source, cost: "", taps, paySources: taps?.map(t => t.source) }) ||
         !uniquePlayerValues(taps ?? [], t => t.source)) return false;
-    if ("ability" in action && action.kind !== "turn-face-up" && action.kind !== "activate-modal-ability") {
+    if ("ability" in action && action.kind !== "turn-face-up" && action.kind !== "activate-modal-ability" && action.kind !== "pay-to-ignore-static") {
       if (taps?.length || !v.visibleObjects.some(o => o.handle === source &&
         o.abilities.some(a => a.kind === "mana" && a.handle === action.ability))) return false;
       if (action.kind === "activate-mana-for-player" && !f.roster.includes(action.recipientSeatId)) return false;
@@ -1029,18 +1382,12 @@ export function validPlayerSnapshot(
   if (v.castOffers !== undefined) {
     if (!uniquePlayerValues(v.castOffers, (offer) => offer.source))
       return false;
-    const validSlots = (slots: readonly PlayerCastSlotOffer[] | undefined) =>
-      slots === undefined ||
-      slots.every((slot, index) =>
-        slot.targets.every((t) => playerTargetIn(t, objects, stack, f.roster)) &&
-        (!slot.tuples?.length || (index === 0 && slot.tuples.every(row =>
-          row.length === slots.length && row.every((t, i) =>
-            slots[i]!.targets.some(candidate => playerTargetKey(candidate) === playerTargetKey(t)))))),
-
-      );
     for (const offer of v.castOffers) {
       if (
         [offer, ...offer.xChoices ?? [], ...offer.costOptions ?? []].some(row =>
+          !validCompactGroup(row) || row.slots?.some(slot =>
+            (slot.maximum !== undefined || slot.secondTargetMasks || (slot.minimum ?? 0) > 8) &&
+            !playerCastSlotOfferSchema.safeParse(slot).success) ||
           row.targetPlans?.some(plan => plan.length !== row.targetPlans?.[0]?.length ||
             (!row.useSlotTargets && plan.length !== 1) ||
             plan.some(group => group.some(t => !playerTargetIn(t, objects, stack, f.roster))))) ||
@@ -1054,14 +1401,14 @@ export function validPlayerSnapshot(
         !(offer.targets ?? []).every((t) =>
           playerTargetIn(t, objects, stack, f.roster),
         ) ||
-        !validSlots(offer.slots) ||
-        offer.xChoices?.some(x => !validSlots(x.slots) ||
+        !validSlots(offer.slots, offer.useSlotTargets) ||
+        offer.xChoices?.some(x => !validSlots(x.slots, x.useSlotTargets) ||
           x.targets?.some(t => !playerTargetIn(t, objects, stack, f.roster)) ||
           !validTaps({ ...x, source: offer.source })) ||
         !(offer.resources ?? []).every((r) => objects.has(r.source)) ||
         !(offer.costOptions ?? []).every(
           (opt) =>
-            (opt.x === undefined || offer.xChoices?.some(row => row.x === opt.x)) &&
+            (opt.x === undefined || (offer.xChoices?.some(row => row.x === opt.x) ?? (!!opt.face || !!opt.adventure))) &&
             (!opt.intent?.lifeSource || objects.has(opt.intent.lifeSource)) &&
             !opt.intent?.extraLifeSources?.some(h => !objects.has(h)) &&
             !opt.intent?.extraCounterPayments?.some(([h]) => !objects.has(h)) &&
@@ -1074,7 +1421,7 @@ export function validPlayerSnapshot(
             (opt.targets ?? []).every((t) =>
               playerTargetIn(t, objects, stack, f.roster),
             ) &&
-            validSlots(opt.slots),
+            validSlots(opt.slots, opt.useSlotTargets),
         )
       )
         return false;

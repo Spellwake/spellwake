@@ -1,3 +1,4 @@
+import { objectPaymentOffers, objectCost } from "./object-cost";
 import { abilityRulesText } from "./ability-rules";
 import { describe, expect, test } from "bun:test";
 import {
@@ -38,6 +39,7 @@ import {
   buildTransmuteAction,
   buildTurnFaceUpAction,
   canActivateManaDuringDecision,
+  decisionPayer,
   canPlayNow,
   castPlayLabel,
   classifyAbility,
@@ -49,6 +51,7 @@ import {
   isPlayableFromZone,
   isOfferedAbility,
   offeredSpecialActionLabel,
+  offeredManaSources,
   manaAbilitiesOnPermanent,
   priorityWaitLabel,
   resolveObjectZoneType,
@@ -62,13 +65,13 @@ const OPPONENT_SEAT = "22222222-2222-4222-8222-222222222222";
 const GAME_ID = "33333333-3333-4333-8333-333333333333";
 const CONTEXT_ID = "44444444-4444-4444-8444-444444444444";
 
-test("the Pass slot shows who is thinking when a single opponent holds priority", () => {
+test("the Pass slot follows priority, never the active player or an unknown seat ID", () => {
   const view = makeSnapshot([]);
   const names = new Map([[OPPONENT_SEAT, "Sapphire Warden"]]);
   expect(priorityWaitLabel(view, names)).toBeNull();
   view.turn!.prioritySeatIds = [OPPONENT_SEAT];
-  expect(priorityWaitLabel(view, names)).toBe("Sapphire Warden is thinking…");
-  expect(priorityWaitLabel(view, new Map())).toBe("Opponent is thinking…");
+  expect(priorityWaitLabel(view, names)).toBe("Waiting for Sapphire Warden…");
+  expect(priorityWaitLabel(view, new Map())).toBe("Waiting for play…");
   view.turn!.prioritySeatIds = [OPPONENT_SEAT, VIEWER_SEAT];
   expect(priorityWaitLabel(view, names)).toBeNull();
   view.turn!.prioritySeatIds = [];
@@ -315,6 +318,81 @@ describe("authoritative mana steps", () => {
     expect(continuePayment(before, after, action)).toBeNull();
     before.visibleObjects.push({...before.visibleObjects[1]!, handle: "duplicate"});
     expect(canFollowPayment(before, action)).toBe(false);
+  });
+
+  test("stableKey rebinds duplicate-text and index-shifted abilities across a mid-payment mana tap", () => {
+    const keyA = "ab.0123456789abcdef";
+    const keyB = "ab.fedcba9876543210";
+    const keyGranted = "ab.1122334455667788";
+    const beforeSource = makeObject({
+      handle: "src1",
+      zone: "z:bf",
+      abilities: [
+        {
+          kind: "activated",
+          handle: "ab-a1",
+          stableKey: keyA,
+          label: "Draw a card",
+          oracleText: "{U}: Draw a card.",
+          activation: { source: "src1", cost: "{U}" },
+        },
+        {
+          kind: "activated",
+          handle: "ab-b1",
+          stableKey: keyB,
+          label: "Draw a card",
+          oracleText: "{U}: Draw a card.",
+          activation: { source: "src1", cost: "{U}" },
+        },
+      ],
+    });
+    // After tapping mana, a granted ability is prepended (shifting indices) and handles rotate.
+    const afterSource = makeObject({
+      handle: "src2",
+      zone: "z:bf",
+      abilities: [
+        {
+          kind: "activated",
+          handle: "ab-g2",
+          stableKey: keyGranted,
+          label: "Granted ability",
+          oracleText: "{1}: Untap.",
+          activation: { source: "src2", cost: "{1}" },
+        },
+        {
+          kind: "activated",
+          handle: "ab-a2",
+          stableKey: keyA,
+          label: "Draw a card",
+          oracleText: "{U}: Draw a card.",
+          activation: { source: "src2", cost: "{U}" },
+        },
+        {
+          kind: "activated",
+          handle: "ab-b2",
+          stableKey: keyB,
+          label: "Draw a card",
+          oracleText: "{U}: Draw a card.",
+          activation: { source: "src2", cost: "{U}" },
+        },
+      ],
+    });
+    const before = makeSnapshot([beforeSource]);
+    const after = makeSnapshot([afterSource]);
+    after.basis.revision = "2";
+    const action = {
+      kind: "activate-untargeted-ability" as const,
+      source: "src1",
+      ability: "ab-b1",
+      payment: null,
+    };
+    expect(canFollowPayment(before, action)).toBe(true);
+    expect(continuePayment(before, after, action)).toEqual({
+      kind: "activate-untargeted-ability",
+      source: "src2",
+      ability: "ab-b2",
+      payment: null,
+    });
   });
 
   test("answers exactly the approved color, never an unrelated decision", () => {
@@ -671,8 +749,19 @@ describe("non-hand zone playability & casting", () => {
     });
     const ordinary = makeObject({ handle: "obj:gy3", zone: "z:gy:v" });
 
+    // Graveyard playability is engine-driven (castOffers or engine-projected keywords),
+    // never inferred from rulesText prose.
     expect(
       isPlayableFromZone(flashback, "graveyard", VIEWER_SEAT, emptyOffers, true),
+    ).toBe(false);
+    expect(
+      isPlayableFromZone(
+        flashback,
+        "graveyard",
+        VIEWER_SEAT,
+        new Set(["obj:gy1"]),
+        true,
+      ),
     ).toBe(true);
     expect(
       isPlayableFromZone(retrace, "graveyard", VIEWER_SEAT, emptyOffers, true),
@@ -847,8 +936,10 @@ describe("special actions & land entry choices validate against playerActionSche
       },
     });
 
-    // Empty is an authoritative answer. A missing list is an older server.
+    // Special actions come strictly from engine actionOffers (never inferred from rulesText).
     expect(detectSpecialActions(morphCard, "hand", VIEWER_SEAT, { actionOffers: [] })).toEqual([]);
+    expect(detectSpecialActions(morphCard, "hand", VIEWER_SEAT)).toEqual([]);
+    expect(detectSpecialActions(multiSpecial, "hand", VIEWER_SEAT)).toEqual([]);
     if (multiSpecial.identity.kind !== "known") throw new Error("Expected visible identity");
     const prose = { ...multiSpecial, identity: { ...multiSpecial.identity, characteristics: {
       ...multiSpecial.identity.characteristics,
@@ -859,17 +950,6 @@ describe("special actions & land entry choices validate against playerActionSche
     for (const kind of ["foretell", "suspend", "plot"] as const) {
       expect(offeredActionSchema.safeParse({ kind, source: "obj:h1", payment: null }).success).toBe(true);
     }
-    const morphSpecials = detectSpecialActions(morphCard, "hand", VIEWER_SEAT);
-    expect(morphSpecials.map((s) => s.kind)).toContain("cast-face-down");
-
-    const kinds = detectSpecialActions(multiSpecial, "hand", VIEWER_SEAT).map(
-      (s) => s.kind,
-    );
-    expect(kinds).toContain("cast-face-down");
-    expect(kinds).toContain("foretell");
-    expect(kinds).toContain("plot");
-    expect(kinds).toContain("suspend");
-    expect(kinds).toContain("discard-special-action");
 
     for (const action of [
       buildCastFaceDownAction("obj:h1", "morph"),
@@ -947,17 +1027,12 @@ describe("special actions & land entry choices validate against playerActionSche
       },
     });
 
-    expect(
-      detectSpecialActions(colorLand, "hand", VIEWER_SEAT).map((s) => s.kind),
-    ).toContain("play-land-with-entry-color");
-    expect(
-      detectSpecialActions(revealLand, "hand", VIEWER_SEAT).map((s) => s.kind),
-    ).toContain("play-land-with-entry-reveal");
+    // Entry choices are requested by the engine after PlayLand; detectSpecialActions never parses rulesText.
+    expect(detectSpecialActions(colorLand, "hand", VIEWER_SEAT)).toEqual([]);
+    expect(detectSpecialActions(revealLand, "hand", VIEWER_SEAT)).toEqual([]);
     for (const zone of ["graveyard", "library", "exile", "command"] as const) {
-      expect(detectSpecialActions(colorLand, zone, VIEWER_SEAT).map(s => s.kind))
-        .toEqual(["play-land-with-entry-color"]);
-      expect(detectSpecialActions(revealLand, zone, VIEWER_SEAT).map(s => s.kind))
-        .toEqual(["play-land-with-entry-reveal"]);
+      expect(detectSpecialActions(colorLand, zone, VIEWER_SEAT)).toEqual([]);
+      expect(detectSpecialActions(revealLand, zone, VIEWER_SEAT)).toEqual([]);
     }
     expect(detectSpecialActions(revealLand, "battlefield", VIEWER_SEAT)).toEqual([]);
     for (const land of [colorLand, revealLand]) {
@@ -1075,9 +1150,28 @@ describe("activated ability classification & command construction", () => {
       abilities: [grant, direct, { ...grant, canActivate: false, handle: "refused" },
         { kind: "activated", label: "Printed only", handle: "unknown",
           activation: { source: "other", cost: "" } },
-        { ...mana, canActivate: true }, { ...grant, handle: "used", exhausted: true }] });
+        { ...mana, canActivate: false }, { ...grant, handle: "used", exhausted: true }] });
     expect(visible(object)).toEqual([grant, direct]);
     expect(inspectionAbilities(object, "graveyard", VIEWER_SEAT)).toEqual([]);
+  });
+
+  test("external mana needs a live viewer grant at priority and during payment", () => {
+    const granted = { ...mana, canActivate: true };
+    const other = { ...island, ownerSeatId: OPPONENT_SEAT, controllerSeatId: OPPONENT_SEAT,
+      abilities: [granted, { ...mana, handle: "printed" }, { ...mana, handle: "expired", canActivate: false }] };
+    const view = makeSnapshot([other]);
+    expect(visible(other)).toEqual([granted]);
+    expect(manaAbilitiesOnPermanent(other, view)).toEqual([granted]);
+    expect(availableBattlefieldManaSources(view).map(row => row.ability)).toEqual(["mana"]);
+    expect(classifyAbility(other, granted)).toEqual({
+      kind: "direct", action: { kind: "activate-mana", source: other.handle, ability: granted.handle },
+    });
+    expect(visible({ ...other, tapped: true })).toEqual([]);
+    expect(visible({ ...other, abilities: [mana] })).toEqual([]);
+    const optionalCast = { ...mana, castMana: [{ produces: [{ color: "blue" as const, amount: "1" }] }] };
+    expect(manaAbilitiesOnPermanent({ ...other, abilities: [optionalCast] }, view)).toEqual([optionalCast]);
+    expect(visible({ ...other, abilities: [{ ...granted, canActivate: false }] })).toEqual([]);
+    expect(inspectionAbilities(other, "hand", VIEWER_SEAT)).toEqual([]);
   });
 
   test("a tapped permanent can still have a non-tap ability", () => {
@@ -1324,6 +1418,25 @@ describe("activated ability classification & command construction", () => {
     );
   });
 
+  test("pending mana keeps the explicit price and opens the same board picker as priority", () => {
+    const altar = makeObject({
+      handle: "altar", zone: "z:bf",
+      abilities: [{ kind: "mana", handle: "mana", label: "Sacrifice a creature: Add {C}{C}.", canActivate: false }],
+    });
+    const rows = ["first", "second"].map(h => ({
+      action: { kind: "activate-mana-with-cost-objects" as const, source: "altar", ability: "mana", objects: [h] },
+    }));
+    const quotes = objectPaymentOffers(rows);
+    const options = offeredManaSources(quotes, new Map([[altar.handle, altar]]), new Map());
+    expect(availableBattlefieldManaSources(makeSnapshot([altar]))).toEqual([]);
+    expect(options).toHaveLength(1);
+    expect(options[0]?.offer?.action).toBe(quotes[0]!.action);
+    expect(options[0]?.offer?.label).toBe("Sacrifice a creature: Add {C}{C}.");
+    const picker = objectCost(quotes[0]);
+    expect(picker?.complete([])).toBeNull();
+    expect(picker?.complete(["second"])).toEqual(rows[1]!.action);
+  });
+
   test("permits mana activation during payment and cast-recovery decisions only", () => {
     const base = makeSnapshot([]).basis;
     const mk = (domain: PlayerSnapshot["decisions"][number]["domain"]): PlayerSnapshot["decisions"][number] => ({
@@ -1335,7 +1448,14 @@ describe("activated ability classification & command construction", () => {
       respondingSeatIds: [VIEWER_SEAT],
       domain,
     });
+    const table = makeSnapshot([]);
+    const payFor = (payerSeatId: string) => mk({kind: "payment", payerSeatId, minimumSpend: [],
+      maximumSpend: [], total: "0", allowDecline: true});
+    expect(decisionPayer(table, null)?.seatId).toBe(VIEWER_SEAT);
+    expect(decisionPayer(table, payFor(OPPONENT_SEAT))?.seatId).toBe(OPPONENT_SEAT);
+    expect(decisionPayer(table, payFor(GAME_ID))).toBeUndefined();
     expect(canActivateManaDuringDecision(null)).toBe(false);
+    expect(canActivateManaDuringDecision(mk({ kind: "library-top", inspected: [] }))).toBe(false);
     expect(
       canActivateManaDuringDecision(
         mk({
@@ -1497,4 +1617,54 @@ test("a variable face-up price keeps its multiplier, legal steps and exact offer
   expect(steps[1]?.action).toBe(actionOffers[0]!.action);
   expect(faceUpSteps({actionOffers}, card, 2)).toEqual([]);
   expect(faceUpSteps({actionOffers}, {...card, handle: "other"}, 3)).toEqual([]);
+});
+
+test("private morph choices name each reveal and send the selected hand handle", () => {
+  const body = makeObject({ handle: "morph", zone: "z:bf", faceDown: "morph",
+    faceUpOptions: [{ ability: 0, generic: "0", required: [] }] });
+  const objects = new Map(["Doom Blade", "Dark Ritual"].map((name, index) => {
+    const card = makeObject({ handle: "hand-" + index, zone: "z:hand:v" });
+    if (card.identity.kind !== "known") throw Error("expected private identity");
+    card.identity.characteristics.name = name;
+    return [card.handle, card];
+  }));
+  const choices = [...objects.keys()].map(handle => {
+    const action = offeredActionSchema.parse({ kind: "turn-face-up", source: body.handle,
+      ability: 0, selectedObjects: [handle], payment: null });
+    if (action.kind !== "turn-face-up") throw Error("expected a morph offer");
+    return { action, label: offeredSpecialActionLabel(action, body, objects) };
+  });
+  expect(choices.map(c => c.label)).toEqual([
+    "Turn face up · Reveal Doom Blade", "Turn face up · Reveal Dark Ritual",
+  ]);
+  expect(playerActionSchema.parse(choices[1]!.action)).toMatchObject({ selectedObjects: ["hand-1"] });
+});
+
+test("a double-X morph keeps the service's exact red and colorless totals", () => {
+  const body = makeObject({ handle: "body", zone: "z:bf", faceDown: "morph",
+    faceUpOptions: [{ ability: 0, generic: "0", xCount: 2, required: [{ color: "red", amount: "1" }] }] });
+  const actionOffers = [0, 1].map(x => {
+    const action = offeredActionSchema.parse({
+      kind: "turn-face-up", source: body.handle, ability: 0,
+      payment: { spend: [{ color: "red", amount: "1" }, ...(x ? [{ color: "colourless", amount: "2" }] : [])] },
+    });
+    if (action.kind !== "turn-face-up") throw Error("expected a morph offer");
+    return { action };
+  });
+  const steps = faceUpSteps({ actionOffers }, body, 0);
+  expect(steps.map(step => step.x)).toEqual([0, 1]);
+  expect(steps[1]!.action).toBe(actionOffers[1]!.action);
+  expect(playerActionSchema.parse(steps[1]!.action)).toEqual(actionOffers[1]!.action);
+});
+
+test("Build 116 R8-R9-D1/D2: MatchPage routes slots to abilityTarget and ActionSheet has zero oracle-text regex inference", async () => {
+  const matchPageSrc = await Bun.file(new URL("../routes/match/MatchPage.tsx", import.meta.url)).text();
+  expect(matchPageSrc).toContain("ab.activation?.slots?.length ||");
+  const actionSheetSrc = await Bun.file(new URL("../routes/match/ActionSheet.tsx", import.meta.url)).text();
+  expect(actionSheetSrc).not.toMatch(/\/\\bup to\\b\/i/);
+  expect(actionSheetSrc).not.toMatch(/\/\\bdiscard\\b\/i/);
+  expect(actionSheetSrc).not.toMatch(/\/\\bsacrifice\\b\/i/);
+  expect(actionSheetSrc).not.toMatch(/\/\\bexile\\b\/i/);
+  expect(actionSheetSrc).not.toMatch(/\/\\btap\\b\/i/);
+  expect(actionSheetSrc).toContain("request.ability.activation?.slots?.every((slot) => slot.minimum === 0)");
 });

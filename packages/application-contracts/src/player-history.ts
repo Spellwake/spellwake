@@ -82,6 +82,14 @@ export const playerVisibleEventSchema = z.strictObject({
   eventSequence: amountSchema,
   changes: z.array(playerPublicChangeSchema).min(1).max(PLAYER_ITEMS),
 });
+// A fully revealed cut can rotate every object handle at once. Account for
+// removals, replacements, six seats, thirty zones and four table changes.
+export const completedVisibleEventSchema = playerVisibleEventSchema.extend({
+  changes: z
+    .array(playerPublicChangeSchema)
+    .min(1)
+    .max(2 * PLAYER_ITEMS + 40),
+});
 export type PlayerVisibleEvent = z.infer<typeof playerVisibleEventSchema>;
 /** Historical source projections require actual archive/visibility qualification. */
 export type PlayerEventFacts = {
@@ -96,7 +104,12 @@ export function validPlayerVisibleEvent(
   inputEvent: PlayerVisibleEvent,
   inputFacts: PlayerEventFacts,
 ): boolean {
-  const parsed = playerVisibleEventSchema.safeParse(inputEvent);
+  const schema =
+    inputFacts.beforeProjection.authorizedFullDisclosure &&
+    inputFacts.afterProjection.authorizedFullDisclosure
+      ? completedVisibleEventSchema
+      : playerVisibleEventSchema;
+  const parsed = schema.safeParse(inputEvent);
   const before = playerSnapshotSchema.safeParse(inputFacts.before);
   const after = playerSnapshotSchema.safeParse(inputFacts.after);
   if (!parsed.success || !before.success || !after.success) return false;

@@ -1,11 +1,52 @@
 import { expect, test } from "bun:test";
-import { playerCastOfferSchema, type PlayerSnapshot } from "@spellwake/application-contracts";
-import { activationTargets, undoActivationTarget } from "./activation-targets";
+import { playerCastOfferSchema, playerSnapshotSchema, type PlayerSnapshot } from "@spellwake/application-contracts";
+import { activationTargets, independentGroup, undoActivationTarget } from "./activation-targets";
 import { backCast, castDivision, toggleShare, confirmShares, chooseCastTarget, finishCastGroup, modifierChoices, beginCast, chooseCastCostOption, chooseCastResource, chooseCastX, confirmCastResources, mapCastOffers, reconcileCast } from "./cast-draft";
 import { paymentOffer } from "./automatic-payment";
 
 const a = { kind: "object" as const, handle: "first" };
 const b = { kind: "object" as const, handle: "second" };
+
+test("payment stays separate from an optional target, even for the same object", () => {
+  const offer = playerCastOfferSchema.parse({ source: "source", cost: "",
+    slots: [{ group: 0, minimum: 0, ask: "Target", targets: [a, b] }] });
+  const select = independentGroup(offer)!;
+  const view = { visibleObjects: [{ handle: offer.source, abilities: [{
+    handle: "ability", activation: offer,
+    objectCostSteps: [{ kind: "sacrifice", count: 1, candidates: [a.handle] }],
+  }] }] } as PlayerSnapshot;
+  const base = { kind: "activate-with-cost-objects" as const, source: offer.source,
+    ability: "ability", payment: null, objects: [a.handle] };
+  expect(select([])).toMatchObject({ ready: true, targets: [a, b] });
+  for (const target of [null, a, b]) {
+    expect(paymentOffer(view, { ...base, target })).toBe(offer);
+    expect(paymentOffer(view, { ...base, objects: [], target })).toBeUndefined();
+    expect(paymentOffer(view, { ...base, objects: [b.handle], target })).toBeUndefined();
+  }
+  expect(select([a, b]).ready).toBe(false);
+  expect(paymentOffer(view, { ...base, target: { ...a, handle: "third" } })).toBeUndefined();
+});
+
+test("omitting an optional target skips its object payment, choosing one binds both", () => {
+  const offer = playerCastOfferSchema.parse({ source: "source", cost: "",
+    slots: [{ group: 0, minimum: 0, ask: "Target", targets: [a, b] }] });
+  const view = { visibleObjects: [{ handle: offer.source, abilities: [{
+    handle: "ability", activation: offer, objectCostOnTarget: true,
+    objectCostSteps: [{ kind: "sacrifice", count: 1, candidates: [a.handle, b.handle] }],
+  }] }] } as PlayerSnapshot;
+  const base = { source: offer.source, ability: "ability", payment: null };
+  const free = { ...base, kind: "activate-permanent-targets" as const, targets: [] };
+  const paid = { ...base, kind: "activate-with-cost-objects" as const };
+  expect(paymentOffer(view, free)).toBe(offer);
+  expect(paymentOffer(view, { ...free, targets: [a] })).toBeUndefined();
+  for (const target of [a, b]) {
+    expect(paymentOffer(view, { ...paid, objects: [], target })).toBeUndefined();
+    for (const cost of [a, b]) {
+      expect(paymentOffer(view, { ...paid, objects: [cost.handle], target })).toBe(offer);
+      expect(paymentOffer(view, { ...paid, objects: [cost.handle], target: null })).toBeUndefined();
+    }
+  }
+});
 
 test("a compound quote binds X, the additional cost, and the type on the same command", () => {
   const offer = playerCastOfferSchema.parse({
@@ -22,6 +63,20 @@ test("a compound quote binds X, the additional cost, and the type on the same co
   expect(paymentOffer(view, { ...action, chosenX: "1" })).toBeUndefined();
   expect(paymentOffer(view, { ...action, intent: { creatureType: "Elf" } })).toBeUndefined();
   expect(paymentOffer(view, { ...action, additional: [] })).toBeUndefined();
+});
+
+test("Adventure X binds the full price and cannot use another face's X quote", () => {
+  const offer = playerCastOfferSchema.parse({
+    source: "spell", cost: "{3}", costOptions: [
+      { id: "adventure", adventure: true, x: 2, cost: "{2}{R}", label: "Adventure", resources: [] },
+    ],
+  });
+  const view = { castOffers: [offer] } as PlayerSnapshot;
+  const action = { kind: "cast-with-resources" as const, source: "spell", target: null,
+    chosenX: "2", adventure: true as const, resources: [], payment: null };
+  expect(paymentOffer(view, action)?.cost).toBe("{2}{R}");
+  expect(paymentOffer(view, { ...action, chosenX: "3" })).toBeUndefined();
+  expect(paymentOffer(view, { ...action, adventure: undefined })).toBeUndefined();
 });
 
 test("only the helper can supply an assist payment", () => {
@@ -212,3 +267,50 @@ test("one large target group accepts clicks in any order and submits the quoted 
     kind: "submit", action: { permanentTargets: [b,c,d] },
   });
 });
+
+test("independent ability targets can be chosen and paid in either order beyond the sample", () => {
+  const objects = Array.from({ length: 33 }, (_, i) => ({ ...a, handle: "object-" + i }));
+  const slot = { group: 0, ask: "Creature", targets: objects };
+  const offer = playerCastOfferSchema.parse({ source: "source", cost: "", slots: [slot, slot] });
+  const view = { visibleObjects: [{ handle: offer.source, abilities: [{
+    handle: "ability", activation: offer,
+  }] }] } as PlayerSnapshot;
+  const select = independentGroup(offer)!;
+  const base = { source: offer.source, ability: "ability", payment: null,
+    kind: "activate-permanent-targets" as const };
+  let accepted = 0;
+  for (const first of select([]).targets) {
+    expect(paymentOffer(view, { ...base, targets: [first] })).toBeUndefined();
+    expect(paymentOffer(view, { ...base, targets: [first, first] })).toBeUndefined();
+    const next = select([first]);
+    expect(next.targets).toEqual(objects.filter(t => t.handle !== ("handle" in first && first.handle)));
+    for (const second of next.targets) {
+      expect(paymentOffer(view, { ...base, targets: [first, second] })).toBe(offer);
+      accepted++;
+    }
+  }
+  expect(accepted).toBe(33 * 32);
+});
+
+if (process.env["SPELLWAKE_ACTIVATION_GROUP_OUTPUT"]) {
+  test("the service activation group reaches every ordered pair on the real snapshot", async () => {
+    const raw = await Bun.file(process.env["SPELLWAKE_ACTIVATION_GROUP_OUTPUT"]!).json();
+    const snapshot = playerSnapshotSchema.parse(raw);
+    const ability = snapshot.visibleObjects.flatMap(o => o.abilities).find(a => a.activation?.slots)!;
+    const offer = ability.activation!;
+    const select = independentGroup(offer)!;
+    const legal = select([]).targets;
+    expect(legal).toHaveLength(33);
+    for (const first of legal) {
+      const { targets } = select([first]);
+      expect(targets).toEqual(legal.filter(t => t !== first));
+      for (const second of targets) {
+        const action = { kind: "activate-permanent-targets" as const, targets: [first, second],
+          source: offer.source, ability: ability.handle, payment: null };
+        expect(paymentOffer(snapshot, action)).toBe(offer);
+      }
+    }
+    offer.slots![1]!.targets.pop();
+    expect(playerSnapshotSchema.safeParse(snapshot).success).toBe(false);
+  });
+}

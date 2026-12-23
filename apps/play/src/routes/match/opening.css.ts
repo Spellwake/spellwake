@@ -107,7 +107,7 @@ export const face = style({
   font: `500 ${t.type.sm}/1.3 ${t.font.display}`,
   color: t.ink.primary,
   pointerEvents: "auto",
-  cursor: "zoom-in",
+  cursor: "pointer",
   userSelect: "none",
   selectors: {
     "&[data-selectable]": {
@@ -354,7 +354,7 @@ export const reveal = style({
   background: "none",
   color: t.ink.secondary,
   font: `500 ${t.type.md}/1.5 ${t.font.display}`,
-  cursor: "zoom-in",
+  cursor: "pointer",
   ":hover": { color: t.ink.primary },
 });
 globalStyle(`${reveal} strong`, { color: t.ink.goldBright, fontWeight: 500 });

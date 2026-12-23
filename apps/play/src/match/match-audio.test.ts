@@ -68,15 +68,27 @@ describe("matchCueVoices", () => {
     expect(seat.gain).toBeGreaterThan(creature.gain);
   });
 
-  test("cues without dedicated foley stay silent instead of playing placeholders", () => {
-    for (const cue of [
-      { kind: "spell-cast" },
-      { kind: "damage-hit", amount: 6 },
-      { kind: "game-end", outcome: "defeat" },
-    ] as MatchSoundCue[]) {
-      expect(matchCueVoices(cue, fixed)).toEqual([]);
-    }
+  test("every gameplay cue maps to its dedicated grounded sample with no silent gaps", () => {
+    expect(matchCueVoices({ kind: "spell-cast" }, fixed).map((v) => v.sample)).toEqual(["spell-cast"]);
+    expect(matchCueVoices({ kind: "stack-resolve" }, fixed).map((v) => v.sample)).toEqual(["stack-resolve"]);
+    expect(matchCueVoices({ kind: "counterspell" }, fixed).map((v) => v.sample)).toEqual(["counterspell"]);
+    expect(matchCueVoices({ kind: "attack-declare" }, fixed).map((v) => v.sample)).toEqual(["attack-declare"]);
+    expect(matchCueVoices({ kind: "damage-hit", amount: 6 }, fixed).map((v) => v.sample)).toEqual(["damage-hit"]);
+    expect(matchCueVoices({ kind: "life-gain", amount: 3 }, fixed).map((v) => v.sample)).toEqual(["life-gain"]);
+    expect(matchCueVoices({ kind: "turn-start", isViewer: true }, fixed).map((v) => v.sample)).toEqual(["turn-start"]);
+    expect(matchCueVoices({ kind: "dice-roll" }, fixed).map((v) => v.sample)).toEqual(["dice-roll"]);
+    expect(matchCueVoices({ kind: "coin-flip" }, fixed)).toEqual([]);
+    expect(matchCueVoices({ kind: "game-end", outcome: "victory" }, fixed).map((v) => v.sample)).toEqual(["victory"]);
+    expect(matchCueVoices({ kind: "game-end", outcome: "defeat" }, fixed).map((v) => v.sample)).toEqual(["defeat"]);
     expect(matchCueVoices({ kind: "play" }, fixed).map((v) => v.sample)).toEqual(["play"]);
+
+    // Viewer turn-start reads clearer than opponent turn-start; abilities stay subtler than full spells.
+    const [viewerTurn] = matchCueVoices({ kind: "turn-start", isViewer: true }, fixed);
+    const [oppTurn] = matchCueVoices({ kind: "turn-start", isViewer: false }, fixed);
+    expect(viewerTurn!.gain).toBeGreaterThan(oppTurn!.gain);
+    const [spell] = matchCueVoices({ kind: "spell-cast", isAbility: false }, fixed);
+    const [ability] = matchCueVoices({ kind: "spell-cast", isAbility: true }, fixed);
+    expect(spell!.gain).toBeGreaterThan(ability!.gain);
   });
 
   test("departures play real foley takes, never placeholders", () => {

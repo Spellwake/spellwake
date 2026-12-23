@@ -314,15 +314,14 @@ pub(super) fn run(r: &Reservation, phase: &str) {
         .iter()
         .map(|&read| {
             let gate = barrier.clone();
-            let archive = origin != Origin::Active && read != Read::History;
+            let archive = origin != Origin::Active;
             let origin_url = base.clone();
             let secret = key.clone();
-            let stage = if read == Read::History {
-                TestDeliveryStage::HistoryCompose
-            } else if archive {
-                TestDeliveryStage::ArchiveReplayCompose
-            } else {
-                TestDeliveryStage::LiveReplayCompose
+            let stage = match (read, archive) {
+                (Read::History, true) => TestDeliveryStage::ArchiveHistoryCompose,
+                (Read::History, false) => TestDeliveryStage::HistoryCompose,
+                (_, true) => TestDeliveryStage::ArchiveReplayCompose,
+                (_, false) => TestDeliveryStage::LiveReplayCompose,
             };
             http::HttpProbe::configure(&base, &key, move |runtime| {
                 let runtime = if archive {

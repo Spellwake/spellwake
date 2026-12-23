@@ -90,6 +90,38 @@ impl RulesInteger {
         Self(&self.0 * &other.0)
     }
 
+    /// Check a complete division without converting the total or shares to machine integers.
+    pub fn is_divided_between(&self, recipients: usize, shares: &[Self]) -> bool {
+        recipients == shares.len()
+            && shares.iter().all(Self::is_positive)
+            && shares
+                .iter()
+                .fold(Self::from(0), |sum, share| sum.plus(share))
+                == *self
+    }
+
+    /// Allocate a positive share to each recipient, assigning the remainder to the first.
+    /// Callers supply a count bounded by the actual target domain.
+    pub fn positive_shares(&self, recipients: usize) -> Option<Vec<Self>> {
+        if recipients == 0 || *self < Self::from_usize(recipients) {
+            return None;
+        }
+        let mut shares = vec![Self::from(1); recipients];
+        shares[0] = self.minus(&Self::from_usize(recipients - 1));
+        Some(shares)
+    }
+
+    /// Divide a nonnegative amount evenly, assigning the remainder to the first recipient.
+    /// Callers supply a count bounded by the actual recipient domain.
+    pub fn even_shares(&self, recipients: usize) -> Vec<Self> {
+        if recipients == 0 || !self.is_positive() {
+            return Vec::new();
+        }
+        let mut shares = vec![Self(&self.0 / recipients); recipients];
+        shares[0] = Self(&shares[0].0 + (&self.0 % recipients));
+        shares
+    }
+
     /// Half a nonnegative quantity rounded down. Negative quantities contribute zero.
     pub fn nonnegative_half_rounded_down(&self) -> Self {
         if self.is_positive() {
@@ -131,6 +163,23 @@ impl RulesInteger {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn divisions_preserve_totals_beyond_machine_width() {
+        let total =
+            RulesInteger::try_from("1000000000000000000000000000000000".to_owned()).unwrap();
+        let shares = total.positive_shares(3).unwrap();
+        assert!(total.is_divided_between(3, &shares));
+        assert!(total.is_divided_between(3, &total.even_shares(3)));
+        assert!(!total.is_divided_between(4, &shares));
+        assert!(!total.is_divided_between(2, &[total.clone(), 0.into()]));
+        assert!(!total.is_divided_between(2, &[total.plus(&1.into()), (-1).into()]));
+        assert!(RulesInteger::from(1).positive_shares(2).is_none());
+        assert_eq!(
+            RulesInteger::from(5).even_shares(3),
+            vec![3.into(), 1.into(), 1.into()]
+        );
+    }
 
     #[test]
     fn converts_cardinalities_exactly() {

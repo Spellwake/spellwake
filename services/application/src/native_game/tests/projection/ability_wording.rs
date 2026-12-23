@@ -49,7 +49,9 @@ fn ability_wording_survives_sacrifice_and_opaque_handles() {
     assert!(matches!(
         view.reference(&chosen.handle),
         Ok(NativeReference::ActivatedAbility {
-            ability: ActivatedAbilityId(3),
+            ability: spellwake_engine::characteristics::ActivatedAbilityKey::Printed(
+                ActivatedAbilityId(3),
+            ),
             ..
         })
     ));
@@ -61,7 +63,9 @@ fn ability_wording_survives_sacrifice_and_opaque_handles() {
             ability: view
                 .issue(NativeReference::ActivatedAbility {
                     source,
-                    ability: ActivatedAbilityId(3),
+                    ability: spellwake_engine::characteristics::ActivatedAbilityKey::Printed(
+                        ActivatedAbilityId(3),
+                    ),
                 })
                 .unwrap(),
             payment: None,

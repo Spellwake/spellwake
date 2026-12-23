@@ -55,6 +55,8 @@ pub enum ChoiceCategory {
     /// prohibited from gaining/losing/changing life may be assigned a forbidden new total.
     LifeRedistribution,
     Custom(u16),
+    /// The chooser assigns a category to each player in the enclosing loop.
+    PlayerClassification,
 }
 
 /// Which subtype family is offered by [`PromptDomain::Subtype`].
@@ -123,7 +125,10 @@ pub enum PromptDomain {
         legacy_slot: Option<crate::program::CreatureTypeSlot>,
     },
     /// Choose a card name (optionally nonland only).
-    CardName { nonland_only: bool },
+    CardName {
+        nonland_only: bool,
+        filter: Option<Box<CardNameFilter>>,
+    },
     /// Choose an artist name (e.g. Fascist Art Director).
     Artist,
     /// Choose an artist name other than the excluded artist (e.g. Persecute Artist).
@@ -301,7 +306,18 @@ impl PromptDomain {
     /// Choose a card name (optionally restricted to nonland cards).
     #[must_use]
     pub const fn card_name(nonland_only: bool) -> Self {
-        Self::CardName { nonland_only }
+        Self::CardName {
+            nonland_only,
+            filter: None,
+        }
+    }
+
+    #[must_use]
+    pub fn filtered_card_name(filter: CardNameFilter) -> Self {
+        Self::CardName {
+            nonland_only: false,
+            filter: Some(Box::new(filter)),
+        }
     }
 
     /// Issue a Yes/No attestation prompt with an explicit question label.
@@ -367,6 +383,10 @@ impl PromptDomain {
                         .as_ref()
                         .is_some_and(|(_, count)| count.uses_target())
             }
+            Self::CardName { filter, .. } => filter
+                .as_ref()
+                .and_then(|filter| filter.mana_value.as_ref())
+                .is_some_and(ValueExpr::uses_target),
             Self::SnowManaPayment { amount, .. } => amount.uses_target(),
             Self::CounterKindOn { query } => query.uses_target(),
             Self::AttackedDefenders {
@@ -376,7 +396,6 @@ impl PromptDomain {
             | Self::Color { .. }
             | Self::CardType { .. }
             | Self::Subtype { .. }
-            | Self::CardName { .. }
             | Self::Artist
             | Self::ArtistExcluding(_)
             | Self::Letter { .. }
@@ -467,6 +486,16 @@ impl PromptDomain {
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
             }
+            Self::CardName { filter, .. } => {
+                if let Some(value) = filter
+                    .as_ref()
+                    .and_then(|filter| filter.mana_value.as_ref())
+                {
+                    value
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+            }
             Self::SnowManaPayment { amount, .. } => {
                 amount
                     .validate_vocabulary(vocabulary)
@@ -484,7 +513,6 @@ impl PromptDomain {
             }
             Self::Color { .. }
             | Self::CardType { .. }
-            | Self::CardName { .. }
             | Self::Artist
             | Self::ArtistExcluding(_)
             | Self::Letter { .. }
@@ -960,6 +988,164 @@ impl PromptChoiceSpec {
     }
 }
 
+/// Constraints are applied to the same face. Resolve mana value when the prompt opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardNameFilter<T = ValueExpr> {
+    pub same_cost_as_host: bool,
+    pub required: Vec<&'static str>,
+    pub alternatives: Vec<&'static str>,
+    pub excluded: Vec<&'static str>,
+    pub mana_value: Option<T>,
+}
+
+impl CardNameFilter {
+    #[must_use]
+    pub fn types(
+        required: &[&'static str],
+        alternatives: &[&'static str],
+        excluded: &[&'static str],
+    ) -> Self {
+        Self {
+            same_cost_as_host: false,
+            required: required.to_vec(),
+            alternatives: alternatives.to_vec(),
+            excluded: excluded.to_vec(),
+            mana_value: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct NameFace {
+    name: spellwake_contracts::names::EnglishCardName,
+    types: String,
+    mana_value: u32,
+}
+
+/// Public English face names from a pinned Oracle snapshot. Membership
+/// must be independent of deck contents, printings and compiler support.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardNameVocabulary {
+    faces: std::sync::Arc<[NameFace]>,
+    filter: Option<CardNameFilter<RulesInteger>>,
+    all: std::sync::Arc<crate::land::NonlandCardNames>,
+    nonlands: std::sync::Arc<crate::land::NonlandCardNames>,
+    creatures: std::sync::Arc<crate::land::NonlandCardNames>,
+}
+
+impl CardNameVocabulary {
+    /// Construct the three sorted public domains once per source release.
+    pub fn from_faces<'a>(faces: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+        Self::from_priced_faces(faces.into_iter().map(|(name, line)| (name, line, 0)))
+    }
+
+    pub fn from_priced_faces<'a>(faces: impl IntoIterator<Item = (&'a str, &'a str, u32)>) -> Self {
+        use crate::land::NonlandCardNames;
+        use std::{collections::BTreeSet, sync::Arc};
+        let mut records = Vec::new();
+        let mut all = BTreeSet::new();
+        let mut nonlands = BTreeSet::new();
+        let mut creatures = BTreeSet::new();
+        for (name, line, mana_value) in faces {
+            let Ok(name) = spellwake_contracts::names::EnglishCardName::new(name.to_owned()) else {
+                continue;
+            };
+            let types = line.split_once('—').map_or(line, |(left, _)| left);
+            if !types.split_whitespace().any(|t| t == "Land") {
+                nonlands.insert(name.clone());
+            }
+            if types.split_whitespace().any(|t| t == "Creature") {
+                creatures.insert(name.clone());
+            }
+            records.push(NameFace {
+                name: name.clone(),
+                types: types.trim().to_owned(),
+                mana_value,
+            });
+            all.insert(name);
+        }
+        Self {
+            faces: records.into(),
+            filter: None,
+            all: Arc::new(NonlandCardNames::new(all)),
+            nonlands: Arc::new(NonlandCardNames::new(nonlands)),
+            creatures: Arc::new(NonlandCardNames::new(creatures)),
+        }
+    }
+
+    #[must_use]
+    pub fn filter(&self) -> Option<&CardNameFilter<RulesInteger>> {
+        self.filter.as_ref()
+    }
+
+    /// Filter only a pinned public source. Never infer names from a deck.
+    pub(crate) fn for_prompt(
+        public: &Option<std::sync::Arc<Self>>,
+        filter: Option<&CardNameFilter>,
+        matches_host_cost: impl Fn(&str) -> bool,
+        resolve: impl FnOnce(&ValueExpr) -> Result<RulesInteger, EffectError>,
+    ) -> Result<Option<std::sync::Arc<Self>>, EffectError> {
+        let Some(filter) = filter else {
+            return Ok(public.clone());
+        };
+        let Some(public) = public else {
+            return Err(EffectError::InconsistentProgram);
+        };
+        let mana_value = filter.mana_value.as_ref().map(resolve).transpose()?;
+        let value = mana_value.as_ref().map(|n| n.to_usize());
+        let mut filtered = Self::from_priced_faces(public.faces.iter().filter_map(|face| {
+            let has = |word: &&str| face.types.split_whitespace().any(|ty| ty == *word);
+            (value.is_none_or(|mv| mv == Some(face.mana_value as usize))
+                && filter.required.iter().all(has)
+                && (filter.alternatives.is_empty() || filter.alternatives.iter().any(has))
+                && !filter.excluded.iter().any(has)
+                && (!filter.same_cost_as_host || matches_host_cost(face.name.as_str())))
+            .then_some((face.name.as_str(), face.types.as_str(), face.mana_value))
+        }));
+        filtered.filter = Some(CardNameFilter {
+            same_cost_as_host: filter.same_cost_as_host,
+            required: filter.required.clone(),
+            alternatives: filter.alternatives.clone(),
+            excluded: filter.excluded.clone(),
+            mana_value,
+        });
+        Ok(Some(std::sync::Arc::new(filtered)))
+    }
+
+    #[must_use]
+    pub fn names_for_entry(
+        &self,
+        rule: crate::land::EntryTap,
+    ) -> Option<std::sync::Arc<crate::land::NonlandCardNames>> {
+        use crate::land::EntryTap;
+        match rule {
+            EntryTap::ChooseCardName => Some(self.all.clone()),
+            EntryTap::ChooseNonlandCardName => Some(self.nonlands.clone()),
+            EntryTap::ChooseCreatureCardName => Some(self.creatures.clone()),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn prompt_names(
+        &self,
+        nonland_only: bool,
+    ) -> &[spellwake_contracts::names::EnglishCardName] {
+        if nonland_only {
+            self.nonlands.options()
+        } else {
+            self.all.options()
+        }
+    }
+
+    #[must_use]
+    pub fn permits(&self, name: &str, nonland_only: bool) -> bool {
+        self.prompt_names(nonland_only)
+            .binary_search_by(|item| item.as_str().cmp(name))
+            .is_ok()
+    }
+}
+
 /// Executor-frozen legal domain issued to the wire for a single [`PromptChoiceFrame`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResolvedPromptDomain {
@@ -1001,6 +1187,7 @@ pub enum ResolvedPromptDomain {
     },
     CardName {
         nonland_only: bool,
+        vocabulary: Option<std::sync::Arc<CardNameVocabulary>>,
     },
     Artist,
     ArtistExcluding(String),
@@ -1038,6 +1225,34 @@ pub struct PromptChoiceFrame {
 }
 
 impl PromptChoiceFrame {
+    /// Objects this choice permits the viewer to see in an otherwise concealed zone.
+    /// A search does not reveal its candidates, even when the answer itself is public.
+    #[must_use]
+    pub fn visible_candidates(&self, viewer: SeatId) -> Vec<ObjectId> {
+        let chooser = self.chooser == viewer;
+        match &self.domain {
+            ResolvedPromptDomain::Objects {
+                candidates, hidden, ..
+            } if chooser || (!*hidden && self.category != ChoiceCategory::Search) => {
+                candidates.clone()
+            }
+            ResolvedPromptDomain::Partition { candidates, .. }
+            | ResolvedPromptDomain::Distribute { candidates, .. }
+                if chooser =>
+            {
+                candidates.clone()
+            }
+            ResolvedPromptDomain::Targets { candidates, .. } if chooser => candidates
+                .iter()
+                .filter_map(|target| match target {
+                    crate::targets::TargetRef::Object(id) => Some(*id),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Authorized seat that must answer this frame.
     #[must_use]
     pub const fn chooser(&self) -> SeatId {
@@ -1204,8 +1419,18 @@ pub fn validate_prompt_domain_reply(
             }
             Ok(())
         }
-        (ResolvedPromptDomain::CardName { .. }, PromptChoiceReply::CardName(name)) => {
-            if name.trim().is_empty() {
+        (
+            ResolvedPromptDomain::CardName {
+                nonland_only,
+                vocabulary,
+            },
+            PromptChoiceReply::CardName(name),
+        ) => {
+            if name.trim().is_empty()
+                || vocabulary
+                    .as_ref()
+                    .is_some_and(|names| !names.permits(name, *nonland_only))
+            {
                 return Err(EffectError::SelectionOutsideDomain);
             }
             Ok(())
@@ -1301,5 +1526,64 @@ pub fn validate_prompt_domain_reply(
             Ok(())
         }
         _ => Err(EffectError::WrongDecisionKind),
+    }
+}
+
+#[cfg(test)]
+mod filtered_names {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn frozen_name_choices_apply_all_constraints_before_accepting_replies() {
+        let public = Some(Arc::new(CardNameVocabulary::from_priced_faces([
+            ("Shore", "Legendary Land Creature", 0),
+            ("Same", "Legendary Artifact", 2),
+            ("Same", "Creature", 2),
+            ("Other", "Legendary Creature", 3),
+            ("Answer", "Legendary Creature", 2),
+            ("Ritual", "Instant", 2),
+            ("Tome", "Artifact Sorcery", 2),
+        ])));
+        let mut filter = CardNameFilter::types(&["Legendary", "Creature"], &[], &[]);
+        filter.mana_value = Some(ValueExpr::literal(2));
+        let prompt = |value: i64| ResolvedPromptDomain::CardName {
+            nonland_only: false,
+            vocabulary: CardNameVocabulary::for_prompt(
+                &public,
+                Some(&filter),
+                |_| unreachable!(),
+                |_| Ok(value.into()),
+            )
+            .unwrap(),
+        };
+        let explicit = prompt(2);
+        for (name, legal) in [
+            ("Same", false),
+            ("Other", false),
+            ("Answer", true),
+            ("answer", false),
+            ("Ritual", false),
+        ] {
+            assert_eq!(
+                validate_prompt_domain_reply(&explicit, &PromptChoiceReply::CardName(name.into()))
+                    .is_ok(),
+                legal
+            );
+        }
+        validate_prompt_domain_reply(&prompt(0), &PromptChoiceReply::CardName("Shore".into()))
+            .unwrap();
+        let spells = CardNameFilter::types(&[], &["Instant", "Sorcery"], &["Artifact"]);
+        let narrowed = CardNameVocabulary::for_prompt(
+            &public,
+            Some(&spells),
+            |_| unreachable!(),
+            |_| panic!("no dynamic price"),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(narrowed.prompt_names(false).len(), 1);
+        assert!(narrowed.permits("Ritual", false));
+        assert!(public.is_some_and(|v| v.permits("Tome", false)));
     }
 }

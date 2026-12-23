@@ -2,54 +2,27 @@
 use super::*;
 use crate::damage::DamageAttemptId;
 
-fn roll_static_damage_die(
-    revision: u64,
-    turn_number: u64,
-    extra_ignores: (usize, usize),
-    roller: SeatId,
-    source_raw: u64,
-    salt: u64,
-    sides: std::num::NonZeroU8,
-) -> (i64, Vec<u16>) {
-    let (extra_ignore_lowest, extra_ignore_highest) = extra_ignores;
-    let total_rolls = 1usize
-        .saturating_add(extra_ignore_lowest)
-        .saturating_add(extra_ignore_highest)
-        .min(64);
-    let side_count = u64::from(sides.get());
-    let mut all_rolls = Vec::with_capacity(total_rolls);
-    for roll_idx in 0..total_rolls {
-        let mut z = revision.wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            ^ turn_number.wrapping_mul(0xBF58_476D_1CE4_E5B9)
-            ^ source_raw.wrapping_mul(0x94D0_49BB_1331_11EB)
-            ^ u64::from(roller.0).wrapping_mul(0xD6E8_FEB8_6659_FD93)
-            ^ salt.wrapping_mul(0xA24B_AED4_963E_E407)
-            ^ (roll_idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^= z >> 31;
-        let val = u16::try_from((z % side_count) + 1).unwrap_or(u16::from(sides.get()));
-        all_rolls.push(val);
+fn added_die_sides(
+    ab: &crate::characteristics::StaticContinuousAbility,
+) -> Option<std::num::NonZeroU8> {
+    use crate::characteristics::{
+        StaticContinuousAbility::DamageRule, StaticDamageOp::AddDieRoll, StaticDamageRule::*,
+    };
+    match ab {
+        DamageRule {
+            rule:
+                ModifyDamage {
+                    op: AddDieRoll { sides },
+                    ..
+                }
+                | ConditionalModifyDamage {
+                    op: AddDieRoll { sides },
+                    ..
+                },
+            ..
+        } => Some(*sides),
+        _ => None,
     }
-    let mut kept = all_rolls.clone();
-    for _ in 0..extra_ignore_lowest {
-        if kept.len() <= 1 {
-            break;
-        }
-        if let Some((min_idx, _)) = kept.iter().enumerate().min_by_key(|&(_, &v)| v) {
-            kept.remove(min_idx);
-        }
-    }
-    for _ in 0..extra_ignore_highest {
-        if kept.len() <= 1 {
-            break;
-        }
-        if let Some((max_idx, _)) = kept.iter().enumerate().max_by_key(|&(_, &v)| v) {
-            kept.remove(max_idx);
-        }
-    }
-    let delta = i64::from(kept.first().copied().unwrap_or(1));
-    (delta, all_rolls)
 }
 
 impl EffectWindow {
@@ -1201,6 +1174,7 @@ impl EffectWindow {
                     let src_ctrl_ok = match source_controller {
                         crate::program::PlayerRelation::Controller => src_ctrl == controller,
                         crate::program::PlayerRelation::Opponent => opponents.contains(&src_ctrl),
+                        crate::program::PlayerRelation::OtherPlayer => src_ctrl != controller,
                         crate::program::PlayerRelation::AnyParticipant => true,
                     };
                     if !src_ctrl_ok {
@@ -1613,6 +1587,7 @@ impl EffectWindow {
                             crate::program::PlayerRelation::Opponent => {
                                 opponents.contains(&src_ctrl)
                             }
+                            crate::program::PlayerRelation::OtherPlayer => src_ctrl != controller,
                             crate::program::PlayerRelation::AnyParticipant => true,
                         };
                         if !src_ctrl_ok {
@@ -2007,6 +1982,9 @@ impl EffectWindow {
             crate::characteristics::StaticDamageRecipient::Opponents => {
                 matches!(target, DamageRecipient::Player(p) if opponents.contains(&p))
             }
+            crate::characteristics::StaticDamageRecipient::OtherPlayers => {
+                matches!(target, DamageRecipient::Player(p) if p != controller)
+            }
             crate::characteristics::StaticDamageRecipient::OpponentOrOpponentPermanent => {
                 opponents.contains(&affected)
             }
@@ -2060,6 +2038,7 @@ impl EffectWindow {
                     && match rel {
                         crate::program::PlayerRelation::Controller => affected == controller,
                         crate::program::PlayerRelation::Opponent => opponents.contains(&affected),
+                        crate::program::PlayerRelation::OtherPlayer => affected != controller,
                         crate::program::PlayerRelation::AnyParticipant => true,
                     };
                 is_self || is_player
@@ -2125,7 +2104,8 @@ impl EffectWindow {
             } => match target {
                 DamageRecipient::Player(seat) => match players {
                     crate::program::PlayerRelation::Controller => seat == controller,
-                    crate::program::PlayerRelation::Opponent => seat != controller,
+                    crate::program::PlayerRelation::Opponent => opponents.contains(&seat),
+                    crate::program::PlayerRelation::OtherPlayer => seat != controller,
                     crate::program::PlayerRelation::AnyParticipant => true,
                 },
                 DamageRecipient::Creature(id)
@@ -2329,79 +2309,48 @@ impl EffectWindow {
             .static_damage_modifications(&before.view().evaluated, pending)?
             .remove(&application)
             .ok_or(DamageError::InapplicableEffect)?;
-        let add_die_roll_replacements: Option<(usize, usize)> = match application.effect {
+        let die = match application.effect {
             DamageEffectId::StaticModify(source, rule_id) => {
-                let eval = &before.view().evaluated;
-                let is_die = eval.get(source).is_some_and(|perm| {
-                    perm.active_battlefield_rules().any(|ab| {
-                        matches!(
-                            ab,
-                            crate::characteristics::StaticContinuousAbility::DamageRule {
-                                id,
-                                rule:
-                                    crate::characteristics::StaticDamageRule::ModifyDamage {
-                                        op: crate::characteristics::StaticDamageOp::AddDieRoll { .. },
-                                        ..
-                                    }
-                                    | crate::characteristics::StaticDamageRule::ConditionalModifyDamage {
-                                        op: crate::characteristics::StaticDamageOp::AddDieRoll { .. },
-                                        ..
-                                    },
-                            } if *id == rule_id
-                        )
-                    })
-                });
-                if is_die {
-                    let ctrl = eval
-                        .get(source)
-                        .and_then(|p| p.controller)
-                        .ok_or(DamageError::InapplicableEffect)?;
-                    let (il, ih, _) = self.count_roll_dice_replacements(eval, ctrl, false);
-                    Some((il, ih))
-                } else {
-                    None
-                }
-            }
-            DamageEffectId::TemporaryStaticModify(rule_id) => {
-                let roller = self
-                    .temporary_rules
-                    .iter()
-                    .find(|a| a.id == rule_id && !a.consumed)
-                    .and_then(|active| match &active.rule {
-                        crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. }
-                            if matches!(
-                                ability.as_ref(),
-                                crate::characteristics::StaticContinuousAbility::DamageRule {
-                                    rule:
-                                        crate::characteristics::StaticDamageRule::ModifyDamage {
-                                            op:
-                                                crate::characteristics::StaticDamageOp::AddDieRoll {
-                                                    ..
-                                                },
-                                            ..
-                                        }
-                                        | crate::characteristics::StaticDamageRule::ConditionalModifyDamage {
-                                            op:
-                                                crate::characteristics::StaticDamageOp::AddDieRoll {
-                                                    ..
-                                                },
-                                            ..
-                                        },
-                                    ..
-                                }
-                            ) =>
-                        {
-                            Some(active.controller)
-                        }
-                        _ => None,
-                    });
-                roller.map(|ctrl| {
-                    let (il, ih, _) =
-                        self.count_roll_dice_replacements(&before.view().evaluated, ctrl, false);
-                    (il, ih)
+                before.view().evaluated.get(source).and_then(|perm| {
+                    let ctrl = perm.controller?;
+                    perm.active_battlefield_rules()
+                        .find(|ab| ab.id() == rule_id)
+                        .and_then(added_die_sides)
+                        .map(|sides| (ctrl, sides))
                 })
             }
+            DamageEffectId::TemporaryStaticModify(rule_id) => self
+                .temporary_rules
+                .iter()
+                .find(|rule| rule.id == rule_id && !rule.consumed)
+                .and_then(|rule| match &rule.rule {
+                    crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. } => {
+                        added_die_sides(ability).map(|sides| (rule.controller, sides))
+                    }
+                    _ => None,
+                }),
             _ => None,
+        };
+        let added_roll = if let Some((roller, sides)) = die {
+            let (rolls, _) = self.roll_replacement_dice(
+                roller,
+                std::num::NonZeroU16::from(sides),
+                &1.into(),
+                crate::stack_window::StackEntryId::entry_replacement_creator(),
+                0,
+            )?;
+            let delta = rolls
+                .iter()
+                .map(|v| i64::from(*v))
+                .try_fold(0i64, i64::checked_add)
+                .ok_or(EffectError::ReplacementWorkExceeded)?;
+            self.record_die_tracks(roller, &rolls);
+            Some((
+                delta,
+                Self::die_occurrences(roller, std::num::NonZeroU16::from(sides), &rolls),
+            ))
+        } else {
+            None
         };
         let damage_double_doublers = self.count_double_doubling_effects(&before.view().evaluated);
         let Some(PendingWork::Damage(work)) = &mut self.pending_work else {
@@ -2589,34 +2538,9 @@ impl EffectWindow {
                             after: after_amt,
                         })
                     }
-                    crate::characteristics::StaticDamageOp::AddDieRoll { sides } => {
-                        let view = before.view();
-                        let ctrl = view
-                            .evaluated
-                            .get(source)
-                            .and_then(|p| p.controller)
-                            .ok_or(DamageError::InapplicableEffect)?;
-                        let extra_ignores = add_die_roll_replacements.unwrap_or((0, 0));
-                        let (delta, rolled) = roll_static_damage_die(
-                            self.revision,
-                            self.current_turn_number,
-                            extra_ignores,
-                            ctrl,
-                            source.raw(),
-                            attempt.raw(),
-                            sides,
-                        );
-                        for result in rolled {
-                            extra_occurrences.push(RulesOccurrence::DieRolled {
-                                player: ctrl,
-                                sides: u16::from(sides.get()),
-                                result,
-                            });
-                        }
-                        extra_occurrences.push(RulesOccurrence::KeywordActionPerformed {
-                            player: ctrl,
-                            action: crate::program::PlayerTriggerAction::RolledOneOrMoreDice,
-                        });
+                    crate::characteristics::StaticDamageOp::AddDieRoll { .. } => {
+                        let (delta, rolled) = added_roll.ok_or(EffectError::InconsistentProgram)?;
+                        extra_occurrences.extend(rolled);
                         let (before_amt, after_amt) =
                             work.batch.modify_static_component(application, delta, 1)?;
                         Some(RulesOccurrence::StaticDamageMultiplied {
@@ -3394,28 +3318,9 @@ impl EffectWindow {
                             after: after_amt,
                         })
                     }
-                    crate::characteristics::StaticDamageOp::AddDieRoll { sides } => {
-                        let extra_ignores = add_die_roll_replacements.unwrap_or((0, 0));
-                        let (delta, rolled) = roll_static_damage_die(
-                            self.revision,
-                            self.current_turn_number,
-                            extra_ignores,
-                            rule_ctrl,
-                            source_obj.map_or(0, ObjectId::raw),
-                            attempt.raw(),
-                            sides,
-                        );
-                        for result in rolled {
-                            extra_occurrences.push(RulesOccurrence::DieRolled {
-                                player: rule_ctrl,
-                                sides: u16::from(sides.get()),
-                                result,
-                            });
-                        }
-                        extra_occurrences.push(RulesOccurrence::KeywordActionPerformed {
-                            player: rule_ctrl,
-                            action: crate::program::PlayerTriggerAction::RolledOneOrMoreDice,
-                        });
+                    crate::characteristics::StaticDamageOp::AddDieRoll { .. } => {
+                        let (delta, rolled) = added_roll.ok_or(EffectError::InconsistentProgram)?;
+                        extra_occurrences.extend(rolled);
                         let (before_amt, after_amt) =
                             work.batch.modify_static_component(application, delta, 1)?;
                         source_obj.map(|source| RulesOccurrence::StaticDamageMultiplied {

@@ -256,32 +256,15 @@ fn genuine_opening_epoch_and_exact_root_drive_checkpoint_expectation_and_reconst
     ] {
         *overflow.pointer_mut(pointer).unwrap() = json!("18446744073709551616");
     }
-    let bucket = || {
-        Step::get(
-            "/storage/v1/bucket/native-evidence".into(),
-            200,
-            br#"{"id":"native-evidence","public":false}"#.to_vec(),
-        )
-    };
-    let object = |reference: &NativeArtifactRef, bytes: &[u8]| {
-        Step::get(
-            format!(
-                "/storage/v1/object/authenticated/native-evidence/{}",
-                reference.as_str()
-            ),
-            200,
-            bytes.to_vec(),
-        )
-    };
+    use crate::native_game::initial_source::tests::{checkpoint_bucket, checkpoint_object};
     let mock = Mock::new(vec![
         Step::json(PATH, data),
         Step::json(PATH, changed_release),
         Step::json(PATH, reversed),
         Step::json(PATH, overflow),
-        bucket(),
-        object(checkpoint.reference(), checkpoint.original_bytes()),
-        bucket(),
-        object(original.reference(), original.original_bytes()),
+        checkpoint_bucket(),
+        checkpoint_object(checkpoint.reference(), checkpoint.original_bytes()),
+        checkpoint_object(original.reference(), original.original_bytes()),
     ]);
     let repo = repository(&mock);
     let accepted = repo.read(g).unwrap().unwrap();

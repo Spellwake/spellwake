@@ -95,6 +95,7 @@ impl fmt::Debug for NativeSourceError {
             Failure::Invalid => "invalid",
             Failure::Backend(_) => "backend",
             Failure::Initial(_) => "initial",
+            Failure::Checkpoint(NativeCheckpointError::Budget) => "checkpoint-budget",
             Failure::Checkpoint(_) => "checkpoint",
             Failure::View(NativeViewError::Invalid) => "view-invalid",
             Failure::View(NativeViewError::Size) => "view-size",

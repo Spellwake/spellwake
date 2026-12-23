@@ -4,7 +4,7 @@ use super::*;
 use crate::player_wire::PlayerCharacteristics;
 use spellwake_engine::{
     characteristics::PrintedStat,
-    program::{CardType, Instruction, Program, ProgramKind},
+    program::{CardType, Program, ProgramKind},
 };
 use std::collections::BTreeMap;
 
@@ -19,33 +19,21 @@ impl TokenIndex {
         program: &Program,
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<(), NativeInitialError> {
-        let spell = match &program.kind {
-            ProgramKind::Spell(spell) => Some(&spell.body),
-            ProgramKind::Permanent(_) => None,
-        };
-        let bodies = spell
-            .into_iter()
-            .chain(program.activated.iter().map(|a| &a.body))
-            .chain(program.triggered.iter().map(|a| &a.body));
-        for instruction in bodies.flat_map(|body| &body.instructions) {
-            if let Instruction::CreateTokens { creations } = instruction {
-                for creation in creations {
-                    let token = creation
-                        .definition
-                        .materialize(vocabulary)
-                        .map_err(RegistryError::TokenDefinition)?;
-                    let name = token
-                        .names
-                        .iter()
-                        .next()
-                        .ok_or(NativeInitialError::Invalid)?
-                        .as_str()
-                        .to_owned();
-                    let bucket = self.0.entry(name).or_default();
-                    if !bucket.contains(&token) {
-                        bucket.push(token);
-                    }
-                }
+        for creation in program.token_creations() {
+            let token = creation
+                .definition
+                .materialize(vocabulary)
+                .map_err(RegistryError::TokenDefinition)?;
+            let name = token
+                .names
+                .iter()
+                .next()
+                .ok_or(NativeInitialError::Invalid)?
+                .as_str()
+                .to_owned();
+            let bucket = self.0.entry(name).or_default();
+            if !bucket.contains(&token) {
+                bucket.push(token);
             }
         }
         Ok(())
@@ -247,7 +235,7 @@ mod tests {
             ManaCost::free(),
             ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::CreateTokens {
+                vec![spellwake_engine::program::Instruction::CreateTokens {
                     creations: vec![TokenCreation::one(definition)],
                 }],
             ),

@@ -6,6 +6,7 @@ import {
   type ChoiceFace,
 } from "./DecisionStage";
 import { useDecisionHistory } from "./use-decision-history";
+import { namePromptTitle } from "../../match/decision-display";
 import { CardNamePrompt } from "./DecisionOptions";
 import {
   NumberChoice,
@@ -54,7 +55,7 @@ import {
 import * as p from "./prompt-choice.css";
 import { secretCandidate, type ViewerFace } from "../../match/decision-display";
 import { canSelectObject, selectionRules } from "../../match/object-selection";
-import { printedModeLabels } from "../../match/cast-mode-labels";
+import { promptModeLabels } from "../../match/cast-mode-labels";
 
 type PromptDomain = Extract<
   PlayerDecision["domain"],
@@ -121,11 +122,13 @@ export function PromptChoicePanel({
       case "players":
         return `Choose ${rangeText(prompt.minimum, prompt.maximum)} ${prompt.maximum === 1 ? "player" : "players"}`;
       case "options":
+        if (prompt.perPlayerSeatId) return seatNameOf(prompt.perPlayerSeatId);
         return `Choose ${rangeText(prompt.minimum, prompt.maximum)} ${prompt.maximum === 1 ? "option" : "options"}`;
       case "number":
         return `Choose a number (${prompt.minimum} to ${prompt.maximum})`;
       case "card-name":
-        return prompt.nonlandOnly ? "Name a nonland card" : "Name a card";
+        if (prompt.nameFilter) return namePromptTitle(prompt.nameFilter);
+        return prompt.creatureOnly ? "Name a creature card" : prompt.nonlandOnly ? "Name a nonland card" : "Name a card";
       case "text":
         return "Respond to prompt";
       case "artist":
@@ -218,8 +221,8 @@ export function PromptChoicePanel({
     );
   }
   if (prompt.kind === "options") {
-    const modes = domain.category === "modal" && prompt.options.every((o, i) => o.label === "Mode " + (i + 1))
-      ? printedModeLabels(face?.rulesText, prompt.options.map((_, index) => ({ index })))
+    const modes = domain.category === "modal"
+      ? promptModeLabels(face?.rulesText, prompt.options)
       : null;
     const step = (id: string, delta: 1 | -1) =>
       setSelectedOptions((curr) => promptOptionsStep(prompt, curr, id, delta));
@@ -229,7 +232,7 @@ export function PromptChoicePanel({
         title={badge ? badge + " · " + title : title}
         choices={prompt.options.map((o, i) => ({
           id: o.handle,
-          label: modes?.get(i) ?? o.label,
+          label: modes?.[i] ?? o.label,
           disabled:
             selectedOptions.length >= prompt.maximum &&
             (prompt.allowRepeat ||
@@ -271,7 +274,8 @@ export function PromptChoicePanel({
       </DecisionWorkspace>
     );
   if (prompt.kind === "card-name")
-    return <CardNamePrompt {...props} nonlandOnly={prompt.nonlandOnly} onChoose={onChoose} />;
+    return <CardNamePrompt {...props} nonlandOnly={prompt.nonlandOnly}
+      creatureOnly={prompt.creatureOnly ?? false} nameFilter={prompt.nameFilter} onChoose={onChoose} />;
   if (
     prompt.kind === "text" ||
     prompt.kind === "artist" ||

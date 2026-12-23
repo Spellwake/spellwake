@@ -1316,6 +1316,8 @@ pub enum CharacteristicKind {
     Consonant,
     /// Unstable (`Clocknapper`): one of the five turn phases (beginning, first main, combat, postcombat main, ending).
     TurnPhase,
+    /// Any card name except a basic land, including nonland cards.
+    CardNameExceptBasicLand,
 }
 
 /// One mode in a modal spell/ability.

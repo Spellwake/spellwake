@@ -13,10 +13,13 @@ export function handPreviewY(restY: number, bottom: number, faceHeight: number, 
   return Math.max(clearTop + faceHeight / 2 + 8, Math.min(restY, bottom - faceHeight / 2));
 }
 
-/** Apply a finite ease-out to the remaining distance. Interrupting the lift
- * starts the return from the current pose, even between two render frames. */
+export const HAND_LIFT_SECONDS = 0.19;
+
+/** Interpolate the remaining distance along a smoothstep curve. Reversing
+ * direction starts at the current pose without snapping back to an endpoint. */
 export function handLiftAlpha(elapsed: number, dt: number, raised: boolean, fast: boolean): number {
-  const duration = (raised ? 0.10 : 0.075) * (fast ? 0.7 : 1);
-  const left = duration - elapsed;
-  return left <= dt ? 1 : 1 - (1 - dt / left) ** 3;
+  const duration = (raised ? HAND_LIFT_SECONDS : 0.135) * (fast ? 0.7 : 1);
+  if (elapsed + dt >= duration) return 1;
+  const remaining = (u: number) => (1 - u) ** 2 * (1 + 2 * u);
+  return 1 - remaining((elapsed + dt) / duration) / remaining(elapsed / duration);
 }

@@ -1,6 +1,7 @@
 //! Actual operational no-contest: the hosted game is paused on a real incident,
 //! the match is finalized as unrecoverable, then each participant's own-seat
 //! prefix replay is served from the canonically published archive.
+use super::replay_frames::assert_interval;
 use super::*;
 use crate::provider_json::ObjectResponse;
 use serde_json::Value;
@@ -18,28 +19,6 @@ fn request(reservation: &Reservation, at: &Value, seat: Uuid, mode: &str) -> Val
     json!({"gameId":reservation.game_id,"contextId":reservation.context_id,"atEventSequence":at,
         "perspectiveSeatId":seat,"mode":mode,
         "history":{"gameId":reservation.game_id,"contextId":reservation.context_id,"cursor":null,"limit":"100"}})
-}
-// Replay reserves space for its snapshot; the same cursor and visible-event
-// limit can therefore yield a shorter page than the standalone history route.
-// Check each route against the independently reconstructed exact event interval.
-fn assert_interval(page: &Value, after: &Value, tip: &Value, events: &[Value]) {
-    let sequence = |value: &Value| value.as_str().unwrap().parse::<u64>().unwrap();
-    let start = sequence(&after["throughEventSequence"]);
-    let end = sequence(&page["scannedThrough"]["throughEventSequence"]);
-    assert!(start < end && end <= sequence(tip));
-    let expected: Vec<_> = events
-        .iter()
-        .filter(|event| {
-            let at = sequence(&event["eventSequence"]);
-            start < at && at <= end
-        })
-        .collect();
-    let actual: Vec<_> = page["events"].as_array().unwrap().iter().collect();
-    assert!(
-        actual == expected,
-        "exact visible events in the scanned interval"
-    );
-    assert_eq!(page["hasMore"], json!(end < sequence(tip)));
 }
 /// Produce the genuine operational prefix before any replay reader publishes.
 pub(super) fn terminalize(repository: &NativeSourceRepository, reservation: &Reservation) {
@@ -180,7 +159,7 @@ pub(super) fn run(
         let mut cursor = Value::Null;
         let mut seen = Vec::new();
         let mut earlier = None;
-        for _ in 0..=events.len() {
+        for _ in 0..=last {
             let body = super::replay_frames::request(
                 reservation,
                 &tip_at,
@@ -190,6 +169,7 @@ pub(super) fn run(
                 3,
             );
             let data = http.replay(Some(token), game, &body, 200)["data"].clone();
+            assert_interval(&data["history"], &cursor, &tip_at, &events);
             seen.extend(
                 data["history"]["events"]
                     .as_array()
@@ -229,7 +209,7 @@ pub(super) fn run(
         let (earlier, consumed) = earlier.expect("actual prefix must span multiple pages");
         let mut resumed = earlier.clone();
         let mut remaining = Vec::new();
-        for _ in 0..=events.len() {
+        for _ in 0..=last {
             // The preceding loop covers three-event paging; use a bounded wide
             // page for exact cross-route continuation from the earlier cursor.
             let replay = super::replay_frames::request(
@@ -306,10 +286,7 @@ pub(super) fn run(
             &json!({"gameId":game,"contextId":reservation.context_id,"cursor":null,"limit":"100"}),
             200,
         );
-        let live_events = live["data"]["events"].as_array().unwrap();
-        assert!(
-            live_events.len() <= events.len() && live_events[..] == events[..live_events.len()]
-        );
+        assert_interval(&live["data"], &Value::Null, &tip_at, &events);
         // Full reveal and another seat stay refused for an operational prefix.
         let tip = serde_json::to_value(
             &observations[last]

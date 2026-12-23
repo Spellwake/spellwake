@@ -827,9 +827,68 @@ mod tests {
             .unwrap_or_else(|| panic!("{rejected:?}"))
     }
 
+    fn check_payment_outcome(
+        g: &GameState,
+        stack: GameState,
+        vocab: &CreatureTypeVocabulary,
+        name: &'static str,
+        cards: [u64; 3],
+        selected: &[u64],
+        gifted: bool,
+    ) {
+        let zone = |game: &GameState, n| {
+            let id = find_card_object(game, CardId(n)).unwrap();
+            game.execution().window().cards().get(id).unwrap().zone()
+        };
+        let bob_top = g.execution().window().cards().library(BOB)[0];
+        let gift_card = g
+            .execution()
+            .window()
+            .cards()
+            .get(bob_top)
+            .unwrap()
+            .card_id()
+            .unwrap();
+        let after = settle_stack_and_prompts(stack, vocab, None, name).unwrap();
+        assert!(after.execution().window().entries().is_empty());
+        assert!(after.pending_decision().is_none());
+        assert!(after.outcome().is_none());
+        assert_eq!(zone(&after, 1), ObjectZone::Graveyard(ALICE));
+        assert_eq!(
+            after.execution().window().cards().library(BOB).len(),
+            6 - usize::from(gifted)
+        );
+        assert_eq!(zone(&after, gift_card.0) == ObjectZone::Hand(BOB), gifted);
+        for card in cards {
+            let hit = selected.contains(&card);
+            let destination = match name {
+                "Divine Resilience" => {
+                    use spellwake_engine::characteristics::KeywordAbility;
+                    let ch = after
+                        .execution()
+                        .current_characteristics(find_card_object(g, CardId(card)).unwrap())
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(ch.has_keyword(KeywordAbility::Indestructible), hit);
+                    ObjectZone::Battlefield
+                }
+                _ if !hit => zone(g, card),
+                "Wear Down" => ObjectZone::Graveyard(if card == 6 { ALICE } else { BOB }),
+                "Dewdrop Cure" => ObjectZone::Battlefield,
+                _ => ObjectZone::Hand(ALICE),
+            };
+            assert_eq!(
+                zone(&after, card),
+                destination,
+                "{name} selected={selected:?} card={card}"
+            );
+        }
+    }
+
     #[test]
     fn optional_payments_change_object_target_counts() {
         let (vocab, mut fx) = fixtures();
+        let ordinary = build_sandbox_programs(&vocab).unwrap();
         fx.divination = fx.myr.clone();
         fx.bolt = fx.bear.clone();
         for (name, kind, cost, text) in [
@@ -866,6 +925,18 @@ mod tests {
         ] {
             let program =
                 compile_fixture(&vocab, name, kind, Some(cost), None, None, text).unwrap();
+            // Exercise the audit generator on its usual board, where Alice has
+            // just one creature card in her graveyard, before testing both prices.
+            let after = cast(&vocab, &ordinary, program.clone(), Scene::Ordinary);
+            let source = find_card_object(&after, CardId(1)).unwrap();
+            let resolved = after.execution().window().cards().get(source).unwrap();
+            assert_eq!(resolved.zone(), ObjectZone::Graveyard(ALICE), "{name}");
+            // Card 29 is an over-cost creature for the mana-value ceiling test.
+            fx.artifact = if name == "Dewdrop Cure" {
+                fx.flier.clone()
+            } else {
+                ordinary.artifact.clone()
+            };
             let g = build_sandbox_game(
                 Arc::clone(&vocab),
                 Arc::new(NameRules::literal_names()),
@@ -876,14 +947,22 @@ mod tests {
                 Scene::Ordinary,
             )
             .unwrap();
-            let cards = match name {
-                "Wear Down" => [6, 16, 17],
-                "Divine Resilience" => [2, 3, 4],
-                _ => [26, 27, 28],
+            let (cards, illegal) = match name {
+                "Dewdrop Cure" => ([26, 27, 28], 29),
+                "Wear Down" => ([6, 16, 17], 2),
+                "Divine Resilience" => ([2, 3, 4], 14),
+                "Peerless Recycling" => ([26, 31, 28], 32),
+                _ => ([26, 27, 28], 32),
             };
             let object = |n| find_card_object(&g, CardId(n)).unwrap();
             for paid in [false, true] {
-                for n in 0..=3 {
+                for mask in 0..8 {
+                    let selected: Vec<_> = cards
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, &card)| (mask & (1 << i) != 0).then_some(card))
+                        .collect();
+                    let n = selected.len();
                     let mut accepted = false;
                     for single in [false, true] {
                         if single && n != 1 {
@@ -906,25 +985,93 @@ mod tests {
                         }
                         p.mana = build_mana_payment_for_cost(&g, ALICE, &cost, 0);
                         let target = if single {
-                            Some(TargetRef::Object(object(cards[0])))
+                            Some(TargetRef::Object(object(selected[0])))
                         } else {
-                            p.permanent_targets = cards[..n]
+                            p.permanent_targets = selected
                                 .iter()
                                 .map(|&n| TargetRef::Object(object(n)))
                                 .collect();
                             None
                         };
-                        let result = g.advance(GameInput {
-                            basis: g.basis().clone(),
-                            actor: ALICE,
-                            command: GameCommand::CastWithResources {
-                                spell: object(1),
-                                target,
-                                payment: p,
-                            },
-                        });
-                        if let Ok(v) = result {
-                            settle_stack_and_prompts(v.into_state(), &vocab, None, name).unwrap();
+                        let submit = |target, payment| {
+                            g.advance(GameInput {
+                                basis: g.basis().clone(),
+                                actor: ALICE,
+                                command: GameCommand::CastWithResources {
+                                    spell: object(1),
+                                    target,
+                                    payment,
+                                },
+                            })
+                        };
+                        if let Ok(v) = submit(target, p.clone()) {
+                            let stack = v.into_state();
+                            let [entry] = stack.execution().window().entries() else {
+                                panic!("{name}: expected one spell on the stack")
+                            };
+                            let chosen: Vec<_> = entry
+                                .targets()
+                                .targets()
+                                .iter()
+                                .map(|t| t.choice().target)
+                                .collect();
+                            let expected: Vec<_> = selected
+                                .iter()
+                                .map(|&card| TargetRef::Object(object(card)))
+                                .collect();
+                            assert_eq!(chosen, expected, "{name} paid={paid}");
+                            for spend in &p.mana.as_ref().unwrap().spend {
+                                assert_eq!(
+                                    stack.execution().mana(ALICE, spend.mana_type),
+                                    g.execution()
+                                        .mana(ALICE, spend.mana_type)
+                                        .minus(&spend.amount),
+                                    "{name} paid={paid}"
+                                );
+                            }
+                            assert_eq!(stack.execution().window().cards().library(BOB).len(), 6);
+                            if paid {
+                                let mut bad = p.clone();
+                                if program.gift.is_some() {
+                                    bad.gift_recipient = Some(ALICE);
+                                } else {
+                                    bad.mana = build_mana_payment_for_cost(
+                                        &g,
+                                        ALICE,
+                                        program.printed_mana_cost().unwrap(),
+                                        0,
+                                    );
+                                }
+                                assert!(
+                                    submit(target, bad).is_err(),
+                                    "{name} accepted invalid payment"
+                                );
+                            }
+                            if n > 0 {
+                                let mut bad = p.clone();
+                                let mut invalid = Some(TargetRef::Object(object(illegal)));
+                                if !single {
+                                    bad.permanent_targets[0] = invalid.take().unwrap();
+                                }
+                                assert!(
+                                    submit(invalid, bad).is_err(),
+                                    "{name} accepted illegal target"
+                                );
+                            }
+                            if n > 1 {
+                                let mut bad = p.clone();
+                                bad.permanent_targets[1] = bad.permanent_targets[0];
+                                assert!(submit(None, bad).is_err(), "{name} accepted duplicate");
+                            }
+                            check_payment_outcome(
+                                &g,
+                                stack,
+                                &vocab,
+                                name,
+                                cards,
+                                &selected,
+                                paid && program.gift.is_some(),
+                            );
                             accepted = true;
                         }
                     }
@@ -936,9 +1083,6 @@ mod tests {
                     assert_eq!(accepted, expected, "{name} paid={paid} targets={n}");
                 }
             }
-            // Also exercise the live-audit announcement path (`spell_target_domains`),
-            // which must expose the unpaid `(min, max)` bounds for non-kicked/unpromised casts.
-            cast(&vocab, &fx, program, Scene::Ordinary);
         }
     }
     #[test]
@@ -988,7 +1132,7 @@ mod tests {
         let a = &program.activated[0];
         let pay = build_mana_payment_for_cost(&game, ALICE, &a.mana_cost, 0);
 
-        let activate = |targets: Vec<TargetRef>, target_division: Vec<u16>, item| {
+        let activate = |targets: Vec<TargetRef>, target_division: Vec<i64>, item| {
             game.advance(GameInput {
                 basis: game.basis().clone(),
                 actor: ALICE,
@@ -1001,7 +1145,7 @@ mod tests {
                         targets,
                         objects: vec![],
                         extra_objects: vec![item],
-                        target_division,
+                        target_division: target_division.into_iter().map(Into::into).collect(),
                     },
                     payment: pay.clone(),
                     restricted_mana: vec![],
@@ -1146,9 +1290,9 @@ mod tests {
                 "Nahiri's Sacrifice" => {
                     good.objects = vec![CastResource::SacrificeForSpell(id(3))];
                     good.permanent_targets = vec![target(14)];
-                    good.target_division = vec![2];
+                    good.target_division = vec![2.into()];
                     bad = good.clone();
-                    bad.target_division = vec![1];
+                    bad.target_division = vec![1.into()];
                 }
                 "Game Over" => {
                     game.seed_player_life(BOB, 10.into());
@@ -1562,7 +1706,6 @@ mod tests {
             );
         }
     }
-
     #[test]
     fn sorceresss_schemes_targets_own_graveyard_or_owned_flashback_exile() {
         use spellwake_engine::program::{BodyTarget, ProgramKind, TargetZone};
@@ -1585,13 +1728,11 @@ mod tests {
             matches!(
                 target,
                 BodyTarget::Object {
-                    zone: TargetZone::OwnGraveyardOrExile {
-                        owned_flashback_only: true
-                    },
+                    zone: TargetZone::OwnGraveyardOrExile,
                     ..
                 }
             ),
-            "expected Sorceress's Schemes to lower to OwnGraveyardOrExile {{ owned_flashback_only: true }}, got {target:?}"
+            "expected Sorceress's Schemes to lower to OwnGraveyardOrExile, got {target:?}"
         );
 
         // Live-audit announcement must succeed targeting an instant/sorcery in own graveyard.

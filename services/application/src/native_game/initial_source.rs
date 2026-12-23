@@ -295,6 +295,7 @@ pub struct NativeProgramSource {
     catalogue: std::collections::BTreeMap<OracleId, spellwake_content::InventoryCard>,
     meld_results: std::collections::BTreeMap<OracleId, (OracleId, spellwake_content::CatalogFace)>,
     printed_index: printed::PrintedCardIndex,
+    card_names: Arc<spellwake_engine::toolbox::choice::CardNameVocabulary>,
     conjure_catalog: std::sync::OnceLock<
         Arc<std::collections::BTreeMap<String, Arc<spellwake_engine::program::Program>>>,
     >,
@@ -354,6 +355,7 @@ impl NativeProgramSource {
             }
         };
         let meld_results = std::collections::BTreeMap::new();
+        let card_names = Arc::new(catalogue::card_names(&inventory.cards));
         let catalogue = catalogue::retain(&inventory.cards, &registry)?;
         let commander_inventory = matches!(
             pool,
@@ -381,6 +383,7 @@ impl NativeProgramSource {
         let printed_index = printed::PrintedCardIndex::build(&catalogue, &registry, &native)?;
         Ok(Self {
             registry,
+            card_names,
             commander_inventory,
             catalogue,
             meld_results,

@@ -71,6 +71,84 @@ impl EffectWindow {
         &self.choice_history
     }
 
+    /// Named copies use the same printed program, timestamp and expiry as
+    /// other layer-one copies. A visible or hidden incarnation is not a donor.
+    #[allow(clippy::too_many_arguments)]
+    fn apply_named_copy(
+        &mut self,
+        ctx: &mut RuleStepContext<'_>,
+        entry: &StackEntry,
+        index: usize,
+        name: &str,
+        selected: impl IntoIterator<Item = ObjectId>,
+        exceptions: &crate::program::CopyExceptions,
+        duration: crate::characteristics::ResolvedDuration,
+    ) -> Result<Vec<ObjectId>, EffectError> {
+        let Some(base) = self.lookup_named_program(name) else {
+            return Ok(Vec::new());
+        };
+        let receivers: Vec<_> = selected
+            .into_iter()
+            .filter(|&id| {
+                self.window.cards().get(id).is_some_and(|obj| {
+                    matches!(
+                        obj.zone(),
+                        ObjectZone::Battlefield | ObjectZone::Hand(_) | ObjectZone::Stack
+                    )
+                })
+            })
+            .collect();
+        if receivers.is_empty() {
+            return Ok(receivers);
+        }
+        let before = self.rules_snapshot(None)?;
+        let mut created = Vec::new();
+        for &recv_id in &receivers {
+            let mut copied = base.clone();
+            self.apply_copy_exceptions_with_entry(
+                &mut copied,
+                exceptions,
+                self.copiable_program(recv_id),
+                Some(entry),
+            );
+            let effect = self.characteristics.add_effect_with_condition(
+                entry.id(),
+                recv_id,
+                None,
+                crate::characteristics::ResolvedParts(vec![
+                    crate::characteristics::ResolvedPart::Copy(Box::new(copied)),
+                ]),
+                duration.clone(),
+            )?;
+            created.push(effect);
+        }
+        self.emit_from(
+            EventCause::Instruction {
+                entry: entry.id(),
+                instruction: index,
+            },
+            &before,
+            None,
+            ctx.append,
+            |old, new, _| {
+                let mut occs = Vec::with_capacity(created.len());
+                for effect in created {
+                    let appearances = occurrence_flow::characteristic_appearance_changes(
+                        old,
+                        new,
+                        effect.affected.iter().copied(),
+                    )?;
+                    occs.push(RulesOccurrence::ContinuousEffectCreated {
+                        effect,
+                        appearances,
+                    });
+                }
+                Ok(occs)
+            },
+        )?;
+        Ok(receivers)
+    }
+
     fn execute_apply_continuous(
         &mut self,
         ctx: &mut RuleStepContext<'_>,
@@ -1485,95 +1563,31 @@ impl EffectWindow {
                 name_binding,
                 exceptions,
             } => {
-                let chosen_name: Option<String> = name_binding
-                    .and_then(|slot| {
-                        self.resolution_cursor()
-                            .and_then(|c| c.env.get(slot))
-                            .and_then(|v| match v {
-                                crate::toolbox::ExecValue::CardName(n) => Some(n.clone()),
-                                _ => None,
-                            })
-                    })
-                    .or_else(|| {
-                        source_object
-                            .and_then(|src| self.characteristics.named_cards.get(&src).cloned())
-                    });
-                let base_prog = chosen_name.as_deref().and_then(|name| {
-                    let target_lower = name.to_ascii_lowercase();
-                    self.window.cards().iter().find_map(|obj| {
-                        let prog = self.copiable_program(obj.id())?;
-                        if prog
-                            .names
-                            .iter()
-                            .any(|n| n.as_str().to_ascii_lowercase() == target_lower)
-                        {
-                            Some(prog.clone())
-                        } else {
-                            None
-                        }
-                    })
-                });
-                if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())?
-                    && let Some(base) = base_prog
+                // An empty filtered choice leaves its binding unset. Only a
+                // source-relative effect may use an earlier named card.
+                let chosen_name = match name_binding {
+                    Some(slot) => self
+                        .resolution_cursor()
+                        .and_then(|c| c.env.get(*slot))
+                        .and_then(|v| match v {
+                            crate::toolbox::ExecValue::CardName(n) => Some(n.clone()),
+                            _ => None,
+                        }),
+                    None => source_object
+                        .and_then(|src| self.characteristics.named_cards.get(&src).cloned()),
+                };
+                if let Some(duration) = self.resolve_duration(entry, spec.duration.clone())?
+                    && let Some(name) = chosen_name
                 {
-                    let receivers: Vec<ObjectId> = locked_objects
-                        .unwrap_or_default()
-                        .into_iter()
-                        .filter(|id| {
-                            self.window
-                                .cards()
-                                .get(*id)
-                                .is_some_and(|obj| obj.zone() == ObjectZone::Battlefield)
-                        })
-                        .collect();
-                    if !receivers.is_empty() {
-                        let before = self.rules_snapshot(None)?;
-                        let mut created = Vec::new();
-                        for recv_id in receivers {
-                            let mut copied = base.clone();
-                            self.apply_copy_exceptions_with_entry(
-                                &mut copied,
-                                exceptions,
-                                self.copiable_program(recv_id),
-                                Some(entry),
-                            );
-                            let effect = self.characteristics.add_effect_with_condition(
-                                entry.id(),
-                                recv_id,
-                                None,
-                                crate::characteristics::ResolvedParts(vec![
-                                    crate::characteristics::ResolvedPart::Copy(Box::new(copied)),
-                                ]),
-                                resolved_dur.clone(),
-                            )?;
-                            created.push(effect);
-                        }
-                        self.emit_from(
-                            EventCause::Instruction {
-                                entry: entry.id(),
-                                instruction: index,
-                            },
-                            &before,
-                            None,
-                            ctx.append,
-                            |old, new, _| {
-                                let mut occs = Vec::with_capacity(created.len());
-                                for effect in created {
-                                    let appearances =
-                                        occurrence_flow::characteristic_appearance_changes(
-                                            old,
-                                            new,
-                                            effect.affected.iter().copied(),
-                                        )?;
-                                    occs.push(RulesOccurrence::ContinuousEffectCreated {
-                                        effect,
-                                        appearances,
-                                    });
-                                }
-                                Ok(occs)
-                            },
-                        )?;
-                    }
+                    self.apply_named_copy(
+                        ctx,
+                        entry,
+                        index,
+                        &name,
+                        locked_objects.unwrap_or_default(),
+                        exceptions,
+                        duration,
+                    )?;
                 }
             }
             ContinuousPayload::ExchangeStat {
@@ -3429,6 +3443,9 @@ impl EffectWindow {
                 if matches!(
                     &resolved_domain,
                     crate::toolbox::ResolvedPromptDomain::CardType { allowed } if allowed.is_empty()
+                ) || matches!(&resolved_domain,
+                    crate::toolbox::ResolvedPromptDomain::CardName { nonland_only, vocabulary: Some(names) }
+                        if names.prompt_names(*nonland_only).is_empty()
                 ) {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
@@ -4112,7 +4129,10 @@ impl EffectWindow {
                     crate::program::ControllerFilter::Any => true,
                     crate::program::ControllerFilter::You => src_view.controller == Some(ctrl),
                     crate::program::ControllerFilter::Opponent => {
-                        src_view.controller.is_some_and(|s| s != ctrl)
+                        src_view.controller.is_some_and(|s| {
+                            self.characteristics
+                                .is_opponent_of(self.window.participants(), ctrl, s)
+                        })
                     }
                     crate::program::ControllerFilter::EnchantedPlayer => false,
                     _ => true,

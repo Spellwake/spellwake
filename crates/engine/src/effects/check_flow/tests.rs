@@ -868,6 +868,7 @@ fn pending_checks_block_lifecycle_actions_cast_copy_and_mana_bypasses() {
         source: land,
         ability: crate::mana::ManaAbilityRef::Printed(ManaAbilityId(7)),
         chooser: A,
+        recipient: A,
         amount: 2.into(),
         colors: BTreeSet::from([ManaType::Red]),
     };

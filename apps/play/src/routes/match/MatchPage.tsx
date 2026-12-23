@@ -1,3 +1,5 @@
+import { attackCostPayment, resolutionPool } from "../../match/decision-drafts";
+import { usePaymentRail } from "./use-payment-rail";
 import { useDecisionHistory } from "./use-decision-history";
 import { visiblePrint } from "../../match/match-prints";
 import { useReconstructedCardFaces } from "../../match/reconstructed-card";
@@ -17,7 +19,7 @@ import {
 } from "@spellwake/ui/icons";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence } from "motion/react";
-import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { useAtomValue } from "jotai";
 import { usePageTitle } from "../../atoms/page-title";
 import {
   parseHarnessScreenshotRequest,
@@ -53,7 +55,8 @@ import {
   DOCK_MARGIN,
   handShownHeight,
 } from "../../match/table-model";
-import type { CastOrigin } from "../../match/stack-layout";
+import { castOriginAtRelease, type CastOrigin } from "../../match/stack-layout";
+import { combatObjectSelection, objectCost, objectPaymentOffers } from "../../match/object-cost";
 import { useCombat, type CombatUi } from "./combat";
 import {
   CastSource,
@@ -84,14 +87,15 @@ import { navigateMenu } from "../../lib/spatial-navigation";
 import { isGamepadCaptureActive, useConnectedControllers, useMatchGamepad } from "../../match/use-match-gamepad";
 import { ConcedeConfirmation, MatchSettings, TableChat } from "./TablePanels";
 import {
-  devSceneOptionsAtom,
+  useDeveloperScene,
   hasUnseen,
   isDeveloperToolsEnabled,
-  matchPreferences,
 } from "../../match/table-panels";
 import { RequiredRoom, type TableRoom } from "./RequiredRoom";
-import { CastAmount, CastPrice } from "./CastSteps";
-import { usesWorkspace, type DedicatedDomain } from "../../match/decision-routing";
+import { CastAmount, CastPrice, ManaAllocation } from "./CastSteps";
+import { useManaQuote } from "./useManaQuote";
+import { manaBundleStep, manaInputStep, paidManaOffer } from "../../match/mana-bundle";
+import { decisionOwners, usesWorkspace, type DedicatedDomain } from "../../match/decision-routing";
 import { DecisionAnswer } from "./DecisionAnswers";
 import { DecisionOptions } from "./DecisionOptions";
 import { CardZone, DecisionCardChoice, ManaSplit, NumberChoice } from "./DecisionCard";
@@ -104,11 +108,12 @@ import { PermanentActions, colorChoices } from "./PermanentActions";
 import { useAbilityTarget } from "./use-ability-target";
 import { reachableTarget, useTableChoice } from "./use-table-choice";
 import { TurnPhaseRail } from "./TurnPhaseRail";
-import { basicTap, mayActWithPriority, previewMana, validManaPlan, type PlannedMana } from "../../match/mana-plan";
+import { withoutTap, basicTap, flushManaPlan, mayActWithPriority, previewMana, requiresCommittedManaBeforeDraft, validManaPlan, type PlannedMana } from "../../match/mana-plan";
 import { railActions } from "../../match/combat-actions";
 import { GameEndBand, GameEndPanel } from "./GameEnd";
 import {
   availableBattlefieldManaSources,
+  offeredManaSources,
   buildActivateManaAction,
   buildCastFaceDownAction,
   buildDiscardSpecialAction,
@@ -118,6 +123,8 @@ import {
   buildSuspendAction,
   buildTurnFaceUpAction,
   canActivateManaDuringDecision,
+  searchCastAction,
+  decisionPayer,
   castPlayLabel,
   classifyAbility,
   detectSpecialActions,
@@ -145,7 +152,6 @@ import * as hud from "./match-hud.css";
 import * as s from "./match.css";
 import * as tableMotion from "./table-motion.css";
 
-import { useKingdomFace } from "./kingdoms-card";
 import { OpeningHand } from "./OpeningHand";
 import { OpeningTable } from "./OpeningRoll";
 import type { TableRenderer } from "./use-table-renderer";
@@ -215,7 +221,7 @@ function DecisionPanel({
   pool: readonly { color: string; amount: number }[];
   manaSources?: readonly DecisionManaSource[] | undefined;
   onCastDuringSearch?: (offer: import("./LibraryAnswers").SearchCast) => void;
-  onActivateMana?: ((source: string, ability: string) => void) | undefined;
+  onActivateMana?: ((source: DecisionManaSource) => void) | undefined;
   pending: boolean;
   onChoose: (
     response: Extract<
@@ -236,7 +242,6 @@ function DecisionPanel({
     name: string,
     effect?: string,
     handle?: string,
-    preferTriggerForPermanent = false,
   ): CompositedTriggerCardSpec | undefined => {
     const byHandle = handle ? objects.get(handle) : undefined;
     const byStack = stack.find(
@@ -259,13 +264,6 @@ function DecisionPanel({
     }
     const chars =
       matched?.identity.kind === "known" ? matched.identity.characteristics : undefined;
-    if (
-      preferTriggerForPermanent &&
-      chars &&
-      /\b(Instant|Sorcery)\b/i.test(chars.typeLine)
-    ) {
-      return undefined;
-    }
     const colorMap: Record<string, "W" | "U" | "B" | "R" | "G"> = {
       white: "W",
       blue: "U",
@@ -332,8 +330,16 @@ function DecisionPanel({
         decision={decision}
         faceOf={(handle) => {
           const object = objects.get(handle);
-          return object?.identity.kind === "known"
-            ? { name: objectName(object), src: faceOf(object), inHand: resolveObjectZoneType(snapshot, object) === "hand" && object.ownerSeatId === snapshot.viewerSeatId, rulesText: object.identity.characteristics.rulesText } : null;
+          if (object?.identity.kind !== "known") return null;
+          const zone = resolveObjectZoneType(snapshot, object);
+          return {
+            name: objectName(object),
+            src: faceOf(object),
+            inHand: zone === "hand" && object.ownerSeatId === snapshot.viewerSeatId,
+            inspectedLibraryCard: zone === "library" && d.kind === "prompt-choice" &&
+              d.prompt.kind === "objects" && d.prompt.candidates.includes(handle),
+            rulesText: object.identity.characteristics.rulesText,
+          };
         }}
         triggerFace={triggerFace}
         pool={pool}
@@ -345,7 +351,12 @@ function DecisionPanel({
           return object ? objectName(object) : "";
         }}
         labelOf={(target) => targetLabel(target, objects, seatNames, stack)}
-        seatNameOf={(seatId) => seatNames.get(seatId) ?? ""}
+        seatNameOf={(seatId) => {
+          const name = seatNames.get(seatId)?.trim();
+          if (name) return name;
+          const index = snapshot.players.findIndex((player) => player.seatId === seatId);
+          return index < 0 ? "Player" : `Player ${index + 1}`;
+        }}
         pending={pending}
         onChoose={onChoose}
       />
@@ -535,15 +546,7 @@ function DecisionPanel({
   // Never submit an invented reply if that contract breaks.
   const missing: DedicatedDomain = d;
   return (
-    <DecisionWorkspace
-      title={`Couldn’t open the ${missing.kind.replaceAll("-", " ")} controls`}
-      enabled
-      pending={false}
-      confirmLabel="Reconnect"
-      onConfirm={() => window.location.reload()}
-    >
-      <span>The game is waiting for your choice.</span>
-    </DecisionWorkspace>
+    <span role="status">Waiting for {missing.kind.replaceAll("-", " ")} controls…</span>
   );
 }
 
@@ -628,12 +631,11 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       onAccepted?.();
     }, plan),
   }, [live, plan]);
-  const undoTap = () => setManaDraft(current => current && current.taps.length > 1
-    ? { ...current, taps: current.taps.slice(0, -1) } : null);
-  const addMana = () => {
-    const last = plan?.at(-1);
-    if (last) void source.sendAction({ kind: "activate-mana", source: last.source, ability: last.ability });
-  };
+  const undoTap = (handle?: string) => setManaDraft(current => {
+    if (!current || current.key !== manaKey) return current;
+    const taps = withoutTap(current.taps, handle);
+    return taps.length ? { ...current, taps } : null;
+  });
   // The playing circle can differ from the immutable reservation order.
   const snapshot = useMemo(() => incomingSnapshot.players[0]?.emperorPosition === undefined
     && incomingSnapshot.players[0]?.teamPosition === undefined
@@ -652,12 +654,12 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   // The band lifts so the finished table can be seen.
   const [resultRaised, setResultRaised] = useState(true);
 
-  const gameView = useGameView(snapshot, () => setChatOpen(false));
+  const gameView = useGameView(snapshot, { spectating: false, beforePile: () => setChatOpen(false) });
   const { view, entryView, setView, tableView, previewView, inspection, setInspection,
-    handleCardInspect, pile, setPile, openZoneCards } = gameView;
+    handleCardInspect, pile, setPile, openZoneCards, kingdomFace } = gameView;
   const [pendingLand, setPendingLand] = useState<{
     handle: string;
-    release: { x: number; y: number } | null;
+    release: CastOrigin | null;
   } | null>(null);
   const [pendingTappedHandles, setPendingTappedHandles] = useState<
     ReadonlySet<string>
@@ -742,7 +744,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       );
     }
   }, [source.commandError]);
-  const storePrefs = useSetAtom(matchPreferences);
   const { preferences, request: roomRequest, catalog: roomCatalog } = room;
   const availableRooms = useMemo(
     () => roomCatalog.rooms.filter((entry) => entry.maxSeats >= snapshot.players.length),
@@ -750,8 +751,9 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   );
   const matchControls = useAtomValue(activeControlsAtom);
   const controllers = useConnectedControllers();
-  const [devOptions, setDevOptions] = useAtom(devSceneOptionsAtom);
-  const devEnabled = import.meta.env.DEV && isDeveloperToolsEnabled();
+  const [devOptions, setDevOptions] = useDeveloperScene();
+  const localDevelopment = import.meta.env.DEV && isDeveloperToolsEnabled();
+  const devEnabled = localDevelopment && !!source.developerCards && !result;
   const sceneHandleRef = useRef<LiveMatchSceneHandle | null>(null);
   const [sceneMetrics, setSceneMetrics] = useState<SceneMetrics | null>(null);
   const [loaded, setTableReady] = useState(false);
@@ -832,7 +834,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
 
   // Out of the game, a player stays at the table and watches.
   const watching = viewerPlayer?.eliminated ?? false;
-  const kingdomFace = useKingdomFace(watching ? undefined : viewerPlayer);
   const { commandPending, commandError, dismissCommandError } = source;
   useToastFeedback(
     commandError
@@ -905,13 +906,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     if (!blockedDecision || document.querySelector("dialog[data-decision-stage][open]")) return;
     const id = toast(ended ? "Connection ended" : "Reconnecting to the table…", {
       duration: Infinity,
-      ...ended && {
-        action: {
-          label: "Reconnect",
-          onClick: () =>
-            source.reconnect ? source.reconnect() : window.location.reload(),
-        },
-      },
+
     });
     return () => { toast.dismiss(id); };
   }, [blockedDecision, ended]);
@@ -1064,11 +1059,18 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   const abilityTarget = useAbilityTarget(source, castCancelBlocked, artFor);
   const tableChoice = useTableChoice(activeDecision ?? null, source, objectByHandle);
   type SpecialDraft = { revision: string } & (
+    | { kind: "cost"; index: number; picks: string[]; input?: string[] }
+    | { kind: "input"; index: number; prior: string[]; edit?: string }
+    | { kind: "bundle"; index: number; prior: string[]; edit?: string; input?: string[];
+        quote?: NonNullable<ReadyMatch["snapshot"]["actionOffers"]>[number] }
     | { kind: "emblem"; index: number; creature?: string }
     | { kind: "turn-face-up"; handle: string; ability: number; step: number }
   );
   const [specialDraft, setSpecialDraft] = useState<SpecialDraft | null>(null);
-  const draft = specialDraft?.revision === manaKey && mayAct && !activeDecision ? specialDraft : null;
+  const decisionMana = !watching && !result && !interrupted && !source.chooseOpening &&
+    !casting.activeSource && canActivateManaDuringDecision(activeDecision ?? null);
+  const draft = specialDraft?.revision === manaKey &&
+    (activeDecision ? decisionMana && (specialDraft.kind === "cost" || specialDraft.kind === "bundle" || specialDraft.kind === "input") : mayAct) ? specialDraft : null;
   const closeSpecial = () => setSpecialDraft(null);
   const emblem = draft?.kind === "emblem" ? draft : null;
   const choices = emblem ? emblemActions(snapshot, emblem.index) : [];
@@ -1078,7 +1080,180 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   const steps = flip && permanent ? faceUpSteps(snapshot, permanent, flip.ability) : [];
   const price = flip && steps[flip.step];
   const chosenAction = price?.action ?? sacrifice;
-  const specialUi: CombatUi | null = (emblem && choices.length) || (flip && price) ? {
+  const selecting = draft?.kind === "cost" ? draft : null;
+  const actionOffers = useMemo(() => objectPaymentOffers(snapshot.actionOffers), [snapshot.actionOffers]);
+  const offeredMana = useMemo(() => offeredManaSources(actionOffers, objectByHandle, seatNames),
+    [actionOffers, objectByHandle, seatNames]);
+  const allocation = draft?.kind === "bundle" ? draft : null;
+  const entering = draft?.kind === "input" ? draft : null;
+  const input = entering && manaInputStep(actionOffers[entering.index], entering.prior, entering.edit);
+  const afterInput = allocation ?? selecting;
+  const paid = allocation?.quote ?? (afterInput && paidManaOffer(actionOffers[afterInput.index], afterInput.input));
+  const selectionOffer = selecting ? paid : null;
+  const cost = objectCost(selectionOffer ?? undefined, selecting?.picks);
+  const paymentAction = selecting && cost ? cost.complete(selecting.picks) : null;
+  const needsInputQuote = !plan?.length && !!(
+    entering &&
+    actionOffers[entering.index]?.quoteManaOutput &&
+    input?.command &&
+    input.command.kind !== "activate-mana-with-cost-objects"
+  );
+  const needsCostQuote = !plan?.length && !!(
+    selecting &&
+    selectionOffer?.quoteManaOutput &&
+    paymentAction?.kind === "activate-mana-with-cost-objects"
+  );
+  const quote = useManaQuote(
+    source,
+    needsInputQuote
+      ? input?.command
+      : needsCostQuote && paymentAction?.kind === "activate-mana-with-cost-objects"
+        ? paymentAction
+        : null,
+  );
+  const inputOffer = needsInputQuote ? quote.offer : entering && actionOffers[entering.index];
+  const costOffer = needsCostQuote ? quote.offer : selectionOffer;
+  const bundle = allocation && manaBundleStep(paid ?? undefined, allocation.prior, allocation.edit);
+  const undoInput = afterInput?.input && (() => setSpecialDraft({
+    kind: "input", revision: manaKey, index: afterInput.index,
+    prior: afterInput.input!.slice(0, -1), edit: afterInput.input!.at(-1)!,
+  }));
+  const payingMana = selectionOffer?.action.kind === "activate-mana-with-cost-objects" ? selectionOffer.action : null;
+  const costText = payingMana && objectByHandle.get(payingMana.source)?.abilities
+    .find(a => a.handle === payingMana.ability)?.oracleText?.split(":")[0];
+  const [taxDraft, setTaxDraft] = useState<{
+    decision: string;
+    revision: string;
+    payment: ReturnType<typeof attackCostPayment>;
+    picks: string[];
+  } | null>(null);
+  const tax = activeDecision?.domain.kind === "attack-cost" &&
+    activeDecision.domain.extraCosts?.some(c => c.candidates) ? activeDecision.domain : null;
+  const revision = snapshot.throughEventSequence;
+  const draftTax = taxDraft && taxDraft.decision === activeDecision?.decision &&
+    taxDraft.revision === revision ? taxDraft : null;
+  // Pure object costs can go straight to the battlefield. Mixed costs use
+  // the existing mana and life controls first, then confirm one atomic reply.
+  const directTax = tax && tax.generic === "0" && tax.whitePhyrexian === "0" &&
+    !Number(tax.life ?? 0) && !tax.activations?.length ? attackCostPayment(tax, [], 0) : null;
+  const taxPayment = draftTax?.payment ?? directTax;
+  const taxPicks = draftTax?.picks ?? [];
+  const taxCost = tax && taxPayment ? combatObjectSelection(tax.extraCosts ?? [], taxPicks) : null;
+  const taxUi: CombatUi | null = tax && taxPayment && activeDecision ? (() => {
+    const decision = activeDecision.decision;
+    const change = (picks: string[]) => setTaxDraft({ decision, revision, payment: taxPayment, picks });
+    const pending = source.commandPending || interrupted;
+    return {
+      marks: new Map([
+        ...taxPicks.map(id => [id, "linked"] as const),
+        ...Array.from(taxCost?.allowed ?? [], id => [id, taxPicks.includes(id) ? "linked" : "teal"] as const),
+      ]),
+      seatMarks: new Map(), lines: [], status: null,
+      controls: <div className={hud.castControl}>
+        <span>{taxCost?.label ?? "Choose again"}</span>
+        {taxCost && <span>{taxCost.chosen.length} / {taxCost.count}</span>}
+      </div>,
+      onCard: object => {
+        if (pending || !taxCost?.allowed.has(object.handle)) return false;
+        change(taxCost.toggle(object.handle));
+        return true;
+      },
+      onSeat: () => false,
+      primary: { label: "Confirm", disabled: pending || !taxCost?.ready,
+        onActivate: () => {
+          if (taxCost?.ready && !pending) void source.sendAction({
+            kind: "choose", decision, response: { ...taxPayment, selectedObjects: taxPicks },
+          });
+        } },
+      secondary: taxPicks.length
+        ? { label: "Undo", onActivate: () => change(taxPicks.slice(0, -1)) }
+        : { label: "Cancel", onActivate: () => {
+          if (!directTax) setTaxDraft(null);
+          else if (!pending) void source.sendAction({ kind: "choose", decision, response: { kind: "decline" } });
+        } },
+    };
+  })() : null;
+  const specialUi: CombatUi | null = entering && input ? {
+    marks: new Map(), seatMarks: new Map(), lines: [], status: null,
+    controls: <ManaAllocation paying step={input} onChange={edit => setSpecialDraft({ ...entering, edit })} />,
+    onCard: () => false, onSeat: () => false,
+    primary: { label: needsInputQuote && quote.failed ? "Checking mana…" : input.complete && inputOffer && !inputOffer.manaBundle &&
+        input.command?.kind !== "activate-mana-with-cost-objects" ? "Activate" : "Next",
+      disabled: !input.valid || source.commandPending || (needsInputQuote && !inputOffer),
+      onActivate: () => {
+        if (!input.valid || source.commandPending) return;
+        if (needsInputQuote && !inputOffer) return;
+        const prior = [...entering.prior, input.edit];
+        if (input.command) {
+          if (input.command.kind === "activate-mana-with-cost-objects") {
+            setSpecialDraft({ kind: "cost", revision: manaKey, index: entering.index, picks: [], input: prior });
+          } else if (inputOffer?.manaBundle) {
+            setSpecialDraft({ kind: "bundle", revision: manaKey, index: entering.index, prior: [], input: prior,
+              ...(needsInputQuote ? { quote: inputOffer } : {}) });
+          } else void source.sendAction(quote.offer?.action ?? input.command, closeSpecial);
+        } else setSpecialDraft({ kind: "input", revision: manaKey, index: entering.index, prior });
+      } },
+    secondary: entering.prior.length ? { label: "Undo", onActivate: () => setSpecialDraft({
+      ...entering, prior: entering.prior.slice(0, -1), edit: entering.prior.at(-1)!,
+    }) } : { label: "Cancel", onActivate: closeSpecial },
+  } : allocation && bundle ? {
+    marks: new Map(), seatMarks: new Map(), lines: [], status: null,
+    controls: <ManaAllocation step={bundle} onChange={edit => setSpecialDraft({ ...allocation, edit })} />,
+    onCard: () => false, onSeat: () => false,
+    primary: { label: bundle.complete ? "Activate" : "Next", disabled: !bundle.valid || source.commandPending,
+      onActivate: () => {
+        if (!bundle.valid || source.commandPending) return;
+        if (bundle.command) void source.sendAction(bundle.command, closeSpecial);
+        else {
+          const { edit: _edit, ...next } = allocation;
+          setSpecialDraft({ ...next, prior: [...allocation.prior, bundle.edit] });
+        }
+      } },
+    secondary: allocation.prior.length ? { label: "Undo", onActivate: () => setSpecialDraft({
+      ...allocation, prior: allocation.prior.slice(0, -1), edit: allocation.prior.at(-1)!,
+    }) } : undoInput ? { label: "Undo", onActivate: undoInput } : { label: "Cancel", onActivate: closeSpecial },
+  } : selecting && cost ? {
+    marks: new Map([
+      ...selecting.picks.map(handle => [handle, "linked"] as const),
+      ...Array.from(cost.allowed, handle => [handle, cost.chosen.includes(handle) ? "linked" : "teal"] as const),
+    ]),
+    seatMarks: new Map(), lines: [], status: null,
+    controls: <div className={hud.castControl}>
+      <span>{costText && costText.length <= 23 ? costText : cost.label}</span>
+      <span>{cost.chosen.length} / {cost.count}</span>
+    </div>,
+    onCard: object => {
+      if (!cost.allowed.has(object.handle)) return false;
+      setSpecialDraft({ ...selecting, picks: cost.toggle(selecting.picks, object.handle) });
+      return true;
+    },
+    onSeat: () => false,
+    primary: {
+      label: needsCostQuote && quote.failed
+        ? "Checking mana…"
+        : costOffer?.manaBundle ? "Next" : "Confirm",
+      disabled: !paymentAction || source.commandPending || (needsCostQuote && !costOffer),
+      onActivate: () => {
+        if (!paymentAction || source.commandPending) return;
+        if (needsCostQuote && !costOffer) return;
+        if (costOffer?.manaBundle) {
+          setSpecialDraft({
+            kind: "bundle",
+            revision: manaKey,
+            index: selecting.index,
+            prior: [],
+            ...(selecting.input ? { input: selecting.input } : {}),
+            quote: needsCostQuote ? costOffer : { ...costOffer, action: paymentAction },
+          });
+        } else {
+          void source.sendAction((needsCostQuote ? costOffer?.action : null) ?? paymentAction, closeSpecial);
+        }
+      },
+    },
+    secondary: selecting.picks.length
+      ? { label: "Undo", onActivate: () => setSpecialDraft({ ...selecting, picks: selecting.picks.slice(0, -1) }) }
+      : undoInput ? { label: "Undo", onActivate: undoInput } : { label: "Cancel", onActivate: closeSpecial },
+  } : (emblem && choices.length) || (flip && price) ? {
     marks: flip ? new Map([[flip.handle, "linked"]]) :
       new Map(choices.map(({ creature }) => [creature, creature === emblem?.creature ? "linked" : "teal"])),
     seatMarks: new Map(), lines: [], status: null,
@@ -1101,7 +1276,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       kind: "emblem", revision: emblem.revision, index: emblem.index,
     }) } : { label: "Cancel", onActivate: closeSpecial },
   } : null;
-  const declaring: CombatUi | null = combat.ui ?? damage ?? tableChoice?.ui ?? casting.ui ?? abilityTarget.ui ?? specialUi;
+  const declaring: CombatUi | null = combat.ui ?? damage ?? taxUi ?? tableChoice?.ui ?? casting.ui ?? abilityTarget.ui ?? specialUi;
   const follow = `${tableView.kind === "seat" ? tableView.seatId : "table"}:${snapshot.throughEventSequence}:${dock.clearBottom}`;
 
   const pileView = pile
@@ -1122,23 +1297,55 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     !source.chooseOpening &&
     !declaring &&
     !casting.activeSource;
-  const canActivateManaForDecision =
-    !watching &&
-    !result &&
-    !interrupted &&
-    !source.chooseOpening &&
-    !declaring &&
-    !casting.activeSource &&
-    canActivateManaDuringDecision(activeDecision ?? null);
+  const canActivateManaForDecision = decisionMana && !declaring;
   const canActivateMana = canStartAction || canActivateManaForDecision;
   const manaOnlyActivation = !canStartAction && canActivateManaForDecision;
   const decisionManaSources = useMemo(
     () =>
-      canActivateManaForDecision || snapshot.visibleObjects.some(o => o.abilities.some(a => a.castMana?.length))
+      canActivateManaForDecision ? [...availableBattlefieldManaSources(snapshot), ...offeredMana]
+      : snapshot.visibleObjects.some(o => o.abilities.some(a => a.castMana?.length))
         ? availableBattlefieldManaSources(snapshot) : [],
-    [canActivateManaForDecision, snapshot],
+    [canActivateManaForDecision, snapshot, offeredMana],
   );
+  const payer = decisionPayer(snapshot, activeDecision);
+  const decisionPool = resolutionPool(
+    payer?.manaPool ?? [], activeDecision?.kind === "resolution-payment" ||
+      activeDecision?.domain.kind === "attack-cost" ? payer?.restrictedMana : undefined,
+  );
+  const payment = usePaymentRail(snapshot.turn && !watching && !source.chooseOpening
+    ? activeDecision : undefined, source, decisionPool, {
+    revision, life: payer?.life,
+    nameOf: id => {
+      const object = objectByHandle.get(id);
+      return object ? objectName(object) : "Mana ability";
+    },
+    pay: response => {
+      if (!activeDecision || interrupted || source.commandPending) return;
+      const decision = activeDecision.decision;
+      if (tax) setTaxDraft({ decision, revision, payment: response, picks: [] });
+      else void source.sendAction({ kind: "choose", decision, response });
+    },
+  });
+  const rail = declaring ?? payment;
+  // A dedicated renderer may briefly lag the snapshot during a handoff.
+  // Re-read the seat once per decision. Never invent a response or reload.
+  const ownerKind = activeDecision && decisionOwners[activeDecision.domain.kind];
   const manaChoices = colorChoices(activeDecision);
+  const waitingForControls = !rail && !casting.panel && !casting.dividing && !manaChoices &&
+    (ownerKind === "combat" || ownerKind === "casting") ? activeDecision?.decision : undefined;
+  const checkedDecision = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!waitingForControls || checkedDecision.current === waitingForControls || interrupted) return;
+    const timer = window.setTimeout(() => {
+      checkedDecision.current = waitingForControls;
+      console.error("Missing decision controls", ownerKind);
+      source.reconnect?.();
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [waitingForControls, interrupted, ownerKind, source.reconnect]);
+
+  const manaMarks = useMemo(() => new Map(decisionManaSources.map(mana => [mana.source, "teal" as const])),
+    [decisionManaSources]);
   useEffect(() => {
     if (!source.commandPending && !manaChoices) setManaOrigin(null);
   }, [source.commandPending, manaChoices]);
@@ -1160,6 +1367,11 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       ? detectSpecialActions(inspected, zone, snapshot.viewerSeatId, snapshot)
           .filter(item => item.kind !== "play-land-with-entry-color" && item.kind !== "play-land-with-entry-reveal")
       : [];
+    if (canActivateMana && !staged) {
+      for (const mana of offeredMana) {
+        if (mana.source === inspected.handle && mana.offer) special.push(mana.offer);
+      }
+    }
     const dualLand = casting.playable.has(inspected.handle) &&
       snapshot.landPlayOffers?.includes(inspected.handle);
     if (dualLand) {
@@ -1167,7 +1379,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     }
     if (canStartAction) {
       const faceUpAbilities = new Set<number>();
-      for (const [index, { action }] of (snapshot.actionOffers ?? []).entries()) {
+      for (const [index, { action }] of actionOffers.entries()) {
         if (action.kind === "activate-emblem") continue;
         if (("card" in action ? action.card : action.source) !== inspected.handle) continue;
         if (action.kind === "turn-face-up" && !action.selectedObjects?.length &&
@@ -1187,30 +1399,11 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
             break;
           }
           case "activate-mana-for-player":
-            label = `Give mana to ${seatNames.get(action.recipientSeatId) ?? "player"}`;
-            break;
-          case "activate-mana-with-cost-objects": {
-            const ability = inspected.abilities.find(ab => ab.handle === action.ability);
-            const names = action.objects.map(h => {
-              const card = objectByHandle.get(h);
-              return card ? objectName(card) : "permanent";
-            });
-            label = `${ability?.oracleText || ability?.label || "Add mana"} — ${names.join(", ")}`;
-            break;
-          }
+          case "activate-mana-with-cost-objects":
           case "activate-hybrid-mana":
           case "activate-mana-with-payment":
-          case "activate-mana-with-bundle": {
-            const pay = "payment" in action
-              ? "Pay " + formatFaceUpCost({ generic: "0", required: action.payment.spend }) : "";
-            const ability = inspected.abilities.find(ab => ab.handle === action.ability);
-            const effect = ability?.oracleText?.split(": ").at(-1);
-            const add = "bundle" in action
-              ? "Add " + formatFaceUpCost({ generic: "0", required: action.bundle.spend })
-              : effect;
-            label = [pay, add].filter(Boolean).join(" → ");
-            break;
-          }
+          case "activate-mana-with-bundle":
+            continue; // Already shared with pending mana payments.
           case "activate-modal-ability": {
             const ability = inspected.abilities.find(ab => ab.handle === action.ability);
             const lines = (ability?.oracleText ?? ability?.label ?? "").split("•").slice(1);
@@ -1222,7 +1415,14 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
             }).join(" + ");
             break;
           }
-          default: label = offeredSpecialActionLabel(action, inspected); break;
+          default: label = offeredSpecialActionLabel(action, inspected, objectByHandle); break;
+        }
+        const objectPayment = objectCost(actionOffers[index]);
+        if (objectPayment && action.kind === "turn-face-up") {
+            const option = inspected.faceUpOptions?.find(o => o.ability === action.ability);
+            const mana = option && formatFaceUpCost(option);
+            label = "Turn face up" + (mana && mana !== "{0}" ? " " + mana : "") +
+              " · " + objectPayment.summary;
         }
         special.push({ id: `offered-${index}`, kind: "offered", label, action });
       }
@@ -1274,7 +1474,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           const tap = basicTap(obj, ab.handle);
           if (tap) {
             if (plan && plan.length >= 32) {
-              toast("Add the selected mana before tapping more lands.");
+              toast("Up to 32 lands can pay together.");
               return;
             }
             setManaDraft(current => {
@@ -1307,8 +1507,12 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
         return;
       }
       case "target":
-        if (ab.activation?.targetPlans?.length || (ab.activation?.targets?.length && !mode.multi &&
-            ab.activation.targets.every(target => reachableTarget(source, target, objectByHandle)))) {
+        if (
+          ab.activation?.targetPlans?.length ||
+          ab.activation?.slots?.length ||
+          (ab.activation?.targets?.length && !mode.multi &&
+            ab.activation.targets.every(target => reachableTarget(source, target, objectByHandle)))
+        ) {
           abilityTarget.start(obj, ab, inspection?.handle === obj.handle
             ? () => setInspection(inspection) : undefined);
           return;
@@ -1329,6 +1533,11 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           ? () => setInspection(inspection) : undefined);
         return;
       case "cost-objects":
+        if (ab.objectCostSteps?.length) {
+          abilityTarget.start(obj, ab, inspection?.handle === obj.handle
+            ? () => setInspection(inspection) : undefined);
+          return;
+        }
         setActionSheet({
           kind: "cost-objects",
           object: obj,
@@ -1343,11 +1552,30 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     obj: PlayerObject,
     item: SpecialActionItem,
   ) => {
-    if (!mayAct || source.commandPending || declaring || activeDecision) {
+    const duringPayment = canActivateManaForDecision && offeredMana.some(mana => mana.offer === item);
+    if ((!canStartAction && !duringPayment) || source.commandPending) {
       return;
     }
     switch (item.kind) {
-      case "offered":
+      case "offered": {
+        if (plan?.length && requiresCommittedManaBeforeDraft(item.action)) {
+          const flush = flushManaPlan(plan);
+          if (flush) void source.sendAction(flush);
+          return;
+        }
+        const index = actionOffers.findIndex(o => o.action === item.action);
+        if (actionOffers[index]?.manaInputs) {
+          setSpecialDraft({ kind: "input", revision: manaKey, index, prior: [] });
+          return;
+        }
+        if (objectCost(actionOffers[index])) {
+          setSpecialDraft({ kind: "cost", revision: manaKey, index, picks: [] });
+          return;
+        }
+        if (actionOffers[index]?.manaBundle) {
+          setSpecialDraft({ kind: "bundle", revision: manaKey, index, prior: [] });
+          return;
+        }
         if (item.action.kind === "turn-face-up" && !item.action.selectedObjects?.length &&
             faceUpSteps(snapshot, obj, item.action.ability).length) {
           setSpecialDraft({ kind: "turn-face-up", revision: manaKey, handle: obj.handle,
@@ -1356,6 +1584,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
         }
         void source.sendAction(item.action);
         return;
+      }
       case "land-face":
         castOrPlayObject(obj, null, true);
         return;
@@ -1425,9 +1654,12 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   };
 
   const trySingleAction = (obj: PlayerObject, rect?: DOMRect, fromPile = false): boolean => {
-    if (!canActivateMana || source.commandPending || (!fromPile && modalBlockingShortcuts) ||
-        effectiveFreeLook || previewView || pendingTappedHandles.has(obj.handle) ||
-        plan?.some(t => t.source === obj.handle)) return false;
+    if (!canActivateMana || source.commandPending || (!fromPile && blockingCardAction) ||
+        effectiveFreeLook || previewView || pendingTappedHandles.has(obj.handle)) return false;
+    if (plan?.some(t => t.source === obj.handle)) {
+      undoTap(obj.handle);
+      return true;
+    }
     const { abilities, special, playable } = availableActions(obj);
     if (abilities.length + special.length + Number(playable) !== 1) return false;
     const ability = abilities[0];
@@ -1442,7 +1674,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       if (special[0].kind !== "offered" && special[0].kind !== "land-face") return false;
       handleSpecialAction(obj, special[0]);
     } else {
-      castOrPlayObject(obj, rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null);
+      castOrPlayObject(obj, rect ? castOriginAtRelease(rect, rect.x, rect.y) : null);
     }
     return true;
   };
@@ -1457,20 +1689,16 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       declaring.onCard(obj);
       return;
     }
-    if (zoneKind !== "battlefield" && trySingleAction(obj, rect)) return;
+    if ((zoneKind === "command" || zoneKind === "exile") && trySingleAction(obj, rect)) return;
     handleCardInspect(obj, rect);
   };
 
-  // Dropping and clicking resolve the same legal actions. Only the origin differs.
-  const [castOrigin, setCastOrigin] = useState<CastOrigin | null>(
-    null,
-  );
-  const handleCardPlay = (
-    obj: PlayerObject,
-    releasePos?: CastOrigin,
-  ) => {
-    const rect = releasePos ? new DOMRect(releasePos.x, releasePos.y, 0, 0) : undefined;
-    if (!trySingleAction(obj, rect)) handleCardInspect(obj, rect);
+  // A release over the table is an explicit play gesture. Inspection and
+  // optional abilities remain accessible by clicking the card in the fan.
+  const [castOrigin, setCastOrigin] = useState<CastOrigin | null>(null);
+  const handleCardPlay = (obj: PlayerObject, releasePos?: CastOrigin) => {
+    if (blockingCardAction || effectiveFreeLook || previewView) return;
+    castOrPlayObject(obj, releasePos ?? null);
   };
 
   useEffect(() => {
@@ -1490,24 +1718,41 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   // The dot clears only once the newest message has been on screen.
   const unreadChat = !chatOpen && hasUnseen(source.chat.messages, chatSeen);
 
-  // Pause all gameplay shortcuts while a decision or overlay owns the input.
-  const modalBlockingShortcuts =
+  const blockingOtherOverlay =
     !tableReady ||
     interrupted ||
-    !!releaseHeld ||
     !!manaChoices ||
     settingsOpen ||
     conceding !== "closed" ||
     leaveOpen ||
     leavingMatch ||
     Boolean(pileView) ||
-    Boolean(inspection) ||
     Boolean(actionSheet) ||
     Boolean(casting.panel) ||
     Boolean(casting.modeChoice) ||
     Boolean(abilityTarget.panel) ||
     Boolean(source.chooseOpening) ||
     Boolean(result);
+
+  const inspectionHasActions = Boolean(
+    inspection &&
+      inspectionOptions &&
+      (inspectionOptions.abilities.length > 0 ||
+        inspectionOptions.special.length > 0 ||
+        inspectionOptions.playable),
+  );
+
+  // Pause all gameplay shortcuts while a decision or overlay owns the input.
+  const blockingCardAction = blockingOtherOverlay || Boolean(inspection);
+
+  // A pointer release still owns the drag until React flushes the end of
+  // the gesture. Block shortcuts during that frame, never the drop itself.
+  const modalBlockingShortcuts = blockingCardAction || !!releaseHeld;
+
+  // Read-only card inspection (with no playable actions) must not stall an
+  // automatic pass or F6 yield while the player reads a card.
+  const autoPassBlocked =
+    blockingOtherOverlay || inspectionHasActions || !!releaseHeld;
 
   const handlePassPriority = useCallback(() => {
     if (
@@ -1559,12 +1804,12 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   };
   const runPriority = (command: PriorityShortcutCommand) => {
     if (command.kind === "pass_or_resolve") {
-      if (plan && !declaring && !casting.activeSource && !abilityTarget.ui) addMana();
-      else handlePassPriority();
+      handlePassPriority();
     } else if (command.kind === "undo_mana") {
       // Keep the saved v1 binding ID. Only local, unsubmitted selections can be undone.
       if (source.commandPending || interrupted) return;
       if (declaring) railActions(declaring).undo?.();
+      else if (payment) payment.undo?.();
       else if (abilityTarget.ui) abilityTarget.cancel();
       else if (casting.activeSource) casting.cancel();
       else if (plan) undoTap();
@@ -1642,17 +1887,27 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     },
   });
 
+  // Synchronously reconcile turn-scoped yields during render so the first
+  // priority window of Turn N+1 never auto-passes under Turn N's yield mode
+  // before the state-reset effect commits.
+  const effectivePriorityShortcuts =
+    currentTurnKey !== lastTurnKeyRef.current
+      ? resetYieldsOnNewTurn(priorityShortcuts)
+      : priorityShortcuts;
+
   // Keep the prompt hidden while the automatic pass is in flight.
   const topStackItem = snapshot.stack.at(-1);
-  const autoPass = !plan && !modalBlockingShortcuts && !casting.activeSource &&
+  const lastPlayed = snapshot.stack.find(entry => entry.newest) ?? topStackItem;
+  const autoPass = !plan && !autoPassBlocked && !casting.activeSource &&
     !source.commandError && failedPassSeq !== snapshot.throughEventSequence &&
     !previewView && !effectiveFreeLook &&
-    shouldAutoPassPriority(priorityShortcuts, {
+    shouldAutoPassPriority(effectivePriorityShortcuts, {
       hasPriority,
+      priorityIndex: snapshot.turn?.prioritySeatIds.indexOf(snapshot.viewerSeatId),
       hasPriorityAction: snapshot.hasPriorityAction,
       stackTopSourceKey: topStackItem?.sourceObject ?? topStackItem?.handle ?? null,
-      opponentActedOnStack: !!topStackItem &&
-        topStackItem.controllerSeatId !== snapshot.viewerSeatId,
+      opponentActedOnStack: !!lastPlayed &&
+        lastPlayed.controllerSeatId !== snapshot.viewerSeatId,
       blockersRequired: Boolean(declaring),
       mandatoryChoicePending: Boolean(activeDecision || casting.dividing || pendingLand),
       currentPhaseKey: snapshot.turn?.phase ?? null,
@@ -1686,12 +1941,12 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   };
   const fullControlKey = shortcutLabel("toggle_full_control");
   const cancelKey = shortcutLabel("cancel_yields");
-  const priorityStatusNote = priorityShortcuts.fullControl
+  const priorityStatusNote = effectivePriorityShortcuts.fullControl
     ? fullControlKey ? `Full Control (${fullControlKey})` : "Full Control"
-    : priorityShortcuts.holdFullControlOnce
+    : effectivePriorityShortcuts.holdFullControlOnce
       ? "Full Control (next action)"
-      : priorityShortcuts.yieldMode !== "none"
-        ? (priorityShortcuts.yieldMode === "hard_eot" ? "Hard Yield EOT" : "Yield EOT") +
+      : effectivePriorityShortcuts.yieldMode !== "none"
+        ? (effectivePriorityShortcuts.yieldMode === "hard_eot" ? "Hard Yield EOT" : "Yield EOT") +
           (cancelKey ? ` (${cancelKey} to cancel)` : "")
         : null;
   // The chat and the band want the same part of a small screen. The chat is
@@ -1724,7 +1979,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   };
 
   useEffect(() => {
-    if (!devEnabled || !tableReady) return;
+    if (!localDevelopment || !tableReady) return;
     const bridge: SceneHarnessBridge = {
       version: "1",
       getObservation() {
@@ -1751,7 +2006,11 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       },
       async dispatchAction(action) {
         try {
-          await harnessStateRef.current.source.sendAction(action);
+          const current = harnessStateRef.current.source;
+          if (action.kind === "developer" && !current.developerCards) {
+            return { status: "fail", reason: "Developer tools are unavailable" };
+          }
+          await current.sendAction(action);
           return { status: "success", data: { accepted: true } };
         } catch (error: unknown) {
           return {
@@ -1765,21 +2024,19 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
         setView(nextView);
       },
       setGraphicsQuality(graphicsQuality) {
-        const cur = harnessStateRef.current.preferences;
-        storePrefs({ ...cur, graphicsQuality });
+        if (devEnabled) setDevOptions(current => ({ ...current, graphicsQuality }));
       },
       setCameraAngle(cameraAngle) {
-        const cur = harnessStateRef.current.preferences;
-        storePrefs({ ...cur, cameraAngle });
+        if (devEnabled) setDevOptions(current => ({ ...current, cameraAngle }));
       },
       setRoom(roomId) {
-        void room.select?.(roomId);
+        if (devEnabled && harnessStateRef.current.source.developerCards) void room.select?.(roomId);
       },
       listRooms() {
         return harnessStateRef.current.rooms;
       },
       setFreeLook(freeLook) {
-        setDevOptions((current) => ({ ...current, freeLook }));
+        if (devEnabled) setDevOptions((current) => ({ ...current, freeLook }));
       },
       triggerEffect(event) {
         return sceneHandleRef.current?.triggerEffect(event) ?? false;
@@ -1803,7 +2060,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       },
     };
     return registerWindowSceneHarness(bridge);
-  }, [devEnabled, tableReady, setDevOptions, storePrefs, room.select]);
+  }, [localDevelopment, tableReady, setDevOptions, devEnabled, room.select]);
 
   const content = (
     <DecisionConnection value={ended ? "ended" : interrupted ? "reconnecting" : "live"}>
@@ -1875,15 +2132,17 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
             openingFrame: openingFrame && !previewView,
             marks: marked
               ? new Map([[marked, "gold" as const]])
-              : declaring?.marks,
+              : declaring?.marks ?? (payment ? manaMarks : undefined),
             castOffers: source.castOffers,
             attackers: attacks,
+            eligibleAttackers: combat.ui?.eligibleAttackers,
             canActivate: canActivateMana && !source.commandPending,
             isPlayable: playableNow,
             presentingHand: presentingHand,
             handTucked: casting.prompt !== null || declaring !== null,
             targetingActive: casting.prompt !== null || declaring !== null,
-            individualCards: tableChoice?.individualCards,
+            individualCards: taxUi ? new Set(tax?.extraCosts?.flatMap(c => c.candidates ?? []))
+              : tableChoice?.individualCards,
             hiddenHandHandle: casting.activeSource ?? abilityTarget.sourceFace?.source ?? null,
             pendingLand: source.commandPending ? pendingLand : null,
             targetableSeats: casting.ui ? casting.targetSeats : declaring?.offeredSeats,
@@ -1908,7 +2167,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
             onCard: handleCardAction,
             onActivatePermanent: trySingleAction,
             onCardPlay: handleCardPlay,
-            kingdomFace,
             onRollPlanarDie: snapshot.planechase?.canRoll && !watching && !result &&
               canStartAction && !source.commandPending && !interrupted
               ? () => source.sendAction({ kind: "roll-planar-die" }) : undefined,
@@ -1927,9 +2185,13 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
             castOrPlayLabel: inspectionOptions?.dualLand ? "Cast spell face" : inspected ? castPlayLabel(
               inspected, inspectedZoneType, snapshot.castOffers?.find(offer => offer.source === inspected.handle)?.costOptions,
             ) : "Cast",
-            onCastOrPlay: (obj) => {
+            onCastOrPlay: (obj, rect) => {
               setPile(null);
-              castOrPlayObject(obj, null);
+              const table = document.querySelector("[data-match-table]")?.getBoundingClientRect();
+              castOrPlayObject(obj, rect && table ? castOriginAtRelease({
+                left: rect.left - table.left, top: rect.top - table.top,
+                width: rect.width, height: rect.height,
+              }, 0, 0) : null);
             },
             specialActions: inspectionOptions?.special ?? [],
             onSpecialAction: (obj, action) => {
@@ -2037,18 +2299,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                     {heartbeat.status === "live" ? "Waiting for opening decisions…" :
                       heartbeat.status === "ended" ? "Table connection ended" : heartbeat.label}
                   </span>
-                  {heartbeat.status === "ended" && (
-                    <ActionButton
-                      treatment="compact-form"
-                      onClick={() =>
-                        source.reconnect
-                          ? source.reconnect()
-                          : window.location.reload()
-                      }
-                    >
-                      Reconnect
-                    </ActionButton>
-                  )}
                 </>
               )}
               {source.chooseOpening && !activeDecision && !result && (
@@ -2059,7 +2309,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                   onChoose={(id) => void source.chooseOpening?.(id === "play")}
                 />
               )}
-              {activeDecision && !manaChoices && !openingHand && !declaring && !casting.dividing && (
+              {activeDecision && !manaChoices && !openingHand && !rail && !casting.dividing && (
                 casting.panel ?? <DecisionPanel
                   snapshot={snapshot}
                   prints={prints}
@@ -2074,19 +2324,19 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                   onMark={(handle) => setDecisionMark(handle ? { id: activeDecision.decision, handle } : null)}
                   objects={objectByHandle}
                   seatNames={seatNames}
-                  pool={(viewerPlayer?.manaPool ?? []).map((mana) => ({
-                    color: mana.color,
-                    amount: Number(mana.amount),
-                  }))}
+                  pool={decisionPool}
                   manaSources={decisionManaSources}
                   onCastDuringSearch={offer => {
                     if (source.commandPending || interrupted) return;
-                    void source.sendAction({
-                      kind: "cast-untargeted", source: offer.source, payment: offer.payment,
-                    });
+                    void source.sendAction(searchCastAction(offer));
                   }}
-                  onActivateMana={(sourceHandle, abilityHandle) => {
+                  onActivateMana={({ source: sourceHandle, ability: abilityHandle, offer }) => {
                     if (source.commandPending || interrupted) return;
+                    if (offer) {
+                      const object = objectByHandle.get(sourceHandle);
+                      if (object) handleSpecialAction(object, offer);
+                      return;
+                    }
                     const rect =
                       typeof window !== "undefined"
                         ? new DOMRect(window.innerWidth / 2, window.innerHeight / 2, 0, 0)
@@ -2095,13 +2345,9 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                     void source.sendAction(buildActivateManaAction(sourceHandle, abilityHandle));
                   }}
                   pending={source.commandPending || interrupted}
-                  onChoose={(response) =>
-                    void source.sendAction({
-                      kind: "choose",
-                      decision: activeDecision.decision,
-                      response,
-                    })
-                  }
+                  onChoose={(response) => {
+                    void source.sendAction({ kind: "choose", decision: activeDecision.decision, response });
+                  }}
                 />
               )}
             </div>
@@ -2113,13 +2359,13 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                   series={series}
                 />
               )
-            ) : snapshot.turn && (!activeDecision || declaring) && !casting.modeChoice && !actionSheet && !source.chooseOpening ? (
+            ) : snapshot.turn && (!activeDecision || rail) && !casting.modeChoice && !actionSheet && !source.chooseOpening ? (
               <TurnPhaseRail
-                controls={declaring?.controls ?? abilityTarget.controls ?? casting.controls ?? (casting.prompt?.kind === "payment" ?
+                controls={rail?.controls ?? abilityTarget.controls ?? casting.controls ?? (casting.prompt?.kind === "payment" ?
                   <div className={hud.castControl}><span>Pay</span><CastPrice cost={casting.prompt.cost} /></div> : null)}
                 phase={snapshot.turn?.phase ?? null}
                 step={snapshot.turn?.step ?? null}
-                stops={priorityShortcuts.stops}
+                stops={effectivePriorityShortcuts.stops}
                 onToggleStop={(stopKey) =>
                   setPriorityShortcuts((current) =>
                     togglePhaseStop(current, stopKey),
@@ -2130,15 +2376,15 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                 waitingLabel={
                   watching
                     ? "Watching"
-                    : !declaring && !source.chooseOpening && heartbeat.status === "live"
+                    : !rail && !source.chooseOpening && heartbeat.status === "live"
                       ? priorityWaitLabel(snapshot, seatNames)
                       : null
                 }
-                skipActive={priorityShortcuts.yieldMode !== "none"}
-                skipShortcut={priorityShortcuts.yieldMode !== "none" ? cancelKey : shortcutLabel("toggle_smart_yield_eot")}
+                skipActive={effectivePriorityShortcuts.yieldMode !== "none"}
+                skipShortcut={effectivePriorityShortcuts.yieldMode !== "none" ? cancelKey : shortcutLabel("toggle_smart_yield_eot")}
                 skipDisabled={Boolean(
                   interrupted ||
-                    declaring ||
+                    rail ||
                     releaseHeld ||
                     activeDecision ||
                     casting.dividing ||
@@ -2156,23 +2402,13 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                 }
                 primary={
                   interrupted
-                    ? heartbeat.status === "ended"
-                      ? {
-                          label: "Reconnect",
-                          onActivate: () =>
-                            source.reconnect
-                              ? source.reconnect()
-                              : window.location.reload(),
-                        }
-                      : { label: "Reconnecting…", disabled: true, onActivate: () => {} }
+                    ? { label: "Reconnecting…", disabled: true, onActivate: () => {} }
                     : watching
                     ? { label: "Leave table", onActivate: handleLeaveTable }
                     : releaseHeld
                       ? { label: "Cancel", cancelOnly: true, onActivate: releaseHeld }
-                    : declaring
-                      ? declaring.primary
-                      : plan
-                        ? { label: "Add mana", pending: source.commandPending, onActivate: addMana }
+                    : rail
+                      ? rail.primary
                       : hasPriority && !(autoPass && pendingPass) && !activeDecision && !source.chooseOpening
                         ? {
                             label: pendingPass
@@ -2187,16 +2423,16 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                           }
                         : null
                 }
-                secondary={interrupted || releaseHeld ? null : declaring ? declaring.secondary
-                  : plan ? { label: "Undo", disabled: source.commandPending, onActivate: undoTap } : null}
-                skip={interrupted || releaseHeld ? null : declaring?.skip}
+                secondary={interrupted || releaseHeld ? null : rail ? rail.secondary
+                  : plan ? { label: "Undo", disabled: source.commandPending, onActivate: () => undoTap() } : null}
+                skip={interrupted || releaseHeld ? null : rail?.skip}
                 status={
                   heartbeat.status !== "live"
                     ? heartbeat.isWarning ? "Connection lost. Waiting for the table…" : heartbeat.label
                     : releaseHeld
                       ? "Release to play"
-                    : declaring
-                      ? declaring.status
+                    : rail
+                      ? rail.status
                       : activeDecision
                         ? `Action required: ${activeDecision.kind}`
                         : priorityStatusNote
@@ -2315,9 +2551,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           fastMode={preferences.spikeFastMode}
           matchId={source.matchId}
           humanOpponents={source.humanOpponents}
-          seatNames={source.seatNames}
           messages={source.chat.messages}
-          statusEvents={source.chat.statusEvents}
           send={source.chat.send}
           watching={watching}
           draft={chatDraft}
@@ -2363,8 +2597,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
         open={conceding !== "closed" && !result && !watching}
         pending={conceding === "sending"}
         failed={conceding === "failed"}
-        seatCount={snapshot.players.length}
-        isTeamGame={snapshot.players.some((player) => player.teamId !== undefined)}
+        snapshot={snapshot}
         onCancel={() => {
           // Back to the settings it came from, with every choice kept.
           setConceding("closed");
@@ -2534,7 +2767,6 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
               >
                 Tables
               </ActionButton>
-              <ActionButton onClick={() => window.location.reload()}>Retry</ActionButton>
             </div>
           ) : null}
         />

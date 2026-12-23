@@ -95,6 +95,7 @@ export type MatchFeedbackEvent =
       colorHex: number;
       isViewer: boolean;
     }
+  | { kind: "dice-roll" }
   | { kind: "game-end"; outcome: "victory" | "defeat" };
 
 type BattlefieldRecord = {
@@ -142,6 +143,7 @@ export interface MatchEventCursor {
   readonly striking: boolean;
   readonly turnKey: string | null;
   readonly hasResult: boolean;
+  readonly planarRolls: number;
   readonly seats: ReadonlyMap<string, SeatRecord>;
   readonly battlefield: ReadonlyMap<string, BattlefieldRecord>;
   readonly stack: ReadonlyMap<string, StackRecord>;
@@ -394,6 +396,7 @@ function buildCursor(
   const turnKey = snapshot.turn
     ? `${snapshot.turn.number}:${snapshot.turn.activeSeatIds.join(",")}`
     : null;
+  const planarRolls = snapshot.planechase?.rollsThisTurn ?? 0;
 
   return {
     sessionKey,
@@ -404,6 +407,7 @@ function buildCursor(
     striking,
     turnKey,
     hasResult,
+    planarRolls,
     seats,
     battlefield,
     stack,
@@ -487,7 +491,7 @@ export function diffMatchFeedback(
   const nextZoneByHandle = new Map(snapshot.zones.map((z) => [z.handle, z.zoneType]));
   const nextObjectByHandle = new Map(snapshot.visibleObjects.map((o) => [o.handle, o]));
 
-  // 1. Turn start.
+  // 1. Turn start & Planechase planar die rolls.
   if (next.turnKey && next.turnKey !== prev.turnKey && snapshot.turn) {
     const activeSeat = snapshot.turn.activeSeatIds[0];
     if (activeSeat) {
@@ -498,6 +502,12 @@ export function diffMatchFeedback(
         isViewer: activeSeat === viewerSeatId,
       });
     }
+  }
+  if (
+    next.planarRolls > 0 &&
+    (next.planarRolls > prev.planarRolls || next.turnKey !== prev.turnKey)
+  ) {
+    events.push({ kind: "dice-roll" });
   }
 
   // 2. Draws.

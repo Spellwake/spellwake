@@ -5009,8 +5009,7 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
-        // 3a3b. Fuse `[CreateToken(CopyOf) | CopyObject, (MutateObject(It, GrantKeywords([Haste])))?, (DelayedTrigger(Next EndStep, [Sacrifice|Exile(It)]))?]`
-        //       into `TokenCopySpec { haste, sacrifice_at_end_step, exile_at_end_step }` (Feldon of the Third Path, etc.).
+        // 3a3b. Schedule cleanup against the new copies, retaining separate keyword grants.
         if let Some(next_i) = try_fuse_token_copy_followups(effects, i, acc, ctx)? {
             i = next_i;
             continue;
@@ -10554,14 +10553,6 @@ fn is_token_copy_anaphora(subj: &v2::SubjectRef) -> bool {
     )
 }
 
-// Separate-sentence `"It gains haste until end of turn."` / `"It gains haste."` after creating a
-// token copy is a Layer 6 continuous effect (CR 613.1f), NOT a Layer 1 copiable exception
-// (CR 707.9a). Never fold separate-sentence haste grants into `TokenCopySpec.haste` (which
-// writes `Haste` into `printed_keywords` and makes it copiable).
-fn is_grant_haste_to_token_copy(_eff: &v2::Effect) -> bool {
-    false
-}
-
 fn extract_end_step_token_copy_cleanup(eff: &v2::Effect) -> Option<(bool, bool)> {
     let v2::Effect::DelayedTrigger {
         trigger:
@@ -10605,7 +10596,6 @@ fn extract_end_step_token_copy_cleanup(eff: &v2::Effect) -> Option<(bool, bool)>
 
 fn patch_token_copy_specs(
     slice: &mut [Instruction],
-    haste: bool,
     sacrifice_at_end_step: bool,
     exile_at_end_step: bool,
 ) -> bool {
@@ -10616,9 +10606,6 @@ fn patch_token_copy_specs(
                 if let EngineObjectMutation::TokenAttach(TokenAttachOp::CreateCopy(copy_spec)) =
                     &mut spec.op
                 {
-                    if haste {
-                        copy_spec.haste = true;
-                    }
                     if sacrifice_at_end_step {
                         copy_spec.sacrifice_at_end_step = true;
                     }
@@ -10633,7 +10620,6 @@ fn patch_token_copy_specs(
             | Instruction::FixedTargetClause(body) => {
                 patched |= patch_token_copy_specs(
                     &mut body.instructions,
-                    haste,
                     sacrifice_at_end_step,
                     exile_at_end_step,
                 );
@@ -10641,7 +10627,6 @@ fn patch_token_copy_specs(
             Instruction::RepeatLoop(spec) => {
                 patched |= patch_token_copy_specs(
                     &mut spec.body.instructions,
-                    haste,
                     sacrifice_at_end_step,
                     exile_at_end_step,
                 );
@@ -10678,24 +10663,12 @@ fn try_absorb_token_copy_followups_after(
     start_idx: usize,
     emitted: &mut [Instruction],
 ) -> usize {
-    let mut j = start_idx;
-    let mut haste = false;
-    let mut sac_end = false;
-    let mut exile_end = false;
-    if effects.get(j).is_some_and(is_grant_haste_to_token_copy) {
-        haste = true;
-        j += 1;
-    }
-    if let Some((sac, ex)) = effects.get(j).and_then(extract_end_step_token_copy_cleanup) {
-        sac_end = sac;
-        exile_end = ex;
-        j += 1;
-    }
-    if j == start_idx {
-        return start_idx;
-    }
-    if patch_token_copy_specs(emitted, haste, sac_end, exile_end) {
-        j
+    if let Some((sac, exile)) = effects
+        .get(start_idx)
+        .and_then(extract_end_step_token_copy_cleanup)
+        && patch_token_copy_specs(emitted, sac, exile)
+    {
+        start_idx + 1
     } else {
         start_idx
     }
@@ -10710,17 +10683,35 @@ fn try_fuse_token_copy_followups(
     if !effect_contains_token_copy(&effects[i]) {
         return Ok(None);
     }
-    let has_followup = effects.get(i + 1).is_some_and(|e| {
-        is_grant_haste_to_token_copy(e) || extract_end_step_token_copy_cleanup(e).is_some()
-    });
-    if !has_followup {
-        return Ok(None);
+
+    // A separate keyword grant is a Layer 6 effect, never a copiable exception.
+    // Keep it as a separate instruction but bind the delayed cleanup to the
+    // actual new tokens. An earlier zone move can still own last_moved_binding.
+    let mut cleanup = i + 1;
+    while let Some(v2::Effect::MutateObject {
+        subject,
+        mutation: v2::ObjectMutation::GrantKeywords(_),
+        ..
+    }) = effects.get(cleanup)
+        && is_token_copy_anaphora(subject)
+    {
+        cleanup += 1;
     }
+    let Some((sac, exile)) = effects
+        .get(cleanup)
+        .and_then(extract_end_step_token_copy_cleanup)
+    else {
+        return Ok(None);
+    };
     let prev_len = acc.instructions.len();
     lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
-    let next_i =
-        try_absorb_token_copy_followups_after(effects, i + 1, &mut acc.instructions[prev_len..]);
-    Ok(Some(next_i))
+    if !patch_token_copy_specs(&mut acc.instructions[prev_len..], sac, exile) {
+        return Ok(Some(i + 1));
+    }
+    for grant in &effects[i + 1..cleanup] {
+        lower_step_with_target_dispatch(grant, acc, ctx)?;
+    }
+    Ok(Some(cleanup + 1))
 }
 
 fn lower_pile_chosen_dest(
@@ -12987,7 +12978,7 @@ fn lower_offer_any_player(
         v2::PlayerRef::AnyOpponent => AffectedPlayers::EachOpponent,
         v2::PlayerRef::AnyOtherPlayer => {
             if ctx.in_trigger && ctx.trigger_has_participant {
-                AffectedPlayers::OpponentsOf(ResolvingPlayer::UniqueRelatedPlayer)
+                AffectedPlayers::EachPlayerExcept(ResolvingPlayer::UniqueRelatedPlayer)
             } else {
                 AffectedPlayers::EachOtherPlayer
             }
@@ -13029,6 +13020,164 @@ fn lower_offer_any_player(
             declined_body,
         },
     ))));
+    Ok(())
+}
+
+fn lower_friend_or_foe(
+    friends: &[v2::Effect],
+    foes: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    if ctx.in_loop_player || friends.is_empty() || foes.is_empty() {
+        return Err(LoweringError::Unsupported("v2:effect-friend-or-foe"));
+    }
+    // Finish every public classification before any discard, draw, or other
+    // effect. A resolving-instance key isolates choices made by copied spells.
+    let choice = ctx.alloc_binding()?;
+    let track = StateTrackKeySpec::resolving_instance(
+        StateTrackScope::Player(Box::new(PlayerSelector::Bound(BindingId::LOOP_PLAYER))),
+        format!("player_classification_{}", choice.0),
+    );
+    let everyone = PlayerSelector::Group(AffectedPlayers::EachPlayer);
+    let prompt = PromptChoiceSpec {
+        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        domain: PromptDomain::labeled_option(vec!["Friend".to_owned(), "Foe".to_owned()]),
+        category: ChoiceCategory::PlayerClassification,
+        bind_to: choice,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: Vec::new(),
+    };
+    // The track's unset value is zero. Store one-based option indices so
+    // clearing a completed group can never select it in a later group.
+    let mark = EngineValueExpr::Add(
+        Box::new(EngineValueExpr::BoundCount {
+            binding: choice,
+            filter: None,
+        }),
+        Box::new(EngineValueExpr::literal(1)),
+    );
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(everyone.clone()),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(ExecutableBody::new(
+            BodyTarget::None,
+            vec![
+                Instruction::PromptChoice(Box::new(prompt)),
+                Instruction::UpdateStateTrack {
+                    key: Box::new(track.clone()),
+                    op: StateTrackOp::SetInt(Box::new(mark)),
+                },
+            ],
+        )),
+    });
+
+    let flow = ctx.snapshot_mode_flow_state();
+    for (group, effects) in [(1, friends), (2, foes)] {
+        let mut body = lower_offer_sub_body(effects, true, acc, ctx)?;
+        ctx.restore_mode_flow_state(&flow);
+        let selector = PlayerSelector::Filtered {
+            base: Box::new(everyone.clone()),
+            condition: Box::new(EngineConditionExpr::Compare {
+                left: Box::new(EngineValueExpr::StateTrackInt(Box::new(track.clone()))),
+                op: Comparison::Equal,
+                right: Box::new(EngineValueExpr::literal(group)),
+            }),
+        };
+        collect_group_moves(&mut body, &selector, acc, ctx)?;
+        // Use one damage batch. Players can take different amounts, evaluated
+        // against the same pre-damage board.
+        if let [Instruction::DealDamage(spec)] = body.instructions.as_mut_slice()
+            && matches!(spec.source, DamageSourceQuery::EntrySource)
+            && matches!(
+                spec.recipients,
+                DamageTargetQuery::Players(PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer))
+            )
+            && matches!(spec.amount, DamageAmountSpec::Expr(_))
+        {
+            spec.recipients = DamageTargetQuery::Players(selector.clone());
+            acc.push(body.instructions.remove(0));
+        }
+        body.instructions.push(Instruction::UpdateStateTrack {
+            key: Box::new(track.clone()),
+            op: StateTrackOp::Clear,
+        });
+        acc.push(Instruction::ForEachPlayerQuery {
+            selector: Box::new(selector),
+            bind_player: BindingId::LOOP_PLAYER,
+            body: Box::new(body),
+        });
+    }
+    Ok(())
+}
+
+/// Gather choices in table order against one unchanged board, then apply a
+/// single zone change. An ensuing draw uses that seat's own discard count.
+fn collect_group_moves(
+    body: &mut ExecutableBody,
+    selector: &PlayerSelector,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let [Instruction::ZoneOp(first), rest @ ..] = body.instructions.as_mut_slice() else {
+        return Ok(());
+    };
+    let collect = match first.destination {
+        EngineZoneDest::Graveyard {
+            semantics: semantics @ (GraveyardSemantics::Sacrifice | GraveyardSemantics::Discard),
+        } => EngineZoneDest::CollectGraveyard { semantics },
+        EngineZoneDest::Hand if rest.is_empty() => EngineZoneDest::None,
+        _ => return Ok(()),
+    };
+    let slot = ctx.alloc_binding()?;
+    let mut selection = ZoneOpSpec::simple(first.source.clone(), first.selection.clone(), collect);
+    selection.bind_moved = Some(slot);
+    selection.append_bindings = true;
+    let mut choices = vec![Instruction::ZoneOp(Box::new(selection))];
+    let mut cleanup = Vec::new();
+    if !rest.is_empty() {
+        let [Instruction::DrawCards(draw)] = rest else {
+            return Ok(());
+        };
+        let count = StateTrackKeySpec::resolving_instance(
+            StateTrackScope::Player(Box::new(PlayerSelector::Bound(BindingId::LOOP_PLAYER))),
+            format!("group_selection_count_{}", slot.0),
+        );
+        let amount = match &mut draw.amount {
+            EngineValueExpr::Add(left, _) => left.as_mut(),
+            amount => amount,
+        };
+        if !matches!(
+            amount,
+            EngineValueExpr::EventValue(EventValueKind::LastActionCount)
+        ) {
+            return Ok(());
+        }
+        choices.push(Instruction::UpdateStateTrack {
+            key: Box::new(count.clone()),
+            op: StateTrackOp::SetInt(Box::new(amount.clone())),
+        });
+        *amount = EngineValueExpr::StateTrackInt(Box::new(count.clone()));
+        cleanup.push(Instruction::UpdateStateTrack {
+            key: Box::new(count),
+            op: StateTrackOp::Clear,
+        });
+    }
+    acc.push(Instruction::BindEnv {
+        binding: slot,
+        value: Box::new(ExecValue::Objects(Vec::new())),
+    });
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(selector.clone()),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(ExecutableBody::new(BodyTarget::None, choices)),
+    });
+    first.source = ObjectQuery::Bound(slot);
+    first.selection = ZoneSelection::All;
+    acc.push(body.instructions.remove(0));
+    body.instructions.extend(cleanup);
     Ok(())
 }
 
@@ -15145,31 +15294,7 @@ fn lower_one_effect(
         v2::Effect::FriendOrFoe {
             friend_body,
             foe_body,
-        } => {
-            if ctx.in_loop_player || friend_body.is_empty() || foe_body.is_empty() {
-                return Err(LoweringError::Unsupported("v2:effect-friend-or-foe"));
-            }
-            let prev_loop = ctx.in_loop_player;
-            ctx.in_loop_player = true;
-            let loop_res = (|| -> LowerResult<ExecutableBody> {
-                let mut sub_acc = BodyAcc::new();
-                lower_prompt_choice(
-                    v2::PlayerRef::You,
-                    &v2::ChoiceKind::ChooseBranch(vec![friend_body.clone(), foe_body.clone()]),
-                    &mut sub_acc,
-                    ctx,
-                )?;
-                sub_acc.into_body()
-            })();
-            ctx.in_loop_player = prev_loop;
-            let body = loop_res?;
-            acc.push(Instruction::ForEachPlayerQuery {
-                selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
-                bind_player: BindingId::LOOP_PLAYER,
-                body: Box::new(body),
-            });
-            Ok(())
-        }
+        } => lower_friend_or_foe(friend_body, foe_body, acc, ctx),
         v2::Effect::SecretlyChoose { chooser, kind, .. } => {
             if mutation::try_lower_multiplayer_secret_choice(*chooser, kind, acc, ctx)? {
                 return Ok(());
@@ -19638,6 +19763,11 @@ fn lower_prompt_choice(
         }
         v2::ChoiceKind::ChooseBorderFrom(_) => Err(LoweringError::Unsupported("v2:choice:un-set")),
         v2::ChoiceKind::ChooseCharacteristic(ck) => {
+            let names = |all: &[&'static str], any: &[&'static str], forbidden: &[&'static str]| {
+                PromptDomain::filtered_card_name(
+                    spellwake_engine::toolbox::choice::CardNameFilter::types(all, any, forbidden),
+                )
+            };
             let domain = match ck {
                 v2::CharacteristicKind::Color => PromptDomain::color(),
                 v2::CharacteristicKind::CardType => {
@@ -19661,7 +19791,8 @@ fn lower_prompt_choice(
                 v2::CharacteristicKind::BasicLandType => PromptDomain::basic_land_type(),
                 v2::CharacteristicKind::CardName => PromptDomain::card_name(false),
                 v2::CharacteristicKind::NonlandCardName => PromptDomain::card_name(true),
-                v2::CharacteristicKind::NonbasicLandCardName => PromptDomain::card_name(false),
+                v2::CharacteristicKind::NonbasicLandCardName => names(&["Land"], &[], &["Basic"]),
+                v2::CharacteristicKind::CardNameExceptBasicLand => names(&[], &[], &["Basic"]),
                 v2::CharacteristicKind::LandType => PromptDomain::Subtype {
                     kind: SubtypeChoiceKind::Land,
                     excluding: BTreeSet::new(),
@@ -19701,14 +19832,16 @@ fn lower_prompt_choice(
                         CardType::Planeswalker,
                     ])
                 }
-                v2::CharacteristicKind::CreatureCardName
-                | v2::CharacteristicKind::ArtifactCardName
-                | v2::CharacteristicKind::EnchantmentCardName
-                | v2::CharacteristicKind::InstantOrSorceryCardName
-                | v2::CharacteristicKind::NonartifactNonlandCardName => {
-                    PromptDomain::card_name(true)
+                v2::CharacteristicKind::CreatureCardName => names(&["Creature"], &[], &[]),
+                v2::CharacteristicKind::ArtifactCardName => names(&["Artifact"], &[], &[]),
+                v2::CharacteristicKind::EnchantmentCardName => names(&["Enchantment"], &[], &[]),
+                v2::CharacteristicKind::InstantOrSorceryCardName => {
+                    names(&[], &["Instant", "Sorcery"], &[])
                 }
-                v2::CharacteristicKind::LandCardName => PromptDomain::card_name(false),
+                v2::CharacteristicKind::NonartifactNonlandCardName => {
+                    names(&[], &[], &["Land", "Artifact"])
+                }
+                v2::CharacteristicKind::LandCardName => names(&["Land"], &[], &[]),
                 v2::CharacteristicKind::NonbasicLandType => PromptDomain::nonbasic_land_type(),
                 v2::CharacteristicKind::Direction => {
                     PromptDomain::labeled_option(vec!["Left".to_string(), "Right".to_string()])
@@ -22053,6 +22186,12 @@ fn lower_option_branches_with_dynamic(
 
 fn is_pure_permission_grant_effect(eff: &v2::Effect, inside_scoped: bool) -> bool {
     match eff {
+        // The player decides when to inspect during the permission's duration.
+        v2::Effect::ApplyContinuous { effect, .. } => matches!(
+            effect.as_ref(),
+            v2::StaticAbility::LookAtSubjectAnyTime { .. }
+                | v2::StaticAbility::LookAtFaceDownAnyTime { .. }
+        ),
         v2::Effect::MutatePlayer {
             mutation: v2::PlayerMutation::AdditionalLandPlay(_),
             ..
@@ -22156,7 +22295,7 @@ fn lower_optional_core(
         {
             PlayerSelector::Union(vec![
                 PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                PlayerSelector::Group(AffectedPlayers::EachOpponent),
+                PlayerSelector::Group(AffectedPlayers::EachOtherPlayer),
             ])
         } else {
             lower_player_selector(actor, acc, ctx)?
@@ -32440,6 +32579,7 @@ fn infer_zone_dest_query_zone(
         | EngineZoneDest::OutsideTheGame
         | EngineZoneDest::Library { .. }
         | EngineZoneDest::None
+        | EngineZoneDest::CollectGraveyard { .. }
         | EngineZoneDest::RevealOnly
         | EngineZoneDest::LookOnly { .. }
         | EngineZoneDest::Delayed(_)
@@ -41503,11 +41643,10 @@ fn try_fuse_prevent_damage_static_followup(
             let rel = match cleaned.controller.take() {
                 None => PlayerRelation::AnyParticipant,
                 Some(ast::ControllerRelation::You) => PlayerRelation::Controller,
-                Some(
-                    ast::ControllerRelation::Opponent
-                    | ast::ControllerRelation::Opponents
-                    | ast::ControllerRelation::NotYou,
-                ) => PlayerRelation::Opponent,
+                Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents) => {
+                    PlayerRelation::Opponent
+                }
+                Some(ast::ControllerRelation::NotYou) => PlayerRelation::OtherPlayer,
                 Some(_) => return Ok(None),
             };
             let is_unconstrained = !cleaned.is_ability
@@ -43840,6 +43979,11 @@ fn rewrite_instruction_target_refs(ins: &mut Instruction, slot: BindingId, is_pl
                 }
                 PromptDomain::Players { selector, .. } => {
                     rewrite_player_selector_target_refs(selector, slot, is_player_slot);
+                }
+                PromptDomain::CardName { filter, .. } => {
+                    if let Some(value) = filter.as_mut().and_then(|f| f.mana_value.as_mut()) {
+                        rewrite_value_expr_target_refs(value, slot, is_player_slot);
+                    }
                 }
                 PromptDomain::Number { min, max } => {
                     rewrite_value_expr_target_refs(min, slot, is_player_slot);

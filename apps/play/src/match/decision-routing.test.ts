@@ -47,6 +47,7 @@ test("every engine command has a translator and every priority action has a prod
   // Ignore handle collectors, codecs and tests. They consume already built actions.
   const legal = service("native_game/legal_surface.rs").split("fn collect_action_handles")[0]!;
   const producers = [legal, service("native_game/legal_surface/cast_variants.rs"),
+    service("native_game/legal_surface/cast_variants/prices.rs"),
     service("native_game/legal_surface/mana_choices.rs")].join("\n");
   expect(missing(actions, "PlayerAction", producers)).toEqual(["Choose", "Concede", "Developer", "Pass"]);
   expect(missing(actions, "PlayerCastFace", producers)).toEqual([]);

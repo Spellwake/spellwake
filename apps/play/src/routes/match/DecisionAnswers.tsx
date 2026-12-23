@@ -1,6 +1,7 @@
+import { usePaymentAllocation } from "./use-payment-rail";
 import { DecisionAllocation } from "./DecisionAllocation";
-import { useEffect, useMemo, useState, type ReactElement } from "react";
-import { combatPaymentLabel, manaOrder, toggleReversal } from "../../match/decision-mana";
+import { useState, type ReactElement } from "react";
+import { manaOrder } from "../../match/decision-mana";
 import type { DecisionManaSource } from "../../match/action-wiring";
 import { decisionOrder, orderTitle, timestampNames, type ViewerFace } from "../../match/decision-display";
 import type { WorkspaceDomain } from "../../match/decision-routing";
@@ -11,14 +12,15 @@ import { ArrowRight } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
 import type { CompositedTriggerCardSpec } from "./CompositedTriggerCard";
 import {
+  playerCounterKindKey,
   playerTargetKey,
   untapSelectionIssue,
   type PlayerChoice,
+  type PlayerCounterKind,
   type PlayerDecision,
   type PlayerObject,
 } from "@spellwake/application-contracts";
 import {
-  attackCostPayment,
   counterLeft,
   counterReply,
   counterStep,
@@ -26,24 +28,18 @@ import {
   distributionReady,
   distributionReply,
   distributionStep,
-  initialPaymentDraft,
   moved,
-  paymentReady,
   paymentReply,
-  paymentStep,
-  paymentTotal,
   preventionLeft,
   preventionReply,
   preventionStep,
-  type PaymentDraft,
 } from "../../match/decision-drafts";
-import { DecisionWorkspace, DecisionStage, RulesText } from "./DecisionStage";
+import { DecisionWorkspace, RulesText } from "./DecisionStage";
 import { useDecisionHistory } from "./use-decision-history";
 import {
   AllocationTotal,
   CardZone,
   DecisionCardChoice,
-  NumberChoice,
   Stepper,
   manaName,
   type Domain,
@@ -63,8 +59,16 @@ const COUNTER_NAMES: Record<string, string> = {
   "plus-one": "+1/+1",
   "minus-one": "−1/−1",
 };
-const counterName = (kind: string): string =>
-  COUNTER_NAMES[kind] ?? kind.charAt(0).toUpperCase() + kind.slice(1);
+const signedDelta = (n: number): string => (n >= 0 ? `+${n}` : `−${Math.abs(n)}`);
+const counterName = (kind: PlayerCounterKind): string => {
+  if (typeof kind === "string") {
+    return COUNTER_NAMES[kind] ?? kind.charAt(0).toUpperCase() + kind.slice(1);
+  }
+  if ("pt-delta" in kind) {
+    return `${signedDelta(kind["pt-delta"].power)}/${signedDelta(kind["pt-delta"].toughness)}`;
+  }
+  return kind.custom;
+};
 const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`;
 
@@ -91,7 +95,7 @@ function Ordering({
   Shared) {
   const isTriggers = kind === "order-triggers";
   const [order, setOrder, undo] = useDecisionHistory(() =>
-    decisionOrder(kind, domain.objects),
+    decisionOrder(kind, domain.objects, domain.oldestFirst),
   );
   const [from, setFrom] = useState<number | null>(null);
   const labels = new Map(
@@ -116,7 +120,7 @@ function Ordering({
       onConfirm={() =>
         onChoose({
           kind: "ordering",
-          ordered: decisionOrder(kind, order),
+          ordered: decisionOrder(kind, order, domain.oldestFirst),
         })
       }
     >
@@ -198,7 +202,7 @@ function CounterRemoval({
       ready={() => true}
       confirm={draft => onChoose(counterReply(draft))}
       rows={domain.available.map(entry => ({
-        id: entry.kind,
+        id: playerCounterKindKey(entry.kind),
         label: `${counterName(entry.kind)} counters`,
         maximum: entry.count,
         step: (draft, delta) => counterStep(domain, draft, entry.kind, delta),
@@ -269,43 +273,16 @@ function Payment({
   castRecovery: boolean;
   pool: readonly { color: string; amount: number }[];
   manaSources?: readonly DecisionManaSource[] | undefined;
-  onActivateMana?: ((source: string, ability: string) => void) | undefined;
+  onActivateMana?: ((source: DecisionManaSource) => void) | undefined;
 } & Shared): ReactElement {
-  const poolKey = pool.map((p) => `${p.color}:${p.amount}`).join(",");
-  const effectiveDomain = useMemo<Domain<"payment">>(() => {
-    const byColor = new Map(pool.map((p) => [p.color, p.amount]));
-    return {
-      ...domain,
-      maximumSpend: domain.maximumSpend.map((entry) => {
-        const available = byColor.get(entry.color) ?? 0;
-        const capped = Math.min(Number(entry.amount), available);
-        return { ...entry, amount: String(Math.max(0, capped)) };
-      }),
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [domain, poolKey]);
-
-  const [draft, setDraft, undo, reset] = useDecisionHistory<PaymentDraft>(() =>
-    initialPaymentDraft(effectiveDomain),
-  );
-  useEffect(() => {
-    reset(initialPaymentDraft(effectiveDomain));
-  }, [effectiveDomain, reset]);
-
-  const sum = paymentTotal(draft);
-  const required = Number(effectiveDomain.total);
-  const ready = paymentReady(effectiveDomain, draft);
-  const minOf = (color: string): number =>
-    Number(
-      effectiveDomain.minimumSpend.find((entry) => entry.color === color)
-        ?.amount ?? "0",
-    );
-  const shortColor = effectiveDomain.minimumSpend.some((min) =>
-    Number(min.amount) > Number(effectiveDomain.maximumSpend.find((max) => max.color === min.color)?.amount ?? 0),
-  );
+  const { draft, sum, required, step, ready, undo, minOf, shortColor, effectiveDomain } =
+    usePaymentAllocation(domain, pool)!;
   const visibleEntries = [...effectiveDomain.maximumSpend]
-    .filter((entry) => minOf(entry.color) > 0 || (Number(entry.amount) > 0 &&
-      required > effectiveDomain.minimumSpend.reduce((total, item) => total + Number(item.amount), 0)))
+    .filter((entry) =>
+      effectiveDomain.manaSpend
+        ? Number(entry.amount) > 0
+        : minOf(entry.color) > 0 || (Number(entry.amount) > 0 &&
+            required > effectiveDomain.minimumSpend.reduce((total, item) => total + Number(item.amount), 0)))
     .sort((a, b) => manaOrder(a.color, b.color));
   const title = effectiveDomain.upTo
     ? `Pay up to ${effectiveDomain.total} mana`
@@ -318,7 +295,7 @@ function Payment({
       title={title}
       face={face}
       pending={pending}
-      enabled={ready && !(domain.upTo && domain.allowDecline && sum === 0)}
+      enabled={ready}
       confirmLabel={castRecovery && domain.upTo ? "Contribute" : "Pay"}
       cancelCast={castRecovery && !domain.upTo}
       onSkip={
@@ -347,11 +324,7 @@ function Payment({
               most={max}
               canAdd={sum < required}
               disabled={pending}
-              onStep={(delta) =>
-                setDraft((curr) =>
-                  paymentStep(effectiveDomain, curr, entry.color, delta),
-                )
-              }
+              onStep={delta => step(entry.color, delta)}
             />
           );
         })
@@ -364,14 +337,14 @@ function Payment({
         onActivateMana &&
         (
           <div className={p.subGroup}>
-            <span className={p.promptHint}>Tap mana sources</span>
+            <span className={p.promptHint}>Mana sources</span>
             <div className={s.decisionRow}>
               {manaSources.map((src) => (
                 <ActionButton
-                  key={`${src.source}:${src.ability}`}
+                  key={src.offer?.id ?? `${src.source}:${src.ability}`}
                   treatment="compact-form"
                   disabled={pending}
-                  onClick={() => onActivateMana(src.source, src.ability)}
+                  onClick={() => onActivateMana(src)}
                 >
                   <RulesText text={src.label} />
                 </ActionButton>
@@ -412,99 +385,6 @@ function KeepTapped({
   );
 }
 
-function AttackCost({
-  domain,
-  blocking,
-  pool,
-  face,
-  cardFace,
-  manaSources,
-  onActivateMana,
-  pending,
-  onChoose,
-}: {
-  domain: Domain<"attack-cost">;
-  blocking: boolean;
-  manaSources?: readonly DecisionManaSource[] | undefined;
-  onActivateMana?: ((source: string, ability: string) => void) | undefined;
-  pool: readonly { color: string; amount: number }[];
-} & Shared): ReactElement {
-  const symbols = Number(domain.whitePhyrexian);
-  const [life, setLife] = useState("0");
-  const split = Number(life);
-  const label = (paid: number) => combatPaymentLabel(domain, paid);
-  const [reversing, setReversing] = useState<number[] | null>(null);
-  const [editing, setEditing] = useState(false);
-  const issued = domain.activations ?? [];
-  const canReverse = issued.some(({ id }) => toggleReversal(domain, [], id) !== null);
-  const again = blocking ? "Choose blockers again" : "Choose attackers again";
-  if (reversing) {
-    return (
-      <DecisionWorkspace title="Undo mana abilities" pending={pending} enabled={!!reversing.length}
-        onBack={() => setReversing(null)} confirmLabel={again}
-        onConfirm={() => onChoose({ kind: "redeclare-reversing-mana", activations: reversing })}>
-        <CardZone title={`${reversing.length} to undo · Linked abilities change together`}>
-          {issued.map(({ id, source }) => {
-            const next = toggleReversal(domain, reversing, id);
-            const sourceFace = source && cardFace ? cardFace(source) : { name: "Mana ability", src: undefined };
-            return <DecisionCardChoice key={id} face={sourceFace} index={id}
-              label={`${id + 1}. ${sourceFace.name}`} disabled={pending || !next}
-              selected={reversing.includes(id)} onClick={() => { if (next) setReversing(next); }} />;
-          })}
-        </CardZone>
-      </DecisionWorkspace>
-    );
-  }
-  // Large taxes must not produce an unbounded list of combinations.
-  const amounts = symbols > 3 ? [0, symbols] : Array.from({ length: symbols + 1 }, (_, i) => i);
-  const payments = [...new Set(amounts)].filter((n) => Number.isSafeInteger(n) && n >= 0 && n <= symbols)
-    .map((n) => ({ id: String(n), label: label(n), reply: attackCostPayment(domain, pool, n) }));
-  const actions = [
-    ...(issued.length ? [{ id: "again", label: `${again} and keep mana` }] : []),
-    ...(canReverse ? [{ id: "reverse", label: "Choose mana abilities to undo" }] : []),
-    { id: "decline", label: canReverse ? `${again} and undo all reversible mana` : again },
-  ];
-  if (editing) {
-    const payment = /^\d+$/.test(life) && Number.isSafeInteger(split) ? attackCostPayment(domain, pool, split) : null;
-    return (
-      <DecisionWorkspace title="Pay for white Phyrexian mana" face={face} pending={pending}
-        onBack={() => setEditing(false)} enabled={!!payment}
-        onConfirm={() => { if (payment) onChoose(payment); }}>
-        <NumberChoice label="Symbols paid with life" minimum="0" maximum={String(symbols)}
-          disabled={pending} value={life} onChange={setLife} />
-        <output className={fields.total}>
-          {payment && <span><RulesText text={label(split)} /></span>}
-        </output>
-      </DecisionWorkspace>
-    );
-  }
-  return (
-    <DecisionStage
-      title={blocking ? "Pay to block" : "Pay to attack"}
-      face={face}
-      pending={pending}
-      choices={[
-        ...payments.map(({ id, label, reply }) => ({ id, label, disabled: !reply })),
-        ...(symbols > 3 ? [{ id: "split", label: "Split between mana and life" }] : []),
-        ...(onActivateMana && (symbols || BigInt(domain.generic)) ? (manaSources ?? []).map((source, i) =>
-          ({ id: `source-${i}`, label: source.label })) : []),
-        ...actions,
-      ]}
-      onChoose={(id) => {
-        const payment = payments.find((p) => p.id === id);
-        if (payment?.reply) onChoose(payment.reply);
-        else if (id === "split") setEditing(true);
-        else if (id === "reverse") setReversing([]);
-        else if (id.startsWith("source-")) {
-          const source = manaSources?.[Number(id.slice(7))];
-          if (source) onActivateMana?.(source.source, source.ability);
-        }
-        else if (id === "again") onChoose({ kind: "redeclare-keeping-mana" });
-        else if (id === "decline") onChoose({ kind: "decline" });
-      }}
-    />
-  );
-}
 /** Build a complete reply for the offered workspace domain. */
 export function DecisionAnswer({
   decision,
@@ -536,14 +416,13 @@ export function DecisionAnswer({
     name: string,
     effect?: string,
     handle?: string,
-    preferTriggerForPermanent?: boolean,
   ) => CompositedTriggerCardSpec | undefined;
   onCastDuringSearch?: ((offer: SearchCast) => void) | undefined;
   /** The answering player's unspent mana. */
   pool: readonly { color: string; amount: number }[];
   /** Usable battlefield mana abilities when paying a decision cost. */
   manaSources?: readonly DecisionManaSource[] | undefined;
-  onActivateMana?: ((source: string, ability: string) => void) | undefined;
+  onActivateMana?: ((source: DecisionManaSource) => void) | undefined;
   pending: boolean;
   onChoose: (response: PlayerChoice) => void;
 } & Names): ReactElement {
@@ -557,17 +436,14 @@ export function DecisionAnswer({
       rulesText: known?.rulesText,
     };
   };
-  const promptTrigger =
-    domain.kind === "prompt-choice" && decision.subjectLabel
-      ? triggerFace?.(decision.subjectLabel, undefined, undefined, true)
-      : undefined;
+  // Only trigger ordering supplies triggered abilities. An entry prompt
+  // can show its source card, including a permanent with no triggers.
   const casting = decision.castingSource ? objects.get(decision.castingSource) : undefined;
   const spell = casting && immediateSpell(decision, [casting]);
   const face = decision.subjectLabel
     ? {
         name: decision.subjectLabel,
         src: subjectFace,
-        ...(promptTrigger ? { trigger: promptTrigger } : {}),
       }
     : null;
   const shared = {
@@ -630,9 +506,6 @@ export function DecisionAnswer({
           face={(domain.source ? faceOf(domain.source) : null) ?? face}
         />
       );
-    case "attack-cost":
-      return <AttackCost domain={domain} pool={pool} blocking={decision.kind === "declare-blockers"}
-        manaSources={manaSources} onActivateMana={onActivateMana} {...shared} />;
     case "prompt-choice":
       return (
         <PromptChoicePanel

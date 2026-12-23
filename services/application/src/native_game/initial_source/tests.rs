@@ -144,21 +144,7 @@ fn with_store<T>(
     reference: &NativeArtifactRef,
     apply: impl FnOnce(&NativeArtifactStore) -> T,
 ) -> T {
-    let mock = Mock::new(vec![
-        Step::get(
-            "/storage/v1/bucket/native-evidence".into(),
-            200,
-            br#"{"id":"native-evidence","public":false}"#.to_vec(),
-        ),
-        Step::get(
-            format!(
-                "/storage/v1/object/authenticated/native-evidence/{}",
-                reference.as_str()
-            ),
-            200,
-            bytes.to_vec(),
-        ),
-    ]);
+    let mock = Mock::new(checkpoint_read_steps(reference, bytes));
     let store = NativeArtifactStore::new(
         BackendClient::new(
             BackendConfig::new(&mock.base, "sb_secret_test_only").unwrap(),
@@ -329,7 +315,7 @@ fn actual_guarded_opening_matches_direct_native_setup_and_private_store_reconstr
             .collect();
         assert_eq!(actual, expected);
     }
-    let direct = GameState::initialize_opening(
+    let mut direct = GameState::initialize_opening(
         GameId(ids().game_id.as_u128()),
         source.context(ids().release_id, ids().profile_id).unwrap(),
         OpeningSetup {
@@ -338,6 +324,8 @@ fn actual_guarded_opening_matches_direct_native_setup_and_private_store_reconstr
         },
     )
     .unwrap();
+    direct.set_card_name_vocabulary(Arc::clone(&source.card_names));
+    direct.set_conjure_catalog(source.conjure_catalog());
     assert_eq!(initial.candidate(), &direct);
     let restored = read_root(
         initial.original_bytes(),
@@ -821,25 +809,30 @@ fn checkpoint_fixture_with_opening(
         candidates,
     }
 }
-pub(in crate::native_game) fn checkpoint_read_steps(
+// A cold replay verifies privacy once per origin and bucket. Every uncached
+// artifact still requires an exact authenticated object request, in order.
+pub(in crate::native_game) fn checkpoint_bucket() -> Step {
+    Step::get(
+        "/storage/v1/bucket/native-evidence".into(),
+        200,
+        br#"{"id":"native-evidence","public":false}"#.to_vec(),
+    )
+}
+pub(in crate::native_game) fn checkpoint_object(
     reference: &NativeArtifactRef,
     bytes: &[u8],
-) -> Vec<Step> {
-    vec![
-        Step::get(
-            "/storage/v1/bucket/native-evidence".into(),
-            200,
-            br#"{"id":"native-evidence","public":false}"#.to_vec(),
+) -> Step {
+    Step::get(
+        format!(
+            "/storage/v1/object/authenticated/native-evidence/{}",
+            reference.as_str()
         ),
-        Step::get(
-            format!(
-                "/storage/v1/object/authenticated/native-evidence/{}",
-                reference.as_str()
-            ),
-            200,
-            bytes.to_vec(),
-        ),
-    ]
+        200,
+        bytes.to_vec(),
+    )
+}
+fn checkpoint_read_steps(reference: &NativeArtifactRef, bytes: &[u8]) -> Vec<Step> {
+    vec![checkpoint_bucket(), checkpoint_object(reference, bytes)]
 }
 pub(in crate::native_game) fn checkpoint_store(mock: &Mock) -> NativeArtifactStore {
     NativeArtifactStore::new(
@@ -867,13 +860,13 @@ fn linked_checkpoint_recovery_reexecutes_exact_private_input_chain() {
     let initial_ref = reference(&original);
     let expected =
         NativeCheckpointExpected::new(tip.reference().clone(), tip.basis().clone()).unwrap();
-    let mut steps = vec![];
+    let mut steps = vec![checkpoint_bucket()];
     for (r, b) in states.iter().rev() {
-        steps.extend(checkpoint_read_steps(r, b));
+        steps.push(checkpoint_object(r, b));
     }
-    steps.extend(checkpoint_read_steps(&initial_ref, &original));
+    steps.push(checkpoint_object(&initial_ref, &original));
     for (r, b) in &inputs {
-        steps.extend(checkpoint_read_steps(r, b));
+        steps.push(checkpoint_object(r, b));
     }
     let total_bytes = states
         .iter()
@@ -895,7 +888,7 @@ fn linked_checkpoint_recovery_reexecutes_exact_private_input_chain() {
     assert_eq!(restored.candidate(), tip.candidate());
     assert!(restored.reference() == tip.reference());
     assert_eq!(restored.original_bytes(), tip.original_bytes());
-    assert_eq!(mock.finish().len(), 16);
+    assert_eq!(mock.finish().len(), 9);
     for budget in [
         NativeRecoveryBudget::new(1, tip.reference().size() - 1).unwrap(),
         NativeRecoveryBudget::new(1, 1).unwrap(),
@@ -923,13 +916,13 @@ fn linked_checkpoint_recovery_reexecutes_exact_private_input_chain() {
         };
         let accepted =
             NativeCheckpointExpected::new(states[index].0.clone(), expected_basis).unwrap();
-        let mut steps = vec![];
+        let mut steps = vec![checkpoint_bucket()];
         for (r, b) in states.iter().take(index + 1).rev() {
-            steps.extend(checkpoint_read_steps(r, b));
+            steps.push(checkpoint_object(r, b));
         }
-        steps.extend(checkpoint_read_steps(&reference(&original), &original));
+        steps.push(checkpoint_object(&reference(&original), &original));
         for (r, b) in inputs.iter().take(index) {
-            steps.extend(checkpoint_read_steps(r, b));
+            steps.push(checkpoint_object(r, b));
         }
         let count = steps.len();
         let mock = Mock::new(steps);
@@ -1004,13 +997,13 @@ fn linked_checkpoint_recovery_reexecutes_exact_private_input_chain() {
     ));
     assert_eq!(mock.finish().len(), 2);
     // Charge all input bytes; a one-byte shortage fails before fetching the last input.
-    let mut steps = vec![];
+    let mut steps = vec![checkpoint_bucket()];
     for (r, b) in states.iter().rev() {
-        steps.extend(checkpoint_read_steps(r, b));
+        steps.push(checkpoint_object(r, b));
     }
-    steps.extend(checkpoint_read_steps(&reference(&original), &original));
+    steps.push(checkpoint_object(&reference(&original), &original));
     for (r, b) in inputs.iter().take(inputs.len() - 1) {
-        steps.extend(checkpoint_read_steps(r, b));
+        steps.push(checkpoint_object(r, b));
     }
     let mock = Mock::new(steps);
     assert!(matches!(
@@ -1023,7 +1016,7 @@ fn linked_checkpoint_recovery_reexecutes_exact_private_input_chain() {
         ),
         Err(NativeCheckpointError::Budget)
     ));
-    assert_eq!(mock.finish().len(), 14);
+    assert_eq!(mock.finish().len(), 8);
 }
 #[test]
 #[ignore = "requires explicitly owned disposable private Storage and genuine source inputs"]
@@ -1147,7 +1140,7 @@ fn linked_checkpoint_rejects_foreign_source_gaps_wrong_kind_and_stale_inputs() {
     .unwrap();
     let expected = NativeCheckpointExpected::new(reference.clone(), tip.basis().clone()).unwrap();
     let mut steps = checkpoint_read_steps(&reference, &bytes);
-    steps.extend(checkpoint_read_steps(&states[0].0, &states[0].1));
+    steps.push(checkpoint_object(&states[0].0, &states[0].1));
     let mock = Mock::new(steps);
     assert!(matches!(
         load_checkpoint(
@@ -1159,7 +1152,7 @@ fn linked_checkpoint_rejects_foreign_source_gaps_wrong_kind_and_stale_inputs() {
         ),
         Err(NativeCheckpointError::Invalid)
     ));
-    assert_eq!(mock.finish().len(), 4);
+    assert_eq!(mock.finish().len(), 3);
     for wrong_kind in [true, false] {
         let mut changed = states.clone();
         // Rehash and relink all descendants; Store sees internally valid original
@@ -1188,15 +1181,14 @@ fn linked_checkpoint_rejects_foreign_source_gaps_wrong_kind_and_stale_inputs() {
         let expected =
             NativeCheckpointExpected::new(changed.last().unwrap().0.clone(), tip.basis().clone())
                 .unwrap();
-        let mut steps = vec![];
+        let mut steps = vec![checkpoint_bucket()];
         for (r, b) in changed.iter().rev() {
-            steps.extend(checkpoint_read_steps(r, b));
+            steps.push(checkpoint_object(r, b));
         }
-        steps.extend(checkpoint_read_steps(&initial_ref, &original));
-        steps.extend(checkpoint_read_steps(&inputs[0].0, &inputs[0].1));
-        if !wrong_kind {
-            steps.extend(checkpoint_read_steps(&inputs[0].0, &inputs[0].1));
-        }
+        steps.push(checkpoint_object(&initial_ref, &original));
+        steps.push(checkpoint_object(&inputs[0].0, &inputs[0].1));
+        // Reusing the first input reference hits the immutable artifact cache.
+        // The stale input must still fail the reconstructed basis check.
         let count = steps.len();
         let mock = Mock::new(steps);
         assert!(matches!(

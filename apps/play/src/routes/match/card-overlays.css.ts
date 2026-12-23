@@ -356,8 +356,6 @@ export const fanStage = style({
   transform: "translate(-50%,-50%)",
   touchAction: "none",
   outline: "none",
-  cursor: "grab",
-  selectors: { "&:active": { cursor: "grabbing" } },
 });
 
 export const fanCard = style({
@@ -386,7 +384,6 @@ export const fanCard = style({
       filter: "none",
       boxShadow: `0 0 0 1px ${t.color.goldEdge}, ${t.shadow.panel}`,
     },
-    '&[aria-selected="true"]:not([data-hidden-face])': { cursor: "zoom-in" },
     [`${fanStage}:focus-visible &[data-current]`]: {
       outline: `2px solid ${t.ink.goldBright}`,
       outlineOffset: "3px",
@@ -459,7 +456,7 @@ export const fanAbility = style({
   border: `1px solid ${glassEdge}`,
   color: t.ink.ivory,
   font: `400 ${t.type.lg}/1.45 ${t.font.display}`,
-  cursor: "zoom-out",
+  cursor: "pointer",
 });
 
 /** Anchor below the tallest resource strip, even as it grows or disappears. */

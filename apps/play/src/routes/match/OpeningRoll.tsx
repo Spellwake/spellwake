@@ -19,6 +19,7 @@ import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import { formatBotName } from "../../lib/bot-names";
 import { openingDice, openingViewerIndex, type RolledSeat } from "../../match/opening-roll";
+import { playMatchOneShot } from "../../match/match-audio";
 import { tableMats } from "../../match/table-model";
 import { useTableLineup } from "../../match/table-lineup";
 import { TableSeatAvatar } from "../events/TableAvatar";
@@ -333,6 +334,12 @@ export function OpeningTable({
   const roll = !opening.fromPreviousGame;
   const { request, preferences, onFailure } = room;
   const { spikeFastMode, graphicsQuality, cameraAngle } = preferences;
+  const effectsVolume = (preferences.master * preferences.effects) / 10000;
+  const effectsVolumeRef = useRef(effectsVolume);
+  effectsVolumeRef.current = effectsVolume;
+  const playDieCue = useCallback(() => {
+    playMatchOneShot({ kind: "dice-roll" }, effectsVolumeRef.current);
+  }, []);
   const load = useOpeningLoad(opening, !children, motion && !spikeFastMode, refresh, onCanceled);
   const { setLoaded, released: showTable } = load;
   const { host, renderer } = useTableRenderer({}, onFailure, {
@@ -350,16 +357,22 @@ export function OpeningTable({
   const [canThrow] = useState(() => roll && !opening.firstSeatId && !children);
   const interactive = canThrow && viewerIndex >= 0;
   const toss = useCallback((vx = 0, vy = 0) => {
-    if (scene?.openingGesture({ kind: "throw", vx, vy })) setReleased(true);
-  }, [scene]);
+    if (scene?.openingGesture({ kind: "throw", vx, vy })) {
+      setReleased(true);
+      playDieCue();
+    }
+  }, [scene, playDieCue]);
   useEffect(() => {
     if (waiting && (children || opening.firstSeatId || spikeFastMode)) toss();
   }, [waiting, children, opening.firstSeatId, spikeFastMode, toss]);
   const syncThrow = services?.openingThrow;
   const admitted = !!children || !!opening.firstSeatId;
   const releasePeer = useCallback((index: number) => {
-    if (scene?.openingGesture({ kind: "peer", index })) setPeerCount(count => count + 1);
-  }, [scene]);
+    if (scene?.openingGesture({ kind: "peer", index })) {
+      setPeerCount(count => count + 1);
+      playDieCue();
+    }
+  }, [scene, playDieCue]);
   // The first toss belongs to its seat. Poll only during the short opening
   // window. Missing signals, older clients and bots cannot stall admission.
   useEffect(() => {
@@ -478,7 +491,8 @@ export function OpeningTable({
       return;
     }
     scene.setOpeningRoll(seats, () => setSettled(true), interactive ? setAnchor : undefined);
-  }, [showTable, arrival.preparing, scene, seats, roll, interactive, onFailure]);
+    if (!interactive) playDieCue();
+  }, [showTable, arrival.preparing, scene, seats, roll, interactive, onFailure, playDieCue]);
   useEffect(() => {
     if (!settled || !roll) return;
     const timer = window.setTimeout(

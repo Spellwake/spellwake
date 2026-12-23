@@ -447,7 +447,7 @@ impl EffectWindow {
                                     obj.zone == ObjectZone::Graveyard(controller)
                                 }
                                 crate::program::SourceZoneFilter::OpponentGraveyard => {
-                                    matches!(obj.zone, ObjectZone::Graveyard(s) if s != controller)
+                                    matches!(obj.zone, ObjectZone::Graveyard(s) if self.characteristics.is_opponent_of(self.window.participants(), controller, s))
                                 }
                                 crate::program::SourceZoneFilter::AnyGraveyard => {
                                     matches!(obj.zone, ObjectZone::Graveyard(_))

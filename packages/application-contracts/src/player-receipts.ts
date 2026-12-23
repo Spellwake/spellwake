@@ -23,9 +23,9 @@ export const playerCommandResponseSchema = z.strictObject({
   snapshot: playerSnapshotSchema.optional(),
 });
 export type PlayerCommandResponse = z.infer<typeof playerCommandResponseSchema>;
-/** Atomic mana-and-cast batch request (0..=32 mana activations + 1 cast/activation). */
+/** Atomic mana-and-cast batch request (0..=64 mana activations + 1 cast/activation). */
 export const playerCastBatchRequestSchema = z.strictObject({
-  commands: z.array(playerCommandSchema).min(1).max(33),
+  commands: z.array(playerCommandSchema).min(1).max(65),
 });
 export type PlayerCastBatchRequest = z.infer<typeof playerCastBatchRequestSchema>;
 /** Only safe public reasons, never native error text or private identifiers. */

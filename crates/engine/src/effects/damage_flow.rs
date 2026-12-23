@@ -4059,7 +4059,6 @@ impl EffectWindow {
                     ManaParent::Payment(work) => {
                         Some(PendingWork::ResolutionPayment(Box::new(work)))
                     }
-                    ManaParent::LibraryTop(work) => Some(PendingWork::LibraryTop(work)),
                 };
                 Ok(DamageProgressStep::ManaComplete)
             }

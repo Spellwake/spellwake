@@ -17,7 +17,7 @@ use spellwake_engine::{
     mana::ManaCost,
     object_identity::{CardId, ObjectDestination},
     priority::SeatId,
-    program::{BodyTarget, EntryCounterAbility, ExecutableBody, Instruction, ProgramKind},
+    program::{BodyTarget, EntryCounterAbility, ExecutableBody, ProgramKind},
     setup::GameSeed,
     turn::{Step, TurnStart},
 };
@@ -206,57 +206,7 @@ fn entry_tap_wire_supported(tap: EntryTap) -> bool {
 }
 
 fn collect_body_counter_kinds(body: &ExecutableBody, out: &mut Vec<CounterKind>) {
-    for op in &body.instructions {
-        match op {
-            Instruction::MutateObject(spec) => match &spec.op {
-                spellwake_engine::toolbox::ObjectMutation::Counters(
-                    spellwake_engine::toolbox::CounterOp::Add { kind, .. },
-                ) => {
-                    out.push(*kind);
-                }
-                spellwake_engine::toolbox::ObjectMutation::Counters(
-                    spellwake_engine::toolbox::CounterOp::Remove {
-                        kind: Some(kind), ..
-                    }
-                    | spellwake_engine::toolbox::CounterOp::Clear { kind: Some(kind) }
-                    | spellwake_engine::toolbox::CounterOp::Double { kind: Some(kind) }
-                    | spellwake_engine::toolbox::CounterOp::Move {
-                        kind: Some(kind), ..
-                    },
-                ) => out.push(*kind),
-                _ => {}
-            },
-            Instruction::ZoneOp(spec) => {
-                if let spellwake_engine::toolbox::ZoneDest::Battlefield {
-                    entering_counters, ..
-                } = &spec.destination
-                {
-                    for (kind, _) in entering_counters {
-                        out.push(*kind);
-                    }
-                }
-            }
-            Instruction::FixedTargetClause(inner)
-            | Instruction::EmitReflexiveTrigger { body: inner }
-            | Instruction::ScheduleDelayedStepTrigger { body: inner, .. }
-            | Instruction::ScheduleDelayedEventTrigger { body: inner, .. }
-            | Instruction::ForEach { body: inner, .. }
-            | Instruction::ForEachPlayerQuery { body: inner, .. } => {
-                collect_body_counter_kinds(inner, out);
-            }
-            Instruction::PromptChoice(spec) => {
-                for branch in &spec.option_branches {
-                    collect_body_counter_kinds(branch, out);
-                }
-            }
-            _ => {}
-        }
-    }
-    if let Some(modes) = body.triggered_modes() {
-        for opt in &modes.options {
-            collect_body_counter_kinds(opt, out);
-        }
-    }
+    body.collect_referenced_counter_kinds(out);
 }
 
 fn audit_program_wire_static(name: &str, program: &Program, failures: &mut Vec<String>) {
@@ -863,19 +813,7 @@ fn gate3_headless_four_player_corpus_execution_smoke() {
             ProgramKind::Permanent(def) => {
                 matches!(def.entry_tap, Some(EntryTap::UnlessPayLife(_)))
             }
-            ProgramKind::Spell(sp) => sp.body.instructions.iter().any(|op| {
-                matches!(
-                    op,
-                    Instruction::MutatePlayer(spec)
-                        if matches!(
-                            spec.op,
-                            spellwake_engine::toolbox::PlayerMutation::LibraryTop(
-                                spellwake_engine::toolbox::LibraryTopAction::Scry(_)
-                                    | spellwake_engine::toolbox::LibraryTopAction::Surveil(_)
-                            )
-                        )
-                )
-            }),
+            ProgramKind::Spell(sp) => sp.body.has_scry_or_surveil(),
         };
         if has_scry_or_shock && scry_surveil_shock.len() < 80 {
             scry_surveil_shock.push((entry.name.clone(), p));

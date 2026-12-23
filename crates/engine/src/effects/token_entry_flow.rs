@@ -46,6 +46,7 @@ impl EffectWindow {
             crate::program::PlayerRelation::Opponent => {
                 self.opponents_of(rule_ctrl)?.contains(&candidate)
             }
+            crate::program::PlayerRelation::OtherPlayer => candidate != rule_ctrl,
             crate::program::PlayerRelation::AnyParticipant => true,
         })
     }
@@ -732,7 +733,11 @@ impl EffectWindow {
                         | TokenRecipients::Player(_) => Some(*seat) == prior_controller,
                         TokenRecipients::Controller => *seat == controller,
                         TokenRecipients::EachPlayer => true,
-                        TokenRecipients::EachOpponent => *seat != controller,
+                        TokenRecipients::EachOpponent => self.characteristics.is_opponent_of(
+                            self.window.participants(),
+                            controller,
+                            *seat,
+                        ),
                         TokenRecipients::DestroyedPermanentControllers => false,
                     }
                 })
@@ -1852,6 +1857,7 @@ impl EffectWindow {
                     chooser: member.creator,
                     member: member.member,
                     preview: Box::new(member.clone()),
+                    card_names: None,
                     rule,
                     eligible_reveals: Vec::new(),
                 }));
@@ -1989,6 +1995,7 @@ impl EffectWindow {
                 chooser,
                 member: member.member,
                 preview: Box::new(member.clone()),
+                card_names: self.entry_card_names_for(rule, &member.definition),
                 rule,
                 eligible_reveals,
             }));
@@ -2504,13 +2511,9 @@ impl EffectWindow {
         self.window = window;
         if let Some(batch) = devour {
             for (&member, &id) in &by_member {
-                let amount =
-                    batch.devour_counters(zone_replacement::EntryCopySubject::Token(member));
-                if amount > 0 {
-                    self.prospective_devour_counters.insert(id, amount);
-                }
-                let amp_amount =
-                    batch.amplify_counters(zone_replacement::EntryCopySubject::Token(member));
+                let subject = zone_replacement::EntryCopySubject::Token(member);
+                batch.record_devour(self, subject, id)?;
+                let amp_amount = batch.amplify_counters(subject);
                 if amp_amount > 0 {
                     self.prospective_amplify_counters.insert(id, amp_amount);
                 }
@@ -2615,6 +2618,19 @@ impl EffectWindow {
                                 self.characteristics.entry_chosen_numbers.insert(id, n);
                             }
                         }
+                    } else if let crate::land::EntryChoice::CardName(index) = reveal {
+                        let definition = &members[member.ordinal()].definition;
+                        let rule = definition
+                            .permanent()
+                            .and_then(|p| p.entry_tap)
+                            .ok_or(EffectError::InconsistentProgram)?;
+                        let names = self
+                            .entry_card_names_for(rule, definition)
+                            .ok_or(EffectError::InconsistentProgram)?;
+                        let name = names.get(index).ok_or(EffectError::IllegalTarget)?;
+                        self.characteristics
+                            .named_cards
+                            .insert(id, name.as_str().to_owned());
                     } else if let crate::land::EntryChoice::Opponent(seat) = reveal {
                         self.characteristics.entry_player_choices.insert(id, seat);
                     }
