@@ -65,9 +65,9 @@
   "social": {
     "schemaVersion": 1,
     "label": "health-social",
-    "message": "fail \u00b7 2",
-    "color": "red",
-    "isError": true
+    "message": "pass \u00b7 88",
+    "color": "green",
+    "isError": false
   },
   "league-progression": {
     "schemaVersion": 1,
