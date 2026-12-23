@@ -57,8 +57,8 @@ pub use limited_driver::{
 pub use provider::{
     AiDecisionProvider, AiModelRequest, AiModelResponse, AiProviderError, AiProviderKind,
     AiTierCatalog, AiTierModelConfig, AiUsage, AntigravityCliProvider, CodexCliProvider,
-    GeminiResponsesProvider, OpenAiResponsesProvider, ReasoningEffort, StaticScriptedProvider,
-    provider_from_env,
+    GeminiResponsesProvider, HybridTierProvider, OpenAiResponsesProvider, ReasoningEffort,
+    StaticScriptedProvider, provider_from_env,
 };
 pub use quota::{AiQuotaStatus, AiTier, SetAiTierRequest};
 pub use scheduler::{AiScheduler, PassGrant, ScheduleDecision, WakeCondition, WakeReason};
