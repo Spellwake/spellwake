@@ -101,18 +101,18 @@ BEGIN
     + pg_catalog.pg_stat_get_xact_tuples_inserted('app.room'::regclass)
     + pg_catalog.pg_stat_get_xact_tuples_updated('app.room'::regclass)
     + pg_catalog.pg_stat_get_xact_tuples_deleted('app.room'::regclass)
-    + pg_catalog.pg_stat_get_xact_tuples_inserted('app.room_seat'::regclass)
-    + pg_catalog.pg_stat_get_xact_tuples_updated('app.room_seat'::regclass)
-    + pg_catalog.pg_stat_get_xact_tuples_deleted('app.room_seat'::regclass)
+    + pg_catalog.pg_stat_get_xact_tuples_inserted('app.room_slot'::regclass)
+    + pg_catalog.pg_stat_get_xact_tuples_updated('app.room_slot'::regclass)
+    + pg_catalog.pg_stat_get_xact_tuples_deleted('app.room_slot'::regclass)
     + pg_catalog.pg_stat_get_xact_tuples_inserted('app.controller_grant'::regclass)
     + pg_catalog.pg_stat_get_xact_tuples_updated('app.controller_grant'::regclass)
     + pg_catalog.pg_stat_get_xact_tuples_deleted('app.controller_grant'::regclass)
     + pg_catalog.pg_stat_get_xact_tuples_inserted('app.event'::regclass)
     + pg_catalog.pg_stat_get_xact_tuples_updated('app.event'::regclass)
     + pg_catalog.pg_stat_get_xact_tuples_deleted('app.event'::regclass)
-    + pg_catalog.pg_stat_get_xact_tuples_inserted('app.event_entry'::regclass)
-    + pg_catalog.pg_stat_get_xact_tuples_updated('app.event_entry'::regclass)
-    + pg_catalog.pg_stat_get_xact_tuples_deleted('app.event_entry'::regclass);
+    + pg_catalog.pg_stat_get_xact_tuples_inserted('app.event_participant'::regclass)
+    + pg_catalog.pg_stat_get_xact_tuples_updated('app.event_participant'::regclass)
+    + pg_catalog.pg_stat_get_xact_tuples_deleted('app.event_participant'::regclass);
 
   sig := xid::text || ':' || mut_seq::text;
   setting_name := 'app.dg_' || p_guard;
