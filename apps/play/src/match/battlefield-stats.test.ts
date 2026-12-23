@@ -65,14 +65,14 @@ test("exile permissions only describe the visible card for this player", () => {
     .toEqual(["Spend mana as though it were any color"]);
 });
 
-test("a concealed object only adds the public order, without reusing a private face", () => {
+test("a concealed object shows no number or private face", () => {
   const card = creature();
   const hidden = {
     ...card, faceDownOrder: "3", identity: { kind: "concealed" as const },
     publicProperties: { ...card.publicProperties!, chosenCreatureType: "Dragon" },
   };
-  expect(inspectionFacts({ ...hidden, faceDown: "manifest" }, true)).toEqual(["Face down #3"]);
-  expect(inspectionFacts({ ...hidden, exiledFaceDown: true }, false)).toEqual(["Face down #3"]);
+  expect(inspectionFacts({ ...hidden, faceDown: "manifest" }, true)).toEqual(["Face down"]);
+  expect(inspectionFacts({ ...hidden, exiledFaceDown: true }, false)).toEqual(["Face down"]);
 });
 
 test("face-down creatures omit corner P/T when unmodified 2/2 and show live P/T when adjusted or damaged", () => {

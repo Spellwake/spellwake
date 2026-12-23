@@ -110,7 +110,7 @@ impl PreparedNativeCastBatch {
     }
 }
 impl NativeScope<'_> {
-    /// Stage zero to `MAX_CAST_BATCH_TAPS` (32) explicitly selected mana activations, then
+    /// Stage zero to `MAX_CAST_BATCH_TAPS` (64) explicitly selected mana activations, then
     /// exactly one cast or activation. A mana-only batch commits a private tap plan.
     /// All inputs must carry this original public basis and distinct request IDs. Only
     /// references already issued in this participant scope can be carried forward.
@@ -182,6 +182,7 @@ impl NativeScope<'_> {
             binding.public_basis.revision = state.basis().revision.into();
             let mut scope = NativeScope::new(&state, binding)
                 .map_err(|cause| NativeCastBatchError::Bridge { step, cause })?;
+            scope.probe_error.clone_from(&self.probe_error);
             // Carry every handle referenced by the action after exact typed/current validation.
             let handles = super::input_codec::action_handles(&original.action);
             for handle in handles {
@@ -230,13 +231,18 @@ impl NativeScope<'_> {
     /// Lightweight read-only probe: apply `taps` once on a cloned state (without
     /// journal encoding or replay verification) and return the indices of every
     /// action in `candidates` accepted by the native rules engine.
+    /// # Errors
+    /// Reports a host work or entropy failure separately from an illegal play.
     pub fn probe_cast_candidates(
         &self,
         taps: &[PlayerAction],
         candidates: &[PlayerAction],
-    ) -> Vec<usize> {
-        if candidates.is_empty() || taps.len() > legal_surface::MAX_CAST_BATCH_TAPS {
-            return Vec::new();
+    ) -> Result<Vec<usize>, NativeBridgeError> {
+        if candidates.is_empty() {
+            return Ok(Vec::new());
+        }
+        if taps.len() > legal_surface::MAX_CAST_BATCH_TAPS {
+            return Err(NativeBridgeError::TargetCapacity);
         }
         let mut state = self.source.clone();
         for tap in taps {
@@ -244,17 +250,17 @@ impl NativeScope<'_> {
             binding.basis = state.basis().clone();
             binding.public_basis.revision = state.basis().revision.into();
             let Ok(mut scope) = NativeScope::new(&state, binding) else {
-                return Vec::new();
+                return Ok(Vec::new());
             };
             let PlayerAction::ActivateMana { source, ability } = tap else {
-                return Vec::new();
+                return Ok(Vec::new());
             };
             for handle in [source, ability] {
                 let Ok(reference) = self.reference(handle) else {
-                    return Vec::new();
+                    return Ok(Vec::new());
                 };
                 if scope.validate_reference(reference).is_err() {
-                    return Vec::new();
+                    return Ok(Vec::new());
                 }
                 if !scope
                     .references
@@ -269,8 +275,10 @@ impl NativeScope<'_> {
                 basis: scope.basis().clone(),
                 action: tap.clone(),
             };
-            let Ok(prepared) = scope.propose(&cmd) else {
-                return Vec::new();
+            let prepared = match scope.propose(&cmd) {
+                Ok(prepared) => prepared,
+                Err(error) if error.probe_unavailable() => return Err(error),
+                Err(_) => return Ok(Vec::new()),
             };
             state = prepared.into_parts().3.into_state();
         }
@@ -279,7 +287,7 @@ impl NativeScope<'_> {
         binding.basis = state.basis().clone();
         binding.public_basis.revision = state.basis().revision.into();
         let Ok(mut scope) = NativeScope::new(&state, binding) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
 
         let mut accepted = Vec::new();
@@ -311,11 +319,13 @@ impl NativeScope<'_> {
                 basis: scope.basis().clone(),
                 action: candidate.clone(),
             };
-            if scope.propose(&cmd).is_ok() {
-                accepted.push(idx);
+            match scope.propose(&cmd) {
+                Ok(_) => accepted.push(idx),
+                Err(error) if error.probe_unavailable() => return Err(error),
+                Err(_) => {}
             }
         }
-        accepted
+        Ok(accepted)
     }
 }
 

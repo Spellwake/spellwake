@@ -36,6 +36,7 @@ export function CardInspectOverlay({
   fromPile = false,
   onBattlefield,
   artUrl,
+  faceDownBackUrl,
   reconstructedDescriptor,
   sourceRect,
   prints,
@@ -62,6 +63,7 @@ export function CardInspectOverlay({
   fromPile?: boolean;
   onBattlefield: boolean;
   artUrl: string | undefined;
+  faceDownBackUrl?: string | undefined;
   reconstructedDescriptor?: ReconstructedCardDescriptor | undefined;
   sourceRect?: DOMRect | null | undefined;
   prints: MatchPrints;
@@ -70,7 +72,7 @@ export function CardInspectOverlay({
   commandPending: boolean;
   canCastOrPlay?: boolean;
   castOrPlayLabel?: string;
-  onCastOrPlay?: ((object: PlayerObject) => void) | undefined;
+  onCastOrPlay?: ((object: PlayerObject, rect?: DOMRect) => void) | undefined;
   specialActions?: readonly SpecialActionItem[];
   onSpecialAction?:
     ((object: PlayerObject, action: SpecialActionItem) => void) | undefined;
@@ -95,7 +97,8 @@ export function CardInspectOverlay({
   const [selection, setSelection] = useState<string | null>(null);
   const actions = object ? [
     ...(showCastOrPlay && onCastOrPlay ? [{
-      id: "play", label: castOrPlayLabel, choose: () => onCastOrPlay(object),
+      id: "play", label: castOrPlayLabel,
+      choose: () => onCastOrPlay(object, dialog.current?.querySelector("[data-zoom-card]")?.getBoundingClientRect()),
     }] : []),
     ...(showAbilities ? abilities.map(ability => ({
       id: "ability:" + ability.handle,
@@ -109,6 +112,7 @@ export function CardInspectOverlay({
     })) : []),
   ] : [];
   const selected = actions.length === 1 ? actions[0] : actions.find(item => item.id === selection);
+  const directPlay = actions.length === 1 && selected?.id === "play";
   const hasActions = actions.length > 0;
   const hasDetails = !!details || hasActions || !!stackCard;
   const knownTypeLine =
@@ -132,14 +136,19 @@ export function CardInspectOverlay({
       ? (artUrl ?? faceDownScryfallUrl(object.faceDown))
       : (
           roleCard?.url ??
+          (object?.faceDown ? print?.url : undefined) ??
           (reconstructedDescriptor && !isTransformedOnTable ? artUrl : undefined) ??
           print?.url ??
           artUrl
         );
   const backArtUrl =
-    reconstructedDescriptor && isTransformedOnTable
-      ? (artUrl ?? print?.backUrl)
-      : print?.backUrl;
+    object?.identity.kind === "concealed"
+      ? null
+      : object?.faceDown
+        ? (faceDownBackUrl ?? faceDownScryfallUrl(object.faceDown))
+        : reconstructedDescriptor && isTransformedOnTable
+          ? (artUrl ?? print?.backUrl)
+          : print?.backUrl;
   const effectiveLayout =
     roleCard || object?.identity.kind === "concealed"
       ? "normal"
@@ -183,7 +192,7 @@ export function CardInspectOverlay({
             <div className={s.inspectAbilities} role="group" aria-label={`Actions for ${title}`}>
               <div className={s.inspectOptions}>
                 {facts.length > 0 && <div className={s.inspectFacts}>{facts.join(" · ")}</div>}
-                {actions.map(item => (
+                {!directPlay && actions.map(item => (
                   <div key={item.id} className={choice.option} data-picked={selected === item}>
                     <button
                       type="button"
@@ -208,7 +217,7 @@ export function CardInspectOverlay({
                     selected.choose();
                     onClose();
                   }}
-                >Confirm</button>
+                >{directPlay ? castOrPlayLabel : "Confirm"}</button>
               </div>
             </div>
           )}
@@ -288,7 +297,7 @@ export function CardInspectOverlay({
         key={handle}
         card={{
           url: frontArtUrl ?? null,
-          backUrl: backArtUrl,
+          backUrl: object?.identity.kind === "concealed" ? null : backArtUrl,
           name: title,
           finish: print?.finish,
           setCode: print?.setCode,
@@ -321,7 +330,7 @@ export function CardInspectOverlay({
           </div>
         )}
         fallback={
-            <div className={s.inspectFallbackFace} data-zoom-card="">
+            <div className={s.inspectFallbackFace}>
               <div className={s.inspectFallbackHeader}>
                 <span>{title}</span>
                 {object?.identity.kind === "known" &&

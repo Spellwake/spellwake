@@ -19,6 +19,35 @@ REPO = ROOT.parent.parent
 RESULT = REPO / 'work/reviews/application-architecture/api-native-artifacts-connected-v1.json'
 
 
+def validate_publication_budget(measured: dict, inventory: dict) -> None:
+    expected = {
+        'completed': True, 'plannedPerspectives': 4, 'nativeWalks': 2,
+        'humanSeats': 2, 'rosterSeats': 2, 'publicationAckResponseCap': 65536,
+        'firstTemplate': {'records': 10000, 'bytes': 10000000},
+        'sharedCapacity': {'records': 30000, 'bytes': 30000000},
+    }
+    if any(measured.get(key) != value for key, value in expected.items()):
+        raise RuntimeError('Publication template/perspective measurements differ')
+    for key in ('retainedPayloadOperations', 'retainedPayloadBytes', 'pageCounts', 'cutsPerPerspective'):
+        if measured.get(key) != inventory[key]:
+            raise RuntimeError('Publication independent inventory differs')
+    for axis, payload in (('records', 'retainedPayloadOperations'), ('bytes', 'retainedPayloadBytes')):
+        first = object_json(measured['firstSpend'])[axis]
+        shared = object_json(measured['sharedSpend'])[axis]
+        first_left = object_json(measured['firstRemaining'])[axis]
+        shared_left = object_json(measured['sharedRemaining'])[axis]
+        projection = object_json(measured['sharedProjectionSpend'])[axis]
+        spill = object_json(measured['firstRetentionSpend'])[axis]
+        retained = inventory[payload]
+        if any(type(n) is not int or n < 0 for n in (first, shared, first_left, shared_left, projection, spill, retained)):
+            raise RuntimeError('Invalid publication budget measurement')
+        if first + first_left != measured['firstTemplate'][axis] or shared + shared_left != measured['sharedCapacity'][axis]:
+            raise RuntimeError('Publication account limits do not reconcile')
+        # Retention uses the shared balance before the requesting seat's reserve.
+        if spill > min(first, retained) or (spill and shared_left) or shared != projection + retained - spill:
+            raise RuntimeError('Publication retention debits do not reconcile')
+
+
 def main() -> None:
     """Keep primary, object cleanup and environment cleanup independently observable."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -222,6 +251,27 @@ def main() -> None:
             presentation_free = dict(zip(('backId','sleeveId','diceId'),cosmetics,strict=True)) | {'playmatId':None}
             participant_environment = {'SPELLWAKE_NATIVE_SOURCE_PEER_BEARER':peer_bearer,'SPELLWAKE_NATIVE_SOURCE_OUTSIDER_BEARER':outsider_bearer,'SPELLWAKE_NATIVE_PRESENTATION_FREE':json.dumps(presentation_free)}
             reservation = prepare_source_reader_reservation(realm,owner,peer,oracle_ref='058917c1-21ab-488a-9f9c-591c55f3c596' if arguments.rule_errors else 'b2c6aa39-2d2a-459c-a555-fb48ba993373',quantity=20,structure=arguments.structure,unlimited_basic_land=not arguments.rule_errors,mixed_ai=arguments.delivery_case in ('mixed-replay','controller'))
+            # Report load completion as each real human, just as a connected
+            # client does. The reservation cannot open until all reports arrive.
+            game_id = str(uuid.UUID(reservation['gameId']))
+            humans = (claims,) if arguments.delivery_case in ('mixed-replay', 'controller') else (claims, peer_claims)
+            loaded = set()
+            for player in humans:
+                setting = json.dumps(player).replace("'", "''")
+                progress = object_json(json.loads(realm.sql(
+                    f"""BEGIN; SET LOCAL ROLE authenticated;
+                    SET LOCAL "request.jwt.claims" TO '{setting}';
+                    SELECT app.opening_load_status('{game_id}', 100); COMMIT;"""
+                )))
+                viewer = str(uuid.UUID(progress['viewer']))
+                if viewer not in reservation['seatIds'] or progress['progress'].get(viewer) != 100:
+                    raise RuntimeError('Human table load did not reach completion')
+                loaded.add(viewer)
+            if len(loaded) != len(humans) or realm.sql(
+                f"SELECT count(*) FROM app.opening_wait WHERE game_id='{game_id}' AND released_at IS NOT NULL AND canceled_at IS NULL"
+            ) != '1':
+                raise RuntimeError('Human load reports did not release the game')
+            result['completedHumanLoads'] = len(loaded)
             if arguments.delivery_case == 'controller':
                 # Separate normalized source family proves existing foreign grant authority only.
                 foreign = prepare_source_reader_reservation(realm,peer,owner,quantity=20,structure='bo3',mixed_ai=True)
@@ -320,6 +370,9 @@ def main() -> None:
                 phase_environment['SPELLWAKE_NATIVE_FIXTURE_DATABASE_URL'] = database_url
             output = realm.command(['cargo', 'test', '--locked', '--manifest-path', str(ROOT / 'Cargo.toml'), '--lib', test,
                 '--', '--ignored', '--exact', '--nocapture'], timeout=2700 if mode == 'results' else 900 if mode == 'source-reader' and phase == 'verify' else 180, extra_environment={
+                    # Debug native replay and setup can exceed the default libtest thread stack.
+                    # The isolated driver does not inherit the caller's Rust environment.
+                    'RUST_MIN_STACK': str(128 * 1024 * 1024),
                     'SPELLWAKE_SUPABASE_URL': base, 'SPELLWAKE_SUPABASE_SECRET_KEY': secret,
                     'SPELLWAKE_SUPABASE_PUBLISHABLE_KEY': public, 'SPELLWAKE_NATIVE_ARTIFACT_BUCKET': bucket,
                     'SPELLWAKE_NATIVE_STORAGE_CALLER': bearer, 'SPELLWAKE_NATIVE_STORAGE_QUALIFY': '1',
@@ -501,23 +554,7 @@ def main() -> None:
                 raise RuntimeError('Actual publication budget controls did not execute')
             inventory = object_json(metrics['actualIndependentInventory'])
             for name in ('measured','restored'):
-                measured = object_json(metrics[name])
-                if measured.get('plannedWalks') != 4 or measured.get('humanSeats') != 2 or measured.get('rosterSeats') != 2 or measured.get('firstTemplate') != {'records':10000,'bytes':10000000} or measured.get('sharedCapacity') != {'records':30000,'bytes':30000000}:
-                    raise RuntimeError('Publication template/perspective measurements differ')
-                for key in ('retainedPayloadOperations','retainedPayloadBytes','pageCounts','cutsPerPerspective'):
-                    if measured.get(key) != inventory.get(key):
-                        raise RuntimeError('Publication independent inventory differs')
-                walks = measured.get('walks')
-                if not isinstance(walks,list) or len(walks) != 4 or sum(walk.get('first') is True for walk in walks) != 1:
-                    raise RuntimeError('Publication walk accounting is incomplete')
-                for axis in ('records','bytes'):
-                    first = object_json(measured['firstSpend'])[axis]
-                    shared = object_json(measured['sharedSpend'])[axis]
-                    if first + measured['firstRemaining'][axis] != measured['firstTemplate'][axis] or shared + measured['sharedRemaining'][axis] != measured['sharedCapacity'][axis]:
-                        raise RuntimeError('Publication account limits do not reconcile')
-                    retained = inventory['retainedPayloadOperations' if axis == 'records' else 'retainedPayloadBytes']
-                    if shared != retained + sum(walk['spend'][axis] for walk in walks if not walk['first']):
-                        raise RuntimeError('Publication shared debits do not reconcile')
+                validate_publication_budget(object_json(metrics[name]), inventory)
             counts = object_json(json.loads(realm.sql("SELECT jsonb_build_object('playerOriginals',(SELECT count(*) FROM app.command_receipt WHERE scope='native_player_v1'),'revision',(app.read_native_game_source('"+reservation['gameId']+"')->'data'->>'acceptedRevision'),'gameResults',(SELECT count(*) FROM app.game_result WHERE game_id='"+reservation['gameId']+"'),'matchResults',(SELECT count(*) FROM app.match_result WHERE match_id='"+reservation['matchId']+"'),'replayManifests',(SELECT count(*) FROM app.replay_manifest WHERE game_id='"+reservation['gameId']+"'))")))
             if counts != {'playerOriginals':1,'revision':'1','gameResults':1,'matchResults':1,'replayManifests':1}:
                 raise RuntimeError('Publication budget changed canonical native/result/archive counts')

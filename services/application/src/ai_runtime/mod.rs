@@ -1,8 +1,10 @@
 //! Native Rust AI gameplay runtime supporting Normal AI (unlimited) and
 //! Advanced AI (daily-quota-metered) tiers over `compact_v1` prompts,
-//! scheduled pass delegation, atomic `cast-batch` execution, and pluggable
-//! LLM providers (persistent ChatGPT-login Codex app-server, direct OpenAI
-//! Responses API, and one-shot Codex CLI).
+//! scheduled pass delegation, atomic `cast-batch` execution, pure-Rust
+//! player-perspective board/limited screenshots, read-only legality probing,
+//! and pluggable LLM providers (production hybrid dual-OAuth ChatGPT Codex
+//! app-server + Antigravity CLI, plus optional direct OpenAI/Gemini API and
+//! one-shot Codex CLI fallbacks).
 pub mod affordances;
 pub mod chat_guard;
 pub mod codex_app_server;
@@ -14,12 +16,12 @@ pub mod langfuse;
 pub mod lifecycle;
 pub mod limited_driver;
 mod opening;
+pub mod probe;
 pub mod provider;
 pub mod quota;
 pub mod scheduler;
 pub mod screenshot;
 pub mod triage;
-pub mod worker_provider;
 
 pub use affordances::{
     CastableSpell, ManaSourceInfo, ParsedManaCost, PriorityAffordances, auto_tap_plan,
@@ -54,11 +56,15 @@ pub use limited_driver::{
     build_draft_pick_request, build_limited_deckbuild_request, build_sideboard_request,
     decide_draft_pick, decide_limited_deckbuild, decide_sideboarding,
 };
+pub use probe::{
+    AiProbeRequest, AiProbeResponse, AiProbeResult, AiRawProbeRequest, MAX_PROBE_CANDIDATES,
+};
 pub use provider::{
-    AiDecisionProvider, AiModelRequest, AiModelResponse, AiProviderError, AiProviderKind,
-    AiTierCatalog, AiTierModelConfig, AiUsage, AntigravityCliProvider, CodexCliProvider,
-    GeminiResponsesProvider, HOSTED_AGY_EXECUTABLE, HybridTierProvider, OpenAiResponsesProvider,
-    ReasoningEffort, StaticScriptedProvider, provider_from_env,
+    AiDecisionProvider, AiModelImage, AiModelRequest, AiModelResponse, AiProviderError,
+    AiProviderKind, AiScreenshotMode, AiTierCatalog, AiTierModelConfig, AiUsage,
+    AntigravityCliProvider, CodexCliProvider, GeminiResponsesProvider, HOSTED_AGY_EXECUTABLE,
+    HybridTierProvider, OpenAiResponsesProvider, ReasoningEffort, StaticScriptedProvider,
+    provider_from_env,
 };
 pub use quota::{AiQuotaStatus, AiTier, SetAiTierRequest};
 pub use scheduler::{AiScheduler, PassGrant, ScheduleDecision, WakeCondition, WakeReason};
@@ -66,14 +72,6 @@ pub use triage::{
     DEFAULT_JEV_MIN_PASS_CONFIDENCE, DEFAULT_JEV_MODEL, DEFAULT_JEV_SYSTEMONE_URL,
     DecisionComplexity, JevEvalOutcome, JevSystemOneConfig, JevTriageConfig, JevTriageGate,
     TriageDecision, classify_boundary_complexity, dynamic_effort_enabled, effort_for_complexity,
-};
-pub use worker_provider::{
-    AI_WORKER_DECIDE_PATH, AI_WORKER_GAME_SEAT_HEADER, AI_WORKER_PROBE_PATH,
-    AI_WORKER_PROTOCOL_HEADER, AI_WORKER_PROTOCOL_VERSION, AI_WORKER_SCREENSHOT_PATH,
-    AiWorkerBoundary, AiWorkerDecisionContext, AiWorkerDecisionRequest, AiWorkerDecisionResponse,
-    AiWorkerProbeRequest, AiWorkerProbeResponse, AiWorkerProbeResult, AiWorkerPrompt,
-    AiWorkerScheduling, AiWorkerScreenshotRequest, AiWorkerScreenshotResponse,
-    AiWorkerScreenshotView, AiWorkerTelemetry, WorkerDecisionProvider, WorkerProviderConfig,
 };
 
 #[cfg(test)]

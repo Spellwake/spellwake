@@ -907,7 +907,7 @@ pub(crate) fn lower_zone_op(
                         max: Box::new(total_expr),
                         constraint: None,
                         category: ChoiceCategory::Generic,
-                        hidden: false,
+                        hidden: true,
                     }
                 };
                 emit_zone_op(src, selection, destination, None, acc, ctx)
@@ -1064,7 +1064,7 @@ fn lower_move(
             max: Box::new(EngineValueExpr::literal(i64::from(u16::MAX))),
             constraint: None,
             category: ChoiceCategory::Generic,
-            hidden: false,
+            hidden: true,
         };
     }
     let mut destination = atoms::lower_zone_dest(dest_ir, mods_ref, acc, ctx)?;
@@ -2126,6 +2126,11 @@ fn lower_draw(
     };
 
     let drawn_bind = ctx.alloc_binding()?;
+    ctx.bindings.damage_draw_binding = matches!(
+        &amount,
+        EngineValueExpr::EventValue(event) if Some(*event) == ctx.trigger_damage_event
+    )
+    .then_some(drawn_bind);
     let draw_ins = Instruction::DrawCards(Box::new(DrawCardsSpec {
         players,
         amount,
@@ -2360,7 +2365,7 @@ fn lower_search_library(
                 max: Box::new(max_expr),
                 constraint,
                 category: spellwake_engine::toolbox::ChoiceCategory::Search,
-                hidden: false,
+                hidden: true,
             },
             EngineZoneDest::None,
         );
@@ -3930,19 +3935,31 @@ struct BuiltZoneSource {
     max_total_power: Option<Box<EngineValueExpr>>,
 }
 
-fn is_outside_the_game_source(from: &[v2::ZoneRef], subject: &v2::SubjectRef) -> bool {
-    from.iter().any(|z| z.zone == v2::ZoneKind::OutsideTheGame)
-        || matches!(
-            subject,
-            v2::SubjectRef::Counted { filter, .. }
-                | v2::SubjectRef::Group(filter)
-                | v2::SubjectRef::Each(filter)
-                | v2::SubjectRef::All(filter)
-                if filter
-                    .zones
-                    .iter()
-                    .any(|z| z.zone == v2::ZoneKind::OutsideTheGame)
+fn subject_has_hidden_zone(subject: &v2::SubjectRef) -> bool {
+    match subject {
+        v2::SubjectRef::Counted { filter, .. }
+        | v2::SubjectRef::Group(filter)
+        | v2::SubjectRef::Each(filter)
+        | v2::SubjectRef::All(filter) => filter.zones.iter().any(|z| {
+            matches!(
+                z.zone,
+                v2::ZoneKind::OutsideTheGame | v2::ZoneKind::Hand | v2::ZoneKind::Library
+            )
+        }),
+        v2::SubjectRef::CompoundChoice { items, .. } | v2::SubjectRef::Compound(items) => {
+            items.iter().any(subject_has_hidden_zone)
+        }
+        _ => false,
+    }
+}
+
+fn is_hidden_zone_source(from: &[v2::ZoneRef], subject: &v2::SubjectRef) -> bool {
+    from.iter().any(|z| {
+        matches!(
+            z.zone,
+            v2::ZoneKind::OutsideTheGame | v2::ZoneKind::Hand | v2::ZoneKind::Library
         )
+    }) || subject_has_hidden_zone(subject)
 }
 
 // Parameters mirror the orthogonal fields of `v2::Effect::ZoneOp` and lowering accumulators.
@@ -3967,7 +3984,7 @@ fn build_source_and_selection(
             max_total_power: None,
         });
     }
-    let hidden_prompt = hidden_prompt || is_outside_the_game_source(from, subject);
+    let hidden_prompt = hidden_prompt || is_hidden_zone_source(from, subject);
     if (count.is_none()
         || matches!(
             count,
@@ -4162,13 +4179,15 @@ fn build_source_and_selection(
                     QueryZone::BattlefieldControlledBy(Box::new(PlayerSelector::Bound(player_slot)))
                 }
                 TargetZone::OwnGraveyard
-                | TargetZone::OwnGraveyardOrExile { .. }
                 | TargetZone::AnyGraveyard { .. }
                 | TargetZone::RecentlyDiscardedOrFromLibrary => {
                     QueryZone::Graveyard(Box::new(PlayerSelector::Bound(player_slot)))
                 }
                 TargetZone::Exile { .. } => {
                     QueryZone::ExileOwnedBy(Box::new(PlayerSelector::Bound(player_slot)))
+                }
+                TargetZone::OwnGraveyardOrExile => {
+                    return Err(LoweringError::Unsupported("v2:target:multi-zone-player"));
                 }
                 TargetZone::Ante => QueryZone::Ante,
                 TargetZone::Stack => QueryZone::Stack,
@@ -4469,7 +4488,7 @@ fn build_source_and_selection(
                         constraint: None,
                         max_total_power: None,
                         min_total_power: None,
-                        hidden: false,
+                        hidden: hidden_prompt,
                         append_bindings: idx > 0,
                     },
                     category: ChoiceCategory::Generic,
@@ -4866,7 +4885,7 @@ fn build_source_and_selection(
                 max: Box::new(EngineValueExpr::literal(1)),
                 constraint: None,
                 category: ChoiceCategory::Generic,
-                hidden: false,
+                hidden: hidden_prompt,
             }
         } else {
             ZoneSelection::All
@@ -6299,7 +6318,6 @@ fn lower_search_source(
                     &acc.target,
                     BodyTarget::Object {
                         zone: TargetZone::OwnGraveyard
-                            | TargetZone::OwnGraveyardOrExile { .. }
                             | TargetZone::AnyGraveyard { .. }
                             | TargetZone::Exile { .. },
                         ..
@@ -7025,7 +7043,7 @@ fn try_lower_curse_attach_search(
 #[allow(clippy::too_many_arguments)]
 fn lower_extended_library_search_zone_op(
     actor: v2::PlayerRef,
-    reveal: bool,
+    _reveal: bool,
     shuffle: bool,
     exact: bool,
     subject: &v2::SubjectRef,
@@ -7320,8 +7338,12 @@ fn lower_extended_library_search_zone_op(
             min: Box::new(min_expr),
             max: Box::new(max_expr),
             constraint,
-            category: ChoiceCategory::Generic,
-            hidden: !reveal,
+            category: if has_outside_the_game {
+                ChoiceCategory::Generic
+            } else {
+                ChoiceCategory::Search
+            },
+            hidden: true,
         };
         let mut spec = ZoneOpSpec::simple(src_query, selection, engine_dest);
         spec.shuffle_library = if shuffle { lib_owner_for_shuffle } else { None };

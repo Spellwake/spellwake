@@ -34,7 +34,7 @@ import {
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const APPLICATION_DIR = resolve(REPO_ROOT, "services/application");
 const DEFAULT_DB_CONTAINER = "supabase_db_spellwake-application-local";
-const DEFAULT_SNAPSHOT_PATH = join(
+export const DEFAULT_SNAPSHOT_PATH = join(
   homedir(),
   ".cache",
   "sw-native-runtime",
@@ -224,7 +224,7 @@ async function snapshotCatalog(
   return copy.exitCode === 0;
 }
 
-async function restoreCatalog(
+export async function restoreCatalog(
   snapshotPath: string,
   container: string = DEFAULT_DB_CONTAINER,
 ): Promise<boolean> {
@@ -284,7 +284,8 @@ async function restoreCatalog(
   // and the release reconciler cannot publish legality for the restored cards.
   const registered = await queryScalar(
     `INSERT INTO app.format (key, name, next_competitive_sequence, last_ranked_sequence)
-     VALUES ('crucible', 'Crucible', 1, 0) ON CONFLICT (key) DO NOTHING;`,
+     VALUES ('crucible', 'Crucible', 1, 0) ON CONFLICT (key) DO NOTHING;
+     SELECT app.seed_commander_profiles();`,
     container,
   );
   return registered !== null;

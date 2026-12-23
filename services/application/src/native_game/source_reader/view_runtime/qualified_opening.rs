@@ -290,7 +290,7 @@ pub(crate) fn open_custom_playtest_game_with_runtime(
         &reservation,
         owner,
         context,
-        root,
+        root.with_entropy_reserve(seeds)?,
         "native-custom-playtest-opening-v1",
     )?;
     Ok(OpenGameOutcome::Opened {
@@ -378,7 +378,7 @@ fn open_qualified_with_material(
             reservation,
             owner,
             context,
-            root,
+            root.with_entropy_reserve(seeds)?,
             "native-custom-playtest-opening-v1",
         )?;
         return Ok(Some(context));
@@ -411,7 +411,7 @@ fn open_qualified_with_material(
         reservation,
         owner,
         context,
-        root,
+        root.with_entropy_reserve(seeds)?,
         "native-constructed-opening-v1",
     )?;
     Ok(Some(context))

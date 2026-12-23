@@ -194,7 +194,7 @@ fn divide_damage_expr_and_up_to_x_target_count_enforce_bounds() {
                     TargetRef::Object(id2),
                     TargetRef::Object(id3),
                 ],
-                target_division: vec![2, 1, 1],
+                target_division: vec![2.into(), 1.into(), 1.into()],
                 ..CastingPayment::default()
             },
         },
@@ -218,7 +218,7 @@ fn divide_damage_expr_and_up_to_x_target_count_enforce_bounds() {
                 }),
                 chosen_x: Some(4.into()),
                 permanent_targets: vec![TargetRef::Object(id1), TargetRef::Object(id2)],
-                target_division: vec![3, 1],
+                target_division: vec![3.into(), 1.into()],
                 ..CastingPayment::default()
             },
         },

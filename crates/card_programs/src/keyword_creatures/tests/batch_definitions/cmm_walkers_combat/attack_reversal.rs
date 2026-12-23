@@ -165,6 +165,7 @@ fn cmm_baird_reverses_a_creature_sacrifice_without_recomputing_retained_variable
         &sac,
         A,
         GameCommand::ActivateManaWithRestrictedPayment {
+            cost_objects: vec![],
             source: physical(&sac, 4).id(),
             ability: ManaAbilityRef::Printed(ManaAbilityId(0)),
             payment: spend(&[(Green, 1)]),

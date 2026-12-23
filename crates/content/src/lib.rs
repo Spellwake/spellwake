@@ -238,6 +238,34 @@ pub struct PreviewFormatInventory {
     pub ordinary_overlap_records: usize,
     pub unknown_preview_legality_records: usize,
 }
+/// Printed mana value of one face outside the stack.
+#[must_use]
+pub fn mana_cost_value(cost: &str) -> u32 {
+    let mut total: u32 = 0;
+    let mut rest = cost;
+    while let Some(open) = rest.find('{') {
+        let after_open = &rest[open + 1..];
+        let Some(close) = after_open.find('}') else {
+            break;
+        };
+        let sym = &after_open[..close];
+        rest = &after_open[close + 1..];
+        if let Ok(num) = sym.parse::<u32>() {
+            total = total.saturating_add(num);
+        } else if matches!(sym, "X" | "Y" | "Z") {
+            // Variable symbols contribute 0 to mana value outside the stack (CR 202.3e).
+        } else if let Some((lhs, rhs)) = sym.split_once('/') {
+            // Twobrid ({2/W}) contributes 2; regular hybrid ({W/U}) or Phyrexian ({W/P}) contributes 1.
+            let lhs_val = lhs.parse::<u32>().unwrap_or(1);
+            let rhs_val = rhs.parse::<u32>().unwrap_or(1);
+            total = total.saturating_add(lhs_val.max(rhs_val));
+        } else if !sym.is_empty() {
+            total = total.saturating_add(1);
+        }
+    }
+    total
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct CatalogFace {
     pub name: String,
@@ -264,6 +292,19 @@ pub struct InventoryCard {
     pub required_by_base_formats: bool,
     pub program_evidence: &'static str,
 }
+impl InventoryCard {
+    /// Templates have their own Oracle identities and may share a name
+    /// with a physical card without representing that card.
+    #[must_use]
+    pub fn is_token_or_emblem(&self) -> bool {
+        CataloguePolicy::canonical()
+            .in_game_only
+            .token_and_emblem_layouts
+            .iter()
+            .any(|layout| layout.eq_ignore_ascii_case(self.layout.trim()))
+    }
+}
+
 /// Summary of canonical 3-bucket [`CataloguePolicy`] classifications across an [`Inventory`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

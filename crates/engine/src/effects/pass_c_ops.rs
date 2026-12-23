@@ -128,70 +128,6 @@ impl EffectWindow {
         Ok(())
     }
 
-    /// Build an automatic unrestricted mana payment for `cost` from `payer`'s pool, if affordable.
-    fn auto_build_unrestricted_mana_payment(
-        &self,
-        payer: SeatId,
-        cost: &crate::mana::ManaCost,
-    ) -> Option<crate::mana::ManaPayment> {
-        let mut used_by_type: BTreeMap<crate::mana::ManaType, RulesInteger> = BTreeMap::new();
-        let mut auto_spend: Vec<crate::mana::ManaSpend> = Vec::new();
-        for (&mana_type, req) in &cost.required {
-            if !req.is_positive() {
-                continue;
-            }
-            let avail = self.unrestricted_mana(payer, mana_type);
-            if avail < *req {
-                return None;
-            }
-            used_by_type.insert(mana_type, req.clone());
-            auto_spend.push(crate::mana::ManaSpend {
-                mana_type,
-                amount: req.clone(),
-            });
-        }
-        let mut gen_needed = cost.generic.clone();
-        for mana_type in [
-            crate::mana::ManaType::Colourless,
-            crate::mana::ManaType::White,
-            crate::mana::ManaType::Blue,
-            crate::mana::ManaType::Black,
-            crate::mana::ManaType::Red,
-            crate::mana::ManaType::Green,
-        ] {
-            if !gen_needed.is_positive() {
-                break;
-            }
-            let already = used_by_type
-                .get(&mana_type)
-                .cloned()
-                .unwrap_or_else(|| 0.into());
-            let avail = self
-                .unrestricted_mana(payer, mana_type)
-                .minus(&already)
-                .max(0.into());
-            if avail.is_positive() {
-                let take = avail.min(gen_needed.clone());
-                gen_needed = gen_needed.minus(&take);
-                if let Some(existing) = auto_spend.iter_mut().find(|s| s.mana_type == mana_type) {
-                    existing.amount = existing.amount.plus(&take);
-                } else {
-                    auto_spend.push(crate::mana::ManaSpend {
-                        mana_type,
-                        amount: take,
-                    });
-                }
-            }
-        }
-        if gen_needed.is_positive() {
-            return None;
-        }
-        Some(crate::mana::ManaPayment {
-            from_lots: Default::default(),
-            spend: auto_spend,
-        })
-    }
-
     pub(super) fn suspend_for_random_resolution(
         &mut self,
         chooser: SeatId,
@@ -1867,12 +1803,15 @@ impl EffectWindow {
                                     )),
                                 );
                                 for (opt_i, opt_label) in opts.iter().enumerate() {
-                                    let all_opps = !st.recorded_indices.is_empty()
-                                        && st
-                                            .recorded_indices
-                                            .iter()
-                                            .filter(|(s, _)| *s != controller)
-                                            .all(|(_, idx)| usize::from(*idx) == opt_i);
+                                    let mut opps = st.recorded_indices.iter().filter(|(s, _)| {
+                                        self.characteristics.is_opponent_of(
+                                            self.window.participants(),
+                                            controller,
+                                            *s,
+                                        )
+                                    });
+                                    let all_opps = opps.clone().next().is_some()
+                                        && opps.all(|(_, idx)| usize::from(*idx) == opt_i);
                                     self.state_tracks.set(
                                         crate::toolbox::StateTrackKey::Global(format!(
                                             "secret_all_opponents_chose_{opt_label}"
@@ -2255,17 +2194,37 @@ impl EffectWindow {
                                 .plus(&x.times(&RulesInteger::from(i64::from(*x_symbols))));
                         }
                         if *optional {
-                            let mut can_pay_required = true;
+                            let spend_policy = self.general_mana_spend_policy(payer);
+                            let avail_by_idx: [RulesInteger; 6] = std::array::from_fn(|i| {
+                                self.unrestricted_mana(payer, crate::mana::ManaType::ALL[i])
+                                    .max(0.into())
+                            });
+                            let mut effective_cost = total_cost.clone();
+                            let no_generic: [RulesInteger; 6] = std::array::from_fn(|_| 0.into());
+                            let mut can_pay_required = if spend_policy.is_default() {
+                                true
+                            } else {
+                                crate::mana::apply_mana_spend_policy_with_no_generic(
+                                    &mut effective_cost,
+                                    &spend_policy,
+                                    &avail_by_idx,
+                                    &no_generic,
+                                    true,
+                                )
+                                .is_ok()
+                            };
                             let mut used_by_type: BTreeMap<crate::mana::ManaType, RulesInteger> =
                                 BTreeMap::new();
-                            for (&mana_type, req_amt) in &total_cost.required {
-                                if req_amt.is_positive() {
-                                    let avail = self.unrestricted_mana(payer, mana_type);
-                                    if avail < *req_amt {
-                                        can_pay_required = false;
-                                        break;
+                            if can_pay_required {
+                                for (&mana_type, req_amt) in &effective_cost.required {
+                                    if req_amt.is_positive() {
+                                        let avail = self.unrestricted_mana(payer, mana_type);
+                                        if avail < *req_amt {
+                                            can_pay_required = false;
+                                            break;
+                                        }
+                                        used_by_type.insert(mana_type, req_amt.clone());
                                     }
-                                    used_by_type.insert(mana_type, req_amt.clone());
                                 }
                             }
                             let mut available_generic: usize = 0;
@@ -2308,13 +2267,24 @@ impl EffectWindow {
                                             == Some(false)
                                 })
                                 .count();
+                            let flexible_required = effective_cost
+                                .generic
+                                .minus(&total_cost.generic)
+                                .max(0.into())
+                                .to_usize()
+                                .unwrap_or(0);
+                            if available_generic < flexible_required {
+                                can_pay_required = false;
+                            }
+                            let available_for_generic =
+                                available_generic.saturating_sub(flexible_required);
                             let generic_needed = total_cost
                                 .generic
                                 .clone()
                                 .max(0.into())
                                 .to_usize()
                                 .unwrap_or(0);
-                            let min_taps = generic_needed.saturating_sub(available_generic);
+                            let min_taps = generic_needed.saturating_sub(available_for_generic);
                             let max_taps = generic_needed.min(helper_count);
                             if !can_pay_required || min_taps > max_taps {
                                 if let Some(slot) = bind_paid
@@ -2481,68 +2451,12 @@ impl EffectWindow {
                             }
                         }
                         if remaining_cost != crate::mana::ManaCost::free() {
-                            let mut auto_spend = Vec::new();
-                            let mut used_by_type: BTreeMap<crate::mana::ManaType, RulesInteger> =
-                                BTreeMap::new();
-                            for (&mana_type, req_amt) in &remaining_cost.required {
-                                if req_amt.is_positive() {
-                                    let avail = self.unrestricted_mana(payer, mana_type);
-                                    if avail < *req_amt {
-                                        return Err(EffectError::InsufficientMana);
-                                    }
-                                    used_by_type.insert(mana_type, req_amt.clone());
-                                    auto_spend.push(crate::mana::ManaSpend {
-                                        mana_type,
-                                        amount: req_amt.clone(),
-                                    });
-                                }
-                            }
-                            let mut gen_needed = remaining_cost.generic.clone();
-                            for mana_type in [
-                                crate::mana::ManaType::Colourless,
-                                crate::mana::ManaType::White,
-                                crate::mana::ManaType::Blue,
-                                crate::mana::ManaType::Black,
-                                crate::mana::ManaType::Red,
-                                crate::mana::ManaType::Green,
-                            ] {
-                                if !gen_needed.is_positive() {
-                                    break;
-                                }
-                                let already = used_by_type
-                                    .get(&mana_type)
-                                    .cloned()
-                                    .unwrap_or_else(|| 0.into());
-                                let avail = self
-                                    .unrestricted_mana(payer, mana_type)
-                                    .minus(&already)
-                                    .max(0.into());
-                                if avail.is_positive() {
-                                    let take = avail.min(gen_needed.clone());
-                                    gen_needed = gen_needed.minus(&take);
-                                    if let Some(existing) =
-                                        auto_spend.iter_mut().find(|s| s.mana_type == mana_type)
-                                    {
-                                        existing.amount = existing.amount.plus(&take);
-                                    } else {
-                                        auto_spend.push(crate::mana::ManaSpend {
-                                            mana_type,
-                                            amount: take,
-                                        });
-                                    }
-                                }
-                            }
-                            if gen_needed.is_positive() {
-                                return Err(EffectError::InsufficientMana);
-                            }
-                            let auto_payment = crate::mana::ManaPayment {
-                                from_lots: Default::default(),
-                                spend: auto_spend,
-                            };
-                            let spend = self.prepare_mana_payment(
+                            let spend_policy = self.general_mana_spend_policy(payer);
+                            let spend = self.auto_pay_mana_with_policy(
                                 &remaining_cost,
-                                Some(&auto_payment),
+                                &spend_policy,
                                 payer,
+                                &BTreeMap::new(),
                             )?;
                             let receipt = crate::mana::ManaPaymentRecord {
                                 from_lots: Default::default(),
@@ -4052,164 +3966,42 @@ impl EffectWindow {
                             return Ok(outcome);
                         }
                         let rolls = cursor_snap.results.last_die_rolls.clone();
-                        if !rolls.is_empty() {
-                            let cause = EventCause::Instruction {
+                        let logical =
+                            Self::logical_rolls(&rolls, cursor_snap.results.die_roll_sum_extra)?;
+                        let choice = if matches!(mode, DieRollMode::ChooseOne) && logical.len() > 1
+                        {
+                            let labels = logical
+                                .iter()
+                                .cloned()
+                                .map(String::from)
+                                .collect::<Vec<_>>();
+                            match self.choose_resolving_die(
+                                entry.id(),
+                                index,
+                                roller,
+                                "Result:",
+                                &labels,
+                            )? {
+                                std::ops::ControlFlow::Break(frame) => {
+                                    return Ok(StepOutcome::Pending(frame));
+                                }
+                                std::ops::ControlFlow::Continue(i) => i,
+                            }
+                        } else {
+                            0
+                        };
+                        let (base_result, unchosen_result) =
+                            Self::combine_die_results(logical, *mode, choice)?;
+                        let distinct_count = self.record_die_batch(
+                            roller,
+                            *sides,
+                            &rolls,
+                            EventCause::Instruction {
                                 entry: entry.id(),
                                 instruction: index,
-                            };
-                            let before = self.rules_snapshot(None)?;
-                            let mut occs: Vec<RulesOccurrence> = rolls
-                                .iter()
-                                .map(|&result| RulesOccurrence::DieRolled {
-                                    player: roller,
-                                    sides: sides.get(),
-                                    result,
-                                })
-                                .collect();
-                            if !rolls.is_empty() {
-                                occs.push(RulesOccurrence::KeywordActionPerformed {
-                                    player: roller,
-                                    action:
-                                        crate::program::PlayerTriggerAction::RolledOneOrMoreDice,
-                                });
-                            }
-                            self.emit_from(cause, &before, None, ctx.append, |_, _, _| Ok(occs))?;
-                        }
-                        let even_cnt = rolls.iter().filter(|&&v| v % 2 == 0).count();
-                        let odd_cnt = rolls.len().saturating_sub(even_cnt);
-                        self.state_tracks.set(
-                            crate::toolbox::StateTrackKey::Global(
-                                "last_roll_even_count".to_owned(),
-                            ),
-                            crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(
-                                even_cnt,
-                            )),
-                        );
-                        self.state_tracks.set(
-                            crate::toolbox::StateTrackKey::Global("last_roll_odd_count".to_owned()),
-                            crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(odd_cnt)),
-                        );
-                        for v in 1u16..=20 {
-                            let cnt = rolls.iter().filter(|&&r| r == v).count();
-                            self.state_tracks.set(
-                                crate::toolbox::StateTrackKey::Global(format!(
-                                    "last_roll_value_{v}"
-                                )),
-                                crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(cnt)),
-                            );
-                        }
-                        let distinct_count = rolls.iter().copied().collect::<BTreeSet<u16>>().len();
-                        let mut face_counts: BTreeMap<u16, usize> = BTreeMap::new();
-                        for &r in &rolls {
-                            *face_counts.entry(r).or_insert(0) += 1;
-                        }
-                        let doubles_face_value = face_counts
-                            .iter()
-                            .filter(|&(_, &cnt)| cnt >= 2)
-                            .map(|(&face, _)| face)
-                            .max()
-                            .unwrap_or(0);
-                        let rolled_doubles =
-                            i64::from(rolls.len() >= 2 && distinct_count < rolls.len());
-                        self.state_tracks.set(
-                            crate::toolbox::StateTrackKey::Global("last_roll_doubles".to_owned()),
-                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(
-                                rolled_doubles,
-                            )),
-                        );
-                        self.state_tracks.set(
-                            crate::toolbox::StateTrackKey::Player(
-                                roller,
-                                "last_roll_doubles".to_owned(),
-                            ),
-                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(
-                                rolled_doubles,
-                            )),
-                        );
-                        self.state_tracks.set(
-                            crate::toolbox::StateTrackKey::Global(
-                                "last_roll_doubles_value".to_owned(),
-                            ),
-                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(i64::from(
-                                doubles_face_value,
-                            ))),
-                        );
-                        for (idx, &r) in rolls.iter().enumerate() {
-                            self.state_tracks.set(
-                                crate::toolbox::StateTrackKey::Global(format!(
-                                    "last_roll_index_{}",
-                                    idx + 1
-                                )),
-                                crate::toolbox::StateTrackValue::Int(RulesInteger::from(
-                                    i64::from(r),
-                                )),
-                            );
-                        }
-                        let logical_rolls: Vec<u16> =
-                            if cursor_snap.results.die_roll_sum_extra > 0 && !rolls.is_empty() {
-                                let group_len = cursor_snap
-                                    .results
-                                    .die_roll_sum_extra
-                                    .saturating_add(1)
-                                    .min(rolls.len());
-                                let summed = rolls[..group_len]
-                                    .iter()
-                                    .copied()
-                                    .fold(0u16, u16::saturating_add);
-                                let mut out = Vec::with_capacity(1 + rolls.len() - group_len);
-                                out.push(summed);
-                                out.extend_from_slice(&rolls[group_len..]);
-                                out
-                            } else {
-                                rolls.clone()
-                            };
-                        let mut unchosen_result: Option<u16> = None;
-                        let final_result: u16 = match mode {
-                            DieRollMode::Sum => logical_rolls
-                                .iter()
-                                .copied()
-                                .fold(0u16, u16::saturating_add),
-                            DieRollMode::KeepHighest => {
-                                logical_rolls.iter().copied().max().unwrap_or(0)
-                            }
-                            DieRollMode::IgnoreLowest => {
-                                let sum = logical_rolls
-                                    .iter()
-                                    .copied()
-                                    .fold(0u16, u16::saturating_add);
-                                let lowest = logical_rolls.iter().copied().min().unwrap_or(0);
-                                sum.saturating_sub(lowest)
-                            }
-                            DieRollMode::ChooseOne => {
-                                if logical_rolls.len() <= 1 {
-                                    logical_rolls.first().copied().unwrap_or(0)
-                                } else {
-                                    let chosen = self
-                                        .resolution_cursor_mut()
-                                        .and_then(|c| c.chosen_option_index.take());
-                                    let Some(idx) = chosen else {
-                                        let labels = logical_rolls
-                                            .iter()
-                                            .map(|v| format!("Result: {v}"))
-                                            .collect();
-                                        return Ok(StepOutcome::Pending(self.option_frame(
-                                            entry.id(),
-                                            index,
-                                            roller,
-                                            labels,
-                                        )?));
-                                    };
-                                    let chosen_idx = usize::from(idx);
-                                    unchosen_result = logical_rolls
-                                        .iter()
-                                        .enumerate()
-                                        .find(|&(i, _)| i != chosen_idx)
-                                        .map(|(_, &v)| v);
-                                    logical_rolls.get(chosen_idx).copied().unwrap_or(0)
-                                }
-                            }
-                        };
-                        let base_result = RulesInteger::from(i64::from(final_result));
+                            },
+                            ctx.append,
+                        )?;
                         let final_result_int = match bonus {
                             Some(expr) => {
                                 let v = self.resolve_value_expr(entry.controller(), expr)?;
@@ -4295,7 +4087,7 @@ impl EffectWindow {
                                 cur.results.last_action_count = Some(final_result_int.clone());
                                 cur.env.bind(
                                     crate::toolbox::BindingId::UNCHOSEN_DIE_ROLL,
-                                    crate::toolbox::ExecValue::Int(i64::from(other).into()),
+                                    crate::toolbox::ExecValue::Int(other),
                                 );
                             }
                         }
@@ -4797,7 +4589,7 @@ impl EffectWindow {
                     }
                     crate::toolbox::PlayerMutation::RandomEvent(
                         crate::toolbox::RandomEventOp::FlipCoins {
-                            mode: _,
+                            mode,
                             win_body,
                             lose_body,
                             lose_destination,
@@ -4809,14 +4601,11 @@ impl EffectWindow {
                             .clone();
                         let flipper =
                             self.resolving_player_identity_at(player, Some(&cursor_snap))?;
-                        if !cursor_snap.results.coin_flip_ready {
-                            self.suspend_for_random_resolution(flipper)?;
-                            return Ok(StepOutcome::Continue);
-                        }
-                        let won = cursor_snap.results.last_coin_flip_won == Some(true);
-                        if let Some(cur) = self.resolution_cursor_mut() {
-                            cur.results.coin_flip_ready = false;
-                        }
+                        let won =
+                            match self.finish_coin_batch(ctx, entry.id(), index, flipper, mode)? {
+                                std::ops::ControlFlow::Break(step) => return Ok(step),
+                                std::ops::ControlFlow::Continue(won) => won,
+                            };
                         if !won && let Some(dest) = *lose_destination {
                             self.set_instruction(dest)?;
                             return Ok(StepOutcome::Continue);
@@ -5083,6 +4872,305 @@ impl EffectWindow {
         }
     }
 
+    pub(super) fn logical_rolls(
+        rolls: &[u16],
+        sum_extra: usize,
+    ) -> Result<Vec<RulesInteger>, EffectError> {
+        let mut logical = rolls
+            .iter()
+            .copied()
+            .map(|roll| RulesInteger::from(i64::from(roll)))
+            .collect::<Vec<_>>();
+        if sum_extra > 0 {
+            if sum_extra >= logical.len() {
+                return Err(EffectError::InconsistentProgram);
+            }
+            let total = logical
+                .drain(..=sum_extra)
+                .fold(RulesInteger::from(0), |a, v| a.plus(&v));
+            logical.insert(0, total);
+        }
+        Ok(logical)
+    }
+    pub(super) fn combine_die_results(
+        mut rolls: Vec<RulesInteger>,
+        mode: DieRollMode,
+        choice: usize,
+    ) -> Result<(RulesInteger, Option<RulesInteger>), EffectError> {
+        let mut unchosen = None;
+        let value = match mode {
+            DieRollMode::Sum => rolls
+                .into_iter()
+                .fold(RulesInteger::from(0), |a, v| a.plus(&v)),
+            DieRollMode::KeepHighest => rolls.into_iter().max().unwrap_or_else(|| 0.into()),
+            DieRollMode::IgnoreLowest => {
+                rolls.sort_unstable();
+                rolls
+                    .into_iter()
+                    .skip(1)
+                    .fold(RulesInteger::from(0), |a, v| a.plus(&v))
+            }
+            DieRollMode::ChooseOne => {
+                if choice >= rolls.len() {
+                    return Err(EffectError::IllegalTarget);
+                }
+                let chosen = rolls.remove(choice);
+                unchosen = rolls.into_iter().next();
+                chosen
+            }
+        };
+        Ok((value, unchosen))
+    }
+    /// The option wire indexes a page with a byte. Narrow a range of original
+    /// die positions until every die on the current page can be addressed.
+    pub(super) fn die_choice_page(
+        range: std::ops::Range<usize>,
+        label: &str,
+        values: &[String],
+    ) -> Vec<String> {
+        let stride = range.len().div_ceil(usize::from(u8::MAX));
+        let end = range.end;
+        range
+            .step_by(stride)
+            .map(|i| {
+                if stride > 1 {
+                    format!("Dice {}–{}", i + 1, end.min(i + stride))
+                } else if label.is_empty() {
+                    values[i].clone()
+                } else {
+                    format!("{label} {}", values[i])
+                }
+            })
+            .collect()
+    }
+    pub(super) fn narrow_die_choice(
+        range: std::ops::Range<usize>,
+        index: u8,
+    ) -> Result<std::ops::ControlFlow<usize, std::ops::Range<usize>>, EffectError> {
+        let stride = range.len().div_ceil(usize::from(u8::MAX));
+        let begin = range.start + stride * usize::from(index);
+        if begin >= range.end {
+            return Err(EffectError::IllegalTarget);
+        }
+        if stride == 1 {
+            Ok(std::ops::ControlFlow::Break(begin))
+        } else {
+            Ok(std::ops::ControlFlow::Continue(
+                begin..range.end.min(begin + stride),
+            ))
+        }
+    }
+    fn choose_resolving_die(
+        &mut self,
+        entry: StackEntryId,
+        instruction: usize,
+        roller: SeatId,
+        label: &str,
+        values: &[String],
+    ) -> Result<std::ops::ControlFlow<EffectDecision, usize>, EffectError> {
+        let cursor = self
+            .resolution_cursor_mut()
+            .ok_or(EffectError::WrongResolutionFrame)?;
+        let mut range = cursor
+            .results
+            .die_choice_range
+            .take()
+            .unwrap_or(0..values.len());
+        if let Some(chosen) = cursor.chosen_option_index.take() {
+            range = match Self::narrow_die_choice(range, chosen)? {
+                std::ops::ControlFlow::Break(index) => {
+                    return Ok(std::ops::ControlFlow::Continue(index));
+                }
+                std::ops::ControlFlow::Continue(next) => next,
+            }
+        }
+        let labels = Self::die_choice_page(range.clone(), label, values);
+        cursor.results.die_choice_range = Some(range);
+        Ok(std::ops::ControlFlow::Break(self.option_frame(
+            entry,
+            instruction,
+            roller,
+            labels,
+        )?))
+    }
+    fn finish_coin_batch(
+        &mut self,
+        ctx: &mut RuleStepContext<'_>,
+        entry: StackEntryId,
+        instruction: usize,
+        player: SeatId,
+        mode: &crate::program::CoinFlipMode,
+    ) -> Result<std::ops::ControlFlow<StepOutcome, bool>, EffectError> {
+        use crate::program::CoinFlipMode;
+        use std::ops::ControlFlow;
+        let cur = self
+            .resolution_cursor_mut()
+            .ok_or(EffectError::WrongResolutionFrame)?;
+        let Some(mut batch) = cur.results.pending_flips.take() else {
+            self.suspend_for_random_resolution(player)?;
+            return Ok(ControlFlow::Break(StepOutcome::Continue));
+        };
+        if let Some(index) = cur.chosen_option_index.take() {
+            let i = batch
+                .pending
+                .pop_front()
+                .ok_or(EffectError::WrongResolutionFrame)?;
+            batch.kept[i] = match index {
+                0 => true,
+                1 => false,
+                _ => return Err(EffectError::IllegalTarget),
+            };
+        }
+        if let Some(&i) = batch.pending.front() {
+            let suffix = if batch.kept.len() > 1 {
+                format!(" · flip {}", i + 1)
+            } else {
+                String::new()
+            };
+            cur.results.pending_flips = Some(batch);
+            let frame = self.option_frame(
+                entry,
+                instruction,
+                player,
+                vec![format!("Keep win{suffix}"), format!("Keep loss{suffix}")],
+            )?;
+            return Ok(ControlFlow::Break(StepOutcome::Pending(frame)));
+        }
+        let last = batch.kept.last().copied();
+        if matches!(mode, CoinFlipMode::UntilLose) && last == Some(true) {
+            cur.results.pending_flips = Some(batch);
+            self.suspend_for_random_resolution(player)?;
+            return Ok(ControlFlow::Break(StepOutcome::Continue));
+        }
+        let wins = batch.kept.iter().filter(|&&won| won).count();
+        let losses = batch.kept.len() - wins;
+        let accumulate = matches!(mode, CoinFlipMode::AccumulateSingle);
+        let add = |previous: Option<RulesInteger>, count| {
+            let n = RulesInteger::from_usize(count);
+            if accumulate {
+                previous.unwrap_or_else(|| 0.into()).plus(&n)
+            } else {
+                n
+            }
+        };
+        let won = wins > 0;
+        cur.results.last_coin_flips_won = Some(add(cur.results.last_coin_flips_won.take(), wins));
+        cur.results.last_coin_flips_lost =
+            Some(add(cur.results.last_coin_flips_lost.take(), losses));
+        cur.results.last_coin_flip_won = Some(won);
+        if let Some(outcome) = last {
+            cur.results.last_coin_flip_by_player.insert(player, outcome);
+            let mut occur = batch
+                .kept
+                .iter()
+                .map(|&won| RulesOccurrence::CoinFlipped { player, won })
+                .collect::<Vec<_>>();
+            occur.push(RulesOccurrence::KeywordActionPerformed {
+                player,
+                action: PlayerTriggerAction::FlippedOneOrMoreCoins,
+            });
+            let before = self.rules_snapshot(None)?;
+            self.characteristics.record_coin_flip_results(batch.kept);
+            self.emit_from(
+                EventCause::Instruction { entry, instruction },
+                &before,
+                None,
+                ctx.append,
+                |_, _, _| Ok(occur),
+            )?;
+        }
+        Ok(ControlFlow::Continue(won))
+    }
+    pub(super) fn die_occurrences(
+        roller: SeatId,
+        sides: std::num::NonZeroU16,
+        rolls: &[u16],
+    ) -> Vec<RulesOccurrence> {
+        if rolls.is_empty() {
+            return Vec::new();
+        }
+        let mut occs: Vec<RulesOccurrence> = rolls
+            .iter()
+            .map(|&result| RulesOccurrence::DieRolled {
+                player: roller,
+                sides: sides.get(),
+                result,
+            })
+            .collect();
+        {
+            occs.push(RulesOccurrence::KeywordActionPerformed {
+                player: roller,
+                action: crate::program::PlayerTriggerAction::RolledOneOrMoreDice,
+            });
+        }
+        occs
+    }
+    pub(super) fn record_die_batch(
+        &mut self,
+        roller: SeatId,
+        sides: std::num::NonZeroU16,
+        rolls: &[u16],
+        cause: EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<usize, EffectError> {
+        if !rolls.is_empty() {
+            let before = self.rules_snapshot(None)?;
+            let occs = Self::die_occurrences(roller, sides, rolls);
+            self.emit_from(cause, &before, None, append, |_, _, _| Ok(occs))?;
+        }
+        Ok(self.record_die_tracks(roller, rolls))
+    }
+    pub(super) fn record_die_tracks(&mut self, roller: SeatId, rolls: &[u16]) -> usize {
+        let even_cnt = rolls.iter().filter(|&&v| v % 2 == 0).count();
+        let odd_cnt = rolls.len().saturating_sub(even_cnt);
+        self.state_tracks.set(
+            crate::toolbox::StateTrackKey::Global("last_roll_even_count".to_owned()),
+            crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(even_cnt)),
+        );
+        self.state_tracks.set(
+            crate::toolbox::StateTrackKey::Global("last_roll_odd_count".to_owned()),
+            crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(odd_cnt)),
+        );
+        for v in 1u16..=20 {
+            let cnt = rolls.iter().filter(|&&r| r == v).count();
+            self.state_tracks.set(
+                crate::toolbox::StateTrackKey::Global(format!("last_roll_value_{v}")),
+                crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(cnt)),
+            );
+        }
+        let distinct_count = rolls.iter().copied().collect::<BTreeSet<u16>>().len();
+        let mut face_counts: BTreeMap<u16, usize> = BTreeMap::new();
+        for &r in rolls {
+            *face_counts.entry(r).or_insert(0) += 1;
+        }
+        let doubles_face_value = face_counts
+            .iter()
+            .filter(|&(_, &cnt)| cnt >= 2)
+            .map(|(&face, _)| face)
+            .max()
+            .unwrap_or(0);
+        let rolled_doubles = i64::from(rolls.len() >= 2 && distinct_count < rolls.len());
+        self.state_tracks.set(
+            crate::toolbox::StateTrackKey::Global("last_roll_doubles".to_owned()),
+            crate::toolbox::StateTrackValue::Int(RulesInteger::from(rolled_doubles)),
+        );
+        self.state_tracks.set(
+            crate::toolbox::StateTrackKey::Player(roller, "last_roll_doubles".to_owned()),
+            crate::toolbox::StateTrackValue::Int(RulesInteger::from(rolled_doubles)),
+        );
+        self.state_tracks.set(
+            crate::toolbox::StateTrackKey::Global("last_roll_doubles_value".to_owned()),
+            crate::toolbox::StateTrackValue::Int(RulesInteger::from(i64::from(doubles_face_value))),
+        );
+        for (idx, &r) in rolls.iter().enumerate() {
+            self.state_tracks.set(
+                crate::toolbox::StateTrackKey::Global(format!("last_roll_index_{}", idx + 1)),
+                crate::toolbox::StateTrackValue::Int(RulesInteger::from(i64::from(r))),
+            );
+        }
+        distinct_count
+    }
+
     /// CR 706.5 / 706.6: Process pending die-roll ignore choices, after-roll result modifiers,
     /// and base-stat exchanges shared by RandomEventOp::RollDie and RollToVisitAttractions.
     fn run_pending_die_roll_modifiers(
@@ -5097,24 +5185,19 @@ impl EffectWindow {
         if cursor_snap.results.die_roll_ignore_chosen > 0
             && cursor_snap.results.last_die_rolls.len() > 1
         {
-            let chosen = self
-                .resolution_cursor_mut()
-                .and_then(|c| c.chosen_option_index.take());
-            let Some(idx) = chosen else {
-                let labels = cursor_snap
-                    .results
-                    .last_die_rolls
-                    .iter()
-                    .map(|v| format!("Ignore {v}"))
-                    .collect();
-                return Ok(Some(StepOutcome::Pending(self.option_frame(
-                    entry.id(),
-                    index,
-                    roller,
-                    labels,
-                )?)));
-            };
-            let drop_idx = usize::from(idx).min(cursor_snap.results.last_die_rolls.len() - 1);
+            let labels = cursor_snap
+                .results
+                .last_die_rolls
+                .iter()
+                .map(u16::to_string)
+                .collect::<Vec<_>>();
+            let drop_idx =
+                match self.choose_resolving_die(entry.id(), index, roller, "Ignore", &labels)? {
+                    std::ops::ControlFlow::Break(frame) => {
+                        return Ok(Some(StepOutcome::Pending(frame)));
+                    }
+                    std::ops::ControlFlow::Continue(i) => i,
+                };
             if let Some(cur) = self.resolution_cursor_mut() {
                 cur.results.last_die_rolls.remove(drop_idx);
                 cur.results.die_roll_ignore_chosen =
@@ -5212,9 +5295,11 @@ impl EffectWindow {
                     } => {
                         self.counters_of_kind(src_id, *kind) >= RulesInteger::from(i64::from(*cnt))
                     }
-                    crate::characteristics::DieRollModifyCost::PayMana(mc) => self
-                        .auto_build_unrestricted_mana_payment(roller, mc)
-                        .is_some(),
+                    crate::characteristics::DieRollModifyCost::PayMana(mc) => {
+                        let spend_policy = self.general_mana_spend_policy(roller);
+                        self.auto_pay_mana_with_policy(mc, &spend_policy, roller, &BTreeMap::new())
+                            .is_ok()
+                    }
                 };
                 if !can_pay {
                     continue;
@@ -5302,15 +5387,13 @@ impl EffectWindow {
                                             crate::characteristics::DieRollModifyCost::PayMana(
                                                 mc,
                                             ) => {
-                                                let auto_payment = self
-                                                    .auto_build_unrestricted_mana_payment(
-                                                        roller, &mc,
-                                                    )
-                                                    .ok_or(EffectError::InsufficientMana)?;
-                                                let spend = self.prepare_mana_payment(
+                                                let spend_policy =
+                                                    self.general_mana_spend_policy(roller);
+                                                let spend = self.auto_pay_mana_with_policy(
                                                     &mc,
-                                                    Some(&auto_payment),
+                                                    &spend_policy,
                                                     roller,
+                                                    &BTreeMap::new(),
                                                 )?;
                                                 let receipt = crate::mana::ManaPaymentRecord {
                                                     from_lots: Default::default(),

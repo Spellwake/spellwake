@@ -701,10 +701,11 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
         }
         ConditionExpr::AnyOpponentLostLifeAtLeast(min) => {
             let target = RulesInteger::from(i64::from(*min));
-            ctx.state
-                .life_lost_this_turn
-                .iter()
-                .any(|(&seat, amount)| seat != ctx.controller && amount >= &target)
+            ctx.state.life_lost_this_turn.iter().any(|(&seat, amount)| {
+                ctx.state
+                    .is_opponent_of(ctx.participants, ctx.controller, seat)
+                    && amount >= &target
+            })
         }
         ConditionExpr::TurnDamageSources {
             source_filter,
@@ -2057,20 +2058,28 @@ fn matches_world_clause_with_loop(
                 crate::variants::are_teammates(&ctx.state.seat_teams, target_seat, seat)
             })
         }),
-        ControllerFilter::Opponent | ControllerFilter::NotYou => {
-            p.controller.is_some_and(|seat| seat != ctx.controller)
-        }
+        ControllerFilter::Opponent => p.controller.is_some_and(|seat| {
+            ctx.state
+                .is_opponent_of(ctx.participants, ctx.controller, seat)
+        }),
+        ControllerFilter::NotYou => p.controller.is_some_and(|seat| seat != ctx.controller),
         ControllerFilter::OwnerYou => p.owner == ctx.controller,
-        ControllerFilter::OwnerOpponent => p.owner != ctx.controller,
+        ControllerFilter::OwnerOpponent => {
+            ctx.state
+                .is_opponent_of(ctx.participants, ctx.controller, p.owner)
+        }
         ControllerFilter::RelatedPlayer
         | ControllerFilter::TargetPlayer
         | ControllerFilter::TargetOpponent => ctx
             .related_player
             .is_some_and(|seat| p.controller == Some(seat)),
         ControllerFilter::Player(seat) => p.controller == Some(seat),
-        ControllerFilter::OpponentOf(seat_opt) => seat_opt
-            .or(ctx.related_player)
-            .is_some_and(|seat| p.controller.is_some_and(|cand| cand != seat)),
+        ControllerFilter::OpponentOf(seat_opt) => {
+            seat_opt.or(ctx.related_player).is_some_and(|seat| {
+                p.controller
+                    .is_some_and(|cand| ctx.state.is_opponent_of(ctx.participants, seat, cand))
+            })
+        }
         ControllerFilter::ActivePlayer => p.controller == Some(ctx.active_player),
         ControllerFilter::DefendingPlayer => ctx
             .defending_player
@@ -2106,16 +2115,18 @@ fn matches_world_clause_with_loop(
         ControllerFilter::TargetPlayersTeam => ctx.related_player.is_some_and(|target_seat| {
             crate::variants::are_teammates(&ctx.state.seat_teams, target_seat, p.owner)
         }),
-        ControllerFilter::Opponent | ControllerFilter::NotYou | ControllerFilter::OwnerOpponent => {
-            p.owner != ctx.controller
+        ControllerFilter::Opponent | ControllerFilter::OwnerOpponent => {
+            ctx.state
+                .is_opponent_of(ctx.participants, ctx.controller, p.owner)
         }
+        ControllerFilter::NotYou => p.owner != ctx.controller,
         ControllerFilter::RelatedPlayer
         | ControllerFilter::TargetPlayer
         | ControllerFilter::TargetOpponent => ctx.related_player == Some(p.owner),
         ControllerFilter::Player(seat) => p.owner == seat,
         ControllerFilter::OpponentOf(seat_opt) => seat_opt
             .or(ctx.related_player)
-            .is_some_and(|seat| p.owner != seat),
+            .is_some_and(|seat| ctx.state.is_opponent_of(ctx.participants, seat, p.owner)),
         ControllerFilter::ActivePlayer => p.owner == ctx.active_player,
         ControllerFilter::DefendingPlayer => ctx.defending_player == Some(p.owner),
         ControllerFilter::EnchantedPlayer => matches!(
@@ -2187,14 +2198,18 @@ fn matches_world_clause_with_loop(
         }),
         CombatFilter::AttackingOpponent => ctx.combat.is_some_and(|c| {
             c.attacker(id).is_some_and(|a| {
-                a.defender() != ctx.controller && a.defending_planeswalker().is_none()
+                ctx.state
+                    .is_opponent_of(ctx.participants, ctx.controller, a.defender())
+                    && a.defending_planeswalker().is_none()
             })
         }),
         CombatFilter::AttackingOpponentOrPlaneswalker => ctx.combat.is_some_and(|c| {
             c.attacker(id).is_some_and(|a| {
                 a.has_live_attacked_recipient()
                     && !a.attacked_permanent_is_battle()
-                    && a.defender() != ctx.controller
+                    && ctx
+                        .state
+                        .is_opponent_of(ctx.participants, ctx.controller, a.defender())
             })
         }),
         CombatFilter::AttackingPlayer => ctx.combat.is_some_and(|c| {
@@ -2294,10 +2309,15 @@ fn matches_world_clause_with_loop(
         CombatFilter::AttackingOpponentOrPermanent => ctx.combat.is_some_and(|c| {
             c.attacker(id).is_some_and(|a| {
                 a.has_live_attacked_recipient()
-                    && (a.defender() != ctx.controller
+                    && (ctx
+                        .state
+                        .is_opponent_of(ctx.participants, ctx.controller, a.defender())
                         || a.defending_planeswalker().is_some_and(|def_id| {
                             ctx.objects.get(&def_id).is_some_and(|o| {
-                                o.controller.is_some_and(|ctrl| ctrl != ctx.controller)
+                                o.controller.is_some_and(|ctrl| {
+                                    ctx.state
+                                        .is_opponent_of(ctx.participants, ctx.controller, ctrl)
+                                })
                             })
                         }))
             })
@@ -2940,7 +2960,11 @@ fn matches_world_clause_with_loop(
                 _ => o.zone == p.zone,
             }
         } else if opponents_stat {
-            o.zone == p.zone && o.controller.is_some_and(|c| c != ctx.controller)
+            o.zone == p.zone
+                && o.controller.is_some_and(|c| {
+                    ctx.state
+                        .is_opponent_of(ctx.participants, ctx.controller, c)
+                })
         } else {
             o.zone == p.zone && o.controller == p.controller
         }
@@ -4061,6 +4085,128 @@ fn matches_world_clause_with_loop(
     ) {
         return false;
     }
+    if matches!(
+        clause.turn_history,
+        Some(
+            crate::program::ObjectTurnHistory::AttackingMostLifePlayer
+                | crate::program::ObjectTurnHistory::AttackingOpponentWithMostLife
+        )
+    ) {
+        let Some(defender) = ctx
+            .combat
+            .and_then(|c| c.attacker(id))
+            .filter(|a| a.defending_planeswalker().is_none() && a.has_live_attacked_recipient())
+            .map(|a| a.defender())
+        else {
+            return false;
+        };
+        let Some(life) = ctx.life else {
+            return false;
+        };
+        let opponents_only = matches!(
+            clause.turn_history,
+            Some(crate::program::ObjectTurnHistory::AttackingOpponentWithMostLife)
+        );
+        if opponents_only
+            && !ctx
+                .state
+                .is_opponent_of(ctx.participants, ctx.controller, defender)
+        {
+            return false;
+        }
+        let Some(def_life) = life.get(defender) else {
+            return false;
+        };
+        let max_life = ctx
+            .participants
+            .iter()
+            .copied()
+            .filter(|&seat| {
+                !opponents_only
+                    || ctx
+                        .state
+                        .is_opponent_of(ctx.participants, ctx.controller, seat)
+            })
+            .filter_map(|seat| life.get(seat))
+            .max();
+        if max_life != Some(def_life) {
+            return false;
+        }
+    }
+    if matches!(
+        clause.turn_history,
+        Some(
+            crate::program::ObjectTurnHistory::CrewedSourceThisTurn
+                | crate::program::ObjectTurnHistory::TappedForSourceAbilitiesThisTurn
+        )
+    ) && !ctx
+        .state
+        .crewed_by_this_turn
+        .get(&ctx.source)
+        .is_some_and(|set| set.contains(&id))
+    {
+        return false;
+    }
+    if matches!(
+        clause.turn_history,
+        Some(crate::program::ObjectTurnHistory::AttackedLoopPlayer)
+    ) {
+        let attacked_loop = loop_player.is_some_and(|seat| {
+            ctx.state
+                .attacked_by_objects_this_turn
+                .get(&seat)
+                .is_some_and(|ids| ids.contains(&id))
+                || ctx.combat.is_some_and(|c| {
+                    c.attacker(id).is_some_and(|a| {
+                        a.defending_planeswalker().is_none() && a.defender() == seat
+                    })
+                })
+        });
+        if !attacked_loop {
+            return false;
+        }
+    }
+    if let Some(crate::program::ObjectTurnHistory::NthSpellCastThisTurn {
+        ordinal,
+        card_types,
+        subtype,
+    }) = clause.turn_history
+    {
+        let target_ord = usize::from(ordinal);
+        let obj_card = ctx.cards.get(id).and_then(|c| c.card_id());
+        let ok = target_ord > 0
+            && p.controller
+                .and_then(|ctrl| ctx.state.cast_spells_this_turn.get(&ctrl))
+                .is_some_and(|records| {
+                    let mut matched_idx = 0usize;
+                    for rec in records {
+                        if !card_types.is_empty()
+                            && (rec.types.bits() & card_types.bits()) != card_types.bits()
+                        {
+                            continue;
+                        }
+                        if let Some(sub) = subtype
+                            && !rec.subtypes.contains(&sub)
+                        {
+                            continue;
+                        }
+                        matched_idx = matched_idx.saturating_add(1);
+                        if rec.object == id || (obj_card.is_some() && obj_card == rec.card) {
+                            return matched_idx == target_ord;
+                        }
+                    }
+                    false
+                });
+        if !ok {
+            return false;
+        }
+    }
+    if matches!(
+        clause.turn_history,
+        Some(crate::program::ObjectTurnHistory::BlockedOrBlockedByTargetThisTurn)
+    ) {
+        return false;
+    }
     if clause
         .flags
         .contains(ObjectFilterFlags::COIN_FLIP_TAILS_THIS_WAY)
@@ -4158,11 +4304,15 @@ fn matches_world_clause_with_loop(
             .state
             .attacked_by_objects_this_turn
             .iter()
-            .any(|(&victim, set)| victim != ctx.controller && set.contains(&id))
-            || ctx
-                .combat
-                .and_then(|c| c.attacker(id))
-                .is_some_and(|a| a.defender() != ctx.controller))
+            .any(|(&victim, set)| {
+                ctx.state
+                    .is_opponent_of(ctx.participants, ctx.controller, victim)
+                    && set.contains(&id)
+            })
+            || ctx.combat.and_then(|c| c.attacker(id)).is_some_and(|a| {
+                ctx.state
+                    .is_opponent_of(ctx.participants, ctx.controller, a.defender())
+            }))
     {
         return false;
     }
@@ -4535,7 +4685,10 @@ fn matches_world_clause_with_loop(
             DynamicBoundValue::OpponentsLifeLostThisTurn => {
                 let mut total: RulesInteger = 0.into();
                 for seat in ctx.participants {
-                    if *seat != ctx.controller {
+                    if ctx
+                        .state
+                        .is_opponent_of(ctx.participants, ctx.controller, *seat)
+                    {
                         total = total.plus(
                             ctx.state
                                 .life_lost_this_turn
@@ -5024,7 +5177,7 @@ fn count_zone_for_seat(
             .objects
             .values()
             .filter(|o| {
-                matches!(o.zone, ObjectZone::Hand(s) if s != ctx.controller)
+                matches!(o.zone, ObjectZone::Hand(s) if ctx.state.is_opponent_of(ctx.participants, ctx.controller, s))
                     && matches_world_object_filter(ctx, filter, o)
             })
             .count(),
@@ -5032,7 +5185,7 @@ fn count_zone_for_seat(
             .objects
             .values()
             .filter(|o| {
-                matches!(o.zone, ObjectZone::Graveyard(s) if s != ctx.controller)
+                matches!(o.zone, ObjectZone::Graveyard(s) if ctx.state.is_opponent_of(ctx.participants, ctx.controller, s))
                     && matches_world_object_filter(ctx, filter, o)
             })
             .count(),
@@ -5460,7 +5613,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .objects
                     .values()
                     .filter(|o| {
-                        matches!(o.zone, ObjectZone::Hand(s) if s != ctx.controller)
+                        matches!(o.zone, ObjectZone::Hand(s) if ctx.state.is_opponent_of(ctx.participants, ctx.controller, s))
                             && matches_world_object_filter(ctx, bound_filter, o)
                     })
                     .count(),
@@ -5468,7 +5621,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .objects
                     .values()
                     .filter(|o| {
-                        matches!(o.zone, ObjectZone::Graveyard(s) if s != ctx.controller)
+                        matches!(o.zone, ObjectZone::Graveyard(s) if ctx.state.is_opponent_of(ctx.participants, ctx.controller, s))
                             && matches_world_object_filter(ctx, bound_filter, o)
                     })
                     .count(),
@@ -6639,7 +6792,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                                 (1..ctx.participants.len()).find_map(|offset| {
                                     let cand =
                                         ctx.participants[(pos + offset) % ctx.participants.len()];
-                                    (cand != ctx.controller).then_some(cand)
+                                    ctx.state
+                                        .is_opponent_of(ctx.participants, ctx.controller, cand)
+                                        .then_some(cand)
                                 })
                             });
                         target_seat.is_some_and(|s| {
@@ -6658,7 +6813,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                                 let len = ctx.participants.len();
                                 (1..len).find_map(|offset| {
                                     let cand = ctx.participants[(pos + len - offset) % len];
-                                    (cand != ctx.controller).then_some(cand)
+                                    ctx.state
+                                        .is_opponent_of(ctx.participants, ctx.controller, cand)
+                                        .then_some(cand)
                                 })
                             });
                         target_seat.is_some_and(|s| {
@@ -6813,9 +6970,11 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             PlayerStatExpr::ControllerIsMonarch => {
                 i64::from(ctx.state.monarch == Some(ctx.controller)).into()
             }
-            PlayerStatExpr::OpponentIsMonarch => {
-                i64::from(ctx.state.monarch.is_some_and(|m| m != ctx.controller)).into()
-            }
+            PlayerStatExpr::OpponentIsMonarch => i64::from(ctx.state.monarch.is_some_and(|m| {
+                ctx.state
+                    .is_opponent_of(ctx.participants, ctx.controller, m)
+            }))
+            .into(),
             PlayerStatExpr::NoMonarch => i64::from(ctx.state.monarch.is_none()).into(),
             PlayerStatExpr::ControlsGreatestCreature => {
                 let max = ctx
@@ -7076,6 +7235,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                                                 seat,
                                             )
                                     }
+                                    crate::program::PlayerRelation::OtherPlayer => seat != ctrl,
                                     crate::program::PlayerRelation::AnyParticipant => true,
                                 };
                                 if applies {
@@ -10156,6 +10316,7 @@ pub(crate) fn matches_object_filter_state_flags(
             crate::program::ObjectTurnHistory::BlockedOrBlockedByTargetThisTurn
             | crate::program::ObjectTurnHistory::CrewedSourceThisTurn
             | crate::program::ObjectTurnHistory::AttackingMostLifePlayer
+            | crate::program::ObjectTurnHistory::AttackingOpponentWithMostLife
             | crate::program::ObjectTurnHistory::AttackedLoopPlayer
             | crate::program::ObjectTurnHistory::TappedForSourceAbilitiesThisTurn => true,
         });
@@ -11212,12 +11373,14 @@ pub(crate) fn eval_tracked_player_stat(
                 .contains(&(seat, controller)),
         )
         .into(),
-        TrackedPlayerStat::IsOpponentOfController => i64::from(seat != controller).into(),
+        TrackedPlayerStat::IsOpponentOfController => {
+            i64::from(state.is_opponent_of(participants, controller, seat)).into()
+        }
         TrackedPlayerStat::OpponentsAttackedThisTurn => {
             let count = state
                 .attacked_player_this_turn
                 .iter()
-                .filter(|&&(atk, def)| atk == seat && def != seat)
+                .filter(|&&(atk, def)| atk == seat && state.is_opponent_of(participants, seat, def))
                 .count();
             RulesInteger::from_usize(count)
         }
@@ -12215,12 +12378,64 @@ pub(crate) fn matches_selector_extra_filter(
         }
         if matches!(
             clause.turn_history,
-            Some(crate::program::ObjectTurnHistory::CrewedSourceThisTurn)
+            Some(
+                crate::program::ObjectTurnHistory::CrewedSourceThisTurn
+                    | crate::program::ObjectTurnHistory::TappedForSourceAbilitiesThisTurn
+            )
         ) && !state.is_some_and(|st| {
             st.crewed_by_this_turn
                 .get(&source)
                 .is_some_and(|set| set.contains(&id))
         }) {
+            return false;
+        }
+        if let Some(crate::program::ObjectTurnHistory::NthSpellCastThisTurn {
+            ordinal,
+            card_types,
+            subtype,
+        }) = clause.turn_history
+        {
+            let target_ord = usize::from(ordinal);
+            let obj_card = cards.and_then(|c| c.get(id)).and_then(|c| c.card_id());
+            let ok = target_ord > 0
+                && state.is_some_and(|st| {
+                    p.controller
+                        .and_then(|ctrl| st.cast_spells_this_turn.get(&ctrl))
+                        .is_some_and(|records| {
+                            let mut matched_idx = 0usize;
+                            for rec in records {
+                                if !card_types.is_empty()
+                                    && (rec.types.bits() & card_types.bits()) != card_types.bits()
+                                {
+                                    continue;
+                                }
+                                if let Some(sub) = subtype
+                                    && !rec.subtypes.contains(&sub)
+                                {
+                                    continue;
+                                }
+                                matched_idx = matched_idx.saturating_add(1);
+                                if rec.object == id || (obj_card.is_some() && obj_card == rec.card)
+                                {
+                                    return matched_idx == target_ord;
+                                }
+                            }
+                            false
+                        })
+                });
+            if !ok {
+                return false;
+            }
+        }
+        if matches!(
+            clause.turn_history,
+            Some(
+                crate::program::ObjectTurnHistory::AttackingMostLifePlayer
+                    | crate::program::ObjectTurnHistory::AttackingOpponentWithMostLife
+                    | crate::program::ObjectTurnHistory::AttackedLoopPlayer
+                    | crate::program::ObjectTurnHistory::BlockedOrBlockedByTargetThisTurn
+            )
+        ) {
             return false;
         }
         if clause
@@ -12245,7 +12460,17 @@ pub(crate) fn matches_selector_extra_filter(
                         && clause.required_types.matches_all(&o.current_types)
                         && clause.forbidden_types.matches_none(&o.current_types)
                         && (!per_ctrl || o.controller == p.controller)
-                        && (!opponents || o.controller.is_some_and(|c| c != controller))
+                        && (!opponents
+                            || o.controller.is_some_and(|c| {
+                                c != controller
+                                    && !state.is_some_and(|st| {
+                                        crate::variants::are_teammates(
+                                            &st.seat_teams,
+                                            controller,
+                                            c,
+                                        )
+                                    })
+                            }))
                         && (global || per_ctrl || opponents || o.controller == Some(controller))
                 })
                 .map(|o| &o.defined.mana_value)
@@ -12695,9 +12920,7 @@ pub(crate) fn object_satisfies_entry_provenance(
             }
             SourceZoneKind::Command | SourceZoneKind::Stack => false,
         },
-        EntryProvenanceKind::DevouredCreature => {
-            state.devoured_counts.get(&id).copied().unwrap_or(0) > 0
-        }
+        EntryProvenanceKind::DevouredCreature => state.devoured_count(id) > 0,
         EntryProvenanceKind::WasCastWithSnowManaOfOwnColor => {
             state.cast_summaries.get(&id).is_some_and(|s| {
                 s.mana_by_source_trait
@@ -13243,11 +13466,9 @@ fn eval_world_turn_event_query(
                             .collect()
                     })
                     .unwrap_or_default();
-                let has_unattacked = ctx
-                    .participants
-                    .iter()
-                    .copied()
-                    .any(|p| p != seat && !attacked.contains(&p));
+                let has_unattacked = ctx.participants.iter().copied().any(|p| {
+                    ctx.state.is_opponent_of(ctx.participants, seat, p) && !attacked.contains(&p)
+                });
                 i64::from(has_unattacked).into()
             }
             TurnEventMetric::LeastStatTieCount { filter, stat } => {

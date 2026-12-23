@@ -3305,13 +3305,17 @@ fn apply_predicates_to_clause(
                         {
                             CombatFilter::AttackingRelatedPlayer
                         }
-                        v2::PlayerRef::HighestLifePlayer | v2::PlayerRef::OpponentWithMostLife
-                            if clause.turn_history.is_none() =>
-                        {
+                        v2::PlayerRef::HighestLifePlayer if clause.turn_history.is_none() => {
                             clause.turn_history = Some(
                                 spellwake_engine::program::ObjectTurnHistory::AttackingMostLifePlayer,
                             );
                             CombatFilter::AttackingPlayer
+                        }
+                        v2::PlayerRef::OpponentWithMostLife if clause.turn_history.is_none() => {
+                            clause.turn_history = Some(
+                                spellwake_engine::program::ObjectTurnHistory::AttackingOpponentWithMostLife,
+                            );
+                            CombatFilter::AttackingOpponent
                         }
                         _ => {
                             return Err(LoweringError::Unsupported(
@@ -10860,6 +10864,7 @@ fn apply_excluded_group_to_selector(
             Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents),
             ControllerSelector::Opponents,
         ) => None,
+        (Some(ast::ControllerRelation::NotYou), ControllerSelector::NotSourceController) => None,
         (Some(ast::ControllerRelation::EnchantedPlayer), ControllerSelector::EnchantedPlayer) => {
             None
         }
@@ -11649,9 +11654,10 @@ pub(crate) fn lower_filter_to_permanent_selector(
     if let Some(rel) = filter.controller {
         sel.controller = match rel {
             ast::ControllerRelation::You => ControllerSelector::SourceController,
-            ast::ControllerRelation::Opponent
-            | ast::ControllerRelation::Opponents
-            | ast::ControllerRelation::NotYou => ControllerSelector::Opponents,
+            ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents => {
+                ControllerSelector::Opponents
+            }
+            ast::ControllerRelation::NotYou => ControllerSelector::NotSourceController,
             ast::ControllerRelation::EnchantedPlayer => ControllerSelector::EnchantedPlayer,
             ast::ControllerRelation::ChosenPlayer => ControllerSelector::ChosenPlayer,
             ast::ControllerRelation::ThatPlayer
@@ -12309,10 +12315,12 @@ pub(crate) fn lower_filter_to_permanent_selector(
                 _ => {
                     let ctrl = match player {
                         v2::PlayerRef::You => ControllerSelector::SourceController,
-                        v2::PlayerRef::AnyOpponent
-                        | v2::PlayerRef::EachOpponent
-                        | v2::PlayerRef::AnyOtherPlayer
-                        | v2::PlayerRef::EachOtherPlayer => ControllerSelector::Opponents,
+                        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                            ControllerSelector::Opponents
+                        }
+                        v2::PlayerRef::AnyOtherPlayer | v2::PlayerRef::EachOtherPlayer => {
+                            ControllerSelector::NotSourceController
+                        }
                         v2::PlayerRef::EnchantedPlayer => ControllerSelector::EnchantedPlayer,
                         v2::PlayerRef::ChallengeDeck(
                             v2::ChallengeDeckPlayer::Heroes | v2::ChallengeDeckPlayer::EachHero,

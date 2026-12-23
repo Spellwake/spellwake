@@ -3,6 +3,12 @@ use crate::variants::{KingdomsRole, KingdomsState, TableVariant};
 
 const SEATS: [SeatId; 6] = [A, B, C, SeatId(8), SeatId(5), SeatId(7)];
 
+fn assert_shared_cut(game: &GameState) {
+    let first = game.execution().evaluated_characteristics_shared().unwrap();
+    let second = game.execution().evaluated_characteristics_shared().unwrap();
+    assert!(std::sync::Arc::ptr_eq(&first, &second));
+}
+
 #[test]
 fn kingdoms_commander_opening_requires_fifty_life_only_for_the_king() {
     let seats = &SEATS[..5];
@@ -44,9 +50,19 @@ fn kingdoms_commander_opening_requires_fifty_life_only_for_the_king() {
         .find(|life| life.player == king)
         .unwrap()
         .total = 50.into();
+    let identities = seats.iter().map(|&seat| (seat, BTreeSet::new())).collect();
+    let admitted = GameState::initialize_commander_opening_with_identities(
+        GameId(420),
+        context.clone(),
+        opening.clone(),
+        identities,
+    )
+    .unwrap();
+    assert_shared_cut(admitted.state());
     let game = GameState::initialize_commander_opening(GameId(420), context, opening)
         .unwrap()
         .into_state();
+    assert_shared_cut(&game);
     assert!(game.pending_decision().is_some());
     assert_eq!(game.execution().life_total(king), Some(&50.into()));
 }
@@ -112,7 +128,19 @@ fn kingdoms_private_roles_reveal_on_departure_and_credit_both_bandits() {
         }
     }
     let departed = *bandits.first().unwrap();
+    let before = state
+        .execution()
+        .evaluated_characteristics_shared()
+        .unwrap();
     let state = step(&state, departed, GameCommand::Concede);
+    assert_shared_cut(&state);
+    assert!(!std::sync::Arc::ptr_eq(
+        &before,
+        &state
+            .execution()
+            .evaluated_characteristics_shared()
+            .unwrap()
+    ));
     assert_eq!(
         state
             .kingdoms()
@@ -142,6 +170,7 @@ fn kingdoms_lethal_spell_swaps_the_crown_only_once_and_keeps_six_players() {
     let state = SEATS
         .into_iter()
         .fold(state, |s, actor| step(&s, actor, GameCommand::Pass));
+    assert_shared_cut(&state);
     assert_eq!(state.outcome(), None);
     assert_eq!(state.execution().life_total(B), Some(&1.into()));
     assert_eq!(state.execution().window().participants().len(), 6);

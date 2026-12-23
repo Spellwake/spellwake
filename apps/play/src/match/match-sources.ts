@@ -5,6 +5,9 @@ import type {
   PlayerChoicePage,
   PlayerChoiceQuery,
   TableOpening,
+  PlayerManaQuoteRequest,
+  PlayerManaQuote,
+  PlayerCombatProbeRequest,
   AppearanceSelection,
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
@@ -99,7 +102,6 @@ export type Sideboard = {
   fixedSize?: boolean;
   edit?: () => void;
   retryRead?: () => void;
-  /** Retry only the qualified reply for this prepared match list. */
   retryStart?: () => void;
   /** The fewest cards the main deck may hold: as many as it began the match with. */
   minimumMain: number;
@@ -157,6 +159,9 @@ export type MatchSource =
       connectionState: MatchConnectionState;
       /** Re-open the live game view & SSE stream in place without reloading the page. */
       reconnect?: () => void;
+      /** Check the proposed declaration without submitting it. Null means the read failed. */
+      quoteMana?: (request: PlayerManaQuoteRequest, signal: AbortSignal) => Promise<PlayerManaQuote["offer"] | null>;
+      probeCombat?: (request: PlayerCombatProbeRequest, signal: AbortSignal) => Promise<boolean | null>;
       /** Most recent confirmed stream activity, including idle keepalives. */
       lastServerSyncAtMs?: number;
       /** Set once the game is over. Absent or null while it is being played. */
@@ -168,7 +173,12 @@ export type MatchSource =
       dismissCommandError: () => void;
       sendAction: (action: MatchActionCommand, onAccepted?: () => void, mana?: readonly import("./mana-plan").PlannedMana[]) => Promise<void>;
       canPlanMana?: boolean;
+      focusTargets?: (prefix: import("./target-pages").TargetPrefix | null) => void;
+      loadMorePrices?: (source: string) => void;
+      loadingPrices?: boolean;
+      priceOrigin?: (source: string, optionId: string) => import("@spellwake/application-contracts").PlayerPriceSelection | undefined;
       searchChoices?: (request: PlayerChoiceQuery, text: string, signal: AbortSignal) => Promise<PlayerChoicePage | null>;
+      developerScope?: string;
       developerCards?: (query: string, random: boolean, signal?: AbortSignal) => Promise<DeveloperCard[] | null>;
       chooseOpening: ((playFirst: boolean) => Promise<void>) | null;
       chat: {

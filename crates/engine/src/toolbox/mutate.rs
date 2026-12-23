@@ -38,6 +38,9 @@ pub enum CopyPtTransform {
 /// Compositional copy-exception modifications applied to a created token copy (CR 707.9).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TokenCopyModification {
+    /// A name chosen during this resolution denotes a catalogue card, not an
+    /// object with a matching name in any player's zones.
+    pub named_donor: Option<crate::toolbox::BindingId>,
     /// Additional artifact subtypes granted by the copy exception (e.g., Food).
     pub extra_artifact_subtypes: BTreeSet<crate::program::ArtifactSubtype>,
     /// Additional enchantment subtypes granted by the copy exception (e.g., Aura, Saga).

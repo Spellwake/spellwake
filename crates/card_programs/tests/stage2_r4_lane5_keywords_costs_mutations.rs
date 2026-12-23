@@ -1273,25 +1273,31 @@ fn runtime_standard_procedure_becomes_chosen_card_until_eot() {
         None,
     );
     let bolt_prog = compile_v2_with_reason(&bolt, &vocab).expect("Lightning Bolt compiles");
+    // The chosen program is public and absent from both players' decks.
+    let mut public = std::collections::BTreeMap::new();
+    spellwake_engine::program::Program::register_shared_card_names(
+        &Arc::new(bolt_prog.clone()),
+        &mut public,
+    );
 
     let mut game = start_game(
         Arc::clone(&vocab),
-        vec![
-            SeedCard {
-                card: CardId(1),
-                owner: ALICE,
-                destination: ObjectDestination::Hand,
-                program: sp_prog,
-            },
-            SeedCard {
-                card: CardId(2),
-                owner: BOB,
-                destination: ObjectDestination::Hand,
-                program: bolt_prog,
-            },
-        ],
-        &[(ALICE, ManaType::Colourless, 1)],
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: sp_prog,
+        }],
+        &[(ALICE, ManaType::Colourless, 1), (ALICE, ManaType::Red, 1)],
     );
+    game.set_conjure_catalog(Arc::new(public));
+    game.set_card_name_vocabulary(Arc::new(
+        spellwake_engine::toolbox::choice::CardNameVocabulary::from_priced_faces([(
+            "Lightning Bolt",
+            "Instant",
+            1,
+        )]),
+    ));
     let sp_obj = game
         .execution()
         .window()
@@ -1326,6 +1332,40 @@ fn runtime_standard_procedure_becomes_chosen_card_until_eot() {
             .any(|n| n.as_str() == "Lightning Bolt"),
         "Standard Procedure must become Lightning Bolt in Layer 1, got {:?}",
         view.current_names
+    );
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: sp_obj,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    );
+    let stacked = game
+        .execution()
+        .window()
+        .cards()
+        .current_identity(CardId(1))
+        .expect("stack incarnation");
+    assert_ne!(sp_obj, stacked);
+    assert_eq!(game.execution().copiable_program(stacked), Some(&bolt_prog));
+    game = resolve_stack(game);
+    assert_eq!(game.execution().life_total(BOB), Some(&17.into()));
+    let cards = game.execution().window().cards();
+    let spent = cards.current_identity(CardId(1)).expect("spent card");
+    assert_eq!(
+        cards.get(spent).unwrap().zone(),
+        ObjectZone::Graveyard(ALICE)
+    );
+    assert_eq!(game.execution().effective_named_card_copy(spent), None);
+    assert_eq!(
+        game.execution().copiable_program(spent).unwrap().activated[0].id,
+        ab_id
     );
 }
 

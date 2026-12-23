@@ -240,11 +240,9 @@ impl EffectWindow {
                         self.resolution_cursor(),
                         source_id,
                     )?
-                    .max(0.into())
-                    .to_usize()
-                    .unwrap_or(0);
+                    .max(0.into());
                 let mut amounts = Vec::new();
-                if resolved_total > 0 {
+                if resolved_total.is_positive() {
                     if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
                         let assessment = self
                             .window
@@ -261,21 +259,20 @@ impl EffectWindow {
                             .iter()
                             .filter(|row| row.legality == crate::targets::TargetLegality::Legal)
                             .collect();
-                        let count = legal_targets.len();
+                        let fallback = if division.is_empty() {
+                            resolved_total.even_shares(legal_targets.len())
+                        } else {
+                            Vec::new()
+                        };
                         for (idx, row) in legal_targets.into_iter().enumerate() {
                             let TargetRef::Object(object) = row.choice.target else {
                                 return Err(EffectError::InconsistentProgram);
                             };
-                            let share = division
-                                .get(&row.choice.id)
-                                .map(|&v| usize::from(v))
-                                .unwrap_or_else(|| {
-                                    let base = resolved_total / count.max(1);
-                                    let rem = resolved_total % count.max(1);
-                                    if idx == 0 { base + rem } else { base }
-                                });
-                            if share > 0 {
-                                amounts.push((object, RulesInteger::from_usize(share)));
+                            if let Some(share) =
+                                division.get(&row.choice.id).or_else(|| fallback.get(idx))
+                                && share.is_positive()
+                            {
+                                amounts.push((object, share.clone()));
                             }
                         }
                     } else {
@@ -285,16 +282,13 @@ impl EffectWindow {
                             &spec.source,
                             self.resolution_cursor(),
                         )?;
-                        let count = candidates.len();
-                        if let Some(base) = resolved_total.checked_div(count) {
-                            let rem = resolved_total % count;
-                            for (idx, object) in candidates.into_iter().enumerate() {
-                                let share = if idx == 0 { base + rem } else { base };
-                                if share > 0 {
-                                    amounts.push((object, RulesInteger::from_usize(share)));
-                                }
-                            }
-                        }
+                        let shares = resolved_total.even_shares(candidates.len());
+                        amounts.extend(
+                            candidates
+                                .into_iter()
+                                .zip(shares)
+                                .filter(|(_, share)| share.is_positive()),
+                        );
                     }
                 }
                 if !amounts.is_empty() {
@@ -3959,12 +3953,20 @@ impl EffectWindow {
             ObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeCopyOfNamedCard {
                 card_name,
             }) => {
-                for id in selected {
+                mutated = self.apply_named_copy(
+                    ctx,
+                    entry,
+                    index,
+                    card_name,
+                    selected,
+                    &crate::program::CopyExceptions::default(),
+                    crate::characteristics::ResolvedDuration::NoStatedDuration,
+                )?;
+                succeeded = !mutated.is_empty();
+                for &id in &mutated {
                     self.characteristics
                         .named_card_copy_overrides
                         .insert(id, card_name.clone());
-                    mutated.push(id);
-                    succeeded = true;
                 }
             }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeChosenCard {
@@ -3979,7 +3981,23 @@ impl EffectWindow {
                         .filter(|s| !s.is_empty())
                 });
                 if let Some(name) = card_name {
-                    for id in selected {
+                    use crate::characteristics::ResolvedDuration;
+                    let duration = if *until_end_of_turn {
+                        ResolvedDuration::UntilEndOfTurn
+                    } else {
+                        ResolvedDuration::NoStatedDuration
+                    };
+                    mutated = self.apply_named_copy(
+                        ctx,
+                        entry,
+                        index,
+                        &name,
+                        selected,
+                        &crate::program::CopyExceptions::default(),
+                        duration,
+                    )?;
+                    succeeded = !mutated.is_empty();
+                    for &id in &mutated {
                         if *until_end_of_turn {
                             self.characteristics
                                 .eot_named_card_copy_overrides
@@ -3989,8 +4007,6 @@ impl EffectWindow {
                                 .named_card_copy_overrides
                                 .insert(id, name.clone());
                         }
-                        mutated.push(id);
-                        succeeded = true;
                     }
                 }
             }
@@ -5362,28 +5378,9 @@ impl EffectWindow {
                     self.resolution_cursor()
                         .and_then(|c| c.results.last_moved_objects.last().copied())
                 });
-                if let Some(exiled_id) = donor_id
-                    && let Some(donor_prog) = self
-                        .window
-                        .cards()
-                        .get(exiled_id)
-                        .and_then(|o| o.base_program(&self.programs))
-                        .cloned()
-                {
-                    let mut back = donor_prog;
-                    if *grant_nightbound {
-                        back.printed_keywords
-                            .insert(crate::characteristics::KeywordAbility::Nightbound);
-                    }
-                    let back = std::sync::Arc::new(back);
-                    for id in selected {
-                        self.characteristics
-                            .ext
-                            .dynamic_back_faces
-                            .insert(id, std::sync::Arc::clone(&back));
-                        mutated.push(id);
-                        succeeded = true;
-                    }
+                if self.set_back_from_exile(&selected, donor_id, *grant_nightbound) > 0 {
+                    mutated.extend(selected);
+                    succeeded = true;
                 }
             }
             _ => unreachable!(
@@ -5391,6 +5388,37 @@ impl EffectWindow {
             ),
         }
         Ok(succeeded)
+    }
+
+    pub(in crate::effects) fn set_back_from_exile(
+        &mut self,
+        selected: &[ObjectId],
+        donor_id: Option<ObjectId>,
+        grant_nightbound: bool,
+    ) -> usize {
+        if let Some(exiled_id) = donor_id
+            && let Some(donor_prog) = self
+                .window
+                .cards()
+                .get(exiled_id)
+                .and_then(|o| o.base_program(&self.programs))
+                .cloned()
+        {
+            let mut back = donor_prog;
+            if grant_nightbound {
+                back.printed_keywords
+                    .insert(crate::characteristics::KeywordAbility::Nightbound);
+            }
+            let back = std::sync::Arc::new(back);
+            for &id in selected {
+                self.characteristics
+                    .ext
+                    .dynamic_back_faces
+                    .insert(id, std::sync::Arc::clone(&back));
+            }
+            return selected.len();
+        }
+        0
     }
 }
 

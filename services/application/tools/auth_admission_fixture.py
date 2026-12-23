@@ -3,6 +3,10 @@ import json
 from typing import Callable
 import uuid
 
+# Registration credits only the initial grant. Later milestone rewards
+# require a separate claim and must not appear in the opening balance.
+SIGNUP_COINS = "4500"
+
 
 def qualify_admission(claims: dict, sql: Callable[[str], str],
                       register_via_api: Callable[[list[str], str], str] | None = None) -> tuple[dict, Callable[[], None]]:
@@ -42,7 +46,7 @@ def qualify_admission(claims: dict, sql: Callable[[str], str],
         raise RuntimeError('Registration replay changed the account')
     if read(claims, 'app.current_account_id()') != account:
         raise RuntimeError('Signed authority did not admit its registered account')
-    if read(claims, "coalesce((SELECT sum(quantity) FROM app.coin_balance),0)::text") != '14500':
+    if read(claims, "coalesce((SELECT sum(quantity) FROM app.coin_balance),0)::text") != SIGNUP_COINS:
         raise RuntimeError('Registered owner did not receive exactly one signup reward')
     counts = json.loads(sql("SELECT jsonb_build_object('accounts',(SELECT count(*) FROM app.account),"
                             "'signupOperations',(SELECT count(*) FROM app.ledger_operation WHERE source_scope='signup'),"
@@ -62,6 +66,6 @@ def qualify_admission(claims: dict, sql: Callable[[str], str],
                 + "; RAISE EXCEPTION 'unexpected registration after revocation'; "
                 "EXCEPTION WHEN invalid_authorization_specification THEN NULL; END; END $check$")
 
-    return {'signupCoins': '14500', 'counts': counts, 'replaySameAccount': True,
+    return {'signupCoins': SIGNUP_COINS, 'counts': counts, 'replaySameAccount': True,
             'signedClaimsAdmitted': True, 'subjectOnlyDenied': True, 'sameSubjectSqlSetupTransition': register_via_api is None,
             'sameSubjectApiSetupTransition': register_via_api is not None}, after_revocation

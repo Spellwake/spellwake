@@ -24,7 +24,37 @@ export type ViewerFace = {
   src?: string | undefined;
   rulesText?: string | undefined;
   inHand?: boolean | undefined;
+  inspectedLibraryCard?: boolean | undefined;
 };
+
+type NamePrompt = Extract<
+  Extract<PlayerDecision["domain"], { kind: "prompt-choice" }>["prompt"],
+  { kind: "card-name" }
+>;
+export type NameFilter = NamePrompt["nameFilter"];
+
+export function namePromptTitle(filter: NonNullable<NameFilter>): string {
+  const terms = [...filter.required, filter.alternatives.join(" or ")].filter(Boolean);
+  const words = terms.join(" ").toLowerCase();
+  const article = /^[aeiou]/.test(words) ? "an" : "a";
+  const name = "Name " + article + (words ? " " + words : "") + " card";
+  const except = filter.excluded.length
+    ? " excluding " + filter.excluded.map((term) => term.toLowerCase() + " cards").join(" and ")
+    : "";
+  if (filter.sameCostAsHost) return name + except + " with the same mana cost";
+  return name + except + (filter.manaValue === undefined ? "" : " with mana value " + filter.manaValue);
+}
+
+/** The service can supply an exact list for constraints (e.g. identical mana
+ * symbols) that a deck search result cannot represent. Keep exact matches
+ * ahead of substring hits so even late matches can be selected immediately. */
+export function offeredNameChoices(allowed: readonly string[], value: string) {
+  const query = value.trim().toLowerCase();
+  const hits = allowed.filter((label) => label.toLowerCase().includes(query));
+  const exact = hits.findIndex((label) => label.toLowerCase() === query);
+  if (exact > 0) hits.unshift(...hits.splice(exact, 1));
+  return hits.map((label) => ({ label, excluded: false }));
+}
 
 /** A card name is a face name. Combining the faces of an MDFC into a
  * single type line would incorrectly exclude the spell on a spell/land. */
@@ -32,24 +62,37 @@ export function nameChoices(
   name: string,
   typeLine: string | null | undefined,
   nonlandOnly: boolean,
+  creatureOnly = false,
+  filter?: NameFilter,
+  manaValue?: number | null,
 ) {
   const types = typeLine?.split(" // ") ?? [];
-  return name.split(" // ").map((label, index) => ({
-    label,
-    excluded: nonlandOnly && /\bland\b/i.test(types[index]?.split("—")[0] ?? ""),
-  }));
+  return name.split(" // ").map((label, index) => {
+    const line = types[index]?.split("—")[0]?.trim();
+    const words = line?.split(/\s+/);
+    const has = (word: string) => words?.includes(word);
+    // The summary for a split card carries a combined value. The server
+    // checks each printed face against the frozen catalogue on submission.
+    const excluded = !!line && ((nonlandOnly && /\bland\b/i.test(line)) ||
+      (creatureOnly && !/\bcreature\b/i.test(line)) ||
+      !!filter && (!filter.required.every(has) || filter.excluded.some(has) ||
+        (filter.alternatives.length > 0 && !filter.alternatives.some(has)))) ||
+      (filter?.manaValue !== undefined && manaValue != null &&
+        !name.includes(" // ") && String(manaValue) !== filter.manaValue);
+    return { label, excluded };
+  });
 }
 
-/** A secret answer may concern the responder's own, known hand. The
- * player's object projection is the only authority for showing that face. */
+/** The actor may know private faces through their hand or an explicit
+ * library look. Never use a print lookup to fill in a blind choice. */
 export function secretCandidate(known: ViewerFace | null, index: number): ViewerFace {
-  return known?.inHand ? known : { name: `Hidden card ${index + 1}` };
+  return known?.inHand || known?.inspectedLibraryCard ? known : { name: `Hidden card ${index + 1}` };
 }
 
 /** Convert between visual order and engine order. Trigger pushes are
  * bottom-first. Physical library and graveyard orders are top-first. */
-export function decisionOrder(kind: Kind, handles: readonly string[]): string[] {
-  return kind === "order-triggers" ? [...handles].reverse() : [...handles];
+export function decisionOrder(kind: Kind, handles: readonly string[], oldestFirst = false): string[] {
+  return kind === "order-triggers" && !oldestFirst ? [...handles].reverse() : [...handles];
 }
 
 /** Names belong to the offered objects, positions belong to the current draft. */

@@ -18,6 +18,7 @@ import {
 import { MatchLoadingScreen } from "../routes/match/MatchLoadingScreen";
 import { MatchPage } from "../routes/match/MatchPage";
 import { useConnectedMatch } from "./connected-match";
+import { DeveloperScene, developerScene } from "./table-panels";
 import { publicLineup, tableLineup } from "./table-lineup";
 import { mobilePlatform, standalone, webHost } from "../pwa/runtime";
 import { forgetTable, lastTable, rememberTable } from "../pwa/last-table";
@@ -87,7 +88,9 @@ function ConnectedMatch(): ReactElement {
     }
     return undefined;
   }, [active]);
-  return <MatchPage source={source} />;
+  const scope = active ? source.developerScope : undefined;
+  const scene = useMemo(() => developerScene(scope), [scope]);
+  return <DeveloperScene.Provider value={scene}><MatchPage source={source} /></DeveloperScene.Provider>;
 }
 
 /** Immediate preparing-table view that launches a custom card playtest match in the background

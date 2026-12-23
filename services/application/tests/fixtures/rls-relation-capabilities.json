@@ -4058,7 +4058,8 @@
         "frame_effects",
         "reference_price_usd",
         "full_art",
-        "flavor_name"
+        "flavor_name",
+        "printing_rules"
       ],
       "supabase_auth_admin": []
     }

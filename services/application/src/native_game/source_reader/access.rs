@@ -349,6 +349,7 @@ impl NativeHumanAccess {
         value["data"]["source"]["nativeRevision"] = json!(revision.to_string());
         value["data"]["source"]["lastEventSequence"] = json!(revision.to_string());
         value["data"]["source"]["gameState"] = json!("completed");
+        value["data"]["source"]["matchState"] = json!("completed");
         value["data"]["disclosure"]["completed"] = json!(true);
         if published {
             value["data"]["disclosure"]["replayManifestId"] =

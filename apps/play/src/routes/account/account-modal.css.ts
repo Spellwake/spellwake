@@ -1264,3 +1264,14 @@ export const notice = style({
   width: "min(calc(100% - 40px), 380px)",
   pointerEvents: "none",
 });
+
+export const audioGroup = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "6px",
+});
+
+export const audioControl = style({
+  width: "180px",
+  maxWidth: "46%",
+});

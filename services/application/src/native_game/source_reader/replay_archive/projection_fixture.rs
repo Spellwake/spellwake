@@ -6,6 +6,61 @@ use serde_json::Value;
 pub(in crate::native_game::source_reader) fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
 }
+
+/// Two validated full-disclosure snapshots with all six libraries revealed
+/// and distinct opaque handles at each cut. No native authority is implied.
+pub(in crate::native_game::source_reader) fn six_decks()
+-> ([ArchivedProjection; 2], CreatureTypeVocabulary) {
+    let (base, vocabulary) = inputs(2, None);
+    let roster: Vec<_> = (3..9).map(id).collect();
+    let projections = std::array::from_fn(|cut| {
+        let mut snapshot = serde_json::to_value(base[cut].snapshot()).unwrap();
+        let mut card = snapshot["visibleObjects"][1].clone();
+        card["identity"]["characteristics"]["rulesText"] = json!("Printed card text. ".repeat(15));
+        let mut players = Vec::new();
+        let mut objects = Vec::new();
+        let mut handles = Vec::new();
+        let mut zones = Vec::new();
+        for seat in &roster {
+            let mut player = snapshot["players"][1].clone();
+            player["seatId"] = json!(seat);
+            player["handCount"] = json!("0");
+            player["libraryCount"] = json!("100");
+            players.push(player);
+            for kind in ["library", "hand", "graveyard"] {
+                let zone = format!("{kind}-{seat}");
+                let mut cards = Vec::new();
+                if kind == "library" {
+                    for index in 0..100 {
+                        let handle = format!("o{cut}-{seat}-{index:02}");
+                        card["ownerSeatId"] = json!(seat);
+                        card["handle"] = json!(handle);
+                        card["zone"] = json!(zone);
+                        objects.push(card.clone());
+                        cards.push(handle.clone());
+                        handles.push(handle);
+                    }
+                }
+                zones.push(json!({"visibility":"visible","handle":zone,"zoneType":kind,
+                    "ownerSeatId":seat,"objects":cards,"orderKnown":false}));
+            }
+        }
+        for kind in ["battlefield", "stack", "exile", "command"] {
+            zones.push(json!({"visibility":"visible","handle":kind,"zoneType":kind,
+                "ownerSeatId":null,"objects":[],"orderKnown":false}));
+        }
+        snapshot["stack"] = json!([]);
+        snapshot["players"] = Value::Array(players);
+        snapshot["zones"] = Value::Array(zones);
+        snapshot["visibleObjects"] = Value::Array(objects);
+        crate::decode_wire_object(&serde_json::to_vec(&json!({
+            "snapshot":snapshot,"roster":roster,"visibleObjects":handles,"knownIdentities":handles,
+            "orderedZones":[],"abilityBindings":[],"fullDisclosure":true,"vocabularyId":vocabulary.id()
+        })).unwrap()).unwrap()
+    });
+    (projections, vocabulary)
+}
+
 pub(in crate::native_game::source_reader) fn inputs(
     count: u64,
     life_digits: Option<usize>,

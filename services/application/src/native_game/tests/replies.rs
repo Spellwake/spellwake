@@ -1,4 +1,6 @@
 //! Actual kernel decision frames, with exact translated input and atomic source checks.
+mod damage_components;
+mod team_attack;
 use super::*;
 use crate::player_wire::PlayerChoice;
 use spellwake_engine::{
@@ -11,6 +13,148 @@ use spellwake_engine::{
 fn resolve(source: &GameState) -> GameState {
     let passed = bridged(source, viewer_a(), |_| PlayerAction::Pass {});
     bridged(&passed, viewer_b(), |_| PlayerAction::Pass {})
+}
+
+#[test]
+#[ignore = "requires explicitly supplied source-qualified creature vocabulary"]
+fn battlefield_search_projects_and_enters_in_timestamp_order() {
+    use crate::player_wire::{PlayerDomain, PlayerSearchMode};
+    use spellwake_content::{CatalogFace, InventoryCard};
+    use spellwake_engine::{
+        object_identity::ObjectZone,
+        program::{ProgramKind, Supertype},
+    };
+
+    // Searching for a stated quality can fail to find. An unrestricted search
+    // for three cards requires all three when enough cards are available.
+    for (subject, required) in [
+        ("up to three basic land cards", false),
+        ("three cards", true),
+    ] {
+        let name = "Ordered search";
+        let definition = InventoryCard {
+            scryfall_id: Uuid::from_u128(1).to_string(),
+            oracle_id: Some(Uuid::from_u128(2).to_string()),
+            name: name.into(),
+            layout: "normal".into(),
+            faces: vec![CatalogFace {
+                name: name.into(),
+                type_line: Some("Instant".into()),
+                oracle_text: Some(format!(
+                    "Search your library for {subject}, put them onto the battlefield tapped, then shuffle."
+                )),
+                mana_cost: Some("{0}".into()),
+                power: None,
+                toughness: None,
+                color_indicator: None,
+            }],
+            legalities: BTreeMap::new(),
+            eligible_formats: Vec::new(),
+            required_by_base_formats: true,
+            program_evidence: "ordered-search-test",
+        };
+        let program = spellwake_card_programs::v2_lowering::compile_v2_with_reason(
+            &definition,
+            &vocabulary(),
+        )
+        .unwrap();
+        let ProgramKind::Spell(spell) = program.kind else {
+            panic!("expected a spell")
+        };
+        let mut land = Program::land(BTreeSet::from([LandType::Forest]), vec![]);
+        land.supertypes.insert(Supertype::Basic);
+        let pending = start(
+            spell.body.into_instructions(),
+            (2..=5)
+                .map(|id| card(id, A, ObjectDestination::LibraryTop, land.clone()))
+                .collect(),
+        );
+        let pending = pending
+            .supply_entropy(pending.basis(), vec![1; 32])
+            .unwrap()
+            .into_state();
+        let before = pending.clone();
+        let mut view = scope(&pending, viewer_a());
+        let snapshot = super::projection::project_test(&mut view).unwrap();
+        let offer = &snapshot.decisions[0];
+        let PlayerDomain::LibrarySearch {
+            mode: PlayerSearchMode::BattlefieldTimestampOrder,
+            maximum: Some(3),
+            required: projected,
+            eligible,
+            ..
+        } = &offer.domain
+        else {
+            panic!("expected three battlefield choices for {subject}")
+        };
+        assert_eq!(*projected, required);
+        assert_eq!(eligible.len(), 4);
+        let mut orders = vec![vec![]];
+        for length in 1..=3 {
+            let previous = orders.clone();
+            for prefix in previous.iter().filter(|ids| ids.len() == length - 1) {
+                for i in 0..4 {
+                    if !prefix.contains(&i) {
+                        let mut next = prefix.clone();
+                        next.push(i);
+                        orders.push(next);
+                    }
+                }
+            }
+        }
+        assert_eq!(orders.len(), 41);
+        orders.extend([vec![0, 0, 1], vec![0, 1, 2, 3]]);
+        for order in orders {
+            let objects = order
+                .iter()
+                .map(|&i: &usize| eligible[i].handle.clone())
+                .collect::<Vec<_>>();
+            let chosen: Vec<_> = objects.iter().map(|h| view.object(h).unwrap()).collect();
+            let intent = command(
+                &view,
+                PlayerAction::Choose {
+                    decision: offer.decision.clone(),
+                    response: PlayerChoice::Objects { objects },
+                },
+            );
+            let valid = order.len() <= 3
+                && (!required || order.len() == 3)
+                && order.iter().collect::<BTreeSet<_>>().len() == order.len();
+            assert_eq!(
+                offer
+                    .validate_response(&intent, viewer_a(), &[viewer_a(), viewer_b()], &[])
+                    .is_ok(),
+                valid
+            );
+            if !valid {
+                let _ = rejected_proposal(&view, &intent);
+                continue;
+            }
+            let prepared = view.propose(&intent).unwrap();
+            super::input_codec::verify(&view, &prepared);
+            let done = prepared.into_parts().3.into_state();
+            let timestamps: BTreeMap<_, _> = done.execution().characteristic_timestamps().collect();
+            let mut entered = Vec::new();
+            for id in 2..=5 {
+                let original = object(&pending, id);
+                let current = object(&done, id);
+                let actual = done.execution().window().cards().get(current).unwrap();
+                if chosen.contains(&original) {
+                    assert_eq!(actual.zone(), ObjectZone::Battlefield);
+                    assert_eq!(actual.tapped(), Some(true));
+                    entered.push((timestamps[&current], original));
+                } else {
+                    assert_eq!(actual.zone(), ObjectZone::Library(A));
+                }
+            }
+            entered.sort_by_key(|pair| pair.0);
+            assert_eq!(
+                entered.into_iter().map(|pair| pair.1).collect::<Vec<_>>(),
+                chosen
+            );
+        }
+        assert_eq!(pending, before);
+    }
 }
 fn start(
     instructions: Vec<Instruction>,
@@ -901,6 +1045,167 @@ fn singleton_damage_effect_order_uses_only_current_offered_application() {
             .damage,
         0.into()
     );
+}
+
+fn combat_fixture_program(text: &str) -> Program {
+    use spellwake_content::{CatalogFace, InventoryCard};
+    let name = "Attacker";
+    let definition = InventoryCard {
+        scryfall_id: Uuid::from_u128(1).to_string(),
+        oracle_id: Some(Uuid::from_u128(2).to_string()),
+        name: name.into(),
+        layout: "normal".into(),
+        faces: vec![CatalogFace {
+            name: name.into(),
+            type_line: Some("Creature — Dragon".into()),
+            oracle_text: Some(text.into()),
+            mana_cost: Some("{4}{W}{W}".into()),
+            power: Some("5".into()),
+            toughness: Some("5".into()),
+            color_indicator: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "combat-payment-test",
+    };
+    spellwake_card_programs::v2_lowering::compile_v2_with_reason(&definition, &vocabulary())
+        .unwrap()
+}
+
+fn combat_offer(program: Program, opponent: Option<Program>) -> GameState {
+    let battlefield = || ObjectDestination::Battlefield { controller: A };
+    let forest = || Program::land(BTreeSet::from([LandType::Forest]), vec![]);
+    let mut cards = vec![
+        card(1, A, battlefield(), program),
+        card(2, A, battlefield(), forest()),
+        card(3, A, battlefield(), forest()),
+        card(
+            100,
+            A,
+            ObjectDestination::LibraryBottom,
+            Program::artifact(None, vec![]),
+        ),
+        card(
+            200,
+            B,
+            ObjectDestination::LibraryBottom,
+            Program::artifact(None, vec![]),
+        ),
+    ];
+    if let Some(opponent) = opponent {
+        cards.push(card(
+            4,
+            B,
+            ObjectDestination::Battlefield { controller: B },
+            opponent,
+        ));
+    }
+    let mut current = scheduled(cards, spellwake_engine::turn::Step::Untap);
+    for _ in 0..32 {
+        if current.pending_decision().is_some() {
+            break;
+        }
+        current = pass_current(&current);
+    }
+    current
+}
+
+const SACRIFICE_TO_ATTACK: &str =
+    "Flying, haste\nThis creature can't attack unless you sacrifice a land.";
+
+#[test]
+#[ignore = "requires explicitly supplied source-qualified creature vocabulary"]
+fn collective_attack_requirement_depends_on_a_free_declaration() {
+    use crate::player_wire::PlayerDomain;
+    let requirement = combat_fixture_program(
+        "Each opponent must attack with at least one creature each combat if able.",
+    );
+    for (text, mandatory) in [("Haste", true), (SACRIFICE_TO_ATTACK, false)] {
+        let source = combat_offer(combat_fixture_program(text), Some(requirement.clone()));
+        let mut view = scope(&source, viewer_a());
+        let snapshot = super::projection::project_test(&mut view).unwrap();
+        let domain = &snapshot.decisions[0].domain;
+        let PlayerDomain::Attackers {
+            requires_attack,
+            choices,
+            ..
+        } = domain
+        else {
+            panic!("expected attack declaration")
+        };
+        assert_eq!(choices.len(), 1);
+        assert_eq!(*requires_attack, mandatory);
+        let decision = &snapshot.decisions[0];
+        let skip = command(
+            &view,
+            PlayerAction::Choose {
+                decision: decision.decision.clone(),
+                response: PlayerChoice::Attackers {
+                    assignments: vec![],
+                },
+            },
+        );
+        assert_eq!(
+            decision
+                .validate_response(&skip, viewer_a(), &[viewer_a(), viewer_b()], &[])
+                .is_ok(),
+            !mandatory
+        );
+        if !mandatory {
+            reply(
+                &source,
+                |_| PlayerChoice::Attackers {
+                    assignments: vec![],
+                },
+                DecisionReply::DeclareAttackers(vec![]),
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires explicitly supplied source-qualified creature vocabulary"]
+fn combat_object_payments_round_trip_either_land() {
+    use crate::player_wire::AttackerAssignment;
+    use spellwake_engine::combat::AttackDeclaration;
+    let current = combat_offer(combat_fixture_program(SACRIFICE_TO_ATTACK), None);
+    let attacker = object(&current, 1);
+    let staged = reply(
+        &current,
+        |view| PlayerChoice::Attackers {
+            assignments: vec![AttackerAssignment {
+                band: None,
+                attacker: view.issue(NativeReference::Object(attacker)).unwrap(),
+                defender: PlayerTarget::Seat {
+                    seat_id: viewer_b(),
+                },
+            }],
+        },
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker,
+            defender: B,
+            defending_planeswalker: None,
+        }]),
+    );
+    for (sacrifice, keep) in [(2, 3), (3, 2)] {
+        let chosen = object(&staged, sacrifice);
+        let paid = reply(
+            &staged,
+            |view| PlayerChoice::PayAttackCost {
+                selected_objects: vec![view.issue(NativeReference::Object(chosen)).unwrap()],
+                life_symbols: count(0),
+                payment: serde_json::from_value(serde_json::json!({"spend":[]})).unwrap(),
+            },
+            DecisionReply::PayAttackCost {
+                selected_objects: vec![chosen],
+                life_symbols: 0.into(),
+                mana: Default::default(),
+            },
+        );
+        assert_ne!(object(&paid, sacrifice), chosen);
+        assert_eq!(object(&paid, keep), object(&staged, keep));
+    }
 }
 
 #[test]
@@ -1936,6 +2241,9 @@ fn predicate_restricted_mana_projects_enforces_atomically_and_round_trips_wire()
             amount: rc("2"),
         }],
         restricted_mana: vec![PlayerRestrictedManaSpend {
+            spell_number: None,
+            source_watermark: None,
+            additional_restriction: None,
             color: ManaColor::Red,
             restriction: PlayerManaRestriction::Predicate,
             creature_type: None,
@@ -1973,6 +2281,9 @@ fn predicate_restricted_mana_projects_enforces_atomically_and_round_trips_wire()
                     amount: rc("1"),
                 }],
                 restricted_mana: vec![PlayerRestrictedManaSpend {
+                    spell_number: None,
+                    source_watermark: None,
+                    additional_restriction: None,
                     color: ManaColor::Green,
                     restriction: PlayerManaRestriction::Predicate,
                     creature_type: None,
@@ -1997,6 +2308,9 @@ fn predicate_restricted_mana_projects_enforces_atomically_and_round_trips_wire()
             amount: rc("1"),
         }],
         restricted_mana: vec![PlayerRestrictedManaSpend {
+            spell_number: None,
+            source_watermark: None,
+            additional_restriction: None,
             color: ManaColor::Green,
             restriction: PlayerManaRestriction::Predicate,
             creature_type: None,
@@ -2291,6 +2605,9 @@ fn mana_predicate_max_mana_value_and_spend_rider_lossless_round_trip() {
                     amount: rc("2"),
                 }],
                 restricted_mana: vec![PlayerRestrictedManaSpend {
+                    spell_number: None,
+                    source_watermark: None,
+                    additional_restriction: None,
                     color: ManaColor::Green,
                     restriction: PlayerManaRestriction::Predicate,
                     creature_type: None,
@@ -2319,6 +2636,9 @@ fn mana_predicate_max_mana_value_and_spend_rider_lossless_round_trip() {
                 amount: rc("1"),
             }],
             restricted_mana: vec![PlayerRestrictedManaSpend {
+                spell_number: None,
+                source_watermark: None,
+                additional_restriction: None,
                 color: ManaColor::Green,
                 restriction: PlayerManaRestriction::Predicate,
                 creature_type: None,
@@ -3015,7 +3335,9 @@ fn damage_source_choice_projects_public_labels_round_trips_wire_and_rejects_inva
         ability: v
             .issue(NativeReference::ActivatedAbility {
                 source: object(&pass_a, 3),
-                ability: ActivatedAbilityId(1),
+                ability: spellwake_engine::characteristics::ActivatedAbilityKey::Printed(
+                    ActivatedAbilityId(1),
+                ),
             })
             .unwrap(),
         target: PlayerTarget::Seat {
@@ -3034,7 +3356,9 @@ fn damage_source_choice_projects_public_labels_round_trips_wire_and_rejects_inva
         ability: v
             .issue(NativeReference::ActivatedAbility {
                 source: object(&after_c3, 2),
-                ability: ActivatedAbilityId(1),
+                ability: spellwake_engine::characteristics::ActivatedAbilityKey::Printed(
+                    ActivatedAbilityId(1),
+                ),
             })
             .unwrap(),
         target: PlayerTarget::Seat {
@@ -3161,4 +3485,672 @@ fn prompt_choice_single_wire_packet_round_trips_and_rejects_invalid_atomically()
         done.execution().object_tags().partition_members(3, 1),
         vec![object(&done, 3)]
     );
+}
+
+#[test]
+#[ignore = "requires explicitly supplied source-qualified creature vocabulary"]
+fn trample_over_a_planeswalker_reaches_the_player_only_after_lethal_loyalty() {
+    use crate::player_wire::{AttackerAssignment, CombatAllocation, PlayerDomain};
+    use spellwake_engine::{
+        combat::{AttackDeclaration, CombatDamageAssignment},
+        damage::DamageRecipient,
+        effects::CounterKind,
+        object_identity::ObjectZone,
+        turn::{Step, TurnStart},
+    };
+    for animated in [false, true] {
+        let mut walker = if animated {
+            Program::creature(None, 3.into(), 10.into(), BTreeSet::new())
+        } else {
+            Program::artifact(None, vec![])
+        };
+        walker.card_types = BTreeSet::from([CardType::Planeswalker]);
+        if animated {
+            walker.card_types.insert(CardType::Creature);
+        }
+        walker.printed_loyalty = Some(3.into());
+        let seed = seed(vec![
+            card(
+                1,
+                A,
+                ObjectDestination::Battlefield { controller: A },
+                combat_fixture_program("Haste\nTrample over planeswalkers"),
+            ),
+            card(
+                2,
+                B,
+                ObjectDestination::Battlefield { controller: B },
+                walker,
+            ),
+        ]);
+        let game = GameState::initialize_scheduled_with_setup(
+            GameId(91),
+            context(&seed.creature_vocabulary),
+            seed,
+            TurnStart {
+                number: 3,
+                step: Step::DeclareAttackers,
+            },
+            |game| {
+                let permanent = object(game, 2);
+                game.seed_permanent_counter(permanent, CounterKind::Loyalty, 3.into())?;
+                if animated {
+                    game.seed_permanent_tapped(permanent, true)?;
+                }
+                Ok(())
+            },
+        )
+        .unwrap()
+        .into_state();
+        let attacker = object(&game, 1);
+        let walker = object(&game, 2);
+        let declared = reply(
+            &game,
+            |view| PlayerChoice::Attackers {
+                assignments: vec![AttackerAssignment {
+                    band: None,
+                    attacker: view.issue(NativeReference::Object(attacker)).unwrap(),
+                    defender: PlayerTarget::Object {
+                        handle: view.issue(NativeReference::Object(walker)).unwrap(),
+                    },
+                }],
+            },
+            DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+                attacker,
+                defender: B,
+                defending_planeswalker: Some(walker),
+            }]),
+        );
+        let blockers = pass_current(&pass_current(&declared));
+        let pending = pass_current(&pass_current(&blockers));
+        let before = pending.clone();
+        let mut view = scope(&pending, viewer_a());
+        let snapshot = super::projection::project_test(&mut view).unwrap();
+        let decision = &snapshot.decisions[0];
+        let PlayerDomain::CombatDamage { sources } = &decision.domain else {
+            panic!("damage decision")
+        };
+        let [source] = sources.as_slice() else {
+            panic!("one attacking source")
+        };
+        let handle = source.defending_object.as_ref().unwrap();
+        assert_eq!(source.trample_lethal.len(), 1);
+        assert!(
+            &source.trample_lethal[0].blocker == handle
+                && source.trample_lethal[0].amount == count(3)
+        );
+        let observer = super::projection::project_test(&mut scope(&pending, viewer_b())).unwrap();
+        assert!(observer.decisions.is_empty());
+        let zero = command(
+            &view,
+            PlayerAction::Choose {
+                decision: decision.decision.clone(),
+                response: PlayerChoice::CombatDamage {
+                    assignments: vec![
+                        CombatAllocation {
+                            source: source.source.clone(),
+                            target: PlayerTarget::Object {
+                                handle: handle.clone(),
+                            },
+                            amount: count(5),
+                        },
+                        CombatAllocation {
+                            source: source.source.clone(),
+                            target: PlayerTarget::Seat {
+                                seat_id: viewer_b(),
+                            },
+                            amount: count(0),
+                        },
+                    ],
+                },
+            },
+        );
+        assert!(
+            decision
+                .validate_response(&zero, viewer_a(), &[viewer_a(), viewer_b()], &[])
+                .is_err()
+        );
+        assert!(view.propose(&zero).is_err());
+        assert_eq!(pending, before);
+        for loyalty in 0..=5 {
+            let assignments = [
+                (
+                    PlayerTarget::Object {
+                        handle: handle.clone(),
+                    },
+                    loyalty,
+                ),
+                (
+                    PlayerTarget::Seat {
+                        seat_id: viewer_b(),
+                    },
+                    5 - loyalty,
+                ),
+            ]
+            .into_iter()
+            .filter(|(_, n)| *n > 0)
+            .map(|(target, n)| CombatAllocation {
+                source: source.source.clone(),
+                target,
+                amount: count(n),
+            })
+            .collect();
+            let cmd = command(
+                &view,
+                PlayerAction::Choose {
+                    decision: decision.decision.clone(),
+                    response: PlayerChoice::CombatDamage { assignments },
+                },
+            );
+            assert_eq!(
+                decision
+                    .validate_response(&cmd, viewer_a(), &[viewer_a(), viewer_b()], &[])
+                    .is_ok(),
+                loyalty >= 3
+            );
+            if loyalty < 3 {
+                assert!(view.propose(&cmd).is_err());
+                assert_eq!(pending, before);
+                continue;
+            }
+            let result = view.propose(&cmd).unwrap();
+            let GameCommand::Reply {
+                choice: DecisionReply::AssignCombatDamage(rows),
+                ..
+            } = &result.native_input().command
+            else {
+                panic!("damage reply")
+            };
+            assert!(rows.contains(&CombatDamageAssignment {
+                source: attacker,
+                target: DamageRecipient::Planeswalker(walker),
+                amount: loyalty.into(),
+            }));
+            let done = result.into_parts().3.into_state();
+            assert_eq!(done.execution().life_total(B), Some(&(15 + loyalty).into()));
+            assert_eq!(
+                done.execution()
+                    .window()
+                    .cards()
+                    .get(object(&done, 2))
+                    .unwrap()
+                    .zone(),
+                ObjectZone::Graveyard(B)
+            );
+        }
+        let fallback = crate::ai_runtime::affordances::fallback_command(&snapshot).unwrap();
+        let done = view.propose(&fallback).unwrap().into_parts().3.into_state();
+        assert_eq!(done.execution().life_total(B), Some(&18.into()));
+    }
+}
+
+#[test]
+#[ignore = "requires explicitly supplied source-qualified creature vocabulary"]
+fn a_single_damage_point_above_the_safe_client_integer_boundary_survives_submission() {
+    use crate::player_wire::{AttackerAssignment, CombatAllocation, PlayerDomain};
+    use spellwake_engine::{
+        characteristics::KeywordAbility,
+        combat::AttackDeclaration,
+        effects::CounterKind,
+        object_identity::ObjectZone,
+        turn::{Step, TurnStart},
+    };
+    let loyalty = 9_007_199_254_740_993_i64;
+    let attacker = Program::creature(None, (loyalty + 2).into(), 5.into(), BTreeSet::new())
+        .with_printed_keywords([
+            KeywordAbility::Haste,
+            KeywordAbility::TrampleOverPlaneswalkers,
+        ]);
+    let mut walker = Program::artifact(None, vec![]);
+    walker.card_types = BTreeSet::from([CardType::Planeswalker]);
+    walker.printed_loyalty = Some(loyalty.into());
+    let seed = seed(vec![
+        card(
+            1,
+            A,
+            ObjectDestination::Battlefield { controller: A },
+            attacker,
+        ),
+        card(
+            2,
+            B,
+            ObjectDestination::Battlefield { controller: B },
+            walker,
+        ),
+    ]);
+    let game = GameState::initialize_scheduled_with_setup(
+        GameId(93),
+        context(&seed.creature_vocabulary),
+        seed,
+        TurnStart {
+            number: 3,
+            step: Step::DeclareAttackers,
+        },
+        |game| {
+            let permanent = object(game, 2);
+            game.seed_permanent_counter(permanent, CounterKind::Loyalty, loyalty.into())
+        },
+    )
+    .unwrap()
+    .into_state();
+    let attacker = object(&game, 1);
+    let walker = object(&game, 2);
+    let declared = reply(
+        &game,
+        |view| PlayerChoice::Attackers {
+            assignments: vec![AttackerAssignment {
+                band: None,
+                attacker: view.issue(NativeReference::Object(attacker)).unwrap(),
+                defender: PlayerTarget::Object {
+                    handle: view.issue(NativeReference::Object(walker)).unwrap(),
+                },
+            }],
+        },
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker,
+            defender: B,
+            defending_planeswalker: Some(walker),
+        }]),
+    );
+    let blockers = pass_current(&pass_current(&declared));
+    let pending = pass_current(&pass_current(&blockers));
+    let before = pending.clone();
+    let mut view = scope(&pending, viewer_a());
+    let snapshot = super::projection::project_test(&mut view).unwrap();
+    let decision = &snapshot.decisions[0];
+    let PlayerDomain::CombatDamage { sources } = &decision.domain else {
+        panic!("damage assignment");
+    };
+    let source = &sources[0];
+    assert!(source.total == count(loyalty + 2));
+    assert!(source.trample_lethal[0].amount == count(loyalty));
+    assert!(
+        super::projection::project_test(&mut scope(&pending, viewer_b()))
+            .unwrap()
+            .decisions
+            .is_empty()
+    );
+    for (walking, player, legal) in [
+        (loyalty - 1, 3, false),
+        (loyalty, 1, false),
+        (loyalty + 1, 1, true),
+    ] {
+        let cmd = command(
+            &view,
+            PlayerAction::Choose {
+                decision: decision.decision.clone(),
+                response: PlayerChoice::CombatDamage {
+                    assignments: vec![
+                        CombatAllocation {
+                            source: source.source.clone(),
+                            target: PlayerTarget::Object {
+                                handle: source.defending_object.clone().unwrap(),
+                            },
+                            amount: count(walking),
+                        },
+                        CombatAllocation {
+                            source: source.source.clone(),
+                            target: PlayerTarget::Seat {
+                                seat_id: viewer_b(),
+                            },
+                            amount: count(player),
+                        },
+                    ],
+                },
+            },
+        );
+        assert_eq!(
+            decision
+                .validate_response(&cmd, viewer_a(), &[viewer_a(), viewer_b()], &[])
+                .is_ok(),
+            legal
+        );
+        let result = view.propose(&cmd);
+        if !legal {
+            assert!(result.is_err());
+            assert_eq!(pending, before);
+            continue;
+        }
+        let done = result.unwrap().into_parts().3.into_state();
+        assert_eq!(done.execution().life_total(B), Some(&19.into()));
+        assert_eq!(
+            done.execution()
+                .window()
+                .cards()
+                .get(object(&done, 2))
+                .unwrap()
+                .zone(),
+            ObjectZone::Graveyard(B)
+        );
+    }
+    let fallback = crate::ai_runtime::affordances::fallback_command(&snapshot).unwrap();
+    let done = view.propose(&fallback).unwrap().into_parts().3.into_state();
+    assert_eq!(done.execution().life_total(B), Some(&18.into()));
+}
+
+#[test]
+fn a_planeswalker_blocking_for_itself_keeps_every_blocker_assignment_reachable() {
+    use crate::player_wire::{
+        AttackerAssignment, BlockerAssignment, CombatAllocation, PlayerDomain,
+    };
+    use spellwake_engine::{
+        combat::{AttackDeclaration, BlockDeclaration, CombatDamageAssignment},
+        damage::DamageRecipient,
+        effects::CounterKind,
+        turn::{Step, TurnStart},
+    };
+    // Five power covers both 1/1 blockers but cannot also exhaust eight loyalty.
+    let mut walker = Program::creature(None, 1.into(), 1.into(), BTreeSet::new());
+    walker.card_types.insert(CardType::Planeswalker);
+    walker.printed_loyalty = Some(8.into());
+    let seed = seed(vec![
+        card(
+            1,
+            A,
+            ObjectDestination::Battlefield { controller: A },
+            combat_fixture_program("Haste\nTrample over planeswalkers"),
+        ),
+        card(
+            2,
+            B,
+            ObjectDestination::Battlefield { controller: B },
+            walker,
+        ),
+        card(
+            3,
+            B,
+            ObjectDestination::Battlefield { controller: B },
+            Program::creature(None, 1.into(), 1.into(), BTreeSet::new()),
+        ),
+    ]);
+    let game = GameState::initialize_scheduled_with_setup(
+        GameId(93),
+        context(&seed.creature_vocabulary),
+        seed,
+        TurnStart {
+            number: 3,
+            step: Step::DeclareAttackers,
+        },
+        |game| {
+            let permanent = object(game, 2);
+            game.seed_permanent_counter(permanent, CounterKind::Loyalty, 8.into())?;
+            Ok(())
+        },
+    )
+    .unwrap()
+    .into_state();
+    let attacker = object(&game, 1);
+    let walker = object(&game, 2);
+    let blockers = [walker, object(&game, 3)];
+    let declared = reply(
+        &game,
+        |view| PlayerChoice::Attackers {
+            assignments: vec![AttackerAssignment {
+                band: None,
+                attacker: view.issue(NativeReference::Object(attacker)).unwrap(),
+                defender: PlayerTarget::Object {
+                    handle: view.issue(NativeReference::Object(walker)).unwrap(),
+                },
+            }],
+        },
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker,
+            defender: B,
+            defending_planeswalker: Some(walker),
+        }]),
+    );
+    let blocking = pass_current(&pass_current(&declared));
+    let blocked = reply(
+        &blocking,
+        |view| PlayerChoice::Blockers {
+            assignments: blockers
+                .iter()
+                .map(|id| BlockerAssignment {
+                    blocker: view.issue(NativeReference::Object(*id)).unwrap(),
+                    attackers: vec![view.issue(NativeReference::Object(attacker)).unwrap()],
+                })
+                .collect(),
+        },
+        DecisionReply::DeclareBlockers(
+            blockers
+                .iter()
+                .map(|id| BlockDeclaration {
+                    attacker,
+                    blocker: *id,
+                })
+                .collect(),
+        ),
+    );
+    let pending = pass_current(&pass_current(&blocked));
+    let mut view = scope(&pending, viewer_a());
+    let snapshot = super::projection::project_test(&mut view).unwrap();
+    let decision = &snapshot.decisions[0];
+    let PlayerDomain::CombatDamage { sources } = &decision.domain else {
+        panic!("damage decision")
+    };
+    let [source] = sources.as_slice() else {
+        panic!("one attacking source")
+    };
+    assert_eq!(source.targets.len(), 2);
+    assert!(source.trample_lethal.is_empty());
+    assert!(source.defending_object.is_none());
+    let observer = super::projection::project_test(&mut scope(&pending, viewer_b())).unwrap();
+    assert!(observer.decisions.is_empty());
+    for to_walker in 0_i64..=5 {
+        let assignments = blockers
+            .into_iter()
+            .zip([to_walker, 5 - to_walker])
+            .filter(|(_, n)| *n > 0)
+            .map(|(id, n)| CombatAllocation {
+                source: source.source.clone(),
+                target: PlayerTarget::Object {
+                    handle: view.issue(NativeReference::Object(id)).unwrap(),
+                },
+                amount: count(n),
+            })
+            .collect();
+        let cmd = command(
+            &view,
+            PlayerAction::Choose {
+                decision: decision.decision.clone(),
+                response: PlayerChoice::CombatDamage { assignments },
+            },
+        );
+        assert!(
+            decision
+                .validate_response(&cmd, viewer_a(), &[viewer_a(), viewer_b()], &[])
+                .is_ok()
+        );
+        let result = view.propose(&cmd).unwrap();
+        let GameCommand::Reply {
+            choice: DecisionReply::AssignCombatDamage(rows),
+            ..
+        } = &result.native_input().command
+        else {
+            panic!("damage reply")
+        };
+        for (target, n) in blockers.into_iter().zip([to_walker, 5 - to_walker]) {
+            if n > 0 {
+                assert!(rows.contains(&CombatDamageAssignment {
+                    source: attacker,
+                    target: DamageRecipient::Creature(target),
+                    amount: n.into()
+                }));
+            }
+        }
+        let done = result.into_parts().3.into_state();
+        assert_eq!(done.execution().life_total(B), Some(&20.into()));
+    }
+    let illegal = command(
+        &view,
+        PlayerAction::Choose {
+            decision: decision.decision.clone(),
+            response: PlayerChoice::CombatDamage {
+                assignments: vec![CombatAllocation {
+                    source: source.source.clone(),
+                    target: PlayerTarget::Seat {
+                        seat_id: viewer_b(),
+                    },
+                    amount: count(5),
+                }],
+            },
+        },
+    );
+    assert!(view.propose(&illegal).is_err());
+    let fallback = crate::ai_runtime::affordances::fallback_command(&snapshot).unwrap();
+    assert!(view.propose(&fallback).is_ok());
+}
+
+#[test]
+fn a_blocked_attacker_can_bypass_all_blockers_without_mixing_incompatible_routes() {
+    use crate::player_wire::{
+        AttackerAssignment, BlockerAssignment, CombatAllocation, PlayerDomain,
+    };
+    use spellwake_engine::{
+        combat::{AttackDeclaration, BlockDeclaration},
+        turn::{Step, TurnStart},
+    };
+    for trample in [false, true] {
+        let attack = if trample { "Haste, trample" } else { "Haste" };
+        let program = combat_fixture_program(&format!(
+            "{attack}\nYou may have Attacker assign its combat damage as though it weren't blocked."
+        ));
+        let seed = seed(vec![
+            card(
+                1,
+                A,
+                ObjectDestination::Battlefield { controller: A },
+                program,
+            ),
+            card(
+                2,
+                B,
+                ObjectDestination::Battlefield { controller: B },
+                Program::creature(None, 1.into(), 1.into(), BTreeSet::new()),
+            ),
+            card(
+                3,
+                B,
+                ObjectDestination::Battlefield { controller: B },
+                Program::creature(None, 1.into(), 2.into(), BTreeSet::new()),
+            ),
+        ]);
+        let game = GameState::initialize_scheduled_with_setup(
+            GameId(94),
+            context(&seed.creature_vocabulary),
+            seed,
+            TurnStart {
+                number: 3,
+                step: Step::DeclareAttackers,
+            },
+            |_| Ok(()),
+        )
+        .unwrap()
+        .into_state();
+        let attacker = object(&game, 1);
+        let blockers = [object(&game, 2), object(&game, 3)];
+        let declared = reply(
+            &game,
+            |view| PlayerChoice::Attackers {
+                assignments: vec![AttackerAssignment {
+                    band: None,
+                    attacker: view.issue(NativeReference::Object(attacker)).unwrap(),
+                    defender: PlayerTarget::Seat {
+                        seat_id: viewer_b(),
+                    },
+                }],
+            },
+            DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+                attacker,
+                defender: B,
+                defending_planeswalker: None,
+            }]),
+        );
+        let blocking = pass_current(&pass_current(&declared));
+        let blocked = reply(
+            &blocking,
+            |view| PlayerChoice::Blockers {
+                assignments: blockers
+                    .iter()
+                    .map(|id| BlockerAssignment {
+                        blocker: view.issue(NativeReference::Object(*id)).unwrap(),
+                        attackers: vec![view.issue(NativeReference::Object(attacker)).unwrap()],
+                    })
+                    .collect(),
+            },
+            DecisionReply::DeclareBlockers(
+                blockers
+                    .iter()
+                    .map(|id| BlockDeclaration {
+                        attacker,
+                        blocker: *id,
+                    })
+                    .collect(),
+            ),
+        );
+        let pending = pass_current(&pass_current(&blocked));
+        let before = pending.clone();
+        let mut view = scope(&pending, viewer_a());
+        let snapshot = super::projection::project_test(&mut view).unwrap();
+        let decision = &snapshot.decisions[0];
+        let PlayerDomain::CombatDamage { sources } = &decision.domain else {
+            panic!("damage decision")
+        };
+        let [source] = sources.as_slice() else {
+            panic!("one attacking source")
+        };
+        assert_eq!(source.targets.len(), 3);
+        assert!(source.alternative.is_some());
+        let observer = super::projection::project_test(&mut scope(&pending, viewer_b())).unwrap();
+        assert!(observer.decisions.is_empty());
+        let targets = [
+            PlayerTarget::Object {
+                handle: view.issue(NativeReference::Object(blockers[0])).unwrap(),
+            },
+            PlayerTarget::Object {
+                handle: view.issue(NativeReference::Object(blockers[1])).unwrap(),
+            },
+            PlayerTarget::Seat {
+                seat_id: viewer_b(),
+            },
+        ];
+        for a in 0_i64..=5 {
+            for b in 0..=5 - a {
+                let player = 5 - a - b;
+                let legal = player == 0 || player == 5 || (trample && a >= 1 && b >= 2);
+                let assignments = targets
+                    .iter()
+                    .zip([a, b, player])
+                    .filter(|(_, n)| *n > 0)
+                    .map(|(target, n)| CombatAllocation {
+                        source: source.source.clone(),
+                        target: target.clone(),
+                        amount: count(n),
+                    })
+                    .collect();
+                let cmd = command(
+                    &view,
+                    PlayerAction::Choose {
+                        decision: decision.decision.clone(),
+                        response: PlayerChoice::CombatDamage { assignments },
+                    },
+                );
+                assert_eq!(
+                    decision
+                        .validate_response(&cmd, viewer_a(), &[viewer_a(), viewer_b()], &[])
+                        .is_ok(),
+                    legal
+                );
+                let proposal = view.propose(&cmd);
+                assert_eq!(proposal.is_ok(), legal);
+                if legal {
+                    let done = proposal.unwrap().into_parts().3.into_state();
+                    assert_eq!(done.execution().life_total(B), Some(&(20 - player).into()));
+                }
+                assert_eq!(pending, before);
+            }
+        }
+        let fallback = crate::ai_runtime::affordances::fallback_command(&snapshot).unwrap();
+        assert!(view.propose(&fallback).is_ok());
+    }
 }

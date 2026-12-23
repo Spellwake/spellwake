@@ -7035,11 +7035,7 @@ fn lower_protection_filter(
             && flt.stat_bounds.is_empty()
             && matches!(
                 flt.controller,
-                Some(
-                    ControllerRelation::Opponents
-                        | ControllerRelation::Opponent
-                        | ControllerRelation::NotYou
-                )
+                Some(ControllerRelation::Opponents | ControllerRelation::Opponent)
             )
         {
             return Ok(vec![KeywordAbility::ProtectionFrom(
@@ -7051,11 +7047,7 @@ fn lower_protection_filter(
             && flt.stat_bounds.is_empty()
             && matches!(
                 flt.controller,
-                Some(
-                    ControllerRelation::Opponents
-                        | ControllerRelation::Opponent
-                        | ControllerRelation::NotYou
-                )
+                Some(ControllerRelation::Opponents | ControllerRelation::Opponent)
             )
         {
             return Ok(vec![KeywordAbility::ProtectionFrom(

@@ -1,4 +1,4 @@
-import type { PlayerDomain } from "@spellwake/application-contracts";
+import { validTrampleAllocation, type PlayerDomain } from "@spellwake/application-contracts";
 import { targetKey, type CombatTarget } from "./combat-draft";
 
 /**
@@ -15,45 +15,45 @@ export interface DamageDraft {
   /** The source whose targets carry the controls. */
   active: string | null;
   /** Each source's points, in the order its targets were offered. */
-  amounts: ReadonlyMap<string, readonly number[]>;
+  amounts: ReadonlyMap<string, readonly bigint[]>;
 }
 
-const count = (text: string): number => Number(text) || 0;
-const sum = (values: readonly number[]): number =>
-  values.reduce((total, value) => total + value, 0);
+const count = (text: string): bigint => BigInt(text);
+const sum = (values: readonly bigint[]): bigint =>
+  values.reduce((total, value) => total + value, 0n);
 const sourceOf = (domain: DamageDomain, handle: string) =>
   domain.sources.find((source) => source.source === handle);
 
-/** The least each target must hold before any damage may reach a defender. */
-function lethalFloors(source: DamageSource): number[] {
+/** Minimums for the suggested allocation to the furthest available defender. */
+function lethalFloors(source: DamageSource): bigint[] {
   return source.targets.map((target) =>
     target.kind === "object"
       ? count(
           source.trampleLethal?.find((row) => row.blocker === target.handle)
             ?.amount ?? "0",
         )
-      : 0,
+      : 0n,
   );
 }
-const isDefender = (source: DamageSource, target: DamageSource["targets"][number]) =>
-  target.kind === "seat" || (target.kind === "object" && target.handle === source.defendingObject);
-const defenderIndex = (source: DamageSource): number =>
-  source.trampleLethal?.length
-    ? source.targets.findIndex(target => isDefender(source, target))
-    : -1;
+function defenderIndex(source: DamageSource): number {
+  if (!source.trampleLethal?.length) return -1;
+  const seat = source.targets.findIndex(target => target.kind === "seat");
+  return seat >= 0 ? seat : source.targets.findIndex(
+    target => target.kind === "object" && target.handle === source.defendingObject,
+  );
+}
 
 const allTo = (source: DamageSource, target: number) =>
-  source.targets.map((_, index) => index === target ? count(source.total) : 0);
+  source.targets.map((_, index) => index === target ? count(source.total) : 0n);
 
 /** Damage reaches a defender only past lethal damage to every blocker. */
 function tramplesLegally(
   source: DamageSource,
-  amounts: readonly number[],
+  amounts: readonly bigint[],
 ): boolean {
-  if (!source.trampleLethal?.length || !source.targets.some((target, index) =>
-    isDefender(source, target) && (amounts[index] ?? 0) > 0)) return true;
-  return lethalFloors(source).every(
-    (floor, index) => (amounts[index] ?? 0) >= floor,
+  return (!source.alternative && !source.trampleLethal?.length) || validTrampleAllocation(
+    source,
+    source.targets.map((target, index) => ({ target, amount: String(amounts[index] ?? 0n) })),
   );
 }
 
@@ -62,11 +62,11 @@ function tramplesLegally(
  * and the rest to the defender when the source tramples, otherwise everything
  * on the first target. The game stays the judge of what is legal.
  */
-export function suggestDamage(source: DamageSource): number[] {
+export function suggestDamage(source: DamageSource): bigint[] {
   const total = count(source.total);
-  const amounts = source.targets.map(() => 0);
+  const amounts = source.targets.map(() => 0n);
   if (amounts.length === 0) return amounts;
-  if (source.singleRecipientOnly) {
+  if (source.singleRecipientOnly || source.alternative) {
     const first = source.targets.findIndex((_, i) => tramplesLegally(source, allTo(source, i)));
     return first < 0 ? amounts : allTo(source, first);
   }
@@ -77,7 +77,7 @@ export function suggestDamage(source: DamageSource): number[] {
   }
   let left = total;
   lethalFloors(source).forEach((floor, index) => {
-    const given = Math.min(floor, left);
+    const given = floor < left ? floor : left;
     amounts[index] = given;
     left -= given;
   });
@@ -99,9 +99,9 @@ export function startDamage(domain: DamageDomain): DamageDraft {
 export const amountsOf = (
   draft: DamageDraft,
   source: DamageSource,
-): readonly number[] =>
-  draft.amounts.get(source.source) ?? source.targets.map(() => 0);
-export const assignedOf = (draft: DamageDraft, source: DamageSource): number =>
+): readonly bigint[] =>
+  draft.amounts.get(source.source) ?? source.targets.map(() => 0n);
+export const assignedOf = (draft: DamageDraft, source: DamageSource): bigint =>
   sum(amountsOf(draft, source));
 
 /** Choose which source's targets carry the controls. Nothing else changes. */
@@ -122,16 +122,15 @@ export function selectSource(
  */
 function donor(
   source: DamageSource,
-  amounts: readonly number[],
+  amounts: readonly bigint[],
   receiver: number,
 ): number {
-  const defender = defenderIndex(source);
   for (let index = amounts.length - 1; index >= 0; index -= 1) {
-    if (index === receiver || (amounts[index] ?? 0) === 0) continue;
+    if (index === receiver || (amounts[index] ?? 0n) === 0n) continue;
     const next = amounts.map((value, at) =>
-      at === index ? value - 1 : at === receiver ? value + 1 : value,
+      at === index ? value - 1n : at === receiver ? value + 1n : value,
     );
-    if (defender >= 0 && !tramplesLegally(source, next)) continue;
+    if (!tramplesLegally(source, next)) continue;
     return index;
   }
   return -1;
@@ -141,7 +140,7 @@ export const canMinus = (
   draft: DamageDraft,
   source: DamageSource,
   target: number,
-): boolean => !source.singleRecipientOnly && (amountsOf(draft, source)[target] ?? 0) > 0;
+): boolean => !source.singleRecipientOnly && (amountsOf(draft, source)[target] ?? 0n) > 0n;
 
 export function canPlus(
   draft: DamageDraft,
@@ -153,16 +152,20 @@ export function canPlus(
   const total = count(source.total);
   if (source.singleRecipientOnly)
     return amounts[target] !== total && tramplesLegally(source, allTo(source, target));
-  if (sum(amounts) < total) {
+  const assigned = sum(amounts);
+  if (assigned > total) return false;
+  if (assigned < total) {
     // Multiple unassigned points may leave several blockers short of lethal.
     // Let each shortfall be repaired before the entire split is confirmable.
     if (defenderIndex(source) >= 0 && amounts[target]! < lethalFloors(source)[target]!) return true;
     const next = amounts.map((value, at) =>
-      at === target ? value + 1 : value,
+      at === target ? value + 1n : value,
     );
     return tramplesLegally(source, next);
   }
-  return donor(source, amounts, target) >= 0;
+  // Disjoint assignment routes can have no legal one-point transfer.
+  return donor(source, amounts, target) >= 0 ||
+    (!!source.alternative && amounts[target] !== total && tramplesLegally(source, allTo(source, target)));
 }
 
 /** Press minus or plus beside one target of one source. */
@@ -178,20 +181,44 @@ export function adjustDamage(
   const amounts = [...amountsOf(draft, source)];
   if (delta < 0) {
     if (!canMinus(draft, source, target)) return draft;
-    amounts[target]! -= 1;
+    amounts[target]! -= 1n;
   } else {
     if (!canPlus(draft, source, target)) return draft;
     if (source.singleRecipientOnly)
       return { ...draft, amounts: new Map(draft.amounts).set(handle, allTo(source, target)) };
     if (sum(amounts) >= count(source.total)) {
       const from = donor(source, amounts, target);
-      amounts[from]! -= 1;
+      if (from < 0) {
+        return { ...draft, amounts: new Map(draft.amounts).set(handle, allTo(source, target)) };
+      }
+      amounts[from]! -= 1n;
     }
-    amounts[target]! += 1;
+    amounts[target]! += 1n;
   }
   const next = new Map(draft.amounts);
   next.set(handle, amounts);
   return { ...draft, amounts: next };
+}
+
+/** Direct decimal entry avoids a press per point for very large totals.
+ * Each edit changes one recipient. Confirmation still checks the full split. */
+export function setDamageAmount(
+  draft: DamageDraft,
+  domain: DamageDomain,
+  handle: string,
+  target: number,
+  text: string,
+): DamageDraft {
+  const source = sourceOf(domain, handle);
+  if (!source || source.singleRecipientOnly || !Number.isInteger(target) ||
+      target < 0 || target >= source.targets.length || !/^[0-9]*$/.test(text)) return draft;
+  const digits = text.replace(/^0+/, "") || "0";
+  if (digits.length > source.total.length) return draft;
+  const amount = BigInt(digits);
+  const amounts = [...amountsOf(draft, source)];
+  if (amount > count(source.total) || amounts[target] === amount) return draft;
+  amounts[target] = amount;
+  return { ...draft, amounts: new Map(draft.amounts).set(handle, amounts) };
 }
 
 /** One source is complete: all of its damage assigned, legally. */
@@ -202,9 +229,9 @@ export function sourceComplete(
   const amounts = amountsOf(draft, source);
   return (
     amounts.length === source.targets.length &&
-    amounts.every(amount => Number.isSafeInteger(amount) && amount >= 0) &&
-    BigInt(sum(amounts)) === BigInt(source.total) &&
-    (!source.singleRecipientOnly || amounts.filter(value => value > 0).length <= 1) &&
+    amounts.every(amount => amount >= 0n) &&
+    sum(amounts) === count(source.total) &&
+    (!source.singleRecipientOnly || amounts.filter(value => value > 0n).length <= 1) &&
     tramplesLegally(source, amounts)
   );
 }
@@ -222,7 +249,7 @@ export function damageAssignments(
   return domain.sources.flatMap((source) =>
     amountsOf(draft, source).flatMap((amount, index) => {
       const target = source.targets[index];
-      return target && amount > 0
+      return target && amount > 0n
         ? [{ source: source.source, target, amount: String(amount) }]
         : [];
     }),
@@ -230,7 +257,7 @@ export function damageAssignments(
 }
 
 const shape = (source: DamageSource): string =>
-  `${source.defendingObject ?? ""}|${!!source.singleRecipientOnly}|${source.total}|${source.targets.map(targetKey).join(",")}|${(
+  `${JSON.stringify(source.alternative ?? null)}|${source.defendingObject ?? ""}|${!!source.singleRecipientOnly}|${source.total}|${source.targets.map(targetKey).join(",")}|${(
     source.trampleLethal ?? []
   )
     .map((row) => `${row.blocker}:${row.amount}`)
@@ -246,7 +273,7 @@ export function reconcileDamage(
   domain: DamageDomain,
 ): { draft: DamageDraft; changed: boolean } {
   let changed = false;
-  const amounts = new Map<string, readonly number[]>();
+  const amounts = new Map<string, readonly bigint[]>();
   for (const source of domain.sources) {
     const before = previous ? sourceOf(previous, source.source) : undefined;
     const kept = draft.amounts.get(source.source);

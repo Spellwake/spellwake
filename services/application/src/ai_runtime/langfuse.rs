@@ -397,7 +397,7 @@ mod tests {
             game_id,
             seat_id,
             tier: "normal",
-            model: "gpt-6.1-terra".to_owned(),
+            model: "gpt-6-luna".to_owned(),
             attempt: 0,
             boundary: "priority",
             turn_number: Some(3),
@@ -442,7 +442,7 @@ mod tests {
         assert_eq!(batch[0]["body"]["id"], game_id.to_string());
         assert_eq!(batch[1]["type"], "generation-create");
         assert_eq!(batch[1]["body"]["traceId"], game_id.to_string());
-        assert_eq!(batch[1]["body"]["model"], "gpt-6.1-terra");
+        assert_eq!(batch[1]["body"]["model"], "gpt-6-luna");
         assert_eq!(batch[1]["body"]["usageDetails"]["input"], 300);
         assert_eq!(batch[1]["body"]["usageDetails"]["cached_input"], 1200);
         assert_eq!(batch[1]["body"]["usageDetails"]["output"], 45);

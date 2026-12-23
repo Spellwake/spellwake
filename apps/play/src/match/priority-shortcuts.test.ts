@@ -90,6 +90,13 @@ describe("priority-shortcuts", () => {
       currentStepKey: "upkeep",
     };
     expect(shouldAutoPassPriority(state, empty)).toBe(true);
+    for (const holders of [["a", "b", "c"], ["b", "c"], ["c"]]) {
+      for (const yielding of [state, applyPriorityShortcut(state, {kind:"toggle_hard_yield_eot"})]) {
+        expect(holders.filter((_, priorityIndex) =>
+          shouldAutoPassPriority(yielding, { ...empty, priorityIndex }),
+        )).toEqual([holders[0]!]);
+      }
+    }
     for (const override of [
       { hasPriority: false }, { hasPriorityAction: undefined }, { hasPriorityAction: true },
       { mandatoryChoicePending: true }, { blockersRequired: true },

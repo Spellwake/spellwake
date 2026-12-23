@@ -93,7 +93,7 @@ pub(super) struct SearchFrameMode {
     pub(super) split: Option<SearchSplitMode>,
     pub(super) hand_graveyard: bool,
     pub(super) battlefield_batch: bool,
-    pub(super) hand_limit: Option<usize>,
+    pub(super) batch_limit: Option<usize>,
     pub(super) exile_batch: bool,
     pub(super) shared_land_type: bool,
     pub(super) forest_and_plains: bool,
@@ -126,7 +126,7 @@ impl LibraryTopFrame {
             search_split: mode.split,
             search_hand_graveyard: mode.hand_graveyard,
             search_battlefield_batch: mode.battlefield_batch,
-            search_batch_limit: mode.hand_limit,
+            search_batch_limit: mode.batch_limit,
             search_exile_batch: mode.exile_batch,
             search_shared_land_type: mode.shared_land_type,
             search_forest_and_plains: mode.forest_and_plains,
@@ -150,7 +150,7 @@ impl LibraryTopFrame {
         reveal: bool,
         battlefield_pair: bool,
         choose_land_kind: bool,
-        hand_limit: Option<usize>,
+        batch_limit: Option<usize>,
         explore_nonland: bool,
     ) -> Self {
         let mut frame = Self::search(
@@ -165,7 +165,7 @@ impl LibraryTopFrame {
                 split: None,
                 hand_graveyard: false,
                 battlefield_batch: battlefield_pair,
-                hand_limit,
+                batch_limit,
                 exile_batch: false,
                 shared_land_type: false,
                 forest_and_plains: false,
@@ -221,7 +221,7 @@ impl LibraryTopFrame {
     pub fn is_hand_graveyard_search(&self) -> bool {
         self.search_hand_graveyard
     }
-    /// Whether this search chooses up to two battlefield results in timestamp order.
+    /// Whether this search chooses battlefield results in timestamp order.
     pub fn is_battlefield_batch_search(&self) -> bool {
         self.search_battlefield_batch
     }
@@ -233,9 +233,9 @@ impl LibraryTopFrame {
     pub fn is_exile_batch_search(&self) -> bool {
         self.search_exile_batch
     }
-    /// Whether a single private reply selects a bounded number of cards.
+    /// Whether this uses the bounded non-battlefield batch reply.
     pub fn is_bounded_batch_search(&self) -> bool {
-        self.search_batch_limit.is_some()
+        !self.search_battlefield_batch && self.search_batch_limit.is_some()
     }
     /// Maximum number of cards the controller may select in this batch.
     pub fn search_batch_limit(&self) -> usize {
@@ -383,17 +383,6 @@ pub(super) struct LibraryTopWork {
     stage: LibraryStage,
 }
 impl LibraryTopWork {
-    pub(super) fn allows_mana_actor(&self, actor: SeatId, revision: u64) -> bool {
-        if self.player == actor {
-            return true;
-        }
-        matches!(
-            self.frame(revision),
-            Some(EffectDecision::LibraryTop(frame))
-                if frame.chooser() == actor || frame.searched_library_owner() == actor
-        )
-    }
-
     fn frame(&self, revision: u64) -> Option<EffectDecision> {
         match &self.stage {
             LibraryStage::Choosing => {

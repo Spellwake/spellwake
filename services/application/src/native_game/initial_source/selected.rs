@@ -47,12 +47,17 @@ impl Serialize for PrintingRef<'_> {
             external_printing_ref,
             finish,
             set_id,
+            rules,
         } = self.0;
-        let mut record = serializer.serialize_struct("PreparationPrinting", 4)?;
+        let mut record =
+            serializer.serialize_struct("PreparationPrinting", 4 + usize::from(rules.is_some()))?;
         record.serialize_field("id", id)?;
         record.serialize_field("externalPrintingRef", external_printing_ref.as_str())?;
         record.serialize_field("finish", finish)?;
         record.serialize_field("setId", set_id)?;
+        if let Some(rules) = rules {
+            record.serialize_field("rules", rules)?;
+        }
         record.end()
     }
 }
@@ -151,6 +156,21 @@ pub(super) struct SelectedRoot {
     seats: Vec<SelectedSeat>,
 }
 impl SelectedRoot {
+    pub(super) fn physical_printing(
+        &self,
+        seat: usize,
+        entry: usize,
+    ) -> Option<spellwake_engine::program::PhysicalPrinting> {
+        let printing = self
+            .seats
+            .get(seat)?
+            .entries
+            .get(entry)?
+            .printing
+            .as_ref()?;
+        Some(printing.rules.as_ref()?.physical(&printing.finish))
+    }
+
     pub(super) fn from_reserved(
         source: &NativeReservedGameSource,
         selection: Vec<NativeInitialSelection>,

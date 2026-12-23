@@ -196,6 +196,12 @@ pub struct PlayerPowerCost {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerAbilityView {
+    /// No selected objects are charged when the optional target is omitted.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub object_cost_on_target: bool,
+    /// Ordered payment choices from this player's legal activation quote.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub object_cost_steps: Vec<PlayerObjectCostStep>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power_cost: Option<PlayerPowerCost>,
     /// Original Oracle wording for this handle. Synthetic actions have no printed paragraph.
@@ -220,6 +226,9 @@ pub struct PlayerAbilityView {
     /// The once-per-incarnation activation has already been used.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exhausted: bool,
+    /// Deterministic per-object ability identity across view refreshes for the same viewer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stable_key: Option<String>,
     pub handle: PlayerHandle,
     pub kind: PlayerAbilityKind,
     pub label: String,
@@ -797,6 +806,9 @@ impl PlayerTurn {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerStackEntry {
+    /// The newest entry can be at the back of the resolution queue.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub newest: bool,
     /// An announced spell still in its mana window, before commitment.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub awaiting_payment: bool,
@@ -915,6 +927,9 @@ pub struct PlayerCastKickerOffer {
 pub struct PlayerCastXOffer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slots: Option<Vec<PlayerCastSlotOffer>>,
+    /// Lookup key for a target search on this authenticated view only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_query: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_plans: Vec<Vec<Vec<PlayerTarget>>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -940,23 +955,159 @@ pub struct PlayerCastXOffer {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerCastDivision {
-    pub total: u16,
+    #[serde(with = "super::division")]
+    pub total: RulesInteger,
     pub maximum: u16,
+    /// At least one of these targets must appear in the divided or fixed groups.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub require_one_of: Vec<PlayerTarget>,
 }
 /// One verified target slot of a multi-target spell (e.g. Bite Down, Searing Blaze).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerCastSlotOffer {
+    /// Each set needs one hit across all selected groups. Only on the first slot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub require_each_of: Vec<Vec<PlayerTarget>>,
+    /// Lower bound on the first slot of a variable independent group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum: Option<u16>,
+    /// A single independent slot can describe more than eight distinct picks.
+    /// Without this field each slot still describes exactly one position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum: Option<u16>,
     /// Consecutive picks with the same index belong to one engine target group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<u8>,
     /// Jointly verified assignments on the first slot preserve cross-slot restrictions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tuples: Vec<Vec<PlayerTarget>>,
+    /// Row i describes allowed continuations after choosing target i.
+    /// Bit j % 32 of word j / 32 selects target j of the next slot.
+    /// On each nonterminal slot of a compact ordered chain.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub second_target_masks: Vec<Vec<u32>>,
+    /// Three jointly constrained slots use row i * second.len() + j
+    /// to select the legal final targets after the exact prefix i,j.
+    /// Rows of ceil(third.len()/32) words are packed consecutively.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub third_target_masks: Vec<u32>,
+    /// Ordered, separate clauses choose without replacement across all domains.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub distinct_slots: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub division: Option<PlayerCastDivision>,
     pub ask: String,
     pub targets: Vec<PlayerTarget>,
+}
+
+fn valid_compact_slots(slots: &[PlayerCastSlotOffer], grouped: bool) -> bool {
+    let prefix = slots.iter().any(|s| !s.third_target_masks.is_empty());
+    if slots.iter().any(|s| s.distinct_slots) {
+        return !prefix
+            && grouped
+            && slots.len() >= 3
+            && slots[0].distinct_slots
+            && slots
+                .iter()
+                .flat_map(|s| &s.targets)
+                .collect::<BTreeSet<_>>()
+                .len()
+                >= slots.len()
+            && slots.iter().enumerate().all(|(i, slot)| {
+                (i == 0 || (!slot.distinct_slots && slot.require_each_of.is_empty()))
+                    && slot.group.map(usize::from) == Some(i)
+                    && slot.minimum.is_none()
+                    && slot.maximum.is_none()
+                    && slot.division.is_none()
+                    && slot.tuples.is_empty()
+                    && slot.second_target_masks.is_empty()
+                    && unique(slot.targets.iter())
+            });
+    }
+    if slots.iter().all(|s| s.second_target_masks.is_empty()) {
+        return !prefix;
+    }
+    if !grouped
+        || slots.len() < 2
+        || slots
+            .last()
+            .is_some_and(|s| !s.second_target_masks.is_empty())
+        || slots.iter().enumerate().any(|(i, s)| {
+            s.group.map(usize::from) != Some(i)
+                || s.minimum.is_some()
+                || s.maximum.is_some()
+                || s.division.is_some()
+                || !s.tuples.is_empty()
+                || !s.require_each_of.is_empty()
+                || !list(&s.targets)
+                || s.targets.is_empty()
+                || !unique(s.targets.iter())
+        })
+    {
+        return false;
+    }
+    let mut budget = MAX_PLAYER_ITEMS * MAX_PLAYER_ITEMS.div_ceil(32);
+    if prefix {
+        let [first, second, third] = slots else {
+            return false;
+        };
+        let width = third.targets.len().div_ceil(32);
+        let count = second.targets.len();
+        let bits = &first.third_target_masks;
+        if !second.third_target_masks.is_empty()
+            || !third.third_target_masks.is_empty()
+            || !second.second_target_masks.is_empty()
+            || bits.len() != first.targets.len() * count * width
+            || bits.len() + first.targets.len() * count.div_ceil(32) > budget
+            || !valid_link(first, second)
+        {
+            return false;
+        }
+        let mut covered = vec![0u32; width];
+        for (index, row) in bits.chunks_exact(width).enumerate() {
+            let j = index % count;
+            let enabled = first.second_target_masks[index / count][j / 32] & (1 << (j % 32)) != 0;
+            if enabled != row.iter().any(|&word| word != 0) {
+                return false;
+            }
+            for (word, mask) in covered.iter_mut().zip(row) {
+                *word |= mask;
+            }
+        }
+        return covered.iter().enumerate().all(|(i, &word)| {
+            word == u32::MAX >> 32usize.saturating_sub(third.targets.len() - i * 32)
+        });
+    }
+    slots.windows(2).all(|pair| {
+        let size = pair[0].targets.len() * pair[1].targets.len().div_ceil(32);
+        if size > budget {
+            return false;
+        }
+        budget -= size;
+        valid_link(&pair[0], &pair[1])
+    })
+}
+
+fn valid_link(first: &PlayerCastSlotOffer, second: &PlayerCastSlotOffer) -> bool {
+    let masks = &first.second_target_masks;
+    if masks.len() != first.targets.len() {
+        return false;
+    }
+    let width = second.targets.len().div_ceil(32);
+    let mut covered = vec![0u32; width];
+    for row in masks {
+        if row.len() != width || row.iter().all(|&word| word == 0) {
+            return false;
+        }
+        for (word, bits) in covered.iter_mut().zip(row) {
+            *word |= bits;
+        }
+    }
+    covered
+        .iter()
+        .enumerate()
+        .all(|(i, &word)| word == u32::MAX >> 32usize.saturating_sub(second.targets.len() - i * 32))
 }
 /// One verified additional-cost / resource-payment cast variant (e.g. sacrifice, discard, Delve).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -965,6 +1116,9 @@ pub struct PlayerCastCostOption {
     /// Printed modes in announcement order. A true flag consumes the next target slot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mode_slots: Vec<(u8, bool)>,
+    /// Lookup key for a target search on this authenticated view only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_query: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_plans: Vec<Vec<Vec<PlayerTarget>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1015,8 +1169,14 @@ pub struct PlayerCastCostOption {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerCastOffer {
+    /// Additional validated prices can be queried on this exact participant view.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_more_prices: bool,
     /// Complete legal announcements. Each plan contains ordered groups, including
     /// empty groups. A non-slot activation has exactly one group.
+    /// Lookup key for a target search on this authenticated view only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_query: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_plans: Vec<Vec<Vec<PlayerTarget>>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1120,11 +1280,130 @@ pub struct PlayerCombat {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blockers: Vec<PlayerCombatBlocker>,
 }
+/// Cost order is significant. Only a reveal leaves its object available for a later step.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PlayerObjectCostKind {
+    Tap,
+    Untap,
+    Reveal,
+    Sacrifice,
+    Discard,
+    Return,
+    Exile,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerObjectCostStep {
+    pub kind: PlayerObjectCostKind,
+    pub count: u16,
+    pub candidates: Vec<PlayerHandle>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerManaInput {
+    pub color: ManaColor,
+    pub minimum: RulesCount,
+    pub maximum: RulesCount,
+    pub unrestricted: RulesCount,
+    pub restricted: Vec<PlayerRestrictedManaSpend>,
+}
+
+impl PlayerManaInput {
+    pub(crate) fn contains(&self, payment: &PlayerPayment) -> bool {
+        let amount = payment
+            .spend
+            .iter()
+            .find(|s| s.color == self.color)
+            .map(|s| s.amount.as_rules_integer().clone())
+            .unwrap_or_else(|| 0.into());
+        let mut generic_capable = self.unrestricted.as_rules_integer().clone();
+        let mut colored_only = RulesInteger::from(0);
+        if !list(&self.restricted)
+            || self.unrestricted.as_rules_integer() > self.maximum.as_rules_integer()
+            || !self.maximum.as_rules_integer().is_positive()
+        {
+            return false;
+        }
+        for row in &self.restricted {
+            if !row.valid_limits()
+                || row.color != self.color
+                || !row.amount.as_rules_integer().is_positive()
+            {
+                return false;
+            }
+            let no_generic = row.disallows_generic();
+            let cap = if no_generic {
+                self.minimum.as_rules_integer()
+            } else {
+                self.maximum.as_rules_integer()
+            };
+            if row.amount.as_rules_integer() > cap {
+                return false;
+            }
+            if no_generic {
+                colored_only = colored_only.plus(row.amount.as_rules_integer());
+            } else {
+                generic_capable = generic_capable.plus(row.amount.as_rules_integer());
+            }
+        }
+        let capacity =
+            generic_capable.plus(&colored_only.min(self.minimum.as_rules_integer().clone()));
+        self.minimum.as_rules_integer() <= &amount
+            && &amount <= self.maximum.as_rules_integer()
+            && self.maximum.as_rules_integer() <= &capacity
+    }
+}
+
+/// A variable output bundle. The input payment and source are fixed by
+/// the accompanying action. Small fixed pairs have individual offers.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerManaBundle {
+    pub colors: Vec<ManaColor>,
+    pub minimum: RulesCount,
+    pub maximum: RulesCount,
+}
+
+impl PlayerManaBundle {
+    pub(crate) fn contains(&self, payment: &PlayerPayment) -> bool {
+        let mut sum = RulesInteger::from(0);
+        for item in &payment.spend {
+            if !self.colors.contains(&item.color) || !item.amount.as_rules_integer().is_positive() {
+                return false;
+            }
+            sum = sum.plus(item.amount.as_rules_integer());
+        }
+        !self.colors.is_empty()
+            && self.colors.len() <= 6
+            && unique(self.colors.iter())
+            && unique(payment.spend.iter().map(|s| &s.color))
+            && self.minimum.as_rules_integer() <= &sum
+            && &sum <= self.maximum.as_rules_integer()
+    }
+}
+
 /// An engine-validated non-spell action and its mana plan.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerActionOffer {
+    /// Resolve the output again against the selected input before drafting a bundle.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quote_mana_output: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mana_inputs: Vec<PlayerManaInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mana_bundle: Option<PlayerManaBundle>,
     pub action: super::actions::PlayerAction,
+    /// Interchangeable cost objects. The verified example fixes the required count.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub object_candidates: Vec<PlayerHandle>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub object_cost_steps: Vec<PlayerObjectCostStep>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sacrifice_to_turn_up: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub taps: Vec<PlayerManaTap>,
 }
@@ -1208,6 +1487,21 @@ impl PlayerSnapshot {
                 .map(|x| x.seat_id)
                 .ne(f.roster.iter().copied())
         {
+            return false;
+        }
+        if self.archenemy.as_ref().is_some_and(|a| {
+            a.seat_id.is_nil()
+                || a.current.as_deref().is_some_and(str::is_empty)
+                || !list(&a.ongoing)
+                || a.ongoing.iter().any(String::is_empty)
+                || !list(&a.departed)
+                || a.departed.iter().any(String::is_empty)
+        }) || self.planechase.as_ref().is_some_and(|p| {
+            p.last_roll
+                .as_deref()
+                .is_some_and(|r| !matches!(r, "blank" | "chaos" | "planeswalk"))
+                || p.departed.iter().any(String::is_empty)
+        }) {
             return false;
         }
         if !list(&self.visible_objects)
@@ -1368,7 +1662,8 @@ impl PlayerSnapshot {
                         || !known.contains(&o.handle)
                         || z.zone_type() != PlayerZoneKind::Battlefield))
                 || o.face_up_options.iter().any(|offer| {
-                    offer.required.len() > 6
+                    offer.x_count == Some(0)
+                        || offer.required.len() > 6
                         || !unique(offer.required.iter().map(|mana| mana.color))
                         || offer.required.iter().any(|mana| !positive(&mana.amount))
                 })
@@ -1382,12 +1677,25 @@ impl PlayerSnapshot {
                             || price.required.iter().any(|m| !positive(&m.amount))
                     })
                 || !unique(o.abilities.iter().map(|x| &x.handle))
+                || !unique(o.abilities.iter().filter_map(|x| x.stable_key.as_deref()))
                 || o.abilities.iter().any(|a| {
                     a.label.is_empty()
                         || !display_text(&a.label, 1024)
+                        || a.stable_key.as_ref().is_some_and(|key| {
+                            key.strip_prefix("ab.").is_none_or(|hex| {
+                                hex.len() != 16
+                                    || !hex
+                                        .bytes()
+                                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                            })
+                        })
                         || a.oracle_text
                             .as_ref()
                             .is_some_and(|v| v.is_empty() || !display_text(v, 8192))
+                        || !list(&a.cast_mana)
+                        || a.cast_mana
+                            .iter()
+                            .any(|entry| entry.produces.is_empty() || entry.produces.len() > 6)
                         || a.input
                             .as_ref()
                             .is_some_and(|v| v.zones.len() > 2 || !unique(v.zones.iter()))
@@ -1490,10 +1798,32 @@ impl PlayerSnapshot {
             {
                 return false;
             }
-            if !list(&p.phased_out) || p.phased_out.iter().any(|permanent|permanent.phase_in_seat_id.is_nil() || !list(&permanent.names)
-                || permanent.face_down && !permanent.names.is_empty() || permanent.names.iter().any(|name|name.is_empty() || !display_text(name,256)))
+            if !list(&p.phased_out)
+                || p.phased_out.iter().any(|permanent| {
+                    permanent.phase_in_seat_id.is_nil()
+                        || !list(&permanent.names)
+                        || permanent.face_down && !permanent.names.is_empty()
+                        || permanent
+                            .names
+                            .iter()
+                            .any(|name| name.is_empty() || !display_text(name, 256))
+                })
                 || !list(&p.emblems)
-                || p.emblems.iter().any(|emblem| match emblem { PlayerEmblem::ReturnFallenArtifacts {} | PlayerEmblem::UnlimitedHandWithGraveyardReturn {} | PlayerEmblem::SacrificeCreatureGainLifeDraw { .. } | PlayerEmblem::LoyaltyAnyTurn { .. } | PlayerEmblem::PreventAllButOne { .. } => false, PlayerEmblem::ControlledCreatureBonus { keywords, .. } => !list(keywords) || !unique(keywords.iter()), PlayerEmblem::SpellcastDamage { amount, .. } | PlayerEmblem::UpkeepDamage { amount } => !amount.is_positive(), PlayerEmblem::Authored { label } => label.is_empty() || !display_text(label, 512) })
+                || p.emblems.iter().any(|emblem| match emblem {
+                    PlayerEmblem::ReturnFallenArtifacts {}
+                    | PlayerEmblem::UnlimitedHandWithGraveyardReturn {}
+                    | PlayerEmblem::SacrificeCreatureGainLifeDraw { .. }
+                    | PlayerEmblem::LoyaltyAnyTurn { .. }
+                    | PlayerEmblem::PreventAllButOne { .. } => false,
+                    PlayerEmblem::ControlledCreatureBonus { keywords, .. } => {
+                        !list(keywords) || !unique(keywords.iter())
+                    }
+                    PlayerEmblem::SpellcastDamage { amount, .. }
+                    | PlayerEmblem::UpkeepDamage { amount } => !amount.is_positive(),
+                    PlayerEmblem::Authored { label } => {
+                        label.is_empty() || !display_text(label, 512)
+                    }
+                })
                 || p.speed > 4
                 || !counters_valid(&p.counters)
                 || p.cascade_reveals.iter().any(|face| !face.valid())
@@ -1504,20 +1834,75 @@ impl PlayerSnapshot {
                 || p.search_reveals.iter().any(|card| !card.valid())
                 || p.mana_pool.len() > 6
                 || !unique(p.mana_pool.iter().map(|x| x.color))
+                || !list(&p.mana_lots)
                 || !unique(p.mana_lots.iter().map(|lot| lot.id))
-                || p.mana_lots.iter().any(|lot| lot.id==0 || !lot.amount.as_rules_integer().is_positive() || !p.mana_pool.iter().any(|pool|pool.color==lot.color))
-                || p.mana_pool.iter().any(|pool| p.mana_lots.iter().filter(|lot|lot.color==pool.color).fold(RulesInteger::from(0), |sum,lot|sum.plus(lot.amount.as_rules_integer())) > *pool.amount.as_rules_integer())
+                || p.mana_lots.iter().any(|lot| {
+                    lot.id == 0
+                        || !lot.amount.as_rules_integer().is_positive()
+                        || !p.mana_pool.iter().any(|pool| pool.color == lot.color)
+                })
+                || p.mana_pool.iter().any(|pool| {
+                    p.mana_lots
+                        .iter()
+                        .filter(|lot| lot.color == pool.color)
+                        .fold(RulesInteger::from(0), |sum, lot| {
+                            sum.plus(lot.amount.as_rules_integer())
+                        })
+                        > *pool.amount.as_rules_integer()
+                })
                 || !list(&p.restricted_mana)
-                || !unique(p.restricted_mana.iter().map(|x| (x.color, x.restriction, &x.creature_type, x.min_mana_value, &x.predicate)))
-                || p.restricted_mana.iter().any(|item| !item.amount.as_rules_integer().is_positive()
-                    || (item.creature_type.is_some() && !matches!(item.restriction, super::actions::PlayerManaRestriction::CreatureSpellOfType | super::actions::PlayerManaRestriction::CreatureSpellOfTypeUncounterable | super::actions::PlayerManaRestriction::CreatureSpellOrAbilityOfType))
-                    || (item.min_mana_value.is_some() && !matches!(item.restriction, super::actions::PlayerManaRestriction::SpellWithMinManaValue | super::actions::PlayerManaRestriction::CreatureSpellWithMinManaValue | super::actions::PlayerManaRestriction::SpellWithMinManaValueOrX | super::actions::PlayerManaRestriction::CreatureSpellWithMinManaValueOrX))
-                    || (item.predicate.is_some() != (item.restriction == super::actions::PlayerManaRestriction::Predicate))
-                    || item.predicate.as_ref().is_some_and(|pred| !pred.valid_for_projection(f.creature_vocabulary, f.roster))
-                    || item.creature_type.as_ref().is_some_and(|label| f.creature_vocabulary.is_some_and(|v| v.resolve_label(label.as_str()).is_none()))
-                    || p.mana_pool.iter().find(|pool| pool.color == item.color).is_none_or(|pool| pool.amount.as_rules_integer() < item.amount.as_rules_integer()))
-                || p.mana_pool.iter().any(|pool| p.restricted_mana.iter().filter(|item| item.color == pool.color)
-                    .fold(spellwake_contracts::RulesInteger::from(0), |sum, item| sum.plus(item.amount.as_rules_integer())) > *pool.amount.as_rules_integer())
+                || !unique(p.restricted_mana.iter().map(|x| {
+                    (
+                        x.color,
+                        x.restriction,
+                        x.spell_number,
+                        &x.source_watermark,
+                        &x.creature_type,
+                        x.min_mana_value,
+                        &x.predicate,
+                        &x.additional_restriction,
+                    )
+                }))
+                || p.restricted_mana.iter().any(|item| {
+                    !item.amount.as_rules_integer().is_positive()
+                        || !item.valid_limits()
+                        || item
+                            .predicate
+                            .iter()
+                            .chain(
+                                item.additional_restriction
+                                    .iter()
+                                    .flat_map(|limit| &limit.predicate),
+                            )
+                            .any(|pred| !pred.valid_for_projection(f.creature_vocabulary, f.roster))
+                        || item
+                            .creature_type
+                            .iter()
+                            .chain(
+                                item.additional_restriction
+                                    .iter()
+                                    .flat_map(|limit| &limit.creature_type),
+                            )
+                            .any(|label| {
+                                f.creature_vocabulary
+                                    .is_some_and(|v| v.resolve_label(label.as_str()).is_none())
+                            })
+                        || p.mana_pool
+                            .iter()
+                            .find(|pool| pool.color == item.color)
+                            .is_none_or(|pool| {
+                                pool.amount.as_rules_integer() < item.amount.as_rules_integer()
+                            })
+                })
+                || p.mana_pool.iter().any(|pool| {
+                    p.restricted_mana
+                        .iter()
+                        .filter(|item| item.color == pool.color)
+                        .fold(spellwake_contracts::RulesInteger::from(0), |sum, item| {
+                            sum.plus(item.amount.as_rules_integer())
+                        })
+                        > *pool.amount.as_rules_integer()
+                })
             {
                 return false;
             }
@@ -1544,6 +1929,8 @@ impl PlayerSnapshot {
                 || s.oracle_text
                     .as_ref()
                     .is_some_and(|v| v.is_empty() || !display_text(v, 8192))
+                || s.modes.len() > 255
+                || !list(&s.visible_contributors)
                 || !s
                     .visible_contributors
                     .iter()
@@ -1620,7 +2007,7 @@ impl PlayerSnapshot {
             !list(plans)
                 || plans.iter().any(|plan| {
                     plan.is_empty()
-                        || plan.len() > 8
+                        || !list(plan)
                         || plan.len() != plans[0].len()
                         || (!grouped && plan.len() != 1)
                         || plan.iter().any(|group| {
@@ -1632,11 +2019,31 @@ impl PlayerSnapshot {
                         })
                 })
         };
-        let valid_slots = |slots: &Vec<PlayerCastSlotOffer>| {
+        let valid_slots = |slots: &Vec<PlayerCastSlotOffer>, grouped: bool| {
             !slots.is_empty()
-                && slots.len() <= 8
+                && list(slots)
+                && valid_compact_slots(slots, grouped)
                 && slots.iter().enumerate().all(|(i, slot)| {
-                    !slot.ask.is_empty()
+                    let bounds_valid = match slot.maximum {
+                        Some(maximum) => {
+                            slots.len() == 1
+                                && !grouped
+                                && slot.group == Some(0)
+                                && slot.tuples.is_empty()
+                                && slot.division.is_none()
+                                && maximum > 8
+                                && usize::from(maximum) <= slot.targets.len()
+                                && slot.minimum.is_some_and(|minimum| minimum <= maximum)
+                                && unique(slot.targets.iter())
+                                && slot
+                                    .targets
+                                    .iter()
+                                    .all(|t| matches!(t, PlayerTarget::Object { .. }))
+                        }
+                        None => slot.minimum.is_none_or(|minimum| minimum <= 8),
+                    };
+                    bounds_valid
+                        && !slot.ask.is_empty()
                         && display_text(&slot.ask, 128)
                         && !slot.targets.is_empty()
                         && list(&slot.targets)
@@ -1644,12 +2051,36 @@ impl PlayerSnapshot {
                             .targets
                             .iter()
                             .all(|t| target_in(t, &objects, &stack, f.roster))
-                        && (i == 0 || slot.tuples.is_empty())
+                        && (i == 0 || (slot.tuples.is_empty() && slot.require_each_of.is_empty()))
+                        && list(&slot.require_each_of)
+                        && slot.require_each_of.iter().all(|row| {
+                            !row.is_empty()
+                                && list(row)
+                                && unique(row.iter())
+                                && row
+                                    .iter()
+                                    .all(|t| slots.iter().any(|other| other.targets.contains(t)))
+                        })
                         && slot.division.as_ref().is_none_or(|d| {
-                            slots.len() == 1
+                            (slots.len() == 1
+                                || (grouped
+                                    && slots.iter().enumerate().all(|(j, other)| {
+                                        other.group.is_some()
+                                            && other.tuples.is_empty()
+                                            && (i == j
+                                                || (other.division.is_none()
+                                                    && other.group != slot.group))
+                                    })))
                                 && slot.tuples.is_empty()
                                 && d.maximum > 0
-                                && d.maximum <= d.total
+                                && RulesInteger::from(i64::from(d.maximum)) <= d.total
+                                && (d.require_one_of.is_empty()
+                                    || slots[0].require_each_of.is_empty())
+                                && list(&d.require_one_of)
+                                && unique(d.require_one_of.iter())
+                                && d.require_one_of
+                                    .iter()
+                                    .all(|t| slots.iter().any(|other| other.targets.contains(t)))
                         })
                         && list(&slot.tuples)
                         && slot.tuples.iter().all(|row| {
@@ -1661,7 +2092,117 @@ impl PlayerSnapshot {
         if !list(&self.action_offers)
             || !self.action_offers.iter().all(|offer| {
                 use super::actions::PlayerAction;
+                if offer.quote_mana_output
+                    && match &offer.action {
+                        PlayerAction::ActivateManaWithPayment { .. }
+                        | PlayerAction::ActivateHybridMana { .. } => offer.mana_inputs.is_empty(),
+                        PlayerAction::ActivateManaWithCostObjects { .. } => {
+                            offer.mana_inputs.is_empty() && offer.object_candidates.is_empty()
+                        }
+                        _ => true,
+                    }
+                {
+                    return false;
+                }
+                if !offer.mana_inputs.is_empty() {
+                    let (PlayerAction::ActivateManaWithPayment { payment, .. }
+                    | PlayerAction::ActivateManaWithCostObjects {
+                        payment: Some(payment),
+                        ..
+                    }
+                    | PlayerAction::ActivateHybridMana { payment, .. }) = &offer.action
+                    else {
+                        return false;
+                    };
+                    if offer.mana_inputs.len() > 6
+                        || !unique(offer.mana_inputs.iter().map(|m| &m.color))
+                        || !offer.mana_inputs.iter().all(|m| m.contains(payment))
+                        || payment
+                            .spend
+                            .iter()
+                            .any(|s| !offer.mana_inputs.iter().any(|m| m.color == s.color))
+                    {
+                        return false;
+                    }
+                }
+                if let Some(domain) = &offer.mana_bundle {
+                    let (PlayerAction::ActivateManaWithBundle { bundle, .. }
+                    | PlayerAction::ActivateHybridMana { bundle, .. }
+                    | PlayerAction::ActivateManaWithCostObjects {
+                        bundle: Some(bundle),
+                        ..
+                    }) = &offer.action
+                    else {
+                        return false;
+                    };
+                    if !domain.contains(bundle) {
+                        return false;
+                    }
+                }
                 let sources: Vec<_> = offer.taps.iter().map(|t| t.source.clone()).collect();
+                if !offer.object_cost_steps.is_empty() {
+                    let PlayerAction::TurnFaceUp {
+                        selected_objects, ..
+                    } = &offer.action
+                    else {
+                        return false;
+                    };
+                    if !offer.object_candidates.is_empty() || !list(&offer.object_cost_steps) {
+                        return false;
+                    }
+                    let mut remaining = selected_objects.as_slice();
+                    let mut spent = std::collections::BTreeSet::new();
+                    for step in &offer.object_cost_steps {
+                        let count = usize::from(step.count);
+                        if count == 0
+                            || count > remaining.len()
+                            || !list(&step.candidates)
+                            || !unique(step.candidates.iter())
+                            || !step.candidates.iter().all(|h| objects.contains(h))
+                        {
+                            return false;
+                        }
+                        let (picks, rest) = remaining.split_at(count);
+                        if !unique(picks.iter())
+                            || picks
+                                .iter()
+                                .any(|h| spent.contains(h) || !step.candidates.contains(h))
+                        {
+                            return false;
+                        }
+                        if step.kind != PlayerObjectCostKind::Reveal {
+                            spent.extend(picks.iter().cloned());
+                        }
+                        remaining = rest;
+                    }
+                    if !remaining.is_empty() {
+                        return false;
+                    }
+                }
+                if offer.sacrifice_to_turn_up
+                    && (offer.object_candidates.is_empty()
+                        || !matches!(offer.action, PlayerAction::TurnFaceUp { .. }))
+                {
+                    return false;
+                }
+                if !offer.object_candidates.is_empty() {
+                    let sample = match &offer.action {
+                        PlayerAction::TurnFaceUp {
+                            selected_objects, ..
+                        } => selected_objects,
+                        PlayerAction::ActivateManaWithCostObjects { objects, .. } => objects,
+                        _ => return false,
+                    };
+                    if sample.is_empty()
+                        || !unique(sample.iter())
+                        || !list(&offer.object_candidates)
+                        || !unique(offer.object_candidates.iter())
+                        || !offer.object_candidates.iter().all(|h| objects.contains(h))
+                        || !sample.iter().all(|h| offer.object_candidates.contains(h))
+                    {
+                        return false;
+                    }
+                }
                 offer.action.valid()
                     && unique(sources.iter())
                     && valid_tap_list(&offer.taps, &sources)
@@ -1777,6 +2318,38 @@ impl PlayerSnapshot {
                 if ability.mana_color.is_some() && ability.kind != PlayerAbilityKind::Mana {
                     return false;
                 }
+                if ability.object_cost_on_target
+                    && ability
+                        .activation
+                        .as_ref()
+                        .is_none_or(|offer| offer.slots.is_none())
+                {
+                    return false;
+                }
+                if !ability.object_cost_steps.is_empty()
+                    && (ability.can_activate != Some(true)
+                        || !matches!(
+                            ability.kind,
+                            PlayerAbilityKind::Activated | PlayerAbilityKind::ActivatedUntargeted
+                        )
+                        || ability.activation.is_none()
+                        || !list(&ability.object_cost_steps)
+                        || ability
+                            .object_cost_steps
+                            .iter()
+                            .map(|s| usize::from(s.count))
+                            .sum::<usize>()
+                            > MAX_PLAYER_ITEMS
+                        || ability.object_cost_steps.iter().any(|s| {
+                            s.count == 0
+                                || usize::from(s.count) > s.candidates.len()
+                                || !list(&s.candidates)
+                                || !unique(s.candidates.iter())
+                                || s.candidates.iter().any(|h| !objects.contains(h))
+                        }))
+                {
+                    return false;
+                }
                 if let Some(cost) = &ability.power_cost
                     && (ability.can_activate != Some(true)
                         || !matches!(
@@ -1799,6 +2372,31 @@ impl PlayerSnapshot {
                 }
                 if let Some(offer) = &ability.activation
                     && (offer.source != obj.handle
+                        || offer.slots.as_ref().is_some_and(|slots| {
+                            offer.targets.is_some()
+                                || !offer.target_plans.is_empty()
+                                || offer.use_slot_targets
+                                || offer.x_choices.is_some()
+                                || !valid_slots(slots, false)
+                                || slots.iter().enumerate().any(|(i, slot)| {
+                                    slot.group != Some(0)
+                                        || slot.division.is_some()
+                                        || !slot.tuples.is_empty()
+                                        || slot.targets != slots[0].targets
+                                        || !unique(slot.targets.iter())
+                                        || (i != 0 && slot.minimum.is_some())
+                                })
+                                || (!ability.object_cost_steps.is_empty()
+                                    && (slots.len() != 1
+                                        || slots[0].minimum != Some(0)
+                                        || slots[0].maximum.is_some()
+                                        || !slots[0].require_each_of.is_empty()))
+                                || (ability.object_cost_steps.is_empty()
+                                    && (slots[0].minimum.unwrap_or_default() as usize
+                                        > slots[0].maximum.map_or(slots.len(), usize::from)
+                                        || slots[0].maximum.map_or(slots.len(), usize::from)
+                                            > slots[0].targets.len()))
+                        })
                         || !offer.x_resources.is_empty()
                         || offer.x_choices.as_ref().is_some_and(|xs| {
                             xs.iter().any(|x| {
@@ -1843,7 +2441,9 @@ impl PlayerSnapshot {
                             invalid_plans(&option.target_plans,option.use_slot_targets) || option.intent.as_ref().is_some_and(|intent|!intent.valid() || intent.sources().any(|h|!objects.contains(h)) ||
                                 intent.assistant_seat_id.is_some_and(|seat|seat == self.viewer_seat_id || !f.roster.contains(&seat)))
                             || !list(&option.additional)
-                            || option.x.is_some_and(|x|offer.x_choices.as_ref().is_none_or(|xs|!xs.iter().any(|row|row.x==x)))
+                            || !unique(option.additional.iter().map(|s| s.index))
+                            || !option.additional.iter().all(|s| positive(&s.times))
+                            || option.x.is_some_and(|x|offer.x_choices.as_ref().map_or(option.face.is_none() && !option.adventure, |xs|!xs.iter().any(|row|row.x==x)))
                             || option.gift_recipient_seat_id.is_some_and(|seat| {
                                 seat == self.viewer_seat_id || !f.roster.contains(&seat)
                             })
@@ -1913,7 +2513,7 @@ impl PlayerSnapshot {
                                 display_text(&choice.cost, 256)
                                     && choice.slots.as_ref().is_none_or(|slots| {
                                         choice.targets.is_none() && choice.target_plans.is_empty()
-                                            && valid_slots(slots)
+                                            && valid_slots(slots, choice.use_slot_targets)
                                     })
                                     && list(&choice.pay_sources)
                                     && unique(choice.pay_sources.iter())
@@ -1928,7 +2528,9 @@ impl PlayerSnapshot {
                                     })
                             })
                     })
-                    || !offer.slots.as_ref().is_none_or(valid_slots)
+                    || !offer.slots.as_ref().is_none_or(|slots| valid_slots(slots, offer.use_slot_targets)
+                        && (slots.iter().all(|slot| slot.maximum.is_none() && slot.second_target_masks.is_empty() && !slot.distinct_slots)
+                            || (offer.target_plans.is_empty() && offer.targets.is_none() && offer.modes.is_none())))
                     || !list(&offer.resources)
                     || !offer.resources.iter().all(|r| objects.contains(r.source()))
                     || !offer.cost_options.as_ref().is_none_or(|opts| {
@@ -1939,12 +2541,13 @@ impl PlayerSnapshot {
                                 !opt.id.is_empty()
                                     && display_text(&opt.id, 128)
                                     && opt.mode_slots.len() <= 8
+                                    && opt.mode_slots.iter().all(|(m, _)| *m < 8)
                                     && (opt.mode_slots.is_empty() || (
                                         opt.mode_slots.iter().filter(|(_, targeted)| *targeted).count()
                                             == opt.slots.as_ref().map_or(0, Vec::len)
                                         && opt.targets.is_none()
                                         && !opt.use_slot_targets
-                                        && opt.mode_slots.windows(2).all(|w| w[0].0 < w[1].0)))
+                                        && opt.mode_slots.windows(2).all(|w| w[0].0 <= w[1].0)))
                                     && !opt.label.is_empty()
                                     && display_text(&opt.label, 256)
                                     && display_text(&opt.cost, 256)
@@ -1964,7 +2567,9 @@ impl PlayerSnapshot {
                                                 .iter()
                                                 .all(|t| target_in(t, &objects, &stack, f.roster))
                                     })
-                                    && opt.slots.as_ref().is_none_or(valid_slots)
+                                    && opt.slots.as_ref().is_none_or(|slots| valid_slots(slots, opt.use_slot_targets)
+                                        && (slots.iter().all(|slot| slot.maximum.is_none() && slot.second_target_masks.is_empty() && !slot.distinct_slots)
+                                            || (opt.target_plans.is_empty() && opt.targets.is_none() && opt.mode_slots.is_empty())))
                             })
                     })
                 {

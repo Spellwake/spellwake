@@ -130,3 +130,43 @@ fn closure_refuses_changed_baseline_silent_and_last_loaded_lineage_then_restores
         }
     }
 }
+
+#[test]
+fn paged_replay_never_trusts_an_isolated_late_cut_or_different_seat() {
+    let (cuts, vocabulary) = inputs(103, None);
+    for change in [
+        None,
+        Some("item"),
+        Some("seat"),
+        Some("scope"),
+        Some("anchor"),
+    ] {
+        let mut result = scan(&cuts, 102, 103);
+        match change {
+            Some("item") => {
+                result["items"][0]["eventRef"] = json!(cuts[0].lineage().event_ref.as_str())
+            }
+            Some("seat") => result["viewerSeatId"] = json!(id(39991)),
+            Some("scope") => result["disclosure"] = json!("completed"),
+            Some("anchor") => result["sourceViewReceiptId"] = json!(cuts[0].view_receipt()),
+            _ => {}
+        }
+        let mock = Mock::new(vec![step(&cuts, Some("101"), result)]);
+        let source = CutSource {
+            cuts: &cuts[102..],
+            disclosure: NativeDisclosure::LiveParticipant,
+            opening_receipt_id: id(7000),
+            vocabulary: &vocabulary,
+        };
+        let repository = super::super::super::tests::repository(&mock);
+        let mut budget = NativeRecoveryBudget::new(1, 100_000).unwrap();
+        assert_eq!(
+            repository
+                .verify_portable_cut_sources(&source, &mut budget)
+                .is_ok(),
+            change.is_none(),
+            "{change:?}"
+        );
+        assert_eq!(mock.finish().len(), 1);
+    }
+}

@@ -235,10 +235,11 @@ fn phased_out_permanents_stop_layer_effects_static_rules_and_legend_rule() {
         id: StaticAbilityId(1),
         permission: CastPermissionRule::LookAtFaceDown {
             players: PlayerRelation::Controller,
+            selector: Box::default(),
         },
     });
 
-    let game = world(
+    let mut game = world(
         vocab.clone(),
         vec![
             card(1, validated(anthem, &vocab), true),
@@ -248,10 +249,18 @@ fn phased_out_permanents_stop_layer_effects_static_rules_and_legend_rule() {
             card(5, validated(phase_out_instant(), &vocab), false),
             card(6, validated(phase_out_instant(), &vocab), false),
             card(7, validated(phase_out_instant(), &vocab), false),
+            card(8, validated(phase_out_instant(), &vocab), false),
         ],
         vec![CardId(1), CardId(2), CardId(4)],
     );
 
+    let hidden = game
+        .seed_card_face_down_on_battlefield(
+            CardId(8),
+            P1,
+            spellwake_engine::face_down::FaceDownKind::Manifest,
+        )
+        .unwrap();
     // Before phasing out: Anthem buffs Isamaru to 3/3, and Lens lets P0 look at face-down permanents.
     assert_eq!(
         current(&game, object(&game, 2))
@@ -260,8 +269,8 @@ fn phased_out_permanents_stop_layer_effects_static_rules_and_legend_rule() {
             .derived,
         pt(3, 3)
     );
-    assert!(game.execution().player_may_look_at_face_down(P0));
-    assert!(!game.execution().player_may_look_at_face_down(P1));
+    assert!(game.execution().player_may_look_at_face_down(P0, hidden));
+    assert!(!game.execution().player_may_look_at_face_down(P1, hidden));
 
     // Phase out Anthem: Isamaru immediately returns to 2/2!
     let s1 = submit(
@@ -297,7 +306,7 @@ fn phased_out_permanents_stop_layer_effects_static_rules_and_legend_rule() {
     .into_state();
     let s4 = pass_pair(&s3).into_state();
     assert!(
-        !s4.execution().player_may_look_at_face_down(P0),
+        !s4.execution().player_may_look_at_face_down(P0, hidden),
         "CR 702.26b: phased-out Lens of Clarity must not grant LookAtFaceDown"
     );
 
@@ -668,10 +677,14 @@ fn temp_static_parity_hall_of_echoes_and_lumbering_laundry() {
         id: StaticAbilityId(1),
         permission: CastPermissionRule::LookAtFaceDown {
             players: PlayerRelation::Controller,
+            selector: Box::new(PermanentSelector {
+                required_types: BTreeSet::from([CardType::Creature]),
+                ..PermanentSelector::default()
+            }),
         },
     };
 
-    let game = world(
+    let mut game = world(
         vocab.clone(),
         vec![
             card(1, validated(legend.clone(), &vocab), true),
@@ -686,11 +699,27 @@ fn temp_static_parity_hall_of_echoes_and_lumbering_laundry() {
                 validated(grant_temp_static_instant(temp_look), &vocab),
                 false,
             ),
+            card(5, validated(phase_out_instant(), &vocab), false),
+            card(6, validated(phase_out_instant(), &vocab), false),
         ],
         vec![CardId(1)],
     );
 
-    assert!(!game.execution().player_may_look_at_face_down(P0));
+    let hidden = game
+        .seed_card_face_down_on_battlefield(
+            CardId(5),
+            P1,
+            spellwake_engine::face_down::FaceDownKind::Manifest,
+        )
+        .unwrap();
+    let forest = game
+        .seed_card_face_down_on_battlefield(
+            CardId(6),
+            P1,
+            spellwake_engine::face_down::FaceDownKind::Forest,
+        )
+        .unwrap();
+    assert!(!game.execution().player_may_look_at_face_down(P0, hidden));
 
     // Cast Hall of Echoes-style TempStatic IgnoreLegendForSelector + Lumbering Laundry TempStatic LookAtFaceDown.
     let s1 = pass_pair(
@@ -719,9 +748,10 @@ fn temp_static_parity_hall_of_echoes_and_lumbering_laundry() {
     .into_state();
 
     assert!(
-        s2.execution().player_may_look_at_face_down(P0),
+        s2.execution().player_may_look_at_face_down(P0, hidden),
         "Lumbering Laundry TempStatic LookAtFaceDown must grant face-down visibility"
     );
+    assert!(!s2.execution().player_may_look_at_face_down(P0, forest));
 
     // Cast second Thalia while TempStatic IgnoreLegendForSelector is active -> NO Legend Rule!
     let s3 = pass_pair(

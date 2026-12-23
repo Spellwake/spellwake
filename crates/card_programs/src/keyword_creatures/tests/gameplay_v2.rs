@@ -420,6 +420,7 @@ fn cast_new_card(
     }
     let command = if face_down_land {
         GameCommand::CastFaceDown {
+            restricted_mana: Vec::new(),
             spell,
             kind: spellwake_engine::face_down::FaceDownKind::Morph,
             payment: Some(payment),

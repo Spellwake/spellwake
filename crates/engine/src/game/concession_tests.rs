@@ -81,6 +81,38 @@ fn root(cards: Vec<SeedCard>, lives: &[i64], start: Option<Step>, seats: Vec<Sea
     assert_eq!(actual, build());
     actual.unwrap().into_state()
 }
+#[test]
+fn cost_entropy_preserves_only_the_immutable_board_evaluation() {
+    let state = root(
+        vec![card(
+            1,
+            A,
+            ObjectDestination::Battlefield { controller: A },
+            Program::artifact(None, vec![]),
+        )],
+        &[20, 20],
+        Some(Step::PrecombatMain),
+        vec![A, B],
+    );
+    let evaluated = |s: &GameState| s.execution().evaluated_characteristics_shared().unwrap();
+    let cold = format!("{state:?}");
+    let before = evaluated(&state);
+    assert_eq!(format!("{state:?}"), cold);
+    let mut proposal = state.clone();
+    proposal
+        .execution
+        .set_cost_entropy(Some(EntropyTape::new(vec![])));
+    assert!(Arc::ptr_eq(&before, &evaluated(&proposal)));
+    assert_eq!(
+        proposal.execution.take_cost_entropy(),
+        Some(EntropyTape::new(vec![]))
+    );
+    // Even an ordinary mutable borrow with no board changes must invalidate.
+    assert!(!Arc::ptr_eq(&before, &evaluated(&proposal)));
+    assert!(Arc::ptr_eq(&before, &evaluated(&state)));
+    assert_eq!(proposal, state);
+}
+
 fn fixture(body: Vec<Instruction>, target: BodyTarget, mut cards: Vec<SeedCard>) -> GameState {
     cards.insert(
         0,

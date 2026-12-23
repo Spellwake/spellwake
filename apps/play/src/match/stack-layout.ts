@@ -2,7 +2,7 @@ import type {
   PlayerObject,
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
-import { castDivision, effectiveCastVariant, type CastDraft, type CastOffer } from "./cast-draft";
+import { castAction, effectiveCastVariant, type CastDraft, type CastOffer } from "./cast-draft";
 
 /** CompactSpellStack uses these design pixels before the table scales the pile. */
 export const STACK_CARD = { width: 178, height: 249 };
@@ -37,10 +37,13 @@ export function stackColumn({
   const cardWidth = STACK_CARD.width * scale;
   const left = "center" in anchor ? anchor.center - cardWidth / 2 : anchor.right - cardWidth;
   const x = Math.max(8, Math.min(left, width - 8 - cardWidth));
-  const castY = floor - STACK_CARD.height * scale;
-  const stackY = casting
+  const centered = (extent: number) =>
+    Math.max(ceiling, Math.min(floor - extent, (height - extent) / 2));
+  // With an empty stack, the only change on acceptance is the caption.
+  const castY = count ? floor - STACK_CARD.height * scale : centered(STACK_CARD.height * scale);
+  const stackY = casting && count
     ? castY - between - pile * scale
-    : Math.max(ceiling, Math.min(floor - pile * scale, (height - pile * scale) / 2));
+    : centered((pile || STACK_CARD.height) * scale);
   return {
     stack: {
       x, y: stackY, scale,
@@ -85,6 +88,8 @@ export function submittedSpell(
   viewerSeatId: string,
   direct: boolean,
 ): PendingSpell {
+  const action = castAction(offer, draft);
+  const cast = action.kind === "cast-with-resources" ? action : undefined;
   return {
     zone: source.zone,
     paySources: effectiveCastVariant(offer, draft).paySources,
@@ -94,12 +99,11 @@ export function submittedSpell(
       controllerSeatId: viewerSeatId,
       sourceObject: draft.source,
       label: "Spell",
-      ...(draft.chosenX !== undefined ? { chosenX: String(draft.chosenX) } : {}),
+      ...(cast?.chosenX !== undefined ? { chosenX: cast.chosenX } : {}),
       ...(draft.modes.length ? { modes: [...draft.modes] } : {}),
       unavailableTargets: "0",
-      targets: castDivision(offer, draft)
-        ? draft.shares.map(({ target }) => target)
-        : draft.targets.flatMap((target) => (target ? [target] : [])),
+      targets: cast?.slotTargets?.flat() ?? cast?.permanentTargets ?? cast?.fixedTargets ??
+        draft.targets.flatMap(target => target ? [target] : []),
     },
   };
 }

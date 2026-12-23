@@ -56,7 +56,13 @@ pub(super) fn run(
         .unwrap();
     assert_eq!(
         recovered.history_evidence(),
-        NativeHistoryEvidence::TransitionV1
+        // Completed archives include the player's concession. Incident
+        // termination leaves the original opening cut untouched.
+        if archive && !phase.ends_with("-incident-own") {
+            NativeHistoryEvidence::ActivityTransitionsV1
+        } else {
+            NativeHistoryEvidence::TransitionV1
+        }
     );
     super::selected_origin(
         recovered.checkpoint().provenance(),

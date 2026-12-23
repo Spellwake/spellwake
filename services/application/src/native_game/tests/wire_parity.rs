@@ -253,6 +253,81 @@ fn conjure_catalog_and_playing_for_ante_wire_through_opening_candidate() {
 }
 
 #[test]
+fn host_limits_never_become_a_missing_action_or_a_negative_bot_probe() {
+    use spellwake_engine::{activated::ExtraActivationCost, shuffle::EntropyError};
+    let vocab = synthetic_vocabulary();
+    let mut spell = Program::creature(Some(ManaCost::free()), 2.into(), 2.into(), BTreeSet::new());
+    spell.extra_cast_costs.push(ExtraActivationCost::RollDie {
+        sides: std::num::NonZeroU8::new(6).unwrap(),
+        count: std::num::NonZeroU8::new(2).unwrap(),
+    });
+    let base = synthetic_state(
+        vec![card(1, A, ObjectDestination::Hand, spell)],
+        Arc::clone(&vocab),
+    );
+    let short = base.clone().with_entropy(EntropyTape::new(vec![3]));
+    let mut sc = scope(&short, viewer_a());
+    let before = sc.references.clone();
+    let display = TestDisplay(synthetic_context(&vocab));
+    let metadata = NativeProjectionMetadata {
+        through_event_sequence: 0u64.into(),
+        deadline_at: None,
+        disclosure: NativeDisclosure::LiveParticipant,
+    };
+    assert!(
+        matches!(sc.project_with_facts(&metadata,&display),Err(NativeProjectionError::Bridge(cause)) if cause.probe_unavailable())
+    );
+    assert!(sc.references == before);
+    let snap = sc.project_lightweight(&metadata, &display).unwrap();
+    assert!(
+        matches!(super::legal_surface::probe_legal_surface(&sc,&snap),Err(error) if error.probe_unavailable())
+    );
+    assert!(
+        matches!(crate::ai_runtime::probe_priority_affordances(&sc,&snap),Err(error) if error.probe_unavailable())
+    );
+    let source = sc
+        .issue(NativeReference::Object(object(&short, 1)))
+        .unwrap();
+    let intents = [PlayerAction::CastUntargeted {
+        source,
+        payment: None,
+    }];
+    assert!(
+        matches!(probe_candidates_on_scope(&sc,&intents),Err(error) if error.probe_unavailable())
+    );
+    assert!(
+        matches!(sc.probe_cast_candidates(&[],&intents),Err(error) if error.probe_unavailable())
+    );
+    assert_eq!(short.entropy().unwrap().position(), 0);
+    // The same action passes as soon as all required resources are present.
+    let ready = base.with_entropy(EntropyTape::new(vec![3, 4]));
+    let mut complete = scope(&ready, viewer_a());
+    let snap = project(&mut complete, &vocab);
+    let surface = super::legal_surface::probe_legal_surface(&complete, &snap).unwrap();
+    assert!(surface.has_any_legal_non_pass);
+    let action = PlayerAction::CastUntargeted {
+        source: complete
+            .issue(NativeReference::Object(object(&ready, 1)))
+            .unwrap(),
+        payment: None,
+    };
+    let accepted = complete.propose(&command(&complete, action)).unwrap();
+    assert_eq!(
+        accepted.candidate().state().entropy().unwrap().position(),
+        2
+    );
+    super::input_codec::verify(&complete, &accepted);
+    assert!(probe_resource_failure(&GameError::Entropy(
+        EntropyError::Capacity
+    )));
+    assert!(probe_resource_failure(&GameError::Effect(
+        EffectError::ReplacementWorkExceeded
+    )));
+    assert!(!probe_resource_failure(&GameError::Effect(
+        EffectError::IllegalTarget
+    )));
+}
+#[test]
 fn mulligan_exile_hand_and_draw_projects_encodes_and_executes() {
     let vocab = synthetic_vocabulary();
     let mut powder = Program::artifact(Some(ManaCost::free()), vec![]);
@@ -345,6 +420,475 @@ fn discard_special_action_round_trips_and_executes_circling_vultures() {
             .iter()
             .any(|c| c.zone() == ObjectZone::Graveyard(A))
     );
+}
+
+#[test]
+fn filtered_name_ai_fallback_preserves_public_face_and_private_decision() {
+    use spellwake_engine::{
+        characteristics::ResolvedDuration,
+        program::ValueExpr,
+        toolbox::{
+            MutatePlayerSpec, PlayerMutation,
+            choice::{CardNameFilter, CardNameVocabulary},
+        },
+    };
+    let vocab = synthetic_vocabulary();
+    let mut filter = CardNameFilter::types(&["Creature"], &[], &[]);
+    filter.mana_value = Some(ValueExpr::Literal(2.into()));
+    let chooser = PlayerSelector::Resolving(ResolvingPlayer::Controller);
+    let prompt = PromptChoiceSpec {
+        chooser: chooser.clone(),
+        domain: PromptDomain::filtered_card_name(filter),
+        category: ChoiceCategory::Generic,
+        bind_to: BindingId(1),
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: vec![],
+    };
+    let grant = MutatePlayerSpec::new(
+        chooser,
+        PlayerMutation::GrantCastCopyOfNamedCard {
+            card_name_binding: prompt.bind_to,
+            duration: ResolvedDuration::UntilEndOfTurn,
+            any_type_mana: false,
+        },
+    );
+    let spell = Program::instant(
+        ManaCost::free(),
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![
+                Instruction::PromptChoice(Box::new(prompt)),
+                Instruction::MutatePlayer(Box::new(grant)),
+            ],
+        ),
+    );
+    let mut state = synthetic_state(
+        vec![card(1, A, ObjectDestination::Hand, spell)],
+        Arc::clone(&vocab),
+    );
+    let creature = |name: &str, cost: i64| {
+        let mut p = Program::creature(
+            Some(ManaCost::generic(cost.into())),
+            2.into(),
+            3.into(),
+            BTreeSet::new(),
+        );
+        p.names = ObjectNames::single(EnglishCardName::new(name.into()).unwrap());
+        p
+    };
+    let mut front = creature("Guide", 5);
+    let back = creature("Raven", 2);
+    front.modal_back = Some(Box::new(back.clone()));
+    let mut public = BTreeMap::new();
+    Program::register_shared_card_names(&Arc::new(front), &mut public);
+    state.set_conjure_catalog(Arc::new(public));
+    state
+        .register_conjure_program(creature("Raven", 5))
+        .unwrap();
+    state.set_card_name_vocabulary(Arc::new(CardNameVocabulary::from_priced_faces([
+        ("Guide", "Creature", 5),
+        ("Raven", "Creature", 2),
+        ("Relic", "Artifact", 2),
+    ])));
+    let mut sc = scope(&state, viewer_a());
+    let cast = PlayerAction::CastUntargeted {
+        source: sc
+            .issue(NativeReference::Object(object(&state, 1)))
+            .unwrap(),
+        payment: None,
+    };
+    let mut cur = sc
+        .propose(&command(&sc, cast))
+        .unwrap()
+        .into_parts()
+        .3
+        .into_state();
+    let roster = [viewer_a(), viewer_b()];
+    for seat in roster {
+        let sc = scope(&cur, seat);
+        let pass = command(&sc, PlayerAction::Pass {});
+        cur = sc.propose(&pass).unwrap().into_parts().3.into_state();
+    }
+    let opponent = project(&mut scope(&cur, viewer_b()), &vocab);
+    assert!(opponent.decisions.is_empty());
+    assert!(!serde_json::to_string(&opponent).unwrap().contains("Raven"));
+    let mut sc = scope(&cur, viewer_a());
+    let snap = project(&mut sc, &vocab);
+    let restored: PlayerSnapshot =
+        serde_json::from_slice(&serde_json::to_vec(&snap).unwrap()).unwrap();
+    let [decision] = restored.decisions.as_slice() else {
+        panic!("expected one decision")
+    };
+    let PlayerDomain::PromptChoice {
+        prompt:
+            PlayerPromptDomain::CardName {
+                suggested_name,
+                name_filter: Some(filter),
+                ..
+            },
+        ..
+    } = &decision.domain
+    else {
+        panic!("expected a filtered name")
+    };
+    assert_eq!(suggested_name.as_deref(), Some("Raven"));
+    assert_eq!(filter.allowed_names.as_ref().unwrap(), &["Raven"]);
+    let surface = super::legal_surface::probe_legal_surface(&sc, &restored).unwrap();
+    let affordances =
+        crate::ai_runtime::affordances::PriorityAffordances::from_legal_surface(&surface);
+    let (compact, _) = crate::ai_runtime::compact::compact_prompt_with_affordances(
+        &restored,
+        &affordances,
+        &[],
+        None,
+    )
+    .unwrap();
+    assert!(compact.contains("Raven"));
+    for name in ["Guide", "Relic", "Guide // Raven"] {
+        let invalid = command(
+            &sc,
+            PlayerAction::Choose {
+                decision: decision.decision.clone(),
+                response: PlayerChoice::PromptChoice {
+                    reply: PlayerPromptReply::CardName { name: name.into() },
+                },
+            },
+        );
+        assert!(sc.propose(&invalid).is_err());
+    }
+    let fallback = crate::ai_runtime::affordances::fallback_command(&restored).unwrap();
+    decision
+        .validate_response(&fallback, viewer_a(), &roster, &[])
+        .unwrap();
+    let prepared = sc.propose(&fallback).unwrap();
+    super::input_codec::verify(&sc, &prepared);
+    let next = prepared.into_parts().3.into_state();
+    assert!(next.pending_decision().is_none());
+    let exiled = next
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|obj| obj.zone() == ObjectZone::Exile)
+        .collect::<Vec<_>>();
+    assert_eq!(exiled.len(), 1);
+    assert!(exiled[0].was_conjured());
+    let cards = next.execution().window().cards();
+    let moved = cards
+        .apply_zone_move(cards.revision(), exiled[0].id(), ObjectDestination::Hand)
+        .unwrap()
+        .require_moved()
+        .unwrap();
+    assert_ne!(moved.after.id(), exiled[0].id());
+    assert_eq!(moved.after.card_id(), exiled[0].card_id());
+    assert!(moved.after.was_conjured());
+    assert_eq!(next.execution().base_program(exiled[0].id()), Some(&back));
+}
+
+#[test]
+fn as_enters_discard_is_private_until_the_answer_commits() {
+    use spellwake_engine::{
+        program::{AffectedPlayers, AsEntersSpec, ProgramKind, ValueExpr},
+        toolbox::{ObjectQuery, QueryZone, ZoneOpSpec, ZoneSelection},
+    };
+    let vocab = synthetic_vocabulary();
+    let mut spell = Program::creature(Some(ManaCost::free()), 2.into(), 2.into(), BTreeSet::new());
+    let ProgramKind::Permanent(perm) = &mut spell.kind else {
+        unreachable!()
+    };
+    let mut discard = ZoneOpSpec::discard(
+        AffectedPlayers::One(ResolvingPlayer::Controller),
+        ValueExpr::Literal(1.into()),
+    );
+    let ZoneSelection::Prompt { category, .. } = &mut discard.selection else {
+        unreachable!()
+    };
+    *category = ChoiceCategory::Dilemma;
+    let select = PromptChoiceSpec::choose_objects(
+        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        ObjectQuery::zone(
+            QueryZone::Battlefield,
+            spellwake_engine::program::ObjectFilter::any(),
+        ),
+        ValueExpr::Literal(2.into()),
+        ValueExpr::Literal(2.into()),
+        true,
+        Some(ValueExpr::Literal(5.into())),
+        None,
+    );
+    perm.as_enters_body = Some(Box::new(AsEntersSpec {
+        body: Box::new(ExecutableBody::new(
+            BodyTarget::None,
+            vec![
+                Instruction::PromptChoice(Box::new(select)),
+                Instruction::ZoneOp(Box::new(discard)),
+            ],
+        )),
+        require_condition: None,
+        fallback_dest: None,
+    }));
+    let state = synthetic_state(
+        vec![
+            card(1, A, ObjectDestination::Hand, spell),
+            card(
+                2,
+                A,
+                ObjectDestination::Hand,
+                Program::land(BTreeSet::from([LandType::Island]), vec![]),
+            ),
+            card(
+                3,
+                A,
+                ObjectDestination::Hand,
+                Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+            ),
+            card(
+                4,
+                A,
+                ObjectDestination::Battlefield { controller: A },
+                Program::creature(None, 2.into(), 2.into(), BTreeSet::new()),
+            ),
+            card(
+                5,
+                A,
+                ObjectDestination::Battlefield { controller: A },
+                Program::creature(None, 2.into(), 2.into(), BTreeSet::new()),
+            ),
+            card(
+                6,
+                A,
+                ObjectDestination::Battlefield { controller: A },
+                Program::creature(None, 3.into(), 3.into(), BTreeSet::new()),
+            ),
+            card(
+                7,
+                A,
+                ObjectDestination::Battlefield { controller: A },
+                Program::creature(None, 5.into(), 5.into(), BTreeSet::new()),
+            ),
+        ],
+        Arc::clone(&vocab),
+    );
+    let mut sc = scope(&state, viewer_a());
+    let cast = PlayerAction::CastUntargeted {
+        source: sc
+            .issue(NativeReference::Object(object(&state, 1)))
+            .unwrap(),
+        payment: None,
+    };
+    let mut cur = sc
+        .propose(&command(&sc, cast))
+        .unwrap()
+        .into_parts()
+        .3
+        .into_state();
+    for viewer in [viewer_a(), viewer_b()] {
+        let sc = scope(&cur, viewer);
+        cur = sc
+            .propose(&command(&sc, PlayerAction::Pass {}))
+            .unwrap()
+            .into_parts()
+            .3
+            .into_state();
+    }
+    let hidden_hand = |cur: &GameState| {
+        let other = project(&mut scope(cur, viewer_b()), &vocab);
+        assert!(other.decisions.is_empty());
+        let hand = other
+            .zones
+            .iter()
+            .find(|z| {
+                z.zone_type() == PlayerZoneKind::Hand && z.owner_seat_id() == Some(viewer_a())
+            })
+            .unwrap();
+        assert!(hand.objects().is_empty());
+    };
+    hidden_hand(&cur);
+    {
+        use crate::player_wire::PlayerSelectionRule;
+        let mut sc = scope(&cur, viewer_a());
+        let snap = project(&mut sc, &vocab);
+        let [decision] = snap.decisions.as_slice() else {
+            panic!("expected object selection")
+        };
+        let PlayerDomain::PromptChoice {
+            prompt: PlayerPromptDomain::Objects { rules, .. },
+            ..
+        } = &decision.domain
+        else {
+            panic!("expected limits")
+        };
+        assert!(rules.contains(&PlayerSelectionRule::DistinctPowers));
+        assert!(rules.contains(&PlayerSelectionRule::MaxTotalPower { maximum: 5.into() }));
+        let mut pair = |second: u64| {
+            let objects = [4, second]
+                .map(|id| sc.issue(NativeReference::Object(object(&cur, id))).unwrap())
+                .to_vec();
+            let cmd = command(
+                &sc,
+                PlayerAction::Choose {
+                    decision: decision.decision.clone(),
+                    response: PlayerChoice::PromptChoice {
+                        reply: PlayerPromptReply::Objects { objects },
+                    },
+                },
+            );
+            sc.propose(&cmd)
+        };
+        assert!(pair(5).is_err());
+        assert!(pair(7).is_err());
+        let prepared = pair(6).unwrap();
+        super::input_codec::verify(&sc, &prepared);
+        cur = prepared.into_parts().3.into_state();
+    }
+    hidden_hand(&cur);
+    let mut sc = scope(&cur, viewer_a());
+    let snap = project(&mut sc, &vocab);
+    let [decision] = snap.decisions.as_slice() else {
+        panic!("expected one discard")
+    };
+    let PlayerDomain::PromptChoice {
+        category: PlayerPromptCategory::Dilemma,
+        prompt:
+            PlayerPromptDomain::Objects {
+                candidates,
+                hidden: true,
+                ..
+            },
+    } = &decision.domain
+    else {
+        panic!("expected private discard")
+    };
+    assert_eq!(candidates.len(), 2);
+    let selected = sc.issue(NativeReference::Object(object(&cur, 3))).unwrap();
+    assert!(candidates.contains(&selected));
+    let choose = |objects| {
+        command(
+            &sc,
+            PlayerAction::Choose {
+                decision: decision.decision.clone(),
+                response: PlayerChoice::PromptChoice {
+                    reply: PlayerPromptReply::Objects { objects },
+                },
+            },
+        )
+    };
+    assert!(sc.propose(&choose(vec![])).is_err());
+    assert!(sc.propose(&choose(candidates.clone())).is_err());
+    hidden_hand(&cur);
+    let prepared = sc.propose(&choose(vec![selected])).unwrap();
+    super::input_codec::verify(&sc, &prepared);
+    let end = prepared.into_parts().3.into_state();
+    hidden_hand(&end);
+    let cards = end.execution().window().cards();
+    assert_eq!(
+        cards.get(object(&end, 3)).unwrap().zone(),
+        ObjectZone::Graveyard(A)
+    );
+    assert_eq!(
+        cards.get(object(&end, 2)).unwrap().zone(),
+        ObjectZone::Hand(A)
+    );
+    assert_eq!(
+        cards.get(object(&end, 1)).unwrap().zone(),
+        ObjectZone::Battlefield
+    );
+}
+
+#[test]
+fn classification_prompt_round_trips_the_subject_seat_separately_from_the_chooser() {
+    use spellwake_engine::program::AffectedPlayers;
+
+    let vocab = synthetic_vocabulary();
+    let prompt = PromptChoiceSpec {
+        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        domain: PromptDomain::labeled_option(vec!["Friend".into(), "Foe".into()]),
+        category: ChoiceCategory::PlayerClassification,
+        bind_to: BindingId(1),
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: vec![],
+    };
+    let spell = Program::instant(
+        ManaCost::free(),
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::ForEachPlayerQuery {
+                selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::PromptChoice(Box::new(prompt))],
+                )),
+            }],
+        ),
+    );
+    let state = synthetic_state(
+        vec![card(1, A, ObjectDestination::Hand, spell)],
+        Arc::clone(&vocab),
+    );
+    let mut sc = scope(&state, viewer_a());
+    let cast = PlayerAction::CastUntargeted {
+        source: sc
+            .issue(NativeReference::Object(object(&state, 1)))
+            .unwrap(),
+        payment: None,
+    };
+    let mut cur = sc
+        .propose(&command(&sc, cast))
+        .unwrap()
+        .into_parts()
+        .3
+        .into_state();
+    let roster = [viewer_a(), viewer_b()];
+    for seat in roster {
+        let sc = scope(&cur, seat);
+        let pass = command(&sc, PlayerAction::Pass {});
+        cur = sc.propose(&pass).unwrap().into_parts().3.into_state();
+    }
+    for (index, seat) in roster.into_iter().enumerate() {
+        let mut sc = scope(&cur, viewer_a());
+        let snap = project(&mut sc, &vocab);
+        let [decision] = snap.decisions.as_slice() else {
+            panic!("one classification at a time");
+        };
+        let PlayerDomain::PromptChoice {
+            prompt:
+                PlayerPromptDomain::Options {
+                    per_player_seat_id,
+                    options,
+                    ..
+                },
+            ..
+        } = &decision.domain
+        else {
+            panic!("expected an options prompt");
+        };
+        assert_eq!(*per_player_seat_id, Some(seat));
+        assert_eq!(options[0].label, "Friend");
+        assert_eq!(options[1].label, "Foe");
+        let cmd = command(
+            &sc,
+            PlayerAction::Choose {
+                decision: decision.decision.clone(),
+                response: PlayerChoice::PromptChoice {
+                    reply: PlayerPromptReply::Options {
+                        options: vec![options[index].handle.clone()],
+                    },
+                },
+            },
+        );
+        decision
+            .validate_response(&cmd, viewer_a(), &roster, &[])
+            .unwrap();
+        let prepared = sc.propose(&cmd).unwrap();
+        super::input_codec::verify(&sc, &prepared);
+        cur = prepared.into_parts().3.into_state();
+    }
+    assert!(cur.pending_decision().is_none());
 }
 
 #[test]
@@ -675,7 +1219,7 @@ fn full_stack_bot_vs_bot_soak_projects_compacts_validates_and_round_trips_every_
         };
         let mut scope = NativeScope::new(&state, binding(&state, actor_seat_id)).unwrap();
         let snap = project(&mut scope, &vocab);
-        let surface = super::legal_surface::probe_legal_surface(&scope, &snap);
+        let surface = super::legal_surface::probe_legal_surface(&scope, &snap).unwrap();
         let affordances =
             crate::ai_runtime::affordances::PriorityAffordances::from_legal_surface(&surface);
         let (compact, _codec) = crate::ai_runtime::compact::compact_prompt_with_affordances(
@@ -979,7 +1523,7 @@ fn wave7_b1_special_actions_wire_codec_and_legal_surface_parity() {
     );
     let mut scope = NativeScope::new(&state, binding(&state, viewer_a())).unwrap();
     let snap = project(&mut scope, &vocab);
-    let surface = super::legal_surface::probe_legal_surface(&scope, &snap);
+    let surface = super::legal_surface::probe_legal_surface(&scope, &snap).unwrap();
     let pay_action = surface
         .special_actions
         .iter()
@@ -993,7 +1537,7 @@ fn wave7_b1_special_actions_wire_codec_and_legal_surface_parity() {
     for _ in 0..2 {
         let mut s = NativeScope::new(&cur_state, binding(&cur_state, viewer_a())).unwrap();
         let sn = project(&mut s, &vocab);
-        let surf = super::legal_surface::probe_legal_surface(&s, &sn);
+        let surf = super::legal_surface::probe_legal_surface(&s, &sn).unwrap();
         let tap_forest = surf
             .basic_actions
             .iter()
@@ -1006,7 +1550,7 @@ fn wave7_b1_special_actions_wire_codec_and_legal_surface_parity() {
     }
     let mut s_pay = NativeScope::new(&cur_state, binding(&cur_state, viewer_a())).unwrap();
     let sn_pay = project(&mut s_pay, &vocab);
-    let surf_pay = super::legal_surface::probe_legal_surface(&s_pay, &sn_pay);
+    let surf_pay = super::legal_surface::probe_legal_surface(&s_pay, &sn_pay).unwrap();
     let exec_pay = surf_pay
         .special_actions
         .iter()
@@ -1218,7 +1762,7 @@ fn wave7_four_player_commander_multi_archetype_full_stack_soak() {
         seats_acted.insert(actor_seat_id);
         let mut scope = NativeScope::new(&state, binding_4p(&state, actor_seat_id)).unwrap();
         let snap = project(&mut scope, &vocab);
-        let surface = super::legal_surface::probe_legal_surface(&scope, &snap);
+        let surface = super::legal_surface::probe_legal_surface(&scope, &snap).unwrap();
         let affordances =
             crate::ai_runtime::affordances::PriorityAffordances::from_legal_surface(&surface);
         let (compact, _codec) = crate::ai_runtime::compact::compact_prompt_with_affordances(
@@ -1291,4 +1835,220 @@ fn wave7_four_player_commander_multi_archetype_full_stack_soak() {
         untap_decisions_answered >= 1,
         "4P soak with Winter Orb must exercise and resolve UntapKeepTapped cleanly"
     );
+}
+
+#[test]
+fn search_choices_hide_the_library_from_others_even_with_public_results() {
+    use spellwake_engine::{
+        program::{ObjectFilter, ValueExpr},
+        toolbox::{ObjectQuery, QueryZone, ZoneDest, ZoneOpSpec, ZoneSelection},
+    };
+    let vocab = synthetic_vocabulary();
+    let player = PlayerSelector::Resolving(ResolvingPlayer::Controller);
+    let land = || Program::land(BTreeSet::from([LandType::Island]), vec![]);
+    let select = ZoneOpSpec::simple(
+        ObjectQuery::Union(vec![
+            ObjectQuery::zone(
+                QueryZone::Library(Box::new(player.clone())),
+                ObjectFilter::any(),
+            ),
+            ObjectQuery::zone(
+                QueryZone::Graveyard(Box::new(player.clone())),
+                ObjectFilter::any(),
+            ),
+        ]),
+        ZoneSelection::Prompt {
+            chooser: player,
+            min: Box::new(ValueExpr::literal(1)),
+            max: Box::new(ValueExpr::literal(1)),
+            constraint: None,
+            category: ChoiceCategory::Search,
+            hidden: false,
+        },
+        ZoneDest::Hand,
+    );
+    let spell = Program::instant(
+        ManaCost::free(),
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::ZoneOp(Box::new(select))],
+        ),
+    );
+    let state = synthetic_state(
+        vec![
+            card(1, A, ObjectDestination::Hand, spell),
+            card(2, A, ObjectDestination::LibraryBottom, land()),
+            card(3, A, ObjectDestination::LibraryBottom, land()),
+            card(4, A, ObjectDestination::Graveyard, land()),
+        ],
+        Arc::clone(&vocab),
+    );
+    let mut sc = scope(&state, viewer_a());
+    let cast = PlayerAction::CastUntargeted {
+        source: sc
+            .issue(NativeReference::Object(object(&state, 1)))
+            .unwrap(),
+        payment: None,
+    };
+    let mut cur = sc
+        .propose(&command(&sc, cast))
+        .unwrap()
+        .into_parts()
+        .3
+        .into_state();
+    for viewer in [viewer_a(), viewer_b()] {
+        let sc = scope(&cur, viewer);
+        cur = sc
+            .propose(&command(&sc, PlayerAction::Pass {}))
+            .unwrap()
+            .into_parts()
+            .3
+            .into_state();
+    }
+    let visible = |snap: &PlayerSnapshot, kind| {
+        snap.zones
+            .iter()
+            .find(|z| z.zone_type() == kind && z.owner_seat_id() == Some(viewer_a()))
+            .unwrap()
+            .objects()
+            .len()
+    };
+    let mut chooser = scope(&cur, viewer_a());
+    let snap = project(&mut chooser, &vocab);
+    let [decision] = snap.decisions.as_slice() else {
+        panic!("missing search")
+    };
+    let PlayerDomain::PromptChoice {
+        category: PlayerPromptCategory::Search,
+        prompt: PlayerPromptDomain::Objects { candidates, .. },
+    } = &decision.domain
+    else {
+        panic!("wrong search frame")
+    };
+    assert_eq!(candidates.len(), 3);
+    assert_eq!(visible(&snap, PlayerZoneKind::Library), 2);
+    let other = project(&mut scope(&cur, viewer_b()), &vocab);
+    assert!(other.decisions.is_empty());
+    assert_eq!(visible(&other, PlayerZoneKind::Library), 0);
+    assert_eq!(visible(&other, PlayerZoneKind::Graveyard), 1);
+    let chosen = chooser
+        .issue(NativeReference::Object(object(&cur, 3)))
+        .unwrap();
+    assert!(candidates.contains(&chosen));
+    let cmd = command(
+        &chooser,
+        PlayerAction::Choose {
+            decision: decision.decision.clone(),
+            response: PlayerChoice::PromptChoice {
+                reply: PlayerPromptReply::Objects {
+                    objects: vec![chosen],
+                },
+            },
+        },
+    );
+    let prepared = chooser.propose(&cmd).unwrap();
+    super::input_codec::verify(&chooser, &prepared);
+    let end = prepared.into_parts().3.into_state();
+    assert_eq!(
+        end.execution()
+            .window()
+            .cards()
+            .get(object(&end, 3))
+            .unwrap()
+            .zone(),
+        ObjectZone::Hand(A)
+    );
+    for viewer in [viewer_a(), viewer_b()] {
+        let snap = project(&mut scope(&end, viewer), &vocab);
+        assert_eq!(visible(&snap, PlayerZoneKind::Library), 0);
+        assert_eq!(
+            visible(&snap, PlayerZoneKind::Hand),
+            usize::from(viewer == viewer_a())
+        );
+    }
+}
+
+#[test]
+fn retained_reserve_keeps_mulligan_handles_valid_and_replays_the_exact_second_shuffle() {
+    let vocab = synthetic_vocabulary();
+    let mut cards = vec![];
+    for i in 1..=12 {
+        for (owner, number) in [(A, i), (B, i + 100)] {
+            cards.push(card(
+                number,
+                owner,
+                ObjectDestination::LibraryBottom,
+                Program::land(BTreeSet::from([LandType::Island]), vec![]),
+            ));
+        }
+    }
+    // Two twelve-card libraries use the full initial prefix.
+    let initialize = || {
+        GameState::initialize_opening(
+            GameId(994),
+            synthetic_context(&vocab),
+            OpeningSetup {
+                seed: synthetic_seed(cards.clone(), Arc::clone(&vocab)),
+                entropy: EntropyTape::new(vec![0; 22]),
+            },
+        )
+        .unwrap()
+    };
+    let mut live = initialize();
+    let basis = live.state().basis().clone();
+    live.seed_entropy_reserve([9; 32]).unwrap();
+    assert!(live.seed_entropy_reserve([8; 32]).is_err());
+    let mut game = live.into_state();
+    assert_eq!(*game.basis(), basis);
+    assert_eq!(game.entropy().unwrap().remaining(), 0);
+    assert!(!game.entropy().unwrap().needs_refill(256));
+    let mut records = vec![];
+    for (viewer, index) in [(viewer_a(), 1), (viewer_b(), 0)] {
+        let mut scope = NativeScope::new(&game, binding(&game, viewer)).unwrap();
+        let snap = project(&mut scope, &vocab);
+        let decision = &snap.decisions[0];
+        let PlayerDomain::Options { options, .. } = &decision.domain else {
+            panic!("expected mulligan")
+        };
+        let cmd = command(
+            &scope,
+            PlayerAction::Choose {
+                decision: decision.decision.clone(),
+                response: PlayerChoice::Option {
+                    option: options[index].handle.clone(),
+                },
+            },
+        );
+        let prepared = scope.propose(&cmd).unwrap();
+        super::input_codec::verify(&scope, &prepared);
+        let record = scope.encode_input(&prepared).unwrap();
+        for bytes in [&record, &serde_json::to_vec(&snap).unwrap()] {
+            let encoded = std::str::from_utf8(bytes).unwrap();
+            assert!(!encoded.contains("entropyReserve"));
+            assert!(!encoded.contains("9,9,9,9,9,9,9,9"));
+        }
+        records.push((viewer, record));
+        game = prepared.into_parts().3.into_state();
+    }
+    assert_eq!(game.entropy().unwrap().position(), 33);
+    assert_eq!(game.basis().revision, basis.revision + 2);
+    let mut replay = initialize();
+    replay.seed_entropy_reserve([9; 32]).unwrap();
+    let mut replay = replay.into_state();
+    let mut legacy = initialize().into_state();
+    for (i, (viewer, record)) in records.iter().enumerate() {
+        replay = restore_input(&replay, binding(&replay, *viewer), record)
+            .unwrap()
+            .into_parts()
+            .3
+            .into_state();
+        let finite = restore_input(&legacy, binding(&legacy, *viewer), record);
+        if i == 0 {
+            legacy = finite.unwrap().into_parts().3.into_state();
+        } else {
+            assert!(finite.is_err());
+            assert_eq!(legacy.entropy().unwrap().position(), 22);
+        }
+    }
+    assert_eq!(replay, game);
 }

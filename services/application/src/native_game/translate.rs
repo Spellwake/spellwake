@@ -74,7 +74,7 @@ fn hybrid_side(value: &crate::player_wire::PlayerHybridSide) -> spellwake_engine
     }
 }
 
-fn payment(value: &PlayerPayment) -> ManaPayment {
+pub(super) fn payment(value: &PlayerPayment) -> ManaPayment {
     ManaPayment {
         from_lots: value
             .from_lots
@@ -106,180 +106,210 @@ fn translate_restricted_payment(
     vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
     resolve_seat: impl Fn(Uuid) -> Result<SeatId, NativeBridgeError>,
 ) -> Result<Vec<spellwake_engine::mana::RestrictedManaSpend>, NativeBridgeError> {
+    let translate = |entry: &crate::player_wire::PlayerManaLimit| -> Result<_, NativeBridgeError> {
+        Ok(match entry.restriction {
+            crate::player_wire::PlayerManaRestriction::PlaneswalkerSpell => {
+                spellwake_engine::mana::ManaRestriction::PlaneswalkerSpell
+            }
+            crate::player_wire::PlayerManaRestriction::ColorlessSpell => {
+                spellwake_engine::mana::ManaRestriction::ColorlessSpell
+            }
+            crate::player_wire::PlayerManaRestriction::CommanderSpell => {
+                spellwake_engine::mana::ManaRestriction::CommanderSpell
+            }
+            crate::player_wire::PlayerManaRestriction::ColorlessEldraziSpellOrAbility => {
+                spellwake_engine::mana::ManaRestriction::ColorlessEldraziSpellOrAbility
+            }
+            crate::player_wire::PlayerManaRestriction::SpellWithFlashbackFromGraveyard => {
+                spellwake_engine::mana::ManaRestriction::SpellWithFlashbackFromGraveyard
+            }
+            crate::player_wire::PlayerManaRestriction::NoncreatureSpell => {
+                spellwake_engine::mana::ManaRestriction::NoncreatureSpell
+            }
+            crate::player_wire::PlayerManaRestriction::ArtifactSpellOrAbility => {
+                spellwake_engine::mana::ManaRestriction::ArtifactSpellOrAbility
+            }
+            crate::player_wire::PlayerManaRestriction::NotNonartifactSpell => {
+                spellwake_engine::mana::ManaRestriction::NotNonartifactSpell
+            }
+            crate::player_wire::PlayerManaRestriction::CreatureSpell => {
+                spellwake_engine::mana::ManaRestriction::CreatureSpell
+            }
+            crate::player_wire::PlayerManaRestriction::CreatureSpellOfType => {
+                spellwake_engine::mana::ManaRestriction::CreatureSpellOfType(
+                    entry
+                        .creature_type
+                        .as_ref()
+                        .map(|label| {
+                            vocabulary
+                                .resolve_label(label.as_str())
+                                .ok_or(NativeBridgeError::InvalidIntent)
+                        })
+                        .transpose()?,
+                )
+            }
+            crate::player_wire::PlayerManaRestriction::CreatureSpellOfTypeUncounterable => {
+                spellwake_engine::mana::ManaRestriction::CreatureSpellOfTypeUncounterable(
+                    entry
+                        .creature_type
+                        .as_ref()
+                        .map(|label| {
+                            vocabulary
+                                .resolve_label(label.as_str())
+                                .ok_or(NativeBridgeError::InvalidIntent)
+                        })
+                        .transpose()?,
+                )
+            }
+            crate::player_wire::PlayerManaRestriction::CreatureSpellOrAbilityOfType => {
+                spellwake_engine::mana::ManaRestriction::CreatureSpellOrAbilityOfType(
+                    entry
+                        .creature_type
+                        .as_ref()
+                        .map(|label| {
+                            vocabulary
+                                .resolve_label(label.as_str())
+                                .ok_or(NativeBridgeError::InvalidIntent)
+                        })
+                        .transpose()?,
+                )
+            }
+            crate::player_wire::PlayerManaRestriction::InstantOrSorcerySpell => {
+                spellwake_engine::mana::ManaRestriction::InstantOrSorcerySpell
+            }
+            crate::player_wire::PlayerManaRestriction::ArtifactSpell => {
+                spellwake_engine::mana::ManaRestriction::ArtifactSpell
+            }
+            crate::player_wire::PlayerManaRestriction::ArtifactAbility => {
+                spellwake_engine::mana::ManaRestriction::ArtifactAbility
+            }
+            crate::player_wire::PlayerManaRestriction::ArtifactSpellOrAnyAbility => {
+                spellwake_engine::mana::ManaRestriction::ArtifactSpellOrAnyAbility
+            }
+            crate::player_wire::PlayerManaRestriction::ActivatedAbility => {
+                spellwake_engine::mana::ManaRestriction::ActivatedAbility
+            }
+            crate::player_wire::PlayerManaRestriction::CastSpell => {
+                spellwake_engine::mana::ManaRestriction::CastSpell
+            }
+            crate::player_wire::PlayerManaRestriction::NotSpellFromHand => {
+                spellwake_engine::mana::ManaRestriction::NotSpellFromHand
+            }
+            crate::player_wire::PlayerManaRestriction::CostContainingX => {
+                spellwake_engine::mana::ManaRestriction::CostContainingX
+            }
+            crate::player_wire::PlayerManaRestriction::LegendarySpell => {
+                spellwake_engine::mana::ManaRestriction::LegendarySpell
+            }
+            crate::player_wire::PlayerManaRestriction::MulticoloredSpell => {
+                spellwake_engine::mana::ManaRestriction::MulticoloredSpell
+            }
+            crate::player_wire::PlayerManaRestriction::EnchantmentSpell => {
+                spellwake_engine::mana::ManaRestriction::EnchantmentSpell
+            }
+            crate::player_wire::PlayerManaRestriction::CreatureSpellOrAbility => {
+                spellwake_engine::mana::ManaRestriction::CreatureSpellOrAbility
+            }
+            crate::player_wire::PlayerManaRestriction::ColoredSpellWithoutX => {
+                spellwake_engine::mana::ManaRestriction::ColoredSpellWithoutX
+            }
+            crate::player_wire::PlayerManaRestriction::InstantOrSorceryOrForetell => {
+                spellwake_engine::mana::ManaRestriction::InstantOrSorceryOrForetell
+            }
+            crate::player_wire::PlayerManaRestriction::SpellWithMinManaValue => {
+                spellwake_engine::mana::ManaRestriction::SpellWithMinManaValue(
+                    entry
+                        .min_mana_value
+                        .ok_or(NativeBridgeError::InvalidIntent)?,
+                )
+            }
+            crate::player_wire::PlayerManaRestriction::CreatureSpellWithMinManaValue => {
+                spellwake_engine::mana::ManaRestriction::CreatureSpellWithMinManaValue(
+                    entry
+                        .min_mana_value
+                        .ok_or(NativeBridgeError::InvalidIntent)?,
+                )
+            }
+            crate::player_wire::PlayerManaRestriction::HistoricSpell => {
+                spellwake_engine::mana::ManaRestriction::HistoricSpell
+            }
+            crate::player_wire::PlayerManaRestriction::CreatureOrPlaneswalkerSpell => {
+                spellwake_engine::mana::ManaRestriction::CreatureOrPlaneswalkerSpell
+            }
+            crate::player_wire::PlayerManaRestriction::CreatureAbility => {
+                spellwake_engine::mana::ManaRestriction::CreatureAbility
+            }
+            crate::player_wire::PlayerManaRestriction::PermanentSpell => {
+                spellwake_engine::mana::ManaRestriction::PermanentSpell
+            }
+            crate::player_wire::PlayerManaRestriction::SpellFromGraveyardOrExile => {
+                spellwake_engine::mana::ManaRestriction::SpellFromGraveyardOrExile
+            }
+            crate::player_wire::PlayerManaRestriction::EquipmentOrEquipAbility => {
+                spellwake_engine::mana::ManaRestriction::EquipmentOrEquipAbility
+            }
+            crate::player_wire::PlayerManaRestriction::SpellWithMinManaValueOrX => {
+                spellwake_engine::mana::ManaRestriction::SpellWithMinManaValueOrX(
+                    entry
+                        .min_mana_value
+                        .ok_or(NativeBridgeError::InvalidIntent)?,
+                )
+            }
+            crate::player_wire::PlayerManaRestriction::CreatureSpellWithMinManaValueOrX => {
+                spellwake_engine::mana::ManaRestriction::CreatureSpellWithMinManaValueOrX(
+                    entry
+                        .min_mana_value
+                        .ok_or(NativeBridgeError::InvalidIntent)?,
+                )
+            }
+            crate::player_wire::PlayerManaRestriction::CreatureOrEnchantmentSpell => {
+                spellwake_engine::mana::ManaRestriction::CreatureOrEnchantmentSpell
+            }
+            crate::player_wire::PlayerManaRestriction::NthSpellInTurn => {
+                spellwake_engine::mana::ManaRestriction::NthSpellInTurn(
+                    entry.spell_number.ok_or(NativeBridgeError::InvalidIntent)?,
+                )
+            }
+            crate::player_wire::PlayerManaRestriction::UnCosts => {
+                spellwake_engine::mana::ManaRestriction::UnCosts
+            }
+            crate::player_wire::PlayerManaRestriction::SpellWithWatermark => {
+                spellwake_engine::mana::ManaRestriction::SpellWithWatermark
+            }
+            crate::player_wire::PlayerManaRestriction::SpellSharingWatermarkWithSource => {
+                entry.source_watermark.clone().map_or(
+                    spellwake_engine::mana::ManaRestriction::SpellSharingWatermarkWithSource,
+                    spellwake_engine::mana::ManaRestriction::SpellWithMatchingWatermark,
+                )
+            }
+            crate::player_wire::PlayerManaRestriction::Predicate => {
+                let pred = entry
+                    .predicate
+                    .as_ref()
+                    .ok_or(NativeBridgeError::InvalidIntent)?;
+                spellwake_engine::mana::ManaRestriction::Predicate(translate_mana_predicate(
+                    pred,
+                    vocabulary,
+                    &resolve_seat,
+                )?)
+            }
+        })
+    };
     value
         .restricted_mana
         .iter()
         .map(|entry| {
+            let primary = translate(&entry.primary_limit())?;
+            let restriction = match entry.additional_restriction.as_deref() {
+                None => primary,
+                Some(grant) => spellwake_engine::mana::ManaRestriction::Intersection(
+                    Box::new(primary),
+                    Box::new(translate(grant)?),
+                ),
+            };
             Ok(spellwake_engine::mana::RestrictedManaSpend {
                 mana_type: native_mana_color(entry.color),
-                restriction: match entry.restriction {
-                    crate::player_wire::PlayerManaRestriction::PlaneswalkerSpell => {
-                        spellwake_engine::mana::ManaRestriction::PlaneswalkerSpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::ColorlessSpell => {
-                        spellwake_engine::mana::ManaRestriction::ColorlessSpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::CommanderSpell => {
-                        spellwake_engine::mana::ManaRestriction::CommanderSpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::ColorlessEldraziSpellOrAbility => {
-                        spellwake_engine::mana::ManaRestriction::ColorlessEldraziSpellOrAbility
-                    }
-                    crate::player_wire::PlayerManaRestriction::SpellWithFlashbackFromGraveyard => {
-                        spellwake_engine::mana::ManaRestriction::SpellWithFlashbackFromGraveyard
-                    }
-                    crate::player_wire::PlayerManaRestriction::NoncreatureSpell => {
-                        spellwake_engine::mana::ManaRestriction::NoncreatureSpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::ArtifactSpellOrAbility => {
-                        spellwake_engine::mana::ManaRestriction::ArtifactSpellOrAbility
-                    }
-                    crate::player_wire::PlayerManaRestriction::NotNonartifactSpell => {
-                        spellwake_engine::mana::ManaRestriction::NotNonartifactSpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::CreatureSpell => {
-                        spellwake_engine::mana::ManaRestriction::CreatureSpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::CreatureSpellOfType => {
-                        spellwake_engine::mana::ManaRestriction::CreatureSpellOfType(
-                            entry
-                                .creature_type
-                                .as_ref()
-                                .map(|label| {
-                                    vocabulary
-                                        .resolve_label(label.as_str())
-                                        .ok_or(NativeBridgeError::InvalidIntent)
-                                })
-                                .transpose()?,
-                        )
-                    }
-                    crate::player_wire::PlayerManaRestriction::CreatureSpellOfTypeUncounterable => {
-                        spellwake_engine::mana::ManaRestriction::CreatureSpellOfTypeUncounterable(
-                            entry
-                                .creature_type
-                                .as_ref()
-                                .map(|label| {
-                                    vocabulary
-                                        .resolve_label(label.as_str())
-                                        .ok_or(NativeBridgeError::InvalidIntent)
-                                })
-                                .transpose()?,
-                        )
-                    }
-                    crate::player_wire::PlayerManaRestriction::CreatureSpellOrAbilityOfType => {
-                        spellwake_engine::mana::ManaRestriction::CreatureSpellOrAbilityOfType(
-                            entry
-                                .creature_type
-                                .as_ref()
-                                .map(|label| {
-                                    vocabulary
-                                        .resolve_label(label.as_str())
-                                        .ok_or(NativeBridgeError::InvalidIntent)
-                                })
-                                .transpose()?,
-                        )
-                    }
-                    crate::player_wire::PlayerManaRestriction::InstantOrSorcerySpell => {
-                        spellwake_engine::mana::ManaRestriction::InstantOrSorcerySpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::ArtifactSpell => {
-                        spellwake_engine::mana::ManaRestriction::ArtifactSpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::ArtifactAbility => {
-                        spellwake_engine::mana::ManaRestriction::ArtifactAbility
-                    }
-                    crate::player_wire::PlayerManaRestriction::ArtifactSpellOrAnyAbility => {
-                        spellwake_engine::mana::ManaRestriction::ArtifactSpellOrAnyAbility
-                    }
-                    crate::player_wire::PlayerManaRestriction::ActivatedAbility => {
-                        spellwake_engine::mana::ManaRestriction::ActivatedAbility
-                    }
-                    crate::player_wire::PlayerManaRestriction::CastSpell => {
-                        spellwake_engine::mana::ManaRestriction::CastSpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::NotSpellFromHand => {
-                        spellwake_engine::mana::ManaRestriction::NotSpellFromHand
-                    }
-                    crate::player_wire::PlayerManaRestriction::CostContainingX => {
-                        spellwake_engine::mana::ManaRestriction::CostContainingX
-                    }
-                    crate::player_wire::PlayerManaRestriction::LegendarySpell => {
-                        spellwake_engine::mana::ManaRestriction::LegendarySpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::MulticoloredSpell => {
-                        spellwake_engine::mana::ManaRestriction::MulticoloredSpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::EnchantmentSpell => {
-                        spellwake_engine::mana::ManaRestriction::EnchantmentSpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::CreatureSpellOrAbility => {
-                        spellwake_engine::mana::ManaRestriction::CreatureSpellOrAbility
-                    }
-                    crate::player_wire::PlayerManaRestriction::ColoredSpellWithoutX => {
-                        spellwake_engine::mana::ManaRestriction::ColoredSpellWithoutX
-                    }
-                    crate::player_wire::PlayerManaRestriction::InstantOrSorceryOrForetell => {
-                        spellwake_engine::mana::ManaRestriction::InstantOrSorceryOrForetell
-                    }
-                    crate::player_wire::PlayerManaRestriction::SpellWithMinManaValue => {
-                        spellwake_engine::mana::ManaRestriction::SpellWithMinManaValue(
-                            entry
-                                .min_mana_value
-                                .ok_or(NativeBridgeError::InvalidIntent)?,
-                        )
-                    }
-                    crate::player_wire::PlayerManaRestriction::CreatureSpellWithMinManaValue => {
-                        spellwake_engine::mana::ManaRestriction::CreatureSpellWithMinManaValue(
-                            entry
-                                .min_mana_value
-                                .ok_or(NativeBridgeError::InvalidIntent)?,
-                        )
-                    }
-                    crate::player_wire::PlayerManaRestriction::HistoricSpell => {
-                        spellwake_engine::mana::ManaRestriction::HistoricSpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::CreatureOrPlaneswalkerSpell => {
-                        spellwake_engine::mana::ManaRestriction::CreatureOrPlaneswalkerSpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::CreatureAbility => {
-                        spellwake_engine::mana::ManaRestriction::CreatureAbility
-                    }
-                    crate::player_wire::PlayerManaRestriction::PermanentSpell => {
-                        spellwake_engine::mana::ManaRestriction::PermanentSpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::SpellFromGraveyardOrExile => {
-                        spellwake_engine::mana::ManaRestriction::SpellFromGraveyardOrExile
-                    }
-                    crate::player_wire::PlayerManaRestriction::EquipmentOrEquipAbility => {
-                        spellwake_engine::mana::ManaRestriction::EquipmentOrEquipAbility
-                    }
-                    crate::player_wire::PlayerManaRestriction::SpellWithMinManaValueOrX => {
-                        spellwake_engine::mana::ManaRestriction::SpellWithMinManaValueOrX(
-                            entry
-                                .min_mana_value
-                                .ok_or(NativeBridgeError::InvalidIntent)?,
-                        )
-                    }
-                    crate::player_wire::PlayerManaRestriction::CreatureSpellWithMinManaValueOrX => {
-                        spellwake_engine::mana::ManaRestriction::CreatureSpellWithMinManaValueOrX(
-                            entry
-                                .min_mana_value
-                                .ok_or(NativeBridgeError::InvalidIntent)?,
-                        )
-                    }
-                    crate::player_wire::PlayerManaRestriction::CreatureOrEnchantmentSpell => {
-                        spellwake_engine::mana::ManaRestriction::CreatureOrEnchantmentSpell
-                    }
-                    crate::player_wire::PlayerManaRestriction::Predicate => {
-                        let pred = entry
-                            .predicate
-                            .as_ref()
-                            .ok_or(NativeBridgeError::InvalidIntent)?;
-                        spellwake_engine::mana::ManaRestriction::Predicate(
-                            translate_mana_predicate(pred, vocabulary, &resolve_seat)?,
-                        )
-                    }
-                },
+                restriction,
                 amount: entry.amount.as_rules_integer().clone(),
             })
         })
@@ -772,6 +802,10 @@ pub(super) fn translate_mana_predicate(
             PlayerManaSpecialAction::Foretell => ManaSpecialAction::Foretell,
             PlayerManaSpecialAction::TurnFaceUp => ManaSpecialAction::TurnFaceUp,
             PlayerManaSpecialAction::TurnCreatureFaceUp => ManaSpecialAction::TurnCreatureFaceUp,
+            PlayerManaSpecialAction::PayMorphCost => ManaSpecialAction::PayMorphCost,
+            PlayerManaSpecialAction::TurnManifestedFaceUp => {
+                ManaSpecialAction::TurnManifestedFaceUp
+            }
             PlayerManaSpecialAction::UnlockDoor => ManaSpecialAction::UnlockDoor,
             PlayerManaSpecialAction::CumulativeUpkeep => ManaSpecialAction::CumulativeUpkeep,
             PlayerManaSpecialAction::TemporaryInstantAction => {
@@ -822,7 +856,7 @@ fn bundle(
     Ok(values)
 }
 impl NativeScope<'_> {
-    fn restricted_payment(
+    pub(super) fn restricted_payment(
         &self,
         value: &PlayerPayment,
     ) -> Result<Vec<spellwake_engine::mana::RestrictedManaSpend>, NativeBridgeError> {
@@ -832,25 +866,14 @@ impl NativeScope<'_> {
             |seat_id| self.seat(seat_id),
         )
     }
-    fn granted_activation(
+    fn restricted_ability_command(
         &self,
-        source: &PlayerHandle,
-        ability: &PlayerHandle,
+        source: ObjectId,
+        key: spellwake_engine::characteristics::ActivatedAbilityKey,
         origin: spellwake_engine::activated::ActivationOrigin,
         chosen_x: Option<spellwake_contracts::RulesInteger>,
         allocation: Option<&PlayerPayment>,
-    ) -> Result<Option<GameCommand>, NativeBridgeError> {
-        let NativeReference::GrantedAbility {
-            source: bound,
-            effect,
-        } = self.reference(ability)?
-        else {
-            return Ok(None);
-        };
-        let source = self.object(source)?;
-        if bound != source {
-            return Err(NativeBridgeError::InvalidReference);
-        }
+    ) -> Result<GameCommand, NativeBridgeError> {
         if allocation.is_some_and(|p| {
             p.exile_cast_type.is_some()
                 || p.graveyard_permission.is_some()
@@ -858,10 +881,10 @@ impl NativeScope<'_> {
         }) {
             return Err(NativeBridgeError::InvalidIntent);
         }
-        Ok(Some(GameCommand::ActivateWithRestrictedMana {
+        Ok(GameCommand::ActivateWithRestrictedMana {
             source,
-            ability: spellwake_engine::activated::ActivatedAbilityId(0),
-            granting_effect: Some(effect),
+            ability: key.ability_id(),
+            granting_effect: key.granting_effect(),
             origin,
             chosen_x,
             payment: allocation.map(payment),
@@ -869,7 +892,7 @@ impl NativeScope<'_> {
                 .map(|p| self.restricted_payment(p))
                 .transpose()?
                 .unwrap_or_default(),
-        }))
+        })
     }
     fn restricted_ability(
         &self,
@@ -880,27 +903,7 @@ impl NativeScope<'_> {
         chosen_x: Option<spellwake_contracts::RulesInteger>,
         allocation: &PlayerPayment,
     ) -> Result<GameCommand, NativeBridgeError> {
-        if allocation.exile_cast_type.is_some()
-            || allocation.graveyard_permission.is_some()
-            || allocation.alternative_cost_source.is_some()
-        {
-            return Err(NativeBridgeError::InvalidIntent);
-        }
-        let source_id = self.object(source)?;
-        let (ability_id, granting_effect) = match self.reference(ability)? {
-            NativeReference::GrantedAbility {
-                source: bound,
-                effect,
-            } if bound == source_id => (
-                spellwake_engine::activated::ActivatedAbilityId(0),
-                Some(effect),
-            ),
-            NativeReference::ActivatedAbility {
-                source: bound,
-                ability,
-            } if bound == source_id => (ability, None),
-            _ => return Err(NativeBridgeError::WrongReferenceKind),
-        };
+        let (source_id, key) = self.activated_source(source, ability)?;
         let target = target.map(|value| self.target(value)).transpose()?;
         let origin = match objects {
             Some(values) => spellwake_engine::activated::ActivationOrigin::SelectedCost {
@@ -912,31 +915,7 @@ impl NativeScope<'_> {
                 spellwake_engine::activated::ActivationOrigin::Targeted,
             ),
         };
-        Ok(GameCommand::ActivateWithRestrictedMana {
-            source: source_id,
-            ability: ability_id,
-            granting_effect,
-            origin,
-            chosen_x,
-            payment: Some(payment(allocation)),
-            restricted_mana: self.restricted_payment(allocation)?,
-        })
-    }
-    fn restricted_special_ability(
-        &self,
-        source: &PlayerHandle,
-        ability: &PlayerHandle,
-        origin: spellwake_engine::activated::ActivationOrigin,
-        chosen_x: Option<spellwake_contracts::RulesInteger>,
-        allocation: &PlayerPayment,
-    ) -> Result<GameCommand, NativeBridgeError> {
-        let mut command =
-            self.restricted_ability(source, ability, None, None, chosen_x, allocation)?;
-        let GameCommand::ActivateWithRestrictedMana { origin: actual, .. } = &mut command else {
-            return Err(NativeBridgeError::InvalidIntent);
-        };
-        *actual = origin;
-        Ok(command)
+        self.restricted_ability_command(source_id, key, origin, chosen_x, Some(allocation))
     }
     fn mana_ability(
         &self,
@@ -980,7 +959,24 @@ impl NativeScope<'_> {
                         spellwake_engine::face_down::FaceDownKind::Disguise
                     }
                 },
-                payment: price.as_ref().map(plain_payment).transpose()?,
+                payment: price
+                    .as_ref()
+                    .map(|value| {
+                        if value.exile_cast_type.is_some()
+                            || value.graveyard_permission.is_some()
+                            || value.alternative_cost_source.is_some()
+                            || value.use_granted_flashback
+                        {
+                            return Err(NativeBridgeError::InvalidIntent);
+                        }
+                        Ok(payment(value))
+                    })
+                    .transpose()?,
+                restricted_mana: price
+                    .as_ref()
+                    .map(|value| self.restricted_payment(value))
+                    .transpose()?
+                    .unwrap_or_default(),
             },
             PlayerAction::TurnFaceUp {
                 source,
@@ -1207,6 +1203,7 @@ impl NativeScope<'_> {
                 use_counter,
             } => {
                 use spellwake_engine::activated::ActivationOrigin;
+                let (source_id, key) = self.activated_source(source, ability)?;
                 let origin = if *use_counter {
                     let [member] = creatures.as_slice() else {
                         return Err(NativeBridgeError::InvalidIntent);
@@ -1215,26 +1212,12 @@ impl NativeScope<'_> {
                 } else {
                     ActivationOrigin::Contributors(self.objects(creatures)?)
                 };
-                if let Some(command) =
-                    self.granted_activation(source, ability, origin.clone(), None, None)?
-                {
-                    return Ok(command);
-                }
-                let (source, ability) = self.activated_source(source, ability)?;
-                if *use_counter {
-                    return Ok(GameCommand::ActivateWithRestrictedMana {
-                        source,
-                        ability,
-                        granting_effect: None,
-                        origin,
-                        chosen_x: None,
-                        payment: None,
-                        restricted_mana: vec![],
-                    });
+                if key.is_granted() || *use_counter {
+                    return self.restricted_ability_command(source_id, key, origin, None, None);
                 }
                 GameCommand::ActivateWithCreatures {
-                    source,
-                    ability,
+                    source: source_id,
+                    ability: key.ability_id(),
                     creatures: creatures
                         .iter()
                         .map(|handle| self.object(handle))
@@ -1261,25 +1244,11 @@ impl NativeScope<'_> {
                         allocation,
                     );
                 }
-                let source_id = self.object(source)?;
-                let (ability_id, granting_effect) = match self.reference(ability)? {
-                    NativeReference::GrantedAbility {
-                        source: bound,
-                        effect,
-                    } if bound == source_id => (
-                        spellwake_engine::activated::ActivatedAbilityId(0),
-                        Some(effect),
-                    ),
-                    NativeReference::ActivatedAbility {
-                        source: bound,
-                        ability,
-                    } if bound == source_id => (ability, None),
-                    _ => return Err(NativeBridgeError::WrongReferenceKind),
-                };
+                let (source_id, key) = self.activated_source(source, ability)?;
                 GameCommand::ActivateWithCostObjects {
                     source: source_id,
-                    ability: ability_id,
-                    granting_effect,
+                    ability: key.ability_id(),
+                    granting_effect: key.granting_effect(),
                     target: target
                         .as_ref()
                         .map(|value| self.target(value))
@@ -1299,26 +1268,18 @@ impl NativeScope<'_> {
                 {
                     return self.restricted_ability(source, ability, None, None, None, allocation);
                 }
-                if let NativeReference::GrantedAbility {
-                    source: bound,
-                    effect,
-                } = self.reference(ability)?
-                {
-                    let source = self.object(source)?;
-                    if bound != source {
-                        return Err(NativeBridgeError::InvalidReference);
-                    }
+                let (source_id, key) = self.activated_source(source, ability)?;
+                if let Some(effect) = key.granting_effect() {
                     return Ok(GameCommand::ActivateGranted {
-                        source,
+                        source: source_id,
                         effect,
                         target: None,
                         payment: allocation.as_ref().map(plain_payment).transpose()?,
                     });
                 }
-                let (source, ability) = self.activated_source(source, ability)?;
                 GameCommand::ActivateUntargetedAbility {
-                    source,
-                    ability,
+                    source: source_id,
+                    ability: key.ability_id(),
                     payment: allocation.as_ref().map(plain_payment).transpose()?,
                 }
             }
@@ -1328,31 +1289,32 @@ impl NativeScope<'_> {
                 chosen_x,
                 payment: allocation,
             } => {
-                if let Some(allocation) = allocation
-                    .as_ref()
-                    .filter(|value| !value.restricted_mana.is_empty())
+                let (source_id, key) = self.activated_source(source, ability)?;
+                if key.is_granted()
+                    || allocation
+                        .as_ref()
+                        .is_some_and(|value| !value.restricted_mana.is_empty())
                 {
-                    return self.restricted_special_ability(
-                        source,
-                        ability,
+                    return self.restricted_ability_command(
+                        source_id,
+                        key,
                         spellwake_engine::activated::ActivationOrigin::Cycling,
                         chosen_x.as_ref().map(|x| x.as_rules_integer().clone()),
-                        allocation,
+                        allocation.as_ref(),
                     );
                 }
-                let (source, ability) = self.activated_source(source, ability)?;
                 let payment = allocation.as_ref().map(plain_payment).transpose()?;
                 if let Some(chosen_x) = chosen_x {
                     GameCommand::CycleWithX {
-                        source,
-                        ability,
+                        source: source_id,
+                        ability: key.ability_id(),
                         chosen_x: chosen_x.as_rules_integer().clone(),
                         payment,
                     }
                 } else {
                     GameCommand::Cycle {
-                        source,
-                        ability,
+                        source: source_id,
+                        ability: key.ability_id(),
                         payment,
                     }
                 }
@@ -1383,6 +1345,7 @@ impl NativeScope<'_> {
                 slot_targets,
                 payment: allocation,
             } => {
+                let (source_id, key) = self.activated_source(source, ability)?;
                 if !slot_targets.is_empty() {
                     let announced_slots = slot_targets
                         .iter()
@@ -1392,35 +1355,24 @@ impl NativeScope<'_> {
                                 .collect::<Result<Vec<_>, _>>()
                         })
                         .collect::<Result<Vec<_>, _>>()?;
-                    if let Some(command) = self.granted_activation(
-                        source,
-                        ability,
-                        spellwake_engine::activated::ActivationOrigin::slot_targets(
-                            announced_slots.clone(),
-                        ),
-                        None,
-                        allocation.as_ref(),
-                    )? {
-                        return Ok(command);
-                    }
-                    if let Some(allocation) = allocation
-                        .as_ref()
-                        .filter(|value| !value.restricted_mana.is_empty())
+                    if key.is_granted()
+                        || allocation
+                            .as_ref()
+                            .is_some_and(|value| !value.restricted_mana.is_empty())
                     {
-                        return self.restricted_special_ability(
-                            source,
-                            ability,
+                        return self.restricted_ability_command(
+                            source_id,
+                            key,
                             spellwake_engine::activated::ActivationOrigin::slot_targets(
                                 announced_slots,
                             ),
                             None,
-                            allocation,
+                            allocation.as_ref(),
                         );
                     }
-                    let (source, ability) = self.activated_source(source, ability)?;
                     GameCommand::ActivateSlotTargets {
-                        source,
-                        ability,
+                        source: source_id,
+                        ability: key.ability_id(),
                         slot_targets: announced_slots,
                         payment: allocation.as_ref().map(plain_payment).transpose()?,
                     }
@@ -1429,35 +1381,24 @@ impl NativeScope<'_> {
                         .iter()
                         .map(|target| self.target(target))
                         .collect::<Result<Vec<_>, _>>()?;
-                    if let Some(command) = self.granted_activation(
-                        source,
-                        ability,
-                        spellwake_engine::activated::ActivationOrigin::PermanentTargets(
-                            announced.clone(),
-                        ),
-                        None,
-                        allocation.as_ref(),
-                    )? {
-                        return Ok(command);
-                    }
-                    if let Some(allocation) = allocation
-                        .as_ref()
-                        .filter(|value| !value.restricted_mana.is_empty())
+                    if key.is_granted()
+                        || allocation
+                            .as_ref()
+                            .is_some_and(|value| !value.restricted_mana.is_empty())
                     {
-                        return self.restricted_special_ability(
-                            source,
-                            ability,
+                        return self.restricted_ability_command(
+                            source_id,
+                            key,
                             spellwake_engine::activated::ActivationOrigin::PermanentTargets(
                                 announced,
                             ),
                             None,
-                            allocation,
+                            allocation.as_ref(),
                         );
                     }
-                    let (source, ability) = self.activated_source(source, ability)?;
                     GameCommand::ActivatePermanentTargets {
-                        source,
-                        ability,
+                        source: source_id,
+                        ability: key.ability_id(),
                         targets: announced,
                         payment: allocation.as_ref().map(plain_payment).transpose()?,
                     }
@@ -1469,25 +1410,25 @@ impl NativeScope<'_> {
                 attacker,
                 payment: allocation,
             } => {
-                if let Some(allocation) = allocation
-                    .as_ref()
-                    .filter(|value| !value.restricted_mana.is_empty())
+                let (source_id, key) = self.activated_source(source, ability)?;
+                let attacker_id = self.object(attacker)?;
+                if key.is_granted()
+                    || allocation
+                        .as_ref()
+                        .is_some_and(|value| !value.restricted_mana.is_empty())
                 {
-                    return self.restricted_special_ability(
-                        source,
-                        ability,
-                        spellwake_engine::activated::ActivationOrigin::Ninjutsu(
-                            self.object(attacker)?,
-                        ),
+                    return self.restricted_ability_command(
+                        source_id,
+                        key,
+                        spellwake_engine::activated::ActivationOrigin::Ninjutsu(attacker_id),
                         None,
-                        allocation,
+                        allocation.as_ref(),
                     );
                 }
-                let (source, ability) = self.activated_source(source, ability)?;
                 GameCommand::Ninjutsu {
-                    source,
-                    ability,
-                    attacker: self.object(attacker)?,
+                    source: source_id,
+                    ability: key.ability_id(),
+                    attacker: attacker_id,
                     payment: allocation.as_ref().map(plain_payment).transpose()?,
                 }
             }
@@ -1496,22 +1437,23 @@ impl NativeScope<'_> {
                 ability,
                 payment: allocation,
             } => {
-                if let Some(allocation) = allocation
-                    .as_ref()
-                    .filter(|value| !value.restricted_mana.is_empty())
+                let (source_id, key) = self.activated_source(source, ability)?;
+                if key.is_granted()
+                    || allocation
+                        .as_ref()
+                        .is_some_and(|value| !value.restricted_mana.is_empty())
                 {
-                    return self.restricted_special_ability(
-                        source,
-                        ability,
+                    return self.restricted_ability_command(
+                        source_id,
+                        key,
                         spellwake_engine::activated::ActivationOrigin::Transmute,
                         None,
-                        allocation,
+                        allocation.as_ref(),
                     );
                 }
-                let (source, ability) = self.activated_source(source, ability)?;
                 GameCommand::Transmute {
-                    source,
-                    ability,
+                    source: source_id,
+                    ability: key.ability_id(),
                     payment: allocation.as_ref().map(plain_payment).transpose()?,
                 }
             }
@@ -1521,35 +1463,14 @@ impl NativeScope<'_> {
                 chosen_x,
                 payment: allocation,
             } => {
-                if let Some(command) = self.granted_activation(
-                    source,
-                    ability,
+                let (source_id, key) = self.activated_source(source, ability)?;
+                return self.restricted_ability_command(
+                    source_id,
+                    key,
                     spellwake_engine::activated::ActivationOrigin::Untargeted,
                     Some(chosen_x.as_rules_integer().clone()),
                     allocation.as_ref(),
-                )? {
-                    return Ok(command);
-                }
-                if let Some(allocation) = allocation {
-                    return self.restricted_ability(
-                        source,
-                        ability,
-                        None,
-                        None,
-                        Some(chosen_x.as_rules_integer().clone()),
-                        allocation,
-                    );
-                }
-                let (source, ability) = self.activated_source(source, ability)?;
-                GameCommand::ActivateWithRestrictedMana {
-                    source,
-                    ability,
-                    granting_effect: None,
-                    origin: spellwake_engine::activated::ActivationOrigin::Untargeted,
-                    chosen_x: Some(chosen_x.as_rules_integer().clone()),
-                    payment: None,
-                    restricted_mana: Vec::new(),
-                }
+                );
             }
             PlayerAction::ActivateLoyaltyX {
                 source,
@@ -1558,33 +1479,25 @@ impl NativeScope<'_> {
                 chosen_x,
                 payment: allocation,
             } => {
-                if let Some(command) = self.granted_activation(
-                    source,
-                    ability,
-                    spellwake_engine::activated::ActivationOrigin::Targeted(self.target(target)?),
-                    Some(chosen_x.as_rules_integer().clone()),
-                    allocation.as_ref(),
-                )? {
-                    return Ok(command);
-                }
-                if let Some(allocation) = allocation
-                    .as_ref()
-                    .filter(|value| !value.restricted_mana.is_empty())
+                let (source_id, key) = self.activated_source(source, ability)?;
+                let target_ref = self.target(target)?;
+                if key.is_granted()
+                    || allocation
+                        .as_ref()
+                        .is_some_and(|value| !value.restricted_mana.is_empty())
                 {
-                    return self.restricted_ability(
-                        source,
-                        ability,
-                        Some(target),
-                        None,
+                    return self.restricted_ability_command(
+                        source_id,
+                        key,
+                        spellwake_engine::activated::ActivationOrigin::Targeted(target_ref),
                         Some(chosen_x.as_rules_integer().clone()),
-                        allocation,
+                        allocation.as_ref(),
                     );
                 }
-                let (source, ability) = self.activated_source(source, ability)?;
                 GameCommand::ActivateLoyaltyX {
-                    source,
-                    ability,
-                    target: self.target(target)?,
+                    source: source_id,
+                    ability: key.ability_id(),
+                    target: target_ref,
                     chosen_x: chosen_x.as_rules_integer().clone(),
                     payment: allocation.as_ref().map(plain_payment).transpose()?,
                 }
@@ -1608,26 +1521,18 @@ impl NativeScope<'_> {
                         allocation,
                     );
                 }
-                if let NativeReference::GrantedAbility {
-                    source: bound,
-                    effect,
-                } = self.reference(ability)?
-                {
-                    let source = self.object(source)?;
-                    if bound != source {
-                        return Err(NativeBridgeError::InvalidReference);
-                    }
+                let (source_id, key) = self.activated_source(source, ability)?;
+                if let Some(effect) = key.granting_effect() {
                     return Ok(GameCommand::ActivateGranted {
-                        source,
+                        source: source_id,
                         effect,
                         target: Some(self.target(target)?),
                         payment: allocation.as_ref().map(plain_payment).transpose()?,
                     });
                 }
-                let (source, ability) = self.activated_source(source, ability)?;
                 GameCommand::ActivateAbility {
-                    source,
-                    ability,
+                    source: source_id,
+                    ability: key.ability_id(),
                     target: self.target(target)?,
                     payment: allocation.as_ref().map(plain_payment).transpose()?,
                 }
@@ -1638,7 +1543,7 @@ impl NativeScope<'_> {
                 modes,
                 payment: allocation,
             } => {
-                let (source, ability) = self.activated_source(source, ability)?;
+                let (source_id, key) = self.activated_source(source, ability)?;
                 let mut cast_modes = Vec::with_capacity(modes.len());
                 for m in modes {
                     cast_modes.push(spellwake_engine::mana::CastMode {
@@ -1651,9 +1556,23 @@ impl NativeScope<'_> {
                             .collect::<Result<_, _>>()?,
                     });
                 }
+                use spellwake_engine::activated::ActivationOrigin::Modal;
+                if key.is_granted()
+                    || allocation
+                        .as_ref()
+                        .is_some_and(|p| !p.restricted_mana.is_empty())
+                {
+                    return self.restricted_ability_command(
+                        source_id,
+                        key,
+                        Modal(cast_modes),
+                        None,
+                        allocation.as_ref(),
+                    );
+                }
                 GameCommand::ActivateModalAbility {
-                    source,
-                    ability,
+                    source: source_id,
+                    ability: key.ability_id(),
                     modes: cast_modes,
                     payment: allocation.as_ref().map(plain_payment).transpose()?,
                 }
@@ -1690,8 +1609,31 @@ impl NativeScope<'_> {
                 source,
                 ability,
                 objects,
+                payment: price,
+                bundle: output,
             } => {
                 let (source, ability) = self.mana_ability(source, ability)?;
+                if price.is_some() || output.is_some() {
+                    if let Some(price) = price
+                        && (price.exile_cast_type.is_some()
+                            || price.graveyard_permission.is_some()
+                            || price.alternative_cost_source.is_some())
+                    {
+                        return Err(NativeBridgeError::InvalidIntent);
+                    }
+                    return Ok(GameCommand::ActivateManaWithRestrictedPayment {
+                        source,
+                        ability,
+                        cost_objects: self.objects(objects)?,
+                        payment: price.as_ref().map(payment).unwrap_or_default(),
+                        restricted_mana: price
+                            .as_ref()
+                            .map(|p| self.restricted_payment(p))
+                            .transpose()?
+                            .unwrap_or_default(),
+                        bundle: output.as_ref().map(bundle).transpose()?,
+                    });
+                }
                 GameCommand::ActivateManaWithCostObjects {
                     source,
                     ability,
@@ -1712,6 +1654,7 @@ impl NativeScope<'_> {
                 }
                 if !price.restricted_mana.is_empty() {
                     return Ok(GameCommand::ActivateManaWithRestrictedPayment {
+                        cost_objects: vec![],
                         source,
                         ability,
                         payment: payment(price),
@@ -1740,6 +1683,7 @@ impl NativeScope<'_> {
                 }
                 if !price.restricted_mana.is_empty() {
                     return Ok(GameCommand::ActivateManaWithRestrictedPayment {
+                        cost_objects: vec![],
                         source,
                         ability,
                         payment: payment(price),
@@ -1811,7 +1755,7 @@ impl NativeScope<'_> {
             PlayerAction::Concede {} => GameCommand::Concede,
         })
     }
-    fn cast_payment(
+    pub(super) fn cast_payment(
         &self,
         use_alternative: bool,
         allocation: Option<&PlayerPayment>,
@@ -1944,15 +1888,23 @@ impl NativeScope<'_> {
             gift_recipient: None,
         })
     }
-    fn objects(&self, handles: &[PlayerHandle]) -> Result<Vec<ObjectId>, NativeBridgeError> {
+    pub(super) fn objects(
+        &self,
+        handles: &[PlayerHandle],
+    ) -> Result<Vec<ObjectId>, NativeBridgeError> {
         handles.iter().map(|handle| self.object(handle)).collect()
     }
     fn activated_source(
         &self,
         source: &PlayerHandle,
         ability: &PlayerHandle,
-    ) -> Result<(ObjectId, spellwake_engine::activated::ActivatedAbilityId), NativeBridgeError>
-    {
+    ) -> Result<
+        (
+            ObjectId,
+            spellwake_engine::characteristics::ActivatedAbilityKey,
+        ),
+        NativeBridgeError,
+    > {
         let source = self.object(source)?;
         let NativeReference::ActivatedAbility {
             source: bound_source,
@@ -1991,23 +1943,33 @@ impl NativeScope<'_> {
             .collect()
     }
 
-    fn target(&self, target: &PlayerTarget) -> Result<TargetRef, NativeBridgeError> {
+    pub(super) fn target(&self, target: &PlayerTarget) -> Result<TargetRef, NativeBridgeError> {
         match target {
             PlayerTarget::Object { handle } => Ok(TargetRef::Object(self.object(handle)?)),
             PlayerTarget::Stack { handle } => Ok(TargetRef::Stack(self.stack(handle)?)),
             PlayerTarget::Seat { seat_id } => Ok(TargetRef::Player(self.seat(*seat_id)?)),
         }
     }
-    fn recipient(&self, target: &PlayerTarget) -> Result<DamageRecipient, NativeBridgeError> {
+    fn combat_recipient(
+        &self,
+        target: &PlayerTarget,
+        offered: &[DamageRecipient],
+    ) -> Result<DamageRecipient, NativeBridgeError> {
         match target {
             PlayerTarget::Seat { seat_id } => Ok(DamageRecipient::Player(self.seat(*seat_id)?)),
             PlayerTarget::Object { handle } => {
                 let id = self.object(handle)?;
-                self.source
-                    .execution()
-                    .current_characteristics(id)
-                    .map_err(|cause| NativeBridgeError::Observation(Box::new(cause)))?
-                    .and_then(|view| view.damage_recipient())
+                // A permanent can have more than one card type. Preserve its
+                // combat role from the source's pending damage assignment.
+                offered
+                    .iter()
+                    .copied()
+                    .find(|recipient| match recipient {
+                        DamageRecipient::Creature(other)
+                        | DamageRecipient::Planeswalker(other)
+                        | DamageRecipient::Battle(other) => *other == id,
+                        DamageRecipient::Player(_) => false,
+                    })
                     .ok_or(NativeBridgeError::Unsupported)
             }
             PlayerTarget::Stack { .. } => Err(NativeBridgeError::Unsupported),
@@ -2069,7 +2031,9 @@ impl NativeScope<'_> {
                             hand: selected.get(1).copied(),
                         },
                     )
-                } else if frame.is_battlefield_batch_search() && selected.len() <= 2 {
+                } else if frame.is_battlefield_batch_search()
+                    && selected.len() <= frame.search_batch_limit()
+                {
                     DecisionReply::LibraryTop(
                         spellwake_engine::effects::LibraryTopReply::SearchBattlefield {
                             selected_in_timestamp_order: selected,
@@ -2767,6 +2731,7 @@ impl NativeScope<'_> {
             (
                 RuleFrame::Combat(CombatDecision::Attackers(_) | CombatDecision::Blockers(_)),
                 PlayerChoice::PayAttackCost {
+                    selected_objects,
                     life_symbols,
                     payment,
                 },
@@ -2779,6 +2744,10 @@ impl NativeScope<'_> {
             ) =>
             {
                 DecisionReply::PayAttackCost {
+                    selected_objects: selected_objects
+                        .iter()
+                        .map(|id| self.object(id))
+                        .collect::<Result<_, _>>()?,
                     life_symbols: life_symbols.as_rules_integer().clone(),
                     mana: plain_payment(payment)?,
                 }
@@ -2905,15 +2874,21 @@ impl NativeScope<'_> {
                 DecisionReply::DeclareBlockers(declarations)
             }
             (
-                RuleFrame::Combat(CombatDecision::DamageAssignments(_)),
+                RuleFrame::Combat(CombatDecision::DamageAssignments(frame)),
                 PlayerChoice::CombatDamage { assignments },
             ) => DecisionReply::AssignCombatDamage(
                 assignments
                     .iter()
                     .map(|entry| {
+                        let source = self.object(&entry.source)?;
+                        let domain = frame
+                            .domains()
+                            .iter()
+                            .find(|domain| domain.source() == source)
+                            .ok_or(NativeBridgeError::Unsupported)?;
                         Ok(CombatDamageAssignment {
-                            source: self.object(&entry.source)?,
-                            target: self.recipient(&entry.target)?,
+                            source,
+                            target: self.combat_recipient(&entry.target, domain.recipients())?,
                             amount: entry.amount.as_rules_integer().clone(),
                         })
                     })
@@ -3180,6 +3155,26 @@ impl NativeScope<'_> {
                     self.entry_player_pair(targets)?,
                 ))
             }
+            (
+                RuleFrame::EntryChoice(frame),
+                PlayerChoice::PromptChoice {
+                    reply: crate::player_wire::PlayerPromptReply::CardName { name },
+                },
+            ) if matches!(
+                frame.rule(),
+                spellwake_engine::land::EntryTap::ChooseCardName
+                    | spellwake_engine::land::EntryTap::ChooseNonlandCardName
+                    | spellwake_engine::land::EntryTap::ChooseCreatureCardName
+            ) =>
+            {
+                let index = frame
+                    .card_names()
+                    .binary_search_by(|candidate| candidate.as_str().cmp(name.as_str()))
+                    .map_err(|_| NativeBridgeError::InvalidIntent)?;
+                DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::CardName(
+                    spellwake_engine::land::CardNameIndex(index),
+                ))
+            }
             (RuleFrame::EntryChoice(frame), PlayerChoice::Option { option })
                 if matches!(
                     frame.rule(),
@@ -3191,7 +3186,38 @@ impl NativeScope<'_> {
                 let NativeReference::CardName(index) = self.reference(option)? else {
                     return Err(NativeBridgeError::WrongReferenceKind);
                 };
+                let execution = self.source.execution();
+                let index = execution
+                    .legacy_entry_card_name_index(
+                        frame.rule(),
+                        execution
+                            .copiable_program(frame.object())
+                            .or_else(|| execution.base_program(frame.object()))
+                            .ok_or(NativeBridgeError::InvalidIntent)?,
+                        index,
+                    )
+                    .ok_or(NativeBridgeError::InvalidIntent)?;
                 DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::CardName(index))
+            }
+            (
+                RuleFrame::TokenEntryChoice(frame),
+                PlayerChoice::PromptChoice {
+                    reply: crate::player_wire::PlayerPromptReply::CardName { name },
+                },
+            ) if matches!(
+                frame.rule(),
+                spellwake_engine::land::EntryTap::ChooseCardName
+                    | spellwake_engine::land::EntryTap::ChooseNonlandCardName
+                    | spellwake_engine::land::EntryTap::ChooseCreatureCardName
+            ) =>
+            {
+                let index = frame
+                    .card_names()
+                    .binary_search_by(|candidate| candidate.as_str().cmp(name.as_str()))
+                    .map_err(|_| NativeBridgeError::InvalidIntent)?;
+                DecisionReply::TokenEntryChoice(spellwake_engine::land::EntryChoice::CardName(
+                    spellwake_engine::land::CardNameIndex(index),
+                ))
             }
             (RuleFrame::TokenEntryChoice(frame), PlayerChoice::Option { option })
                 if matches!(
@@ -3204,6 +3230,9 @@ impl NativeScope<'_> {
                 let NativeReference::CardName(index) = self.reference(option)? else {
                     return Err(NativeBridgeError::WrongReferenceKind);
                 };
+                let index = frame
+                    .legacy_card_name_index(index)
+                    .ok_or(NativeBridgeError::InvalidIntent)?;
                 DecisionReply::TokenEntryChoice(spellwake_engine::land::EntryChoice::CardName(
                     index,
                 ))

@@ -553,6 +553,7 @@ fn propaganda_does_not_tax_planeswalker_attack_while_player_and_pw_tax_does() {
             GameCommand::Reply {
                 decision: pending_tax.id(),
                 choice: DecisionReply::PayAttackCost {
+                    selected_objects: vec![],
                     life_symbols: 0.into(),
                     mana: ManaPayment::default(),
                 },
@@ -626,6 +627,7 @@ fn propaganda_does_not_tax_planeswalker_attack_while_player_and_pw_tax_does() {
     let paid_pw = reply(
         &attack_pw2,
         DecisionReply::PayAttackCost {
+            selected_objects: vec![],
             life_symbols: 0.into(),
             mana: pay_mana(&[(ManaType::Colourless, 2)]),
         },

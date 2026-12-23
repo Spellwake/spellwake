@@ -17,12 +17,23 @@ pub(super) struct ExpandedSlotClause {
     pub(super) clause_id: TargetClauseId,
     pub(super) spec_slot_index: u8,
     pub(super) kind: SingleTargetKind,
+    // Preserve the announcement, not a narrowed literal or a stale filtered domain.
+    pub(super) chosen_x: Option<RulesInteger>,
     pub(super) min: usize,
     pub(super) max: usize,
     pub(super) bind_to: BindingId,
     pub(super) relations: Vec<TargetSlotRelation>,
     pub(super) seat_scope: Option<SeatId>,
     pub(super) chooser: Option<TargetChooser>,
+}
+
+/// No distinct-target domain can hold more than usize::MAX candidates.
+fn target_count(value: &RulesInteger) -> usize {
+    if value.is_positive() {
+        value.to_usize().unwrap_or(usize::MAX)
+    } else {
+        0
+    }
 }
 
 fn object_filter_has_at_random(filter: ObjectFilter) -> bool {
@@ -112,7 +123,7 @@ pub(super) struct CapturedMultiTargets {
     pub(super) slot_bindings: Vec<(TargetClauseId, BindingId)>,
     pub(super) slot_clauses: Vec<ExpandedSlotClause>,
     pub(super) slot_target_lki: BTreeMap<TargetId, SlotTargetLki>,
-    pub(super) target_division: BTreeMap<TargetId, u16>,
+    pub(super) target_division: BTreeMap<TargetId, RulesInteger>,
     pub(super) target_controllers: BTreeMap<TargetId, SeatId>,
     pub(super) selected_at_random: bool,
 }
@@ -209,7 +220,7 @@ impl EffectWindow {
     ) -> Result<usize, EffectError> {
         Ok(match bound {
             TargetBound::Fixed(n) => usize::from(*n),
-            TargetBound::ChosenX => chosen_x.and_then(RulesInteger::to_usize).unwrap_or(0),
+            TargetBound::ChosenX => chosen_x.map_or(0, target_count),
             TargetBound::KickerCount { base } => usize::from(*base).saturating_add(kicker_count),
             TargetBound::Dynamic(expr) => {
                 let val = self.eval_announcement_value_expr(
@@ -221,13 +232,13 @@ impl EffectWindow {
                     kicker_counts,
                     trigger_causes,
                 )?;
-                val.max(0.into()).to_usize().unwrap_or(0)
+                target_count(&val)
             }
             TargetBound::AnyNumber | TargetBound::ChosenY | TargetBound::ChosenZ => {
                 if is_min {
                     0
                 } else {
-                    usize::from(u16::MAX)
+                    usize::MAX
                 }
             }
         })
@@ -461,7 +472,7 @@ impl EffectWindow {
                 trigger_causes,
                 false,
             )?;
-            let mut effective_kind = if kicker_count > 0 {
+            let effective_kind = if kicker_count > 0 {
                 slot.kicker_widened_kind
                     .as_deref()
                     .copied()
@@ -469,48 +480,6 @@ impl EffectWindow {
             } else {
                 slot.kind
             };
-            if let Some(x_val) = chosen_x {
-                let x_u32 = x_val.to_usize().unwrap_or(0).min(u32::MAX as usize) as u32;
-                let x_u16 = x_u32.min(u16::MAX as u32) as u16;
-                let bind_filter = |f: ObjectFilter| {
-                    f.bind_mana_value_at_most_x(x_u32)
-                        .bind_power_at_most_x(x_u16)
-                };
-                effective_kind = match effective_kind {
-                    SingleTargetKind::Object { zone, filter } => SingleTargetKind::Object {
-                        zone,
-                        filter: bind_filter(filter),
-                    },
-                    SingleTargetKind::PermanentOrPlayer {
-                        permanent,
-                        opponents_only,
-                    } => SingleTargetKind::PermanentOrPlayer {
-                        permanent: bind_filter(permanent),
-                        opponents_only,
-                    },
-                    SingleTargetKind::Spell {
-                        mut filter,
-                        include_abilities,
-                    } => {
-                        filter.object = bind_filter(filter.object);
-                        SingleTargetKind::Spell {
-                            filter,
-                            include_abilities,
-                        }
-                    }
-                    SingleTargetKind::SpellOrPermanent {
-                        mut spell,
-                        permanent,
-                    } => {
-                        spell.object = bind_filter(spell.object);
-                        SingleTargetKind::SpellOrPermanent {
-                            spell,
-                            permanent: bind_filter(permanent),
-                        }
-                    }
-                    other => other,
-                };
-            }
             if let Some(affected) = slot.per_player {
                 for seat in self.apnap_affected_seats(actor, affected)? {
                     if let Some(ref cond) = slot.per_player_condition {
@@ -523,6 +492,7 @@ impl EffectWindow {
                         clause_id: TargetClauseId(next_clause_id),
                         spec_slot_index,
                         kind: effective_kind,
+                        chosen_x: chosen_x.cloned(),
                         min,
                         max,
                         bind_to: slot.bind_to,
@@ -539,6 +509,7 @@ impl EffectWindow {
                     clause_id: TargetClauseId(next_clause_id),
                     spec_slot_index,
                     kind: effective_kind,
+                    chosen_x: chosen_x.cloned(),
                     min,
                     max,
                     bind_to: slot.bind_to,
@@ -721,7 +692,7 @@ impl EffectWindow {
         }
     }
 
-    fn target_satisfies_relation(
+    pub(super) fn target_satisfies_relation(
         &self,
         relation: TargetSlotRelation,
         candidate: TargetRef,
@@ -896,7 +867,7 @@ impl EffectWindow {
     #[allow(clippy::too_many_arguments)]
     fn legal_multi_target_slot_kind(
         &self,
-        kind: SingleTargetKind,
+        clause: &ExpandedSlotClause,
         target: TargetRef,
         actor: SeatId,
         source_ctx: TargetSourceContext<'_>,
@@ -906,11 +877,22 @@ impl EffectWindow {
         if !self.target_within_range_of_influence(actor, target, evaluated) {
             return false;
         }
+        let kind = clause.kind;
         if let SingleTargetKind::PlayerFiltered(filter) = kind {
             let TargetRef::Player(seat) = target else {
                 return false;
             };
-            if !self.window.participants().contains(&seat) {
+            if !self.window.participants().contains(&seat)
+                || !self.legal_target_kind_with_source(
+                    &BodyTarget::Player {
+                        opponents_only: false,
+                    },
+                    target,
+                    actor,
+                    source_ctx,
+                    evaluated,
+                )
+            {
                 return false;
             }
             return match filter {
@@ -1132,7 +1114,77 @@ impl EffectWindow {
                 }
             };
         }
-        self.legal_single_target_kind_with_source(kind, target, actor, source_ctx, evaluated)
+        // Use the same legality checks as a single-target spell. The raw
+        // kind matcher alone skips shroud, hexproof and graveyard restrictions.
+        let mut contract = match kind {
+            SingleTargetKind::PermanentOrPlayer {
+                permanent,
+                opponents_only,
+            } => match target {
+                TargetRef::Player(_) => BodyTarget::Player { opponents_only },
+                TargetRef::Object(_) => BodyTarget::Object {
+                    zone: crate::program::TargetZone::Battlefield,
+                    filter: permanent,
+                },
+                TargetRef::Stack(_) => return false,
+            },
+            _ => kind.as_body_target(),
+        };
+        if let Some(x) = clause.chosen_x.as_ref()
+            && !self.apply_target_x(&mut contract, target, x, evaluated)
+        {
+            return false;
+        }
+        self.legal_target_kind_with_source(&contract, target, actor, source_ctx, evaluated)
+    }
+
+    /// Specialize only the branch under consideration. Never bind one candidate's
+    /// characteristics into the captured target contract.
+    pub(super) fn apply_target_x(
+        &self,
+        contract: &mut BodyTarget,
+        target: TargetRef,
+        x: &RulesInteger,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        let filter = match (contract, target) {
+            (BodyTarget::Object { filter, .. }, TargetRef::Object(_))
+            | (
+                BodyTarget::SpellOrPermanent {
+                    permanent: filter, ..
+                },
+                TargetRef::Object(_),
+            ) => filter,
+            (BodyTarget::Spell { filter, .. }, TargetRef::Stack(_))
+            | (BodyTarget::SpellOrPermanent { spell: filter, .. }, TargetRef::Stack(_)) => {
+                &mut filter.object
+            }
+            _ => return true,
+        };
+        let mana_value = self.target_mana_value_live(target, evaluated);
+        let object = match target {
+            TargetRef::Object(id) => Some(id),
+            TargetRef::Stack(id) => self
+                .window
+                .entries()
+                .iter()
+                .find(|entry| entry.id() == id)
+                .and_then(|entry| self.window.spell_object(entry)),
+            TargetRef::Player(_) => None,
+        };
+        let stats = object
+            .and_then(|id| evaluated.get(id))
+            .and_then(|v| v.power_toughness.as_ref());
+        let Some(specialized) = filter.for_target_x(
+            x,
+            mana_value.as_ref(),
+            stats.map(|pt| &pt.derived.power),
+            stats.map(|pt| &pt.derived.toughness),
+        ) else {
+            return false;
+        };
+        *filter = specialized;
+        true
     }
 
     fn target_mana_value_live(
@@ -1301,6 +1353,68 @@ impl EffectWindow {
         true
     }
 
+    /// Prepare only the aggregate constraints which use the announced X
+    /// and the current state. Relations and prices still require validation.
+    pub fn announcement_power_bounds<'a>(
+        &self,
+        constraints: &[TargetRelationConstraint],
+        domains: impl Iterator<Item = (usize, usize, &'a [TargetRef])>,
+        actor: SeatId,
+        chosen_x: Option<&RulesInteger>,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Result<Option<crate::targets::TargetPowerBounds>, EffectError> {
+        use crate::targets::{TargetPowerBounds, TargetPowerSlot};
+        let mut minimum: Option<RulesInteger> = None;
+        let mut maximum: Option<RulesInteger> = None;
+        for constraint in constraints {
+            let expr = match constraint {
+                TargetRelationConstraint::MaxTotalPower(expr)
+                | TargetRelationConstraint::MinTotalPower(expr) => expr,
+                _ => continue,
+            };
+            let value = self.eval_announcement_value_expr(
+                expr,
+                actor,
+                None,
+                chosen_x,
+                0,
+                &BTreeMap::new(),
+                None,
+            )?;
+            if matches!(constraint, TargetRelationConstraint::MaxTotalPower(_)) {
+                if maximum.as_ref().is_none_or(|old| value < *old) {
+                    maximum = Some(value);
+                }
+            } else if minimum.as_ref().is_none_or(|old| value > *old) {
+                minimum = Some(value);
+            }
+        }
+        if minimum.is_none() && maximum.is_none() {
+            return Ok(None);
+        }
+        let slots = domains
+            .map(|(minimum, maximum, domain)| {
+                let powers = domain
+                    .iter()
+                    .map(|&t| Self::target_power_live(t, evaluated).unwrap_or_else(|| 0.into()))
+                    .collect::<Vec<_>>();
+                let mut ascending = (0..powers.len()).collect::<Vec<_>>();
+                ascending.sort_by_key(|&i| &powers[i]);
+                TargetPowerSlot {
+                    minimum,
+                    maximum,
+                    powers,
+                    ascending,
+                }
+            })
+            .collect();
+        Ok(Some(TargetPowerBounds {
+            minimum,
+            maximum,
+            slots,
+        }))
+    }
+
     fn targets_satisfy_constraints(
         &self,
         constraints: &[TargetRelationConstraint],
@@ -1372,8 +1486,7 @@ impl EffectWindow {
     #[allow(clippy::too_many_arguments)]
     fn collect_single_target_candidates(
         &self,
-        kind: SingleTargetKind,
-        seat_scope: Option<SeatId>,
+        clause: &ExpandedSlotClause,
         actor: SeatId,
         source_ctx: TargetSourceContext<'_>,
         protection: &protection::ProtectionSource,
@@ -1381,6 +1494,8 @@ impl EffectWindow {
         excluding_stack_entry: Option<StackEntryId>,
     ) -> Vec<TargetRef> {
         let mut out = Vec::new();
+        let kind = clause.kind;
+        let seat_scope = clause.seat_scope;
         let mut check = |cand: TargetRef| {
             if let Some(excluded) = excluding_stack_entry
                 && cand == TargetRef::Stack(excluded)
@@ -1394,7 +1509,7 @@ impl EffectWindow {
                 return;
             }
             if self.legal_multi_target_slot_kind(
-                kind,
+                clause,
                 cand,
                 actor,
                 source_ctx,
@@ -1417,7 +1532,7 @@ impl EffectWindow {
                     }
                 }
             }
-            SingleTargetKind::AnyTarget(_) => {
+            SingleTargetKind::AnyTarget(_) | SingleTargetKind::PermanentOrPlayer { .. } => {
                 for &seat in self.window.participants() {
                     check(TargetRef::Player(seat));
                 }
@@ -1432,48 +1547,7 @@ impl EffectWindow {
                     check(TargetRef::Stack(entry.id()));
                 }
             }
-            SingleTargetKind::PermanentOrPlayer {
-                permanent,
-                opponents_only,
-            } => {
-                let player_kind = SingleTargetKind::Player { opponents_only };
-                for &seat in self.window.participants() {
-                    let cand = TargetRef::Player(seat);
-                    if !self.protected_target_in_window(cand, protection, evaluated)
-                        && self.target_matches_seat_scope(kind, cand, seat_scope, evaluated)
-                        && self.legal_single_target_kind_with_source(
-                            player_kind,
-                            cand,
-                            actor,
-                            source_ctx,
-                            evaluated,
-                        )
-                    {
-                        out.push(cand);
-                    }
-                }
-                let permanent_kind = SingleTargetKind::Object {
-                    zone: crate::program::TargetZone::Battlefield,
-                    filter: permanent,
-                };
-                for card in self.window.cards().iter() {
-                    if card.zone() == ObjectZone::Battlefield {
-                        let cand = TargetRef::Object(card.id());
-                        if !self.protected_target_in_window(cand, protection, evaluated)
-                            && self.target_matches_seat_scope(kind, cand, seat_scope, evaluated)
-                            && self.legal_single_target_kind_with_source(
-                                permanent_kind,
-                                cand,
-                                actor,
-                                source_ctx,
-                                evaluated,
-                            )
-                        {
-                            out.push(cand);
-                        }
-                    }
-                }
-            }
+
             SingleTargetKind::SpellOrPermanent { .. } => {
                 for entry in self.window.entries() {
                     check(TargetRef::Stack(entry.id()));
@@ -1494,231 +1568,125 @@ impl EffectWindow {
         clauses: &[ExpandedSlotClause],
         candidates_per_clause: &[Vec<TargetRef>],
         constraints: &[TargetRelationConstraint],
+        required: Option<&BTreeSet<TargetRef>>,
         actor: SeatId,
         chosen_x: Option<&RulesInteger>,
         evaluated: &EvaluatedCharacteristics,
     ) -> Result<bool, EffectError> {
-        const MAX_DFS_NODES: usize = 4096;
-
-        #[allow(clippy::too_many_arguments)]
-        fn dfs(
-            win: &EffectWindow,
-            clauses: &[ExpandedSlotClause],
-            cands: &[Vec<TargetRef>],
-            constraints: &[TargetRelationConstraint],
-            actor: SeatId,
-            chosen_x: Option<&RulesInteger>,
-            evaluated: &EvaluatedCharacteristics,
-            clause_idx: usize,
-            chosen_by_spec_slot: &mut BTreeMap<u8, Vec<(Option<TargetId>, TargetRef)>>,
-            all_chosen: &mut Vec<TargetRef>,
-            budget: &mut usize,
-        ) -> Result<bool, EffectError> {
-            if *budget == 0 {
-                return Ok(true);
-            }
-            *budget -= 1;
-            if clause_idx == clauses.len() {
-                return win.targets_satisfy_constraints(
-                    constraints,
-                    all_chosen,
-                    actor,
-                    chosen_x,
-                    evaluated,
-                );
-            }
-            let clause = &clauses[clause_idx];
-            let has_constraints = !constraints.is_empty();
-            let has_min_power = constraints
-                .iter()
-                .any(|c| matches!(c, TargetRelationConstraint::MinTotalPower(_)));
-
-            if clause.min == 0 && !has_min_power {
-                if dfs(
-                    win,
-                    clauses,
-                    cands,
-                    constraints,
-                    actor,
-                    chosen_x,
-                    evaluated,
-                    clause_idx + 1,
-                    chosen_by_spec_slot,
-                    all_chosen,
-                    budget,
-                )? {
-                    return Ok(true);
-                }
-                if !has_constraints {
-                    return Ok(false);
-                }
-            }
-
-            let eligible: Vec<TargetRef> = cands[clause_idx]
-                .iter()
-                .copied()
-                .filter(|&cand| {
-                    clause.relations.iter().all(|&rel| {
-                        let earlier = chosen_by_spec_slot
-                            .get(&rel.referenced_slot())
-                            .map_or(&[][..], Vec::as_slice);
-                        win.target_satisfies_relation(rel, cand, earlier, evaluated, None)
-                    })
-                })
-                .collect();
-            if eligible.len() < clause.min {
-                return Ok(false);
-            }
-
-            let referenced_later = clauses[clause_idx + 1..].iter().any(|later| {
-                later
-                    .relations
-                    .iter()
-                    .any(|rel| rel.referenced_slot() == clause.spec_slot_index)
-            });
-
-            if !referenced_later && !has_constraints {
-                return dfs(
-                    win,
-                    clauses,
-                    cands,
-                    constraints,
-                    actor,
-                    chosen_x,
-                    evaluated,
-                    clause_idx + 1,
-                    chosen_by_spec_slot,
-                    all_chosen,
-                    budget,
-                );
-            }
-
-            #[allow(clippy::too_many_arguments)]
-            fn pick_combo(
-                win: &EffectWindow,
-                clauses: &[ExpandedSlotClause],
-                cands: &[Vec<TargetRef>],
-                constraints: &[TargetRelationConstraint],
-                actor: SeatId,
-                chosen_x: Option<&RulesInteger>,
-                evaluated: &EvaluatedCharacteristics,
-                clause_idx: usize,
-                eligible: &[TargetRef],
-                start_i: usize,
-                remaining: usize,
-                chosen_by_spec_slot: &mut BTreeMap<u8, Vec<(Option<TargetId>, TargetRef)>>,
-                all_chosen: &mut Vec<TargetRef>,
-                budget: &mut usize,
-            ) -> Result<bool, EffectError> {
-                if *budget == 0 {
-                    return Ok(true);
-                }
-                if remaining == 0 {
-                    return dfs(
-                        win,
-                        clauses,
-                        cands,
-                        constraints,
-                        actor,
-                        chosen_x,
-                        evaluated,
-                        clause_idx + 1,
-                        chosen_by_spec_slot,
-                        all_chosen,
-                        budget,
-                    );
-                }
-                if eligible.len().saturating_sub(start_i) < remaining {
-                    return Ok(false);
-                }
-                let spec_slot_index = clauses[clause_idx].spec_slot_index;
-                for i in start_i..=(eligible.len() - remaining) {
-                    let pick = eligible[i];
-                    all_chosen.push(pick);
-                    let monotonic_ok = win.targets_satisfy_monotonic_constraints(
-                        constraints,
-                        all_chosen,
-                        evaluated,
-                    );
-                    if monotonic_ok {
-                        chosen_by_spec_slot
-                            .entry(spec_slot_index)
-                            .or_default()
-                            .push((None, pick));
-                        let ok = pick_combo(
-                            win,
-                            clauses,
-                            cands,
-                            constraints,
-                            actor,
-                            chosen_x,
-                            evaluated,
-                            clause_idx,
-                            eligible,
-                            i + 1,
-                            remaining - 1,
-                            chosen_by_spec_slot,
-                            all_chosen,
-                            budget,
-                        )?;
-                        if let Some(vec) = chosen_by_spec_slot.get_mut(&spec_slot_index) {
-                            vec.pop();
-                        }
-                        if ok {
-                            all_chosen.pop();
-                            return Ok(true);
-                        }
-                    }
-                    all_chosen.pop();
-                }
-                Ok(false)
-            }
-
-            let min_k = clause.min;
-            let max_k = if has_min_power {
-                clause.max.min(eligible.len())
-            } else {
-                min_k
-            };
-            for k in min_k..=max_k {
-                if pick_combo(
-                    win,
-                    clauses,
-                    cands,
-                    constraints,
-                    actor,
-                    chosen_x,
-                    evaluated,
-                    clause_idx,
-                    &eligible,
-                    0,
-                    k,
-                    chosen_by_spec_slot,
-                    all_chosen,
-                    budget,
-                )? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
+        use crate::targets::{TargetSearch, TargetSearchSlot, TargetSearchStep};
+        if clauses.len() != candidates_per_clause.len() {
+            return Err(EffectError::InconsistentProgram);
         }
-
-        let mut chosen_by_spec_slot = BTreeMap::new();
-        let mut all_chosen = Vec::new();
-        let mut budget = MAX_DFS_NODES;
-        dfs(
-            self,
-            clauses,
-            candidates_per_clause,
+        if constraints.is_empty()
+            && required.is_none()
+            && clauses.iter().all(|clause| clause.relations.is_empty())
+        {
+            return Ok(clauses
+                .iter()
+                .zip(candidates_per_clause)
+                .all(|(slot, domain)| slot.min <= slot.max.min(domain.len())));
+        }
+        let mut search = TargetSearch::new(clauses.iter().zip(candidates_per_clause).map(
+            |(slot, domain)| TargetSearchSlot {
+                minimum: slot.min,
+                maximum: slot.max,
+                candidates: domain.len(),
+            },
+        ));
+        let bounds = self.announcement_power_bounds(
             constraints,
+            clauses
+                .iter()
+                .zip(candidates_per_clause)
+                .map(|(slot, items)| (slot.min, slot.max, items.as_slice())),
             actor,
             chosen_x,
             evaluated,
-            0,
-            &mut chosen_by_spec_slot,
-            &mut all_chosen,
-            &mut budget,
-        )
+        )?;
+        if bounds
+            .as_ref()
+            .is_some_and(|b| !b.permits_prefix(0, search.picks()))
+        {
+            return Ok(false);
+        }
+        let last_required = required.and_then(|set| {
+            candidates_per_clause
+                .iter()
+                .enumerate()
+                .rev()
+                .find_map(|(slot, domain)| {
+                    domain
+                        .iter()
+                        .rposition(|t| set.contains(t))
+                        .map(|candidate| (slot, candidate))
+                })
+        });
+        if required.is_some() && last_required.is_none() {
+            return Ok(false);
+        }
+        let mut selected = Vec::new();
+        let mut earlier = Vec::new();
+        let collect = |picks: &[Vec<usize>], selected: &mut Vec<TargetRef>| {
+            selected.clear();
+            for (indices, domain) in picks.iter().zip(candidates_per_clause) {
+                selected.extend(indices.iter().map(|&i| domain[i]));
+            }
+        };
+        loop {
+            match search.step(|slot, picks| {
+                if bounds
+                    .as_ref()
+                    .is_some_and(|b| !b.permits_prefix(slot, picks))
+                {
+                    return false;
+                }
+                let Some(&index) = picks[slot].last() else {
+                    return false;
+                };
+                let candidate = candidates_per_clause[slot][index];
+                for &relation in &clauses[slot].relations {
+                    earlier.clear();
+                    for (pos, prior) in clauses[..slot].iter().enumerate() {
+                        if prior.spec_slot_index == relation.referenced_slot() {
+                            earlier.extend(
+                                picks[pos]
+                                    .iter()
+                                    .map(|&i| (None, candidates_per_clause[pos][i])),
+                            );
+                        }
+                    }
+                    if !self
+                        .target_satisfies_relation(relation, candidate, &earlier, evaluated, None)
+                    {
+                        return false;
+                    }
+                }
+                collect(picks, &mut selected);
+                if last_required.is_some_and(|last| (slot, index) >= last)
+                    && required.is_some_and(|set| !selected.iter().any(|t| set.contains(t)))
+                {
+                    return false;
+                }
+                self.targets_satisfy_monotonic_constraints(constraints, &selected, evaluated)
+            }) {
+                TargetSearchStep::Pending => continue,
+                TargetSearchStep::Exhausted => return Ok(false),
+                TargetSearchStep::Assignment => {
+                    collect(search.picks(), &mut selected);
+                    if required.is_none_or(|set| selected.iter().any(|t| set.contains(t)))
+                        && self.targets_satisfy_constraints(
+                            constraints,
+                            &selected,
+                            actor,
+                            chosen_x,
+                            evaluated,
+                        )?
+                    {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
     }
 
     /// Compute announcement-time [`TargetSlotDomain`]s for every expanded slot of `spec`.
@@ -1787,10 +1755,7 @@ impl EffectWindow {
                     kicker_counts,
                     trigger_causes,
                 )?
-                .max(0.into())
-                .to_usize()
-                .and_then(|n| u16::try_from(n).ok())
-                .unwrap_or(u16::MAX);
+                .max(0.into());
             Some((*div_slot, total))
         } else {
             None
@@ -1823,8 +1788,7 @@ impl EffectWindow {
             }
             resolved_choosers.push(chooser_seat);
             let cands = self.collect_single_target_candidates(
-                clause.kind,
-                clause.seat_scope,
+                clause,
                 actor,
                 source_ctx,
                 protection,
@@ -1837,6 +1801,7 @@ impl EffectWindow {
             &clauses,
             &candidates_per_clause,
             &spec.constraints,
+            None,
             actor,
             chosen_x,
             evaluated,
@@ -1850,10 +1815,11 @@ impl EffectWindow {
             .zip(resolved_choosers)
         {
             let div = division_total
+                .as_ref()
                 .filter(|(idx, _)| *idx == clause.spec_slot_index)
                 .map(|(_, total)| total);
             let max_cap = div
-                .map_or(clause.max, |total| clause.max.min(usize::from(total)))
+                .map_or(clause.max, |total| clause.max.min(target_count(total)))
                 .min(targets.len());
             if clause.min > max_cap && clause.min > 0 {
                 return Ok(None);
@@ -1865,10 +1831,417 @@ impl EffectWindow {
                 targets,
                 per_player_seat: clause.seat_scope.or(chooser_seat),
                 relations: clause.relations,
-                division_total: div,
+                division_total: div.cloned(),
             });
         }
         Ok(Some(domains))
+    }
+
+    /// Whether changing only the recipients of fixed single-pick slots
+    /// leaves the exact payment unchanged on this board evaluation.
+    #[must_use]
+    pub fn fixed_slots_share_price(
+        &self,
+        spec: &MultiTargetSpec,
+        current: &EvaluatedCharacteristics,
+    ) -> bool {
+        use crate::characteristics::{SpellCostModifier, SpellDiscount, StaticContinuousAbility};
+        use crate::program::SpellTargetShape;
+        if spec.division_slot.is_some()
+            || spec.scale_additional_cost_beyond_first
+            || spec.slots.iter().any(|s| {
+                s.min != TargetBound::Fixed(1)
+                    || s.max != TargetBound::Fixed(1)
+                    || s.per_player.is_some()
+                    || s.chooser.is_some()
+                    || single_target_kind_is_at_random(s.kind)
+            })
+        {
+            return false;
+        }
+        // A tax or discount can test the actual target shape, including
+        // whether two clauses name one distinct object. Keep those casts
+        // on the exact price/target probe path.
+        let distinct = spec.slots.iter().enumerate().all(|(i, slot)| {
+            (0..i).all(|j| {
+                slot.relations
+                    .contains(&TargetSlotRelation::DistinctFromSlot(j as u8))
+            })
+        });
+        let cost_rule = |rule: &StaticContinuousAbility| {
+            let StaticContinuousAbility::CostModifier { modifier, .. } = rule else {
+                return false;
+            };
+            match modifier {
+                SpellCostModifier::Increase {
+                    matching, amount, ..
+                }
+                | SpellCostModifier::Discount {
+                    matching, amount, ..
+                } => {
+                    matching.target_shape != SpellTargetShape::Any
+                        || (!distinct && matches!(amount, SpellDiscount::PerTarget(_)))
+                }
+                SpellCostModifier::IncreaseMana { matching, .. }
+                | SpellCostModifier::DiscountMana { matching, .. }
+                | SpellCostModifier::DiscountHalfGeneric { matching, .. } => {
+                    matching.target_shape != SpellTargetShape::Any
+                }
+                _ => false,
+            }
+        };
+        !(current.objects.values().any(|o| {
+            matches!(o.zone, ObjectZone::Battlefield | ObjectZone::Command)
+                && o.printed_text
+                    .continuous
+                    .iter()
+                    .chain(&o.printed_text.additional_battlefield_abilities)
+                    .any(cost_rule)
+        }) || current.emblem_rules.iter().any(|(_, rule)| cost_rule(rule))
+            || self.temporary_rules.iter().any(|rule| {
+                self.active_temporary_static(rule, current)
+                    .is_some_and(cost_rule)
+            }))
+    }
+
+    /// Evaluate local relations against a single earlier target on the
+    /// caller's evaluated board. This does not check the slot's domain,
+    /// aggregate constraints, timing or payment.
+    #[must_use]
+    pub fn singleton_slot_follows(
+        &self,
+        relations: &[TargetSlotRelation],
+        earlier: TargetRef,
+        candidate: TargetRef,
+        current: &EvaluatedCharacteristics,
+    ) -> bool {
+        relations.iter().all(|&relation| {
+            self.target_satisfies_relation(relation, candidate, &[(None, earlier)], current, None)
+        })
+    }
+
+    /// Check an ordered assignment drawn from single-pick domains on the
+    /// same evaluated board. Requirements apply to the set of reachable
+    /// assignments, so the caller handles them after checking all prefixes.
+    ///
+    /// # Errors
+    /// Propagates evaluation failures in aggregate constraints.
+    pub fn singleton_assignment_matches(
+        &self,
+        actor: SeatId,
+        spec: &MultiTargetSpec,
+        targets: &[TargetRef],
+        chosen_x: Option<&RulesInteger>,
+        current: &EvaluatedCharacteristics,
+    ) -> Result<bool, EffectError> {
+        if targets.len() != spec.slots.len() {
+            return Ok(false);
+        }
+        for (i, slot) in spec.slots.iter().enumerate() {
+            for &relation in &slot.relations {
+                let Some(&earlier) = targets[..i].get(usize::from(relation.referenced_slot()))
+                else {
+                    return Ok(false);
+                };
+                if !self.target_satisfies_relation(
+                    relation,
+                    targets[i],
+                    &[(None, earlier)],
+                    current,
+                    None,
+                ) {
+                    return Ok(false);
+                }
+            }
+        }
+        self.targets_satisfy_constraints(&spec.constraints, targets, actor, chosen_x, current)
+    }
+
+    fn reachable_requirement_masks(
+        requirements: BTreeSet<BTreeSet<TargetRef>>,
+        reachable: &BTreeSet<TargetRef>,
+    ) -> Option<(BTreeMap<TargetRef, u64>, u64)> {
+        let mut masks = BTreeMap::new();
+        let mut all = 0_u64;
+        for rule in requirements {
+            if rule.is_disjoint(reachable) {
+                continue;
+            }
+            let bit = 1_u64.checked_shl(all.count_ones())?;
+            all |= bit;
+            for target in rule {
+                *masks.entry(target).or_insert(0_u64) |= bit;
+            }
+        }
+        Some((masks, all))
+    }
+
+    /// All legal third picks for ordered singleton domains on this evaluation.
+    /// Rows follow the Cartesian product of the first two domains, each row
+    /// contains one bit per third candidate, lowest bit first. As with pairs,
+    /// the caller supplies complete, individually legal domains in display order.
+    /// None requests full proposals for unsupported or oversized assignments.
+    ///
+    /// # Errors
+    /// Propagates aggregate constraint evaluation failures.
+    pub fn spell_target_triple_rows(
+        &self,
+        actor: SeatId,
+        spec: &MultiTargetSpec,
+        domains: [&[TargetRef]; 3],
+        chosen_x: Option<&RulesInteger>,
+        current: &EvaluatedCharacteristics,
+    ) -> Result<Option<Vec<u32>>, EffectError> {
+        use crate::program::ValueExpr;
+        let [first, second, third] = domains;
+        // Bound predicate evaluations separately from storage. Never collect
+        // or clone the successful triples. Each one costs one bit.
+        if spec.slots.len() != 3
+            || domains.iter().any(|d| d.is_empty())
+            || first
+                .len()
+                .saturating_mul(second.len())
+                .saturating_mul(third.len())
+                > 1_000_000
+            || !self.fixed_slots_share_price(spec, current)
+            || spec.constraints.iter().any(|constraint| match constraint {
+                TargetRelationConstraint::MaxTotalPower(expr)
+                | TargetRelationConstraint::MinTotalPower(expr) => {
+                    !matches!(expr.as_ref(), ValueExpr::Literal(_)) && !expr.is_chosen_x()
+                }
+                _ => false,
+            })
+        {
+            return Ok(None);
+        }
+        let width = third.len().div_ceil(32);
+        let mut rows = vec![0u32; first.len() * second.len() * width];
+        let requirements = self.must_target_sets(actor, current);
+        let mut seen = domains.map(|d| vec![false; d.len()]);
+        for (i, &a) in first.iter().enumerate() {
+            for (j, &b) in second.iter().enumerate() {
+                let offset = (i * second.len() + j) * width;
+                for (k, &c) in third.iter().enumerate() {
+                    if self.singleton_assignment_matches(
+                        actor,
+                        spec,
+                        &[a, b, c],
+                        chosen_x,
+                        current,
+                    )? {
+                        rows[offset + k / 32] |= 1 << (k % 32);
+                        if !requirements.is_empty() {
+                            seen[0][i] = true;
+                            seen[1][j] = true;
+                            seen[2][k] = true;
+                        }
+                    }
+                }
+            }
+        }
+        if !requirements.is_empty() {
+            let reachable = domains
+                .into_iter()
+                .zip(seen)
+                .flat_map(|(domain, used)| {
+                    domain
+                        .iter()
+                        .zip(used)
+                        .filter_map(|(&t, hit)| hit.then_some(t))
+                })
+                .collect();
+            let Some((masks, all)) = Self::reachable_requirement_masks(requirements, &reachable)
+            else {
+                return Ok(None);
+            };
+            let [a, b, c] = domains.map(|domain| {
+                domain
+                    .iter()
+                    .map(|t| masks.get(t).copied().unwrap_or(0))
+                    .collect::<Vec<_>>()
+            });
+            for (p, row) in rows.chunks_exact_mut(width).enumerate() {
+                let prefix = a[p / second.len()] | b[p % second.len()];
+                if prefix != all {
+                    for (k, &mask) in c.iter().enumerate() {
+                        if prefix | mask != all {
+                            row[k / 32] &= !(1 << (k % 32));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(Some(rows))
+    }
+
+    /// Evaluate two fixed, player-chosen slots on one board evaluation. The
+    /// caller supplies the full domains from `spell_target_domains` on this
+    /// same cut, in the desired presentation order. Return `None` when the
+    /// caller must probe full actions instead.
+    ///
+    /// # Errors
+    /// Propagates characteristic and aggregate constraint evaluation errors.
+    pub fn spell_target_pair_rows(
+        &self,
+        actor: SeatId,
+        spec: &MultiTargetSpec,
+        domains: &[TargetSlotDomain],
+        chosen_x: Option<&RulesInteger>,
+    ) -> Result<Option<Vec<Vec<bool>>>, EffectError> {
+        let [first, second] = domains else {
+            return Ok(None);
+        };
+        let current = self.evaluated_characteristics_shared()?;
+        if spec.slots.len() != 2
+            || !first.relations.is_empty()
+            || second.relations.iter().any(|r| r.referenced_slot() != 0)
+            || !self.fixed_slots_share_price(spec, &current)
+        {
+            return Ok(None);
+        }
+        let mut rows = Vec::with_capacity(first.targets.len());
+        let mut reachable = BTreeSet::new();
+        let requirements = self.must_target_sets(actor, &current);
+        for &a in &first.targets {
+            let mut row = Vec::with_capacity(second.targets.len());
+            for &b in &second.targets {
+                let legal =
+                    self.singleton_assignment_matches(actor, spec, &[a, b], chosen_x, &current)?;
+                if legal && !requirements.is_empty() {
+                    reachable.extend([a, b]);
+                }
+                row.push(legal);
+            }
+            rows.push(row);
+        }
+        // As in bind_spell_slots, a required set applies only if some
+        // complete assignment can hit it, before imposing other requirements.
+        let Some((masks, all)) = Self::reachable_requirement_masks(requirements, &reachable) else {
+            return Ok(None);
+        };
+        if all != 0 {
+            let mask = |target| masks.get(target).copied().unwrap_or(0);
+            for (row, a) in rows.iter_mut().zip(&first.targets) {
+                for (legal, b) in row.iter_mut().zip(&second.targets) {
+                    *legal &= mask(a) | mask(b) == all;
+                }
+            }
+        }
+        Ok(Some(rows))
+    }
+
+    /// Bind the same target clauses and resolution metadata for a normal
+    /// spell and for a copy of a card cast during another resolution.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn bind_spell_slots(
+        &self,
+        multi_spec: &MultiTargetSpec,
+        payment: &crate::mana::CastingPayment,
+        actor: SeatId,
+        spell: ObjectId,
+        current_spell: &ObjectCharacteristics,
+        kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
+        current: &EvaluatedCharacteristics,
+        payload: &mut StackPayload,
+    ) -> Result<(Vec<TargetClause>, Vec<TargetChoice>, bool), EffectError> {
+        let protection = protection::ProtectionSource::from(current_spell).with_controller(actor);
+        let source_ctx = TargetSourceContext {
+            id: Some(spell),
+            names: Some(&current_spell.current_names),
+            related_player: None,
+        };
+        let captured = self.validate_and_capture_multi_targets(
+            multi_spec,
+            &payment.slot_targets,
+            &payment.target_division,
+            actor,
+            source_ctx,
+            &protection,
+            payment.chosen_x.as_ref(),
+            kicker_count,
+            kicker_counts,
+            current,
+            None,
+        )?;
+        // An at-least-one requirement applies to the whole announcement.
+        // All groups have already passed their own target and division checks.
+        for targets in self.must_target_sets(actor, current) {
+            if captured.choices.iter().any(|c| targets.contains(&c.target)) {
+                continue;
+            }
+            // The player chose counts before choosing targets. Preserve those
+            // counts on the expanded clauses, including skipped clauses. The
+            // submitted vectors can also be grouped by printed slot.
+            let mut clauses = captured.slot_clauses.clone();
+            let mut domains = Vec::with_capacity(clauses.len());
+            let mut candidate_exists = false;
+            for clause in &mut clauses {
+                let picked = captured
+                    .choices
+                    .iter()
+                    .filter(|choice| choice.clause == clause.clause_id)
+                    .map(|choice| choice.target)
+                    .collect::<Vec<_>>();
+                clause.min = picked.len();
+                clause.max = picked.len();
+                let mut domain = if picked.is_empty()
+                    || single_target_kind_is_at_random(clause.kind)
+                    || clause.chooser.is_some()
+                        && captured
+                            .choices
+                            .iter()
+                            .filter(|choice| choice.clause == clause.clause_id)
+                            .any(|choice| {
+                                captured.target_controllers.get(&choice.id) != Some(&actor)
+                            }) {
+                    picked
+                } else {
+                    self.collect_single_target_candidates(
+                        clause,
+                        actor,
+                        source_ctx,
+                        &protection,
+                        current,
+                        None,
+                    )
+                };
+                domain.sort_by_key(|t| !targets.contains(t));
+                candidate_exists |= domain.first().is_some_and(|t| targets.contains(t));
+                domains.push(domain);
+            }
+            if !candidate_exists {
+                continue;
+            }
+            // Independent clauses can substitute one legal candidate directly.
+            // Related clauses need a complete alternative, not just a type match.
+            if (multi_spec.constraints.is_empty() && clauses.iter().all(|c| c.relations.is_empty()))
+                || self.has_legal_multi_target_assignment(
+                    &clauses,
+                    &domains,
+                    &multi_spec.constraints,
+                    Some(&targets),
+                    actor,
+                    payment.chosen_x.as_ref(),
+                    current,
+                )?
+            {
+                return Err(EffectError::IllegalTarget);
+            }
+        }
+        let StackPayload::Instructions(bound) = payload else {
+            return Err(EffectError::InconsistentProgram);
+        };
+        bound.slot_bindings = captured.slot_bindings;
+        bound.slot_clauses = captured.slot_clauses;
+        bound.slot_target_lki = captured.slot_target_lki;
+        bound.target_division.extend(captured.target_division);
+        bound.target_controllers.extend(captured.target_controllers);
+        Ok((
+            captured.clauses,
+            captured.choices,
+            captured.selected_at_random,
+        ))
     }
 
     /// Validate caller-supplied `slot_targets` (and optional `target_division`) against `spec`
@@ -1878,7 +2251,7 @@ impl EffectWindow {
         &self,
         spec: &MultiTargetSpec,
         slot_targets: &[Vec<TargetRef>],
-        target_division: &[u16],
+        target_division: &[RulesInteger],
         actor: SeatId,
         source_ctx: TargetSourceContext<'_>,
         protection: &protection::ProtectionSource,
@@ -1909,7 +2282,7 @@ impl EffectWindow {
         &self,
         spec: &MultiTargetSpec,
         slot_targets: &[Vec<TargetRef>],
-        target_division: &[u16],
+        target_division: &[RulesInteger],
         actor: SeatId,
         source_ctx: TargetSourceContext<'_>,
         protection: &protection::ProtectionSource,
@@ -2022,8 +2395,7 @@ impl EffectWindow {
                 };
                 let mut pool: Vec<TargetRef> = self
                     .collect_single_target_candidates(
-                        clause.kind,
-                        clause.seat_scope,
+                        clause,
                         actor,
                         source_ctx,
                         protection,
@@ -2113,7 +2485,7 @@ impl EffectWindow {
                         evaluated,
                     )
                     || !self.legal_multi_target_slot_kind(
-                        clause.kind,
+                        clause,
                         cand,
                         actor,
                         source_ctx,
@@ -2178,7 +2550,7 @@ impl EffectWindow {
 
         let mut division_map = BTreeMap::new();
         if let Some((div_slot_idx, total_expr)) = &spec.division_slot {
-            let total_int = self
+            let total = self
                 .eval_announcement_value_expr(
                     total_expr,
                     actor,
@@ -2189,10 +2561,6 @@ impl EffectWindow {
                     trigger_causes,
                 )?
                 .max(0.into());
-            let total = total_int
-                .to_usize()
-                .and_then(|n| u16::try_from(n).ok())
-                .ok_or(EffectError::InvalidCastResource)?;
             let unkicked_single_target = kicker_count == 0
                 && division_choice_ids.len() == 1
                 && target_division.is_empty()
@@ -2207,14 +2575,13 @@ impl EffectWindow {
             } else if unkicked_single_target {
                 division_map.insert(division_choice_ids[0], total);
             } else {
-                let sum: usize = target_division.iter().map(|&s| usize::from(s)).sum();
-                if target_division.len() != division_choice_ids.len()
-                    || target_division.contains(&0)
-                    || sum != usize::from(total)
-                {
+                if !total.is_divided_between(division_choice_ids.len(), target_division) {
                     return Err(EffectError::InvalidCastResource);
                 }
-                for (tid, &share) in division_choice_ids.into_iter().zip(target_division) {
+                for (tid, share) in division_choice_ids
+                    .into_iter()
+                    .zip(target_division.iter().cloned())
+                {
                     division_map.insert(tid, share);
                 }
             }
@@ -2222,7 +2589,7 @@ impl EffectWindow {
             // opponent) so `DamageTargetQuery::Divided` / `CounterOp::Distribute` never falls back
             // to assigning damage/counters to targets outside `spec.division_slot`.
             for choice in &choices {
-                division_map.entry(choice.id).or_insert(0);
+                division_map.entry(choice.id).or_insert_with(|| 0.into());
             }
         } else if !target_division.is_empty() {
             return Err(EffectError::InvalidCastResource);
@@ -2327,7 +2694,7 @@ impl EffectWindow {
                         evaluated,
                     )
                     && self.legal_multi_target_slot_kind(
-                        clause.kind,
+                        clause,
                         candidate,
                         actor,
                         source_ctx,
@@ -2427,7 +2794,7 @@ impl EffectWindow {
                 && !self.protected_target_in_window(target, source, current)
                 && self.target_matches_seat_scope(clause.kind, target, clause.seat_scope, current)
                 && self.legal_multi_target_slot_kind(
-                    clause.kind,
+                    clause,
                     target,
                     entry.controller(),
                     source_ctx,
@@ -2888,6 +3255,147 @@ mod tests {
     }
 
     #[test]
+    fn announced_x_targets_use_live_unbounded_stats_and_keep_alternatives() {
+        use crate::program::{
+            Comparison, DynamicStatAnchor, ManaValueFilter, ObjectClause, PowerFilter, TargetZone,
+            ToughnessFilter,
+        };
+        let game = tr::world(
+            tr::vocabulary(),
+            vec![
+                tr::card(1, vanilla(32767, 2), true),
+                tr::card(2, vanilla(32768, 65536), true),
+            ],
+            vec![CardId(1), CardId(2)],
+        );
+        let window = game.execution();
+        let current = window.evaluated_characteristics_shared().unwrap();
+        let targets = [
+            TargetRef::Object(tr::object(&game, 1)),
+            TargetRef::Object(tr::object(&game, 2)),
+        ];
+        let recipients = |filter: ObjectFilter, x: RulesInteger| {
+            let spec = MultiTargetSpec::new(vec![TargetSlotSpec::single(
+                SingleTargetKind::Object {
+                    zone: TargetZone::Battlefield,
+                    filter,
+                },
+                BindingId(0),
+            )]);
+            let domain = window
+                .multi_target_slot_domains(
+                    &spec,
+                    P0,
+                    TargetSourceContext::default(),
+                    &protection::ProtectionSource::default(),
+                    Some(&x),
+                    0,
+                    &BTreeMap::new(),
+                    &current,
+                    None,
+                )
+                .unwrap()
+                .map_or_else(Vec::new, |mut domains| domains.remove(0).targets);
+            for candidate in targets {
+                let submitted = window.validate_and_capture_multi_targets(
+                    &spec,
+                    &[vec![candidate]],
+                    &[],
+                    P0,
+                    TargetSourceContext::default(),
+                    &protection::ProtectionSource::default(),
+                    Some(&x),
+                    0,
+                    &BTreeMap::new(),
+                    &current,
+                    None,
+                );
+                assert_eq!(submitted.is_ok(), domain.contains(&candidate));
+            }
+            domain
+        };
+        let mut first = ObjectClause::creature();
+        first.power = PowerFilter::EqualX;
+        assert_eq!(
+            recipients(ObjectFilter::Clause(first), 32768.into()),
+            vec![targets[1]]
+        );
+        let mut second = ObjectClause::creature();
+        second.toughness = ToughnessFilter::EqualX;
+        assert_eq!(
+            recipients(ObjectFilter::Clause(second), 65536.into()),
+            vec![targets[1]]
+        );
+        second.mana_value = ManaValueFilter::CompareAnchor {
+            op: Comparison::Less,
+            anchor: DynamicStatAnchor::ChosenX,
+        };
+        second.toughness = ToughnessFilter::Any;
+        assert!(recipients(ObjectFilter::Clause(second), 0.into()).is_empty());
+        second.power = PowerFilter::CompareAnchor {
+            op: Comparison::Equal,
+            anchor: DynamicStatAnchor::ChosenXPlusOne,
+        };
+        assert_eq!(
+            recipients(ObjectFilter::Either(first, second), 32767.into()).len(),
+            2
+        );
+        let huge = RulesInteger::try_from("1000000000000000000000000000000000".to_owned()).unwrap();
+        second.mana_value = ManaValueFilter::EqualX;
+        second.power = PowerFilter::Any;
+        assert!(recipients(ObjectFilter::Clause(second), huge.clone()).is_empty());
+        assert!(
+            ObjectFilter::Clause(second)
+                .for_target_x(&huge, Some(&huge), None, None)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn oversized_target_counts_cannot_turn_into_zero_picks() {
+        let game = tr::world(
+            tr::vocabulary(),
+            vec![tr::card(1, vanilla(1, 1), true)],
+            vec![CardId(1)],
+        );
+        let window = game.execution();
+        let current = window.evaluated_characteristics_shared().unwrap();
+        let huge = RulesInteger::try_from("1000000000000000000000000000000000".to_owned()).unwrap();
+        let domain = |min, max| {
+            let spec = MultiTargetSpec::new(vec![TargetSlotSpec::new(
+                SingleTargetKind::SINGLE_CREATURE,
+                min,
+                max,
+                BindingId(0),
+            )]);
+            window
+                .multi_target_slot_domains(
+                    &spec,
+                    P0,
+                    TargetSourceContext::default(),
+                    &protection::ProtectionSource::default(),
+                    Some(&huge),
+                    0,
+                    &BTreeMap::new(),
+                    &current,
+                    None,
+                )
+                .unwrap()
+        };
+        for bound in [
+            TargetBound::ChosenX,
+            TargetBound::Dynamic(Box::new(ValueExpr::Literal(huge.clone()))),
+            TargetBound::AnyNumber,
+        ] {
+            if bound != TargetBound::AnyNumber {
+                assert!(domain(bound.clone(), bound.clone()).is_none());
+            }
+            let up_to = domain(TargetBound::Fixed(0), bound).unwrap();
+            assert_eq!((up_to[0].minimum, up_to[0].maximum), (0, 1));
+        }
+    }
+
+    #[test]
     fn multi_target_two_distinct_creatures_rejects_duplicate_and_applies_per_slot_effects() {
         let v = tr::vocabulary();
         // Slot 0: target creature gets two +1/+1 counters; Slot 1: another target creature is exiled.
@@ -3064,6 +3572,339 @@ mod tests {
             ObjectZone::Graveyard(P0),
             "slot 1 must remain legal via slot 0 LKI and take lethal damage"
         );
+    }
+
+    fn must_target_board(per_opponent: bool, legal_bearer: bool) -> GameState {
+        use crate::characteristics::{KeywordAbility, StaticAbilityId, StaticContinuousAbility};
+        let v = Arc::new(
+            CreatureTypeVocabulary::new("target-rules".into(), [7; 32], vec!["Flagbearer".into()])
+                .unwrap(),
+        );
+        let subtype = v.resolve_label("Flagbearer").unwrap();
+        let bearer = || {
+            Program::creature(
+                Some(ManaCost::free()),
+                1.into(),
+                1.into(),
+                BTreeSet::from([subtype]),
+            )
+        };
+        let mut source = bearer().with_printed_keywords([KeywordAbility::Shroud]);
+        source.continuous = Some(StaticContinuousAbility::MustTargetFilter {
+            id: StaticAbilityId(1),
+            chooser: crate::program::PlayerRelation::Opponent,
+            filter: Box::new(ObjectFilter::any().with_subtype(subtype)),
+        });
+        let creature =
+            |id| TargetSlotSpec::single(SingleTargetKind::SINGLE_CREATURE, BindingId(id));
+        let slots = if per_opponent {
+            vec![creature(0).with_per_player(AffectedPlayers::EachOpponent)]
+        } else {
+            vec![
+                creature(0),
+                creature(1)
+                    .with_relation(TargetSlotRelation::DistinctFromSlot(0))
+                    .with_relation(TargetSlotRelation::SameControllerAsSlot(0)),
+            ]
+        };
+        let effects = slots
+            .iter()
+            .map(|slot| {
+                Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
+                    ObjectQuery::Bound(slot.bind_to),
+                    ZoneSelection::All,
+                    ZoneDest::exile(),
+                )))
+            })
+            .collect();
+        let spell = Program::instant(
+            ManaCost::free(),
+            ExecutableBody::new(BodyTarget::multi(MultiTargetSpec::new(slots)), effects),
+        );
+        let bf = |id, owner, program| {
+            seed_card(
+                id,
+                owner,
+                ObjectDestination::Battlefield { controller: owner },
+                program,
+            )
+        };
+        let mut cards = vec![
+            bf(1, P0, bearer()),
+            bf(2, P1, source),
+            bf(3, P1, vanilla(2, 2)),
+            bf(4, P2, vanilla(2, 2)),
+            bf(5, P1, vanilla(2, 2)),
+            seed_card(6, P0, ObjectDestination::Hand, validated(spell, &v)),
+            seed_card(7, P0, ObjectDestination::LibraryTop, vanilla(1, 1)),
+        ];
+        let mut order = (1..=5).map(CardId).collect::<Vec<_>>();
+        if legal_bearer {
+            cards.push(bf(8, P2, bearer()));
+            order.push(CardId(8));
+        }
+        world_three_player(v, cards, order)
+    }
+
+    #[test]
+    fn late_only_power_bounds_include_negative_optional_extensions() {
+        let mut cards = (1..=33)
+            .map(|id| {
+                seed_card(
+                    id,
+                    P1,
+                    ObjectDestination::Battlefield { controller: P1 },
+                    vanilla(if id == 33 { 8 } else { 1 }, 1),
+                )
+            })
+            .collect::<Vec<_>>();
+        cards.push(seed_card(
+            34,
+            P1,
+            ObjectDestination::Battlefield { controller: P1 },
+            vanilla(-7, 1),
+        ));
+        let game = world_three_player(tr::vocabulary(), cards, (1..=34).map(CardId).collect());
+        let window = game.execution();
+        let current = window.evaluated_characteristics_shared().unwrap();
+        let domain = (1..=33)
+            .map(|i| TargetRef::Object(tr::object(&game, i)))
+            .collect::<Vec<_>>();
+        let negative = [TargetRef::Object(tr::object(&game, 34))];
+        let min = |n: i64| {
+            TargetRelationConstraint::MinTotalPower(Box::new(crate::program::ValueExpr::Literal(
+                n.into(),
+            )))
+        };
+        let max = |n: i64| {
+            TargetRelationConstraint::MaxTotalPower(Box::new(crate::program::ValueExpr::Literal(
+                n.into(),
+            )))
+        };
+        let bounds = window
+            .announcement_power_bounds(
+                &[max(1)],
+                [(1, 1, &domain[..]), (0, 1, &negative[..])].into_iter(),
+                P0,
+                None,
+                &current,
+            )
+            .unwrap()
+            .unwrap();
+        assert!(bounds.permits_prefix(0, &[vec![32], vec![]]));
+        assert!(bounds.permits_prefix(1, &[vec![32], vec![0]]));
+        assert!(!bounds.permits_prefix(2, &[vec![32], vec![]]));
+        let clause = ExpandedSlotClause {
+            clause_id: TargetClauseId(0),
+            spec_slot_index: 0,
+            chosen_x: None,
+            kind: SingleTargetKind::SINGLE_CREATURE,
+            min: 1,
+            max: 1,
+            bind_to: BindingId(0),
+            relations: vec![],
+            seat_scope: None,
+            chooser: None,
+        };
+        let slots = (0..8).map(|_| clause.clone()).collect::<Vec<_>>();
+        let mut domains = vec![domain; 8];
+        {
+            for limit in [64, 65] {
+                assert_eq!(
+                    window
+                        .has_legal_multi_target_assignment(
+                            &slots,
+                            &domains,
+                            &[min(limit)],
+                            None,
+                            P0,
+                            None,
+                            &current
+                        )
+                        .unwrap(),
+                    limit == 64
+                );
+            }
+            for row in &mut domains {
+                row.reverse();
+            }
+            assert!(
+                window
+                    .has_legal_multi_target_assignment(
+                        &slots,
+                        &domains,
+                        &[min(64)],
+                        None,
+                        P0,
+                        None,
+                        &current
+                    )
+                    .unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn unrelated_combinations_cannot_exhaust_a_mandatory_target_search() {
+        let mut cards = (1..=15)
+            .map(|id| {
+                let owner = if id == 1 { P2 } else { P1 };
+                seed_card(
+                    id,
+                    owner,
+                    ObjectDestination::Battlefield { controller: owner },
+                    vanilla(1, 1),
+                )
+            })
+            .collect::<Vec<_>>();
+        cards.push(seed_card(
+            16,
+            P0,
+            ObjectDestination::LibraryTop,
+            vanilla(1, 1),
+        ));
+        let game = world_three_player(tr::vocabulary(), cards, (1..=15).map(CardId).collect());
+        let window = game.execution();
+        let current = window.evaluated_characteristics_shared().unwrap();
+        let domain = (1..=15)
+            .map(|id| TargetRef::Object(tr::object(&game, id)))
+            .collect::<Vec<_>>();
+        let clause = ExpandedSlotClause {
+            clause_id: TargetClauseId(0),
+            spec_slot_index: 0,
+            chosen_x: None,
+            kind: SingleTargetKind::SINGLE_CREATURE,
+            min: 6,
+            max: 6,
+            bind_to: BindingId(0),
+            relations: vec![],
+            seat_scope: None,
+            chooser: None,
+        };
+        let possible = |required| {
+            window
+                .has_legal_multi_target_assignment(
+                    std::slice::from_ref(&clause),
+                    std::slice::from_ref(&domain),
+                    &[TargetRelationConstraint::SameController],
+                    Some(&BTreeSet::from([required])),
+                    P0,
+                    None,
+                    &current,
+                )
+                .unwrap()
+        };
+        // None of the 3,003 ordinary groups includes the lone opposing creature.
+        assert!(!possible(domain[0]));
+        assert!(possible(domain[1]));
+
+        // Every six out of fifteen has total power six. Proving a minimum
+        // of seven impossible takes more than the former 4096-node search.
+        let feasible = |limit: i64, candidates: &[TargetRef], required| {
+            window
+                .has_legal_multi_target_assignment(
+                    std::slice::from_ref(&clause),
+                    &[candidates.to_vec()],
+                    &[TargetRelationConstraint::MinTotalPower(Box::new(
+                        crate::program::ValueExpr::Literal(limit.into()),
+                    ))],
+                    required,
+                    P0,
+                    None,
+                    &current,
+                )
+                .unwrap()
+        };
+        let mut reordered = domain.clone();
+        reordered.reverse();
+        let obligations = BTreeSet::from([domain[0]]);
+        for order in [&domain, &reordered] {
+            assert!(!feasible(7, order, None));
+            assert!(!feasible(7, order, Some(&obligations)));
+            assert!(feasible(6, order, Some(&obligations)));
+        }
+    }
+
+    #[test]
+    fn must_target_search_skips_once_and_considers_nonempty_optional_picks() {
+        let game = must_target_board(false, false);
+        let window = game.execution();
+        let current = window.evaluated_characteristics_shared().unwrap();
+        let t = |id| TargetRef::Object(tr::object(&game, id));
+        let required = BTreeSet::from([t(4)]);
+        let optional = |index: u8| ExpandedSlotClause {
+            clause_id: TargetClauseId(u32::from(index)),
+            spec_slot_index: index,
+            chosen_x: None,
+            kind: SingleTargetKind::SINGLE_CREATURE,
+            min: 0,
+            max: 1,
+            bind_to: BindingId(0),
+            relations: vec![],
+            seat_scope: None,
+            chooser: None,
+        };
+        let possible = |clauses: &[ExpandedSlotClause], domains: &[Vec<TargetRef>]| {
+            window
+                .has_legal_multi_target_assignment(
+                    clauses,
+                    domains,
+                    &[],
+                    Some(&required),
+                    P0,
+                    None,
+                    &current,
+                )
+                .unwrap()
+        };
+        assert!(possible(&[optional(0)], &[vec![t(3), t(4)]]));
+        // Each empty optional clause has exactly one continuation. Visiting
+        // its skip twice exhausts the search before proving the pair illegal.
+        let mut clauses = (0..14).map(optional).collect::<Vec<_>>();
+        let mut domains = vec![vec![]; clauses.len()];
+        clauses[12].min = 1;
+        clauses[13].min = 1;
+        clauses[13].relations = vec![TargetSlotRelation::SameControllerAsSlot(12)];
+        domains[12] = vec![t(3)];
+        domains[13] = vec![t(4)];
+        assert!(!possible(&clauses, &domains));
+        domains[12] = vec![t(4)];
+        assert!(possible(&clauses, &domains));
+    }
+
+    #[test]
+    fn must_target_respects_expanded_opponent_clauses_and_shroud() {
+        for legal_bearer in [false, true] {
+            let game = must_target_board(true, legal_bearer);
+            let t = |id| TargetRef::Object(tr::object(&game, id));
+            let before = game.basis().clone();
+            for picks in [vec![vec![t(3)], vec![t(4)]], vec![vec![t(3), t(4)]]] {
+                assert_eq!(cast_with_slots(&game, P0, 6, picks).is_ok(), !legal_bearer);
+            }
+            assert!(cast_with_slots(&game, P0, 6, vec![vec![t(2)], vec![t(4)]]).is_err());
+            assert!(cast_with_slots(&game, P0, 6, vec![vec![t(1)], vec![t(4)]]).is_err());
+            assert_eq!(game.basis(), &before);
+            if legal_bearer {
+                assert!(cast_with_slots(&game, P0, 6, vec![vec![t(3)], vec![t(8)]]).is_ok());
+            }
+        }
+    }
+
+    #[test]
+    fn must_target_requires_a_complete_related_assignment() {
+        for legal_bearer in [false, true] {
+            let game = must_target_board(false, legal_bearer);
+            let t = |id| TargetRef::Object(tr::object(&game, id));
+            // P0's only creature cannot form a distinct pair. If P2 also
+            // has a Flagbearer, changing both targets satisfies the rule.
+            assert_eq!(
+                cast_with_slots(&game, P0, 6, vec![vec![t(3)], vec![t(5)]]).is_ok(),
+                !legal_bearer
+            );
+            if legal_bearer {
+                assert!(cast_with_slots(&game, P0, 6, vec![vec![t(8)], vec![t(4)]]).is_ok());
+            }
+        }
     }
 
     #[test]

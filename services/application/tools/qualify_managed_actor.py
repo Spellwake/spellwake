@@ -10,7 +10,7 @@ import time
 import urllib.request
 import uuid
 
-from auth_admission_fixture import qualify_admission
+from auth_admission_fixture import SIGNUP_COINS, qualify_admission
 from audit_asset_authority import read_asset_authority, assert_retired_asset_authority
 from disposable_supabase import DisposableSupabase, ROOT, private_write
 from qualification_http import make_opener, request_json, object_json
@@ -62,7 +62,7 @@ def main() -> None:
             if status != 200 or object_json(value).get('status') != 'success' or not isinstance(items, list) or len(items) != 1:
                 raise RuntimeError('Owned application inventory shape differs')
             item = object_json(items[0])
-            if item.get('owned') != '14500' or item.get('held') != '0' or item.get('available') != '14500' or object_json(item.get('asset')).get('kind') != 'coin' or data.get('nextCursor') is not None:
+            if item.get('owned') != SIGNUP_COINS or item.get('held') != '0' or item.get('available') != SIGNUP_COINS or object_json(item.get('asset')).get('kind') != 'coin' or data.get('nextCursor') is not None:
                 raise RuntimeError('Owned application inventory quantities differ')
 
         def request(path: str, body: dict | None = None, bearer: str | None = None,
@@ -205,7 +205,7 @@ def main() -> None:
             raise RuntimeError('Other owned subject read application owner inventory')
         if request('/rest/v1/coin_balance?select=quantity::text', bearer=other) != (200, []):
             raise RuntimeError('Other owned subject read registered inventory')
-        if request('/rest/v1/coin_balance?select=quantity::text', bearer=first) != (200, [{'quantity': '14500'}]):
+        if request('/rest/v1/coin_balance?select=quantity::text', bearer=first) != (200, [{'quantity': SIGNUP_COINS}]):
             raise RuntimeError('Managed owner inventory differs')
         denied = request('/rest/v1/rpc/register_account', {'p_subject': claims['sub'], 'p_session': claims['session_id'],
             'p_username': 'forbidden', 'p_back': str(uuid.uuid4()), 'p_sleeve': str(uuid.uuid4()), 'p_dice': str(uuid.uuid4())}, first)[0]
@@ -235,7 +235,7 @@ def main() -> None:
         api_inventory(second)
         after_revocation()
         native(second, second_claims, 'active', account)
-        if request('/rest/v1/coin_balance?select=quantity::text', bearer=second) != (200, [{'quantity': '14500'}]):
+        if request('/rest/v1/coin_balance?select=quantity::text', bearer=second) != (200, [{'quantity': SIGNUP_COINS}]):
             raise RuntimeError('Other same-subject live session lost managed wallet access')
         if request('/rest/v1/coin_balance?select=quantity::text', bearer=first) != (200, []):
             raise RuntimeError('Logged-out original bearer retained managed inventory')

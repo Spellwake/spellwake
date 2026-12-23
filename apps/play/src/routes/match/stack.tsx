@@ -135,7 +135,10 @@ export function useStackColumn(
   clearBottom: number,
   casting: boolean,
 ) {
-  const [layout, setLayout] = useState<ReturnType<typeof stackColumn> | null>(null);
+  // Keep measurements only. The acceptance animation needs the new pile
+  // geometry in the same commit that replaces the casting face.
+  type Bounds = Omit<Parameters<typeof stackColumn>[0], "count" | "casting">;
+  const [bounds, setBounds] = useState<Bounds | null>(null);
   useLayoutEffect(() => {
     const measure = () => {
       const stage = host.current?.parentElement?.getBoundingClientRect();
@@ -166,15 +169,10 @@ export function useStackColumn(
         : adjacent
           ? { right: side.left - stage.left - 10 }
           : { center: side.left - stage.left + side.width / 2 };
-      const next = stackColumn({
+      setBounds({
         width: stage.width, height: stage.height, anchor, availableWidth,
-        ceiling: top + (compact && !casting ? 46 : stage.height < 540 ? 22 : 34),
-        floor, count, casting, compact,
+        ceiling: top, floor, compact,
       });
-      setLayout(current => current &&
-        current.stack.x === next.stack.x && current.stack.y === next.stack.y &&
-        current.cast.y === next.cast.y && current.stack.scale === next.stack.scale &&
-        current.stack.compactStack?.x === next.stack.compactStack?.x ? current : next);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -190,8 +188,11 @@ export function useStackColumn(
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [host, count, clearBottom, casting]);
-  return layout;
+  }, [host, clearBottom]);
+  return useMemo(() => bounds && stackColumn({
+    ...bounds, count, casting,
+    ceiling: bounds.ceiling + (bounds.compact && !casting ? 46 : bounds.height < 540 ? 22 : 34),
+  }), [bounds, count, casting]);
 }
 
 /** Show the next response over what it answers, in resolution order on either turn. */
@@ -467,15 +468,18 @@ export function MatchStack({
     const before = paymentStart.current ?? prior.snapshot;
     if (!pending && !activationPayment) paymentStart.current = null;
     previous.current = { pending, snapshot };
-    const draft = submittingRect.current;
-    submittingRect.current = pending
-      ? arrowLayer.current?.parentElement?.querySelector("[data-cast-handle]")?.getBoundingClientRect() ?? draft
-      : null;
+    // A response may arrive midway through the cast spring. Continue from the
+    // face still mounted for its exit, instead of replaying the pickup frame.
+    const liveFace = arrowLayer.current?.parentElement?.querySelector("[data-cast-handle]");
+    const draft = (pending || prior.pending) && liveFace
+      ? liveFace.getBoundingClientRect() : submittingRect.current;
+    submittingRect.current = pending ? draft : null;
     const front = host.current?.querySelector<HTMLElement>("[data-front]");
     const stage = arrowLayer.current?.getBoundingClientRect();
     if (!front || !stage || !place) return;
     const top = entries.at(-1);
     const accepted =
+      !entries.some(entry => entry.newest && entry !== top) &&
       !pending &&
       top &&
       top.controllerSeatId === snapshot.viewerSeatId &&
@@ -516,8 +520,8 @@ export function MatchStack({
           { transform: "none", opacity: 1 },
         ],
         {
-          duration: (controlMotion.settle + controlMotion.feedback) * 1000,
-          easing: `cubic-bezier(${controlMotion.ease.join(",")})`,
+          duration: reduced ? 0 : 340,
+          easing: "cubic-bezier(0.25, 0.52, 0.3, 1)",
         },
       );
       const releaseOpacity = () => { delete front.dataset.travelling; };
@@ -615,9 +619,11 @@ export function MatchStack({
                 ? `Stack, targeting ${activeTargets.join(", ")}`
                 : "Stack"
             }
+            // Commit the pile transform with the DOM. Motion's x/y/scale
+            // props otherwise leave the old scale on the first flight frame.
             style={folded && place.compactStack
-              ? { ...place.compactStack, scale: 1, zIndex: 5 }
-              : { x: place.x, y: place.y, scale: place.scale }}
+              ? { left: place.compactStack.x, top: place.compactStack.y, zIndex: 5 }
+              : { left: place.x, top: place.y, transform: `scale(${place.scale})` }}
             initial={false}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}

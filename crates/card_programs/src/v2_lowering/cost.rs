@@ -5562,7 +5562,7 @@ fn lower_mana_spend_purpose(
         }
         v2::ManaSpendPurpose::PayMorphCost => {
             let mut pred = ManaSpendPredicate::default();
-            pred.special_actions.insert(ManaSpecialAction::TurnFaceUp);
+            pred.special_actions.insert(ManaSpecialAction::PayMorphCost);
             Some(ManaOutputRestriction::Fixed(ManaRestriction::Predicate(
                 pred,
             )))
@@ -5570,7 +5570,7 @@ fn lower_mana_spend_purpose(
         v2::ManaSpendPurpose::TurnManifestedFaceUp => {
             let mut pred = ManaSpendPredicate::default();
             pred.special_actions
-                .insert(ManaSpecialAction::TurnCreatureFaceUp);
+                .insert(ManaSpecialAction::TurnManifestedFaceUp);
             Some(ManaOutputRestriction::Fixed(ManaRestriction::Predicate(
                 pred,
             )))
@@ -5770,12 +5770,12 @@ fn append_purpose_to_predicate(
             Some(())
         }
         v2::ManaSpendPurpose::PayMorphCost => {
-            pred.special_actions.insert(ManaSpecialAction::TurnFaceUp);
+            pred.special_actions.insert(ManaSpecialAction::PayMorphCost);
             Some(())
         }
         v2::ManaSpendPurpose::TurnManifestedFaceUp => {
             pred.special_actions
-                .insert(ManaSpecialAction::TurnCreatureFaceUp);
+                .insert(ManaSpecialAction::TurnManifestedFaceUp);
             Some(())
         }
         v2::ManaSpendPurpose::CastLastExiledWithSelf

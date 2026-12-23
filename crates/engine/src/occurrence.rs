@@ -685,6 +685,13 @@ pub enum TriggerRelated {
     SchemeSetInMotion {
         scheme: ObjectId,
     },
+    /// An individual damage occurrence from a spell copy or emblem. The separate
+    /// `DamageSource` key groups by source only for once-per-source triggers.
+    NonObjectDamage {
+        source: crate::damage::DamageSourceId,
+        attempt: DamageAttemptId,
+        amount: RulesInteger,
+    },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PlayerLossReason {
@@ -2209,7 +2216,11 @@ impl RulesView<'_> {
             .count()
     }
     pub(crate) fn opponent_has_more_lands(&self, controller: SeatId) -> bool {
-        self.players_with_more_lands(controller) > 0
+        let own = self.land_count(controller);
+        self.window.participants().iter().copied().any(|seat| {
+            !crate::variants::are_teammates(self.teams, controller, seat)
+                && self.land_count(seat) > own
+        })
     }
     pub(crate) fn players_with_more_lands(&self, controller: SeatId) -> usize {
         let own = self.land_count(controller);
@@ -2600,6 +2611,16 @@ pub(crate) struct WaitingEmblem {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AbilityCopyWatch {
     NextLoyalty,
+}
+/// Public category for a pending delayed effect, without its captured objects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DelayedTriggerKind {
+    ReturnExiled,
+    Sacrifice,
+    CopySpell,
+    CopyAbility,
+    Venture,
+    DungeonRoom,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DelayedCopyAction {
@@ -4130,9 +4151,17 @@ impl TriggerState {
                                 o.zone == ObjectZone::Battlefield
                             }
                             crate::program::SourceZoneFilter::Exile
-                            | crate::program::SourceZoneFilter::OpponentExile
                             | crate::program::SourceZoneFilter::LinkedExile => {
                                 o.zone == ObjectZone::Exile
+                            }
+                            crate::program::SourceZoneFilter::OpponentExile => {
+                                o.zone == ObjectZone::Exile
+                                    && player_matches(
+                                        PlayerRelation::Opponent,
+                                        delay.controller,
+                                        o.owner,
+                                        after,
+                                    )
                             }
                             crate::program::SourceZoneFilter::Graveyard => {
                                 o.zone == ObjectZone::Graveyard(delay.controller)
@@ -4141,13 +4170,13 @@ impl TriggerState {
                                 matches!(o.zone, ObjectZone::Graveyard(_))
                             }
                             crate::program::SourceZoneFilter::OpponentGraveyard => {
-                                matches!(o.zone, ObjectZone::Graveyard(s) if s != delay.controller)
+                                matches!(o.zone, ObjectZone::Graveyard(s) if player_matches(PlayerRelation::Opponent, delay.controller, s, after))
                             }
                             crate::program::SourceZoneFilter::Hand => {
                                 o.zone == ObjectZone::Hand(delay.controller)
                             }
                             crate::program::SourceZoneFilter::OpponentHand => {
-                                matches!(o.zone, ObjectZone::Hand(s) if s != delay.controller)
+                                matches!(o.zone, ObjectZone::Hand(s) if player_matches(PlayerRelation::Opponent, delay.controller, s, after))
                             }
                             crate::program::SourceZoneFilter::HandOrGraveyard => {
                                 o.zone == ObjectZone::Hand(delay.controller)
@@ -5640,24 +5669,28 @@ fn additional_trigger_count_for(
         owner: Option<SeatId>,
         controller: SeatId,
         enchanted_player: Option<SeatId>,
+        teams: &BTreeMap<SeatId, crate::variants::TeamId>,
     ) -> bool {
         match cf {
             crate::program::ControllerFilter::Any => true,
             crate::program::ControllerFilter::You => candidate == Some(controller),
-            crate::program::ControllerFilter::Opponent
-            | crate::program::ControllerFilter::NotYou => {
+            crate::program::ControllerFilter::Opponent => candidate
+                .is_some_and(|seat| !crate::variants::are_teammates(teams, controller, seat)),
+            crate::program::ControllerFilter::NotYou => {
                 candidate.is_some_and(|seat| seat != controller)
             }
+            crate::program::ControllerFilter::YourTeam => candidate
+                .is_some_and(|seat| crate::variants::are_teammates(teams, controller, seat)),
             crate::program::ControllerFilter::OwnerYou => owner == Some(controller),
             crate::program::ControllerFilter::OwnerOpponent => {
-                owner.is_some_and(|seat| seat != controller)
+                owner.is_some_and(|seat| !crate::variants::are_teammates(teams, controller, seat))
             }
             crate::program::ControllerFilter::EnchantedPlayer => {
                 enchanted_player.is_some_and(|seat| candidate == Some(seat))
             }
             crate::program::ControllerFilter::Player(seat) => candidate == Some(seat),
             crate::program::ControllerFilter::OpponentOf(Some(seat)) => {
-                candidate.is_some_and(|cand| cand != seat)
+                candidate.is_some_and(|cand| !crate::variants::are_teammates(teams, seat, cand))
             }
             crate::program::ControllerFilter::RelatedPlayer
             | crate::program::ControllerFilter::OpponentOf(None)
@@ -5674,7 +5707,6 @@ fn additional_trigger_count_for(
             | crate::program::ControllerFilter::PlayerToLeftOfLoopPlayer
             | crate::program::ControllerFilter::PlayerToRightOfLoopPlayer
             | crate::program::ControllerFilter::NextPlayerInDirection(_)
-            | crate::program::ControllerFilter::YourTeam
             | crate::program::ControllerFilter::TargetPlayersTeam => false,
         }
     }
@@ -5683,6 +5715,7 @@ fn additional_trigger_count_for(
         mult_source: Option<ObjectId>,
         controller: SeatId,
         enchanted_player: Option<SeatId>,
+        teams: &BTreeMap<SeatId, crate::variants::TeamId>,
         view: &crate::characteristics::ObjectCharacteristics,
     ) -> bool {
         let excluded = BTreeSet::new();
@@ -5707,6 +5740,7 @@ fn additional_trigger_count_for(
                 Some(view.owner),
                 controller,
                 enchanted_player,
+                teams,
             ) {
                 return false;
             }
@@ -5715,12 +5749,20 @@ fn additional_trigger_count_for(
                 crate::program::ControllerFilter::You
                 | crate::program::ControllerFilter::OwnerYou => view.owner == controller,
                 crate::program::ControllerFilter::Opponent
-                | crate::program::ControllerFilter::NotYou
-                | crate::program::ControllerFilter::OwnerOpponent => view.owner != controller,
+                | crate::program::ControllerFilter::OwnerOpponent => {
+                    !crate::variants::are_teammates(teams, controller, view.owner)
+                }
+                crate::program::ControllerFilter::NotYou => view.owner != controller,
+                crate::program::ControllerFilter::YourTeam => {
+                    crate::variants::are_teammates(teams, controller, view.owner)
+                }
                 crate::program::ControllerFilter::EnchantedPlayer => {
                     enchanted_player == Some(view.owner)
                 }
                 crate::program::ControllerFilter::Player(seat) => view.owner == seat,
+                crate::program::ControllerFilter::OpponentOf(Some(seat)) => {
+                    !crate::variants::are_teammates(teams, seat, view.owner)
+                }
                 _ => false,
             };
             if !owner_ok {
@@ -5736,6 +5778,7 @@ fn additional_trigger_count_for(
         owner: Option<SeatId>,
         controller: SeatId,
         enchanted_player: Option<SeatId>,
+        teams: &BTreeMap<SeatId, crate::variants::TeamId>,
     ) -> bool {
         let clause_ok = |c: crate::program::ObjectClause| -> bool {
             controller_filter_matches(
@@ -5744,19 +5787,26 @@ fn additional_trigger_count_for(
                 owner,
                 controller,
                 enchanted_player,
+                teams,
             ) && match c.owner {
                 crate::program::ControllerFilter::Any => true,
                 crate::program::ControllerFilter::You
                 | crate::program::ControllerFilter::OwnerYou => owner == Some(controller),
                 crate::program::ControllerFilter::Opponent
-                | crate::program::ControllerFilter::NotYou
-                | crate::program::ControllerFilter::OwnerOpponent => {
+                | crate::program::ControllerFilter::OwnerOpponent => owner
+                    .is_some_and(|seat| !crate::variants::are_teammates(teams, controller, seat)),
+                crate::program::ControllerFilter::NotYou => {
                     owner.is_some_and(|seat| seat != controller)
                 }
+                crate::program::ControllerFilter::YourTeam => owner
+                    .is_some_and(|seat| crate::variants::are_teammates(teams, controller, seat)),
                 crate::program::ControllerFilter::EnchantedPlayer => {
                     enchanted_player.is_some_and(|seat| owner == Some(seat))
                 }
                 crate::program::ControllerFilter::Player(seat) => owner == Some(seat),
+                crate::program::ControllerFilter::OpponentOf(Some(seat)) => {
+                    owner.is_some_and(|cand| !crate::variants::are_teammates(teams, seat, cand))
+                }
                 _ => false,
             }
         };
@@ -5811,6 +5861,7 @@ fn additional_trigger_count_for(
                                             mult_source,
                                             controller,
                                             enchanted_player,
+                                            after.teams,
                                             view,
                                         )
                                     })
@@ -5833,6 +5884,7 @@ fn additional_trigger_count_for(
                                         mult_source,
                                         controller,
                                         enchanted_player,
+                                        after.teams,
                                         view,
                                     )
                                 })
@@ -5854,6 +5906,7 @@ fn additional_trigger_count_for(
                                         mult_source,
                                         controller,
                                         enchanted_player,
+                                        after.teams,
                                         view,
                                     )
                                 })
@@ -5877,6 +5930,7 @@ fn additional_trigger_count_for(
                                 mult_source,
                                 controller,
                                 enchanted_player,
+                                after.teams,
                                 view,
                             )
                         })
@@ -5926,6 +5980,7 @@ fn additional_trigger_count_for(
                                 owner,
                                 controller,
                                 enchanted_player,
+                                after.teams,
                             )
                             && spell_filter.matches_spell_appearance(cast.spell())
                     }
@@ -5937,6 +5992,7 @@ fn additional_trigger_count_for(
                                 None,
                                 controller,
                                 enchanted_player,
+                                after.teams,
                             )
                         }) && spell_filter.matches_card_types(card_types)
                     }
@@ -5960,6 +6016,7 @@ fn additional_trigger_count_for(
                         view.map(|v| v.owner),
                         controller,
                         enchanted_player,
+                        after.teams,
                     )
                 };
                 match &m.related {
@@ -6014,6 +6071,7 @@ fn additional_trigger_count_for(
                                         mult_source,
                                         controller,
                                         enchanted_player,
+                                        after.teams,
                                         view,
                                     )
                                 })
@@ -6037,6 +6095,7 @@ fn additional_trigger_count_for(
                                 mult_source,
                                 controller,
                                 enchanted_player,
+                                after.teams,
                                 view,
                             )
                         })

@@ -165,6 +165,8 @@ pub enum AttackTriggerMode {
     AtController,
     /// A matching creature attacks an opponent of the ability controller directly.
     AtOpponent,
+    /// A matching creature attacks any player other than the ability controller directly (includes teammates).
+    AtOtherPlayer,
     /// A matching creature attacks any player directly.
     AtPlayer,
     /// A matching creature attacks a planeswalker.
@@ -239,6 +241,8 @@ pub enum DamageTriggerRecipient {
     Any,
     AnyPlayer,
     Opponent,
+    /// Any player other than the ability controller (includes teammates in team formats).
+    OtherPlayer,
     Controller,
     EnchantedPlayer,
     /// Permanent that the trigger source (Aura/Equipment) is attached to.

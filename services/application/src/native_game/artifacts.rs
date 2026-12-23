@@ -1,6 +1,7 @@
 //! Private game-scoped byte retention. A ref must come from an independently
 //! authorized accepted source; a self-selected hash/key confers no authority.
 //! No native semantic codec, database commit, player transport or signed URL.
+pub(super) mod packed_json;
 use crate::{
     backend::{BackendClient, BackendConfig},
     private_storage::{self, StorageError},
@@ -305,6 +306,7 @@ pub struct NativeArtifactStore {
     backend: BackendClient,
     bucket: String,
     cache: std::sync::Arc<std::sync::Mutex<ArtifactByteCache>>,
+    r2: Option<std::sync::Arc<crate::r2_storage::R2Client>>,
 }
 impl NativeArtifactStore {
     pub(crate) fn new(backend: BackendClient, bucket: String) -> Result<Self, NativeArtifactError> {
@@ -319,8 +321,26 @@ impl NativeArtifactStore {
             backend,
             bucket,
             cache: std::sync::Arc::new(std::sync::Mutex::new(ArtifactByteCache::new(max_bytes))),
+            r2: None,
         })
     }
+
+    /// Attach an optional Cloudflare R2 / S3 backend from `SPELLWAKE_R2_*` env
+    /// vars. When unset, retains Supabase Storage unchanged. When configured,
+    /// all writes go directly to R2 (zero Postgres Storage metadata writes) and
+    /// reads check R2 first with transparent fallback to Supabase Storage.
+    pub(crate) fn with_r2_from_env(mut self) -> Result<Self, NativeArtifactError> {
+        if let Some(cfg) = crate::r2_storage::R2Config::from_env()? {
+            let client = crate::r2_storage::R2Client::new(cfg)?;
+            tracing::info!(
+                bucket = client.bucket(),
+                "native artifact store enabled Cloudflare R2 with Supabase Storage read fallback"
+            );
+            self.r2 = Some(std::sync::Arc::new(client));
+        }
+        Ok(self)
+    }
+
     /// Read existing server configuration and the private native bucket setting.
     /// This does not create a bucket, activate a service or grant source authority.
     /// # Errors
@@ -334,7 +354,7 @@ impl NativeArtifactStore {
         )
         .map_err(StorageError::from)?;
         let bucket = std::env::var("SPELLWAKE_NATIVE_ARTIFACT_BUCKET").map_err(|_| invalid())?;
-        Self::new(backend, bucket)
+        Self::new(backend, bucket)?.with_r2_from_env()
     }
     /// Retain original private bytes and verify exact readback before returning.
     /// The reference/candidate must still be accepted by the database host owner.
@@ -348,7 +368,11 @@ impl NativeArtifactStore {
         bytes: &[u8],
     ) -> Result<NativeArtifactRef, NativeArtifactError> {
         let reference = NativeArtifactRef::for_bytes(game, context, role, bytes)?;
-        private_storage::retain_bytes(&self.backend, &self.bucket, reference.as_str(), bytes)?;
+        if let Some(r2) = &self.r2 {
+            r2.put_bytes(reference.as_str(), bytes)?;
+        } else {
+            private_storage::retain_bytes(&self.backend, &self.bucket, reference.as_str(), bytes)?;
+        }
         if let Ok(mut guard) = self.cache.lock() {
             guard.insert(reference.as_str().to_owned(), bytes);
         }
@@ -366,7 +390,16 @@ impl NativeArtifactStore {
         bytes: &[u8],
     ) -> Result<NativeArtifactRef, NativeArtifactError> {
         let reference = NativeArtifactRef::for_bytes(game, context, role, bytes)?;
-        private_storage::retain_new_bytes(&self.backend, &self.bucket, reference.as_str(), bytes)?;
+        if let Some(r2) = &self.r2 {
+            r2.put_bytes(reference.as_str(), bytes)?;
+        } else {
+            private_storage::retain_new_bytes(
+                &self.backend,
+                &self.bucket,
+                reference.as_str(),
+                bytes,
+            )?;
+        }
         if let Ok(mut guard) = self.cache.lock() {
             guard.insert(reference.as_str().to_owned(), bytes);
         }
@@ -383,12 +416,16 @@ impl NativeArtifactStore {
         bytes: &[u8],
     ) -> Result<NativeArtifactRef, NativeArtifactError> {
         let reference = NativeArtifactRef::for_bytes(game, context, role, bytes)?;
-        private_storage::retain_new_bytes_fast(
-            &self.backend,
-            &self.bucket,
-            reference.as_str(),
-            bytes,
-        )?;
+        if let Some(r2) = &self.r2 {
+            r2.put_bytes(reference.as_str(), bytes)?;
+        } else {
+            private_storage::retain_new_bytes_fast(
+                &self.backend,
+                &self.bucket,
+                reference.as_str(),
+                bytes,
+            )?;
+        }
         if let Ok(mut guard) = self.cache.lock() {
             guard.insert(reference.as_str().to_owned(), bytes);
         }
@@ -411,7 +448,16 @@ impl NativeArtifactStore {
         if expected != reference {
             return Err(invalid());
         }
-        private_storage::retain_new_bytes(&self.backend, &self.bucket, reference.as_str(), &bytes)?;
+        if let Some(r2) = &self.r2 {
+            r2.put_bytes(reference.as_str(), &bytes)?;
+        } else {
+            private_storage::retain_new_bytes(
+                &self.backend,
+                &self.bucket,
+                reference.as_str(),
+                &bytes,
+            )?;
+        }
         if let Ok(mut guard) = self.cache.lock() {
             guard.insert(reference.as_str().to_owned(), &bytes);
         }
@@ -437,6 +483,18 @@ impl NativeArtifactStore {
         if let Ok(mut guard) = self.cache.lock()
             && let Some(bytes) = guard.get(reference.as_str())
         {
+            return Ok(NativeArtifact {
+                reference: reference.clone(),
+                bytes,
+            });
+        }
+        if let Some(r2) = &self.r2
+            && let Some(bytes) =
+                r2.get_bytes(reference.as_str(), reference.size, &reference.hash)?
+        {
+            if let Ok(mut guard) = self.cache.lock() {
+                guard.insert(reference.as_str().to_owned(), &bytes);
+            }
             return Ok(NativeArtifact {
                 reference: reference.clone(),
                 bytes,

@@ -148,6 +148,19 @@ impl NativeViewExpected {
             through,
         })
     }
+    fn accepts_projection(
+        &self,
+        reference: &NativeArtifactRef,
+        snapshot: &PlayerSnapshot,
+        full: bool,
+    ) -> bool {
+        self.reference == *reference
+            && self.basis == snapshot.basis
+            && self.viewer == snapshot.viewer_seat_id
+            && self.through == snapshot.through_event_sequence
+            && (self.disclosure == Disclosure::Completed) == full
+    }
+
     /// Exact private ref, never a public or signed URL.
     pub fn reference(&self) -> &NativeArtifactRef {
         &self.reference
@@ -167,6 +180,19 @@ pub(in crate::native_game) struct RetainedViewSource<'a> {
     pub roster: &'a [(Uuid, u64)],
 }
 
+fn decode_record(
+    artifact: &NativeArtifact,
+    expected: &NativeViewExpected,
+) -> Result<Record, NativeViewError> {
+    let raw = artifact.bytes();
+    let bytes = if expected.disclosure == Disclosure::Completed {
+        artifacts::packed_json::unpack(raw).ok_or(NativeViewError::Invalid)?
+    } else {
+        std::borrow::Cow::Borrowed(raw)
+    };
+    crate::decode_wire_object(&bytes).map_err(NativeViewError::Json)
+}
+
 /// Compare an exact SQL-winning View with independently accepted original inputs.
 /// This authenticates a retained envelope/snapshot; it does not execute current
 /// rules, qualify a fresh native projection or expose the private handle registry.
@@ -182,8 +208,7 @@ pub(in crate::native_game) fn verify_retained_view(
     if artifact.reference() != expected.reference() {
         return Err(NativeViewError::Invalid);
     }
-    let record: Record =
-        crate::decode_wire_object(artifact.bytes()).map_err(NativeViewError::Json)?;
+    let record = decode_record(artifact, expected)?;
     verify_retained_record(&record, expected, source, snapshot)
 }
 
@@ -233,6 +258,7 @@ fn verify_retained_record(
 /// `(view_ref, state_ref, program_source_id)` cut. Never crosses process or wire boundaries.
 #[derive(Clone)]
 pub(in crate::native_game) struct CachedVerifiedView {
+    pub(in crate::native_game) reference: NativeArtifactRef,
     references: Vec<(PlayerHandle, NativeReference)>,
     pub(in crate::native_game) projection: NativeProjectedSnapshot,
 }
@@ -243,7 +269,7 @@ pub struct PreparedNativeView {
     bytes: Vec<u8>,
     reference: NativeArtifactRef,
     snapshot: PlayerSnapshot,
-    verified: Option<CachedVerifiedView>,
+    verified: CachedVerifiedView,
 }
 impl PreparedNativeView {
     /// Private bytes include native locators and must never be a client payload.
@@ -273,22 +299,12 @@ impl PreparedNativeView {
         )?)
     }
 
-    /// Retain the validated proposal for an archive build that can reuse the
-    /// authenticated bytes if SQL chooses the same content reference.
-    pub(in crate::native_game) fn retain_for_archive(
-        self,
-        store: &NativeArtifactStore,
-    ) -> Result<NativeArtifact, NativeViewError> {
-        Ok(store.retain_new_view(self.reference, self.bytes)?)
-    }
-
-    /// Retain a newly generated live view proposal without a speculative pre-check GET,
-    /// returning the authenticated artifact and its verified in-process projection so
-    /// SQL acceptance of this exact content reference skips duplicate re-projection.
+    /// Keep the exact verified projection until SQL selects a winner.
+    /// A historical disclosure is only eligible for reuse in this invocation.
     pub(in crate::native_game) fn retain_new_with_verified(
         self,
         store: &NativeArtifactStore,
-    ) -> Result<(NativeArtifact, Option<CachedVerifiedView>), NativeViewError> {
+    ) -> Result<(NativeArtifact, CachedVerifiedView), NativeViewError> {
         let verified = self.verified;
         let artifact = store.retain_new_view(self.reference, self.bytes)?;
         Ok((artifact, verified))
@@ -303,9 +319,27 @@ pub struct RestoredNativeView<'a> {
 impl<'a> RestoredNativeView<'a> {
     pub(in crate::native_game) fn to_cached(&self) -> CachedVerifiedView {
         CachedVerifiedView {
+            reference: self.reference.clone(),
             references: self.scope.references.clone(),
             projection: self.projection.clone(),
         }
+    }
+    /// Check a local or cached projection against the accepted content
+    /// reference, the precise seat, disclosure, revision and event.
+    pub(in crate::native_game) fn from_verified(
+        source: &'a GameState,
+        binding: NativeBinding,
+        expected: &NativeViewExpected,
+        cached: CachedVerifiedView,
+    ) -> Result<Self, NativeViewError> {
+        let full = cached
+            .projection
+            .facts(source.execution().creature_vocabulary())?
+            .authorized_full_disclosure;
+        if !expected.accepts_projection(&cached.reference, cached.projection.snapshot(), full) {
+            return Err(NativeViewError::Invalid);
+        }
+        Self::from_cached(source, binding, expected.reference.clone(), cached)
     }
     pub(in crate::native_game) fn from_cached(
         source: &'a GameState,
@@ -314,6 +348,12 @@ impl<'a> RestoredNativeView<'a> {
         cached: CachedVerifiedView,
     ) -> Result<Self, NativeViewError> {
         let mut scope = NativeScope::new(source, binding)?;
+        if cached.reference != reference
+            || scope.basis() != &cached.projection.snapshot().basis
+            || scope.viewer_seat_id() != cached.projection.snapshot().viewer_seat_id
+        {
+            return Err(NativeViewError::Invalid);
+        }
         scope.references = cached.references;
         Ok(Self {
             scope,
@@ -383,15 +423,20 @@ pub(in crate::native_game) fn prepare_ram_view(
     }
     let disclosure = Disclosure::from(metadata.disclosure);
     let projected = scope.project_with_facts(metadata, display)?;
+    let snapshot_bytes = serde_json::to_vec(projected.snapshot()).map_err(NativeViewError::Json)?;
     if scope.references.len() > MAX_REFERENCES
-        || serde_json::to_vec(projected.snapshot())
-            .map_err(NativeViewError::Json)?
-            .len()
-            > disclosure.snapshot_byte_limit()
+        || snapshot_bytes.len() > disclosure.snapshot_byte_limit()
     {
         return Err(NativeViewError::Size);
     }
+    let reference = NativeArtifactRef::for_bytes(
+        scope.basis().game_id,
+        scope.basis().context_id,
+        NativeArtifactRole::View,
+        &snapshot_bytes,
+    )?;
     Ok(CachedVerifiedView {
+        reference,
         references: scope.references,
         projection: projected,
     })
@@ -440,10 +485,6 @@ fn prepare_view_checked(
             })
         })
         .collect::<Result<_, NativeCodecError>>()?;
-    let verified = permit.is_none().then(|| CachedVerifiedView {
-        references: scope.references.clone(),
-        projection: projected,
-    });
     let record = Record {
         version: VERSION.into(),
         source: Source::from_scope(&scope),
@@ -457,12 +498,27 @@ fn prepare_view_checked(
     if u64::try_from(bytes.len()).map_err(|_| NativeViewError::Size)? > MAX_NATIVE_ARTIFACT_BYTES {
         return Err(NativeViewError::Size);
     }
+    // Only sealed, completed historical views are compressed. Live receipts
+    // and their command reconstruction retain the original encoding.
+    let bytes = if permit.is_some() && disclosure == Disclosure::Completed {
+        match artifacts::packed_json::pack(&bytes).ok_or(NativeViewError::Size)? {
+            std::borrow::Cow::Owned(compressed) => compressed,
+            std::borrow::Cow::Borrowed(_) => bytes,
+        }
+    } else {
+        bytes
+    };
     let reference = NativeArtifactRef::for_bytes(
         scope.basis().game_id,
         scope.basis().context_id,
         NativeArtifactRole::View,
         &bytes,
     )?;
+    let verified = CachedVerifiedView {
+        reference: reference.clone(),
+        references: scope.references,
+        projection: projected,
+    };
     Ok(PreparedNativeView {
         bytes,
         reference,
@@ -507,8 +563,7 @@ fn restore_view_checked<'a>(
         return Err(NativeViewError::Invalid);
     }
     let reference = artifact.reference().clone();
-    let record: Record =
-        crate::decode_wire_object(artifact.bytes()).map_err(NativeViewError::Json)?;
+    let record = decode_record(&artifact, expected)?;
     let mut scope = NativeScope::new(source, binding)?;
     if record.version != VERSION
         || record.source != Source::from_scope(&scope)
@@ -568,16 +623,6 @@ pub fn load_view<'a>(
     display: &dyn NativeDisplaySource,
 ) -> Result<RestoredNativeView<'a>, NativeViewError> {
     load_view_checked(store, expected, source, binding, display, None)
-}
-pub(in crate::native_game) fn load_historical_view<'a>(
-    store: &NativeArtifactStore,
-    expected: &NativeViewExpected,
-    source: &'a GameState,
-    binding: NativeBinding,
-    display: &dyn NativeDisplaySource,
-    permit: &HistoricalProjectionPermit<'_>,
-) -> Result<RestoredNativeView<'a>, NativeViewError> {
-    load_view_checked(store, expected, source, binding, display, Some(permit))
 }
 pub(in crate::native_game) fn restore_historical_view<'a>(
     retained: NativeArtifact,
@@ -680,6 +725,34 @@ mod retained_tests {
         )
         .unwrap();
         (value, expected, snapshot)
+    }
+
+    #[test]
+    fn full_replay_reuse_rejects_other_winners_disclosures_seats_and_cuts() {
+        let (_, mut expected, snapshot) = fixture();
+        let original = expected.reference().clone();
+        assert!(expected.accepts_projection(&original, &snapshot, false));
+        assert!(!expected.accepts_projection(&original, &snapshot, true));
+        expected.disclosure = Disclosure::Completed;
+        assert!(!expected.accepts_projection(&original, &snapshot, false));
+        assert!(expected.accepts_projection(&original, &snapshot, true));
+        let rival = NativeArtifactRef::for_bytes(
+            snapshot.basis.game_id,
+            snapshot.basis.context_id,
+            NativeArtifactRole::View,
+            b"different winner",
+        )
+        .unwrap();
+        assert!(!expected.accepts_projection(&rival, &snapshot, true));
+        let mut wrong = snapshot.clone();
+        wrong.viewer_seat_id = Uuid::from_u128(8);
+        assert!(!expected.accepts_projection(&original, &wrong, true));
+        let mut wrong = snapshot.clone();
+        wrong.basis.revision = 6.into();
+        assert!(!expected.accepts_projection(&original, &wrong, true));
+        let mut wrong = snapshot;
+        wrong.through_event_sequence = 10.into();
+        assert!(!expected.accepts_projection(&original, &wrong, true));
     }
 
     #[test]

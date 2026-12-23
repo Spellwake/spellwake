@@ -4,7 +4,9 @@ use super::*;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct CombinedPermanent {
     /// The first component occupies the normal origin field of GameObject.
-    additional: Vec<ObjectOrigin>,
+    // Store post-setup provenance on the originating component, even when
+    // another component becomes the top card.
+    additional: Vec<(ObjectOrigin, bool)>,
     #[cfg(debug_assertions)]
     developer_printings: BTreeMap<CardId, std::sync::Arc<DeveloperPrinting>>,
     pub(super) definition: Program,
@@ -21,7 +23,7 @@ impl GameObject {
         std::iter::once(&self.origin).chain(
             self.combined
                 .iter()
-                .flat_map(|combined| combined.additional.iter()),
+                .flat_map(|combined| combined.additional.iter().map(|(origin, _)| origin)),
         )
     }
 
@@ -123,12 +125,19 @@ impl GameObjects {
             .take()
             .map_or_else(Vec::new, |previous| previous.additional);
         if on_top {
-            additional.insert(0, std::mem::replace(&mut new_host.origin, origin));
+            additional.insert(
+                0,
+                (
+                    std::mem::replace(&mut new_host.origin, origin),
+                    new_host.conjured,
+                ),
+            );
+            new_host.conjured = incoming.conjured;
             new_host.transformed = incoming.transformed;
             new_host.prototype = incoming.prototype;
             new_host.face_down = incoming.face_down;
         } else {
-            additional.push(origin);
+            additional.push((origin, incoming.conjured));
         }
         new_host.combined = Some(Box::new(CombinedPermanent {
             additional,
@@ -193,7 +202,7 @@ impl GameObjects {
             .combined
             .take()
             .map_or_else(Vec::new, |previous| previous.additional);
-        additional.push(origin);
+        additional.push((origin, incoming.conjured));
         new_host.combined = Some(Box::new(CombinedPermanent {
             additional,
             #[cfg(debug_assertions)]
@@ -246,8 +255,9 @@ impl GameObjects {
         let melded = GameObject {
             #[cfg(debug_assertions)]
             developer_printing: first_obj.developer_printing.clone(),
+            conjured: first_obj.conjured,
             combined: Some(Box::new(CombinedPermanent {
-                additional: vec![ObjectOrigin::Card(second_card)],
+                additional: vec![(ObjectOrigin::Card(second_card), second_obj.conjured)],
                 #[cfg(debug_assertions)]
                 developer_printings: second_obj
                     .developer_printing
@@ -304,7 +314,7 @@ impl GameObjects {
             return Ok(Vec::new());
         };
         let mut arrivals = vec![top_after.id];
-        for origin in &combined.additional {
+        for (origin, conjured) in &combined.additional {
             let (id, next_identity) = self.allocate_identity()?;
             let revision = self.next_revision(self.revision)?;
             let comp_dest = if let Some(commanders) = commander_split
@@ -318,6 +328,7 @@ impl GameObjects {
             let mut component = top_after.clone();
             component.id = id;
             component.origin = origin.clone();
+            component.conjured = *conjured;
             component.zone = comp_zone;
             component.controller = comp_controller;
             component.default_controller = comp_controller;
@@ -355,6 +366,42 @@ mod tests {
     }
     fn creature() -> Program {
         Program::creature(None, 3.into(), 3.into(), BTreeSet::new())
+    }
+    #[test]
+    fn conjured_provenance_follows_each_component_across_merges_and_moves() {
+        let owner = SeatId(1);
+        for on_top in [false, true] {
+            let mut cards = GameObjects::new(0);
+            let host = card(
+                1,
+                owner,
+                ObjectDestination::Battlefield { controller: owner },
+                &mut cards,
+            );
+            let change = cards
+                .conjure_card(
+                    CardId(2),
+                    owner,
+                    ObjectDestination::Stack { controller: owner },
+                )
+                .unwrap();
+            let spell = change.after.id();
+            cards = change.next;
+            let merged = cards
+                .merge_mutating_spell(spell, host, on_top, creature(), creature())
+                .unwrap();
+            assert_eq!(merged.was_conjured(), on_top);
+            let moved = cards
+                .apply_zone_move(cards.revision(), host, ObjectDestination::Hand)
+                .unwrap()
+                .require_moved()
+                .unwrap()
+                .next;
+            for id in [CardId(1), CardId(2)] {
+                let face = moved.get(moved.current_identity(id).unwrap()).unwrap();
+                assert_eq!(face.was_conjured(), id == CardId(2));
+            }
+        }
     }
     #[test]
     fn mutate_keeps_the_host_for_multiple_merges_and_each_component_leaves_once() {

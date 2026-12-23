@@ -3,9 +3,9 @@
  *
  * Every cue is real recorded tabletop foley (Kenney CC0 1.0 packs: Casino
  * Audio, Impact Sounds and RPG Audio; Freesound CC0 1.0 paper-tear, match
- * and burning-paper recordings), trimmed, layered and levelled to sit in one
- * dry, close room. Cues without their own dedicated foley yet are
- * deliberately silent rather than filled with placeholder sound design.
+ * and burning-paper recordings) plus three warm D-Dorian/E-Dorian acoustic
+ * micro-stingers (`life-gain`, `victory`, `defeat`) drawn from Spellwake's
+ * own harp-and-cello soundtrack so every sound sits inside one cohesive room.
  */
 import {
   departureSchedule,
@@ -15,6 +15,8 @@ import {
   type DepartureTiming,
   type VfxImpactTier,
 } from "@spellwake/game-scene";
+import { notifyMusicDuck } from "../audio/audio-ducking";
+import attackDeclareUrl from "./audio/attack-declare.wav";
 import bounceUrl from "./audio/card-bounce.wav";
 import burn1Url from "./audio/card-burn-1.wav";
 import burn2Url from "./audio/card-burn-2.wav";
@@ -28,10 +30,19 @@ import strikeLight2Url from "./audio/combat-strike-light-2.wav";
 import strikeMedium1Url from "./audio/combat-strike-medium-1.wav";
 import strikeMedium2Url from "./audio/combat-strike-medium-2.wav";
 import swishUrl from "./audio/combat-swish.wav";
+import counterspellUrl from "./audio/counterspell.wav";
+import damageHitUrl from "./audio/damage-hit.wav";
+import defeatUrl from "./audio/defeat.wav";
+import diceRollUrl from "./audio/dice-roll.wav";
 import drawWavUrl from "./audio/draw.wav";
+import lifeGainUrl from "./audio/life-gain.wav";
 import playWavUrl from "./audio/play.wav";
 import shuffleWavUrl from "./audio/shuffle.wav";
+import spellCastUrl from "./audio/spell-cast.wav";
+import stackResolveUrl from "./audio/stack-resolve.wav";
 import tapWavUrl from "./audio/tap.wav";
+import turnStartUrl from "./audio/turn-start.wav";
+import victoryUrl from "./audio/victory.wav";
 
 export type MatchSoundCue =
   | { kind: "shuffle"; delay?: number }
@@ -99,7 +110,17 @@ export type MatchSampleId =
   | "burn-1"
   | "burn-2"
   | "bounce"
-  | "tuck";
+  | "tuck"
+  | "spell-cast"
+  | "stack-resolve"
+  | "counterspell"
+  | "attack-declare"
+  | "damage-hit"
+  | "life-gain"
+  | "turn-start"
+  | "dice-roll"
+  | "victory"
+  | "defeat";
 
 export const MATCH_SAMPLE_URLS: Record<MatchSampleId, string> = {
   draw: drawWavUrl,
@@ -119,6 +140,16 @@ export const MATCH_SAMPLE_URLS: Record<MatchSampleId, string> = {
   "burn-2": burn2Url,
   bounce: bounceUrl,
   tuck: tuckUrl,
+  "spell-cast": spellCastUrl,
+  "stack-resolve": stackResolveUrl,
+  counterspell: counterspellUrl,
+  "attack-declare": attackDeclareUrl,
+  "damage-hit": damageHitUrl,
+  "life-gain": lifeGainUrl,
+  "turn-start": turnStartUrl,
+  "dice-roll": diceRollUrl,
+  victory: victoryUrl,
+  defeat: defeatUrl,
 };
 
 const SAMPLE_GAIN: Record<MatchSampleId, number> = {
@@ -139,6 +170,16 @@ const SAMPLE_GAIN: Record<MatchSampleId, number> = {
   "burn-2": 0.52,
   bounce: 0.48,
   tuck: 0.54,
+  "spell-cast": 0.52,
+  "stack-resolve": 0.44,
+  counterspell: 0.62,
+  "attack-declare": 0.48,
+  "damage-hit": 0.6,
+  "life-gain": 0.52,
+  "turn-start": 0.42,
+  "dice-roll": 0.58,
+  victory: 0.86,
+  defeat: 0.82,
 };
 
 /** The swish file peaks this long after it starts, so it rushes into contact. */
@@ -174,6 +215,14 @@ const COOLDOWN_MS: Partial<Record<MatchSoundCue["kind"], number>> = {
   draw: 85,
   play: 80,
   tap: 75,
+  "spell-cast": 110,
+  "stack-resolve": 110,
+  "damage-hit": 95,
+  "life-gain": 140,
+  "turn-start": 260,
+  "attack-declare": 160,
+  "dice-roll": 220,
+  "coin-flip": 180,
 };
 
 // Fixed detune ladder so simultaneous strikes in a wave never phase.
@@ -240,18 +289,31 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
       const whip = tier === "heavy" ? 1 : tier === "medium" ? 0.8 : 0.6;
       return [voice("swish", whip * level, rate * jitter(0.02), lead), strike];
     }
-    // Pending dedicated foley passes: intentionally silent for now.
     case "spell-cast":
+      return [voice("spell-cast", cue.isAbility ? 0.72 : 1, jitter(0.03))];
     case "stack-resolve":
+      return [voice("stack-resolve", 1, jitter(0.03))];
     case "counterspell":
+      return [voice("counterspell", 1, jitter(0.02))];
     case "attack-declare":
-    case "damage-hit":
+      return [voice("attack-declare", 1, jitter(0.03))];
+    case "damage-hit": {
+      const amount = Math.max(1, Number.isFinite(cue.amount) ? cue.amount! : 2);
+      const scale = Math.min(1.18, 0.86 + Math.min(amount, 8) * 0.04);
+      const pitch = Math.max(0.9, 1.03 - Math.min(amount, 8) * 0.015) * jitter(0.02);
+      return [voice("damage-hit", scale, pitch)];
+    }
     case "life-gain":
+      return [voice("life-gain", 1, jitter(0.015))];
     case "turn-start":
+      return [voice("turn-start", cue.isViewer ? 1 : 0.62, cue.isViewer ? jitter(0.02) : 0.94 * jitter(0.02))];
     case "dice-roll":
+      return [voice("dice-roll", 1, jitter(0.04))];
     case "coin-flip":
-    case "game-end":
+      // Reserved until coin-flip events are exposed on PlayerSnapshot.
       return [];
+    case "game-end":
+      return [voice(cue.outcome === "victory" ? "victory" : "defeat", 1, 1)];
     case "card-destroy":
     case "card-exile":
     case "card-bounce":
@@ -297,6 +359,24 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
   }
 }
 
+// Module-level shared raw fetch cache so rematches never re-fetch WAVs; evicts transient errors.
+const rawAudioBytesCache = new Map<MatchSampleId, Promise<ArrayBuffer | null>>();
+
+function fetchSampleBytes(id: MatchSampleId): Promise<ArrayBuffer | null> {
+  const cached = rawAudioBytesCache.get(id);
+  if (cached) return cached;
+  if (typeof fetch === "undefined") return Promise.resolve(null);
+  const promise = fetch(MATCH_SAMPLE_URLS[id])
+    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    .catch(() => null)
+    .then((data) => {
+      if (!data) rawAudioBytesCache.delete(id);
+      return data;
+    });
+  rawAudioBytesCache.set(id, promise);
+  return promise;
+}
+
 export function createMatchAudioEngine(): MatchAudioEngine {
   if (typeof window === "undefined" || typeof AudioContext === "undefined") {
     return {
@@ -314,22 +394,35 @@ export function createMatchAudioEngine(): MatchAudioEngine {
   let preloaded = false;
   let disposed = false;
   let currentVolume = 0;
-  const lastPlayed = new Map<string, number>();
+  const lastScheduled = new Map<string, number>();
+  const pendingDuckTimers = new Set<number>();
 
   function loadSample(audioCtx: AudioContext, id: MatchSampleId): Promise<AudioBuffer | null> {
     if (buffers[id] !== undefined) return Promise.resolve(buffers[id] ?? null);
     const existing = inflight[id];
     if (existing) return existing;
-    if (typeof fetch === "undefined") return Promise.resolve(null);
-    const promise = fetch(MATCH_SAMPLE_URLS[id])
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .then((data) => (data && !disposed ? audioCtx.decodeAudioData(data) : null))
-      .then((decoded) => {
-        buffers[id] = decoded;
-        return decoded;
+    const promise = fetchSampleBytes(id)
+      .then((data) => {
+        if (!data || disposed) {
+          // Transient fetch failure: leave uncached so a later cue can retry cleanly.
+          delete inflight[id];
+          return null;
+        }
+        return audioCtx
+          .decodeAudioData(data.slice(0))
+          .then((decoded) => {
+            buffers[id] = decoded;
+            delete inflight[id];
+            return decoded;
+          })
+          .catch(() => {
+            buffers[id] = null;
+            delete inflight[id];
+            return null;
+          });
       })
       .catch(() => {
-        buffers[id] = null;
+        delete inflight[id];
         return null;
       });
     inflight[id] = promise;
@@ -389,13 +482,18 @@ export function createMatchAudioEngine(): MatchAudioEngine {
   }
   document.addEventListener("visibilitychange", onVisibility);
 
-  function schedule(audioCtx: AudioContext, dest: AudioNode, voice: MatchVoice): void {
+  function schedule(
+    audioCtx: AudioContext,
+    dest: AudioNode,
+    voice: MatchVoice,
+    maxLateSeconds = 0.05,
+  ): void {
     const requestedAt = performance.now();
     const fire = (buffer: AudioBuffer | null) => {
       if (!buffer || disposed || document.hidden || audioCtx.state !== "running") return;
       // A late decode keeps the original timeline; it never drifts off the hit.
       const late = (performance.now() - requestedAt) / 1000;
-      if (late > voice.delay + 0.05) return;
+      if (late > voice.delay + maxLateSeconds) return;
       const src = audioCtx.createBufferSource();
       const level = audioCtx.createGain();
       src.buffer = buffer;
@@ -428,20 +526,71 @@ export function createMatchAudioEngine(): MatchAudioEngine {
       const voices = matchCueVoices(cue);
       if (voices.length === 0) return;
       const audioCtx = ensureContext();
-      if (!audioCtx || !bus || audioCtx.state !== "running") return;
+      if (!audioCtx || !bus) return;
+      const dispatch = () => {
+        if (disposed || document.hidden || !bus || audioCtx.state !== "running") return;
+        const cooldown = COOLDOWN_MS[cue.kind];
+        if (cooldown) {
+          // Key cooldown against scheduled play time so staggered batch cues (e.g. draw x3) all fire.
+          const scheduledAt = performance.now() + Math.max(0, cue.delay ?? 0) * 1000;
+          const prev = lastScheduled.get(cue.kind) ?? -Infinity;
+          if (scheduledAt - prev < cooldown) return;
+          lastScheduled.set(cue.kind, scheduledAt);
+        }
+        // Give uncached first-time one-shots (e.g. Audio slider tick, opening roll) enough time to decode.
+        const maxLate = cue.kind === "tap" || cue.kind === "dice-roll" ? 0.45 : 0.05;
+        for (const voice of voices) schedule(audioCtx, bus, voice, maxLate);
 
-      const cooldown = COOLDOWN_MS[cue.kind];
-      if (cooldown) {
-        const now = performance.now();
-        const prev = lastPlayed.get(cue.kind) ?? -Infinity;
-        if (now - prev < cooldown) return;
-        lastPlayed.set(cue.kind, now);
+        const triggerDuck = (factor: number, holdMs: number, releaseSec: number, delaySec = 0) => {
+          if (delaySec <= 0.015) {
+            notifyMusicDuck(factor, holdMs, releaseSec);
+            return;
+          }
+          const timer = window.setTimeout(() => {
+            pendingDuckTimers.delete(timer);
+            if (!disposed) notifyMusicDuck(factor, holdMs, releaseSec);
+          }, Math.round(delaySec * 1000));
+          pendingDuckTimers.add(timer);
+        };
+
+        // Gently duck background music beneath impactful cues at contact/accent time.
+        switch (cue.kind) {
+          case "game-end":
+            triggerDuck(0.24, 2800, 1.1);
+            break;
+          case "board-wipe":
+            triggerDuck(0.64, 720, 0.55);
+            break;
+          case "combat-strike": {
+            const contactDelay = Math.max(0, (cue.delay ?? 0) - 0.045);
+            triggerDuck((cue.power ?? 2) >= 5 ? 0.68 : 0.8, 280, 0.38, contactDelay);
+            break;
+          }
+          case "counterspell":
+          case "card-destroy":
+          case "card-exile":
+            triggerDuck(0.74, 340, 0.42);
+            break;
+          case "damage-hit":
+            triggerDuck(0.8, 220, 0.34);
+            break;
+          default:
+            break;
+        }
+      };
+
+      if (audioCtx.state === "running") {
+        dispatch();
+      } else if (audioCtx.state === "suspended") {
+        // Attempt immediate resume inside the triggering user gesture (slider drag, die throw).
+        void audioCtx.resume().then(dispatch).catch(() => {});
       }
-      for (const voice of voices) schedule(audioCtx, bus, voice);
     },
     close() {
       if (disposed) return;
       disposed = true;
+      for (const timer of pendingDuckTimers) window.clearTimeout(timer);
+      pendingDuckTimers.clear();
       for (const event of unlockEvents) {
         window.removeEventListener(event, unlock, true);
       }
@@ -454,4 +603,16 @@ export function createMatchAudioEngine(): MatchAudioEngine {
       bus = null;
     },
   };
+}
+
+let sharedOneShotEngine: MatchAudioEngine | null = null;
+
+/** Lightweight shared SFX trigger for out-of-match previews (Audio settings) and opening dice rolls. */
+export function playMatchOneShot(cue: MatchSoundCue, volume: number): void {
+  if (typeof window === "undefined" || volume <= 0) return;
+  if (!sharedOneShotEngine) {
+    sharedOneShotEngine = createMatchAudioEngine();
+  }
+  sharedOneShotEngine.setVolume(volume);
+  sharedOneShotEngine.play(cue);
 }

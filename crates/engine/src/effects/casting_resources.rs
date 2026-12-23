@@ -802,6 +802,10 @@ impl EffectWindow {
                                         extra_costs: extra,
                                         ..
                                     }
+                                    | crate::program::ConditionalCastCost::Escape {
+                                        extra_costs: extra,
+                                        ..
+                                    }
                             ) if !extra.is_empty()
                         ) =>
                 {
@@ -889,6 +893,7 @@ impl EffectWindow {
         entry: StackEntryId,
         turn: Option<&TurnScheduler>,
         reserved_unrestricted: &BTreeMap<ManaType, RulesInteger>,
+        mana_spend_policy: &crate::mana::ManaSpendPolicy,
         append: &mut RulesJournal,
     ) -> Result<Vec<CastResource>, EffectError> {
         // CR 601.2h: If casting via a Waterbend alternative cost (e.g. Hama, the Bloodbender),
@@ -914,9 +919,10 @@ impl EffectWindow {
                 mana: ManaCost::generic(wb_mv),
                 x_symbols: 0,
             }];
+            let wb_spell_obj = self.window.spell_object(&stack_entry);
             self.pay_extra_costs_at_cut(
                 stack_entry.controller(),
-                self.window.spell_object(&stack_entry),
+                wb_spell_obj,
                 entry,
                 EventCause::CastLifePayment { entry },
                 &wb_costs,
@@ -924,6 +930,7 @@ impl EffectWindow {
                 stack_entry.chosen_x(),
                 turn,
                 reserved_unrestricted,
+                mana_spend_policy,
                 append,
             )?;
             waterbend_alt_consumed_extra = true;
@@ -1332,7 +1339,14 @@ impl EffectWindow {
                 return if self.linked_return_work.is_some() {
                     Ok(remaining)
                 } else {
-                    self.pay_cast_resources(&remaining, entry, turn, reserved_unrestricted, append)
+                    self.pay_cast_resources(
+                        &remaining,
+                        entry,
+                        turn,
+                        reserved_unrestricted,
+                        mana_spend_policy,
+                        append,
+                    )
                 };
             }
             if let CastResource::RemoveCounterForReduction { permanent, count } = resource {
@@ -1705,6 +1719,7 @@ impl EffectWindow {
             entry,
             turn,
             reserved_unrestricted,
+            mana_spend_policy,
             append,
         )?;
         Ok(Vec::new())
@@ -1723,12 +1738,14 @@ impl EffectWindow {
         preserved
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn pay_supplementary_cast_extra_costs(
         &mut self,
         resources: &[CastResource],
         entry: StackEntryId,
         turn: Option<&TurnScheduler>,
         reserved_unrestricted: &BTreeMap<ManaType, RulesInteger>,
+        mana_spend_policy: &crate::mana::ManaSpendPolicy,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
         let Some(stack_entry) = self
@@ -1832,13 +1849,6 @@ impl EffectWindow {
         {
             supplementary.extend(extra.iter().cloned());
         }
-        if stack_entry.paid_conditional_cost()
-            && let Some(crate::program::ConditionalCastCost::Escape { extra_costs, .. }) =
-                &program.conditional_cost
-            && !extra_costs.is_empty()
-        {
-            supplementary.extend(extra_costs.iter().cloned());
-        }
         let paid_other_gy_alt = stack_entry.paid_conditional_cost()
             && matches!(
                 &program.conditional_cost,
@@ -1920,9 +1930,10 @@ impl EffectWindow {
         } else {
             &[]
         };
+        let supp_spell_obj = self.window.spell_object(&stack_entry);
         self.pay_extra_costs_at_cut(
             stack_entry.controller(),
-            self.window.spell_object(&stack_entry),
+            supp_spell_obj,
             entry,
             EventCause::CastLifePayment { entry },
             &supplementary,
@@ -1930,6 +1941,7 @@ impl EffectWindow {
             stack_entry.chosen_x(),
             turn,
             reserved_unrestricted,
+            mana_spend_policy,
             append,
         )
     }
@@ -1981,7 +1993,10 @@ impl EffectWindow {
                     let ctrl_ok = match clause.controller {
                         crate::program::ControllerFilter::Any => true,
                         crate::program::ControllerFilter::You => perm_ctrl == actor,
-                        crate::program::ControllerFilter::Opponent => perm_ctrl != actor,
+                        crate::program::ControllerFilter::Opponent => self
+                            .opponents_of(perm_ctrl)
+                            .is_ok_and(|opps| opps.contains(&actor)),
+                        crate::program::ControllerFilter::NotYou => perm_ctrl != actor,
                         _ => false,
                     };
                     if !ctrl_ok {
