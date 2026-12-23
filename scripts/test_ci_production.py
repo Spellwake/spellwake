@@ -43,6 +43,10 @@ class Versions(unittest.TestCase):
             Path("change").write_text("b")
             git("commit", "-qam", "another change")
             self.assertEqual(versioned_tree("HEAD", tree)[1], "1.0.2")
+            # A direct hotfix on main that advances main ahead of staging must not cause a collision.
+            hotfix_tree, _ = versioned_tree("HEAD", tree)
+            hotfix_commit = git("commit-tree", hotfix_tree, "-p", base, "-m", "main hotfix 1.0.2")
+            self.assertEqual(versioned_tree("HEAD", base, floor_refs=(hotfix_commit,))[1], "1.0.3")
 
 
 class ProductionChecks(unittest.TestCase):

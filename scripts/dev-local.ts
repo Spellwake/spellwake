@@ -580,7 +580,9 @@ export function buildApiEnvironment(params: {
   const aiRequested =
     options.isAiEnabled &&
     (env["SPELLWAKE_AI_ENABLED"]?.toLowerCase() === "true" ||
-      Boolean(env["SPELLWAKE_AI_PROVIDER"]));
+      Boolean(env["SPELLWAKE_AI_PROVIDER"]) ||
+      Boolean(env["SPELLWAKE_AI_NORMAL_PROVIDER"]) ||
+      Boolean(env["SPELLWAKE_AI_ADVANCED_PROVIDER"]));
 
   if (!options.isAiEnabled) {
     env["SPELLWAKE_AI_ENABLED"] = "false";
@@ -592,7 +594,23 @@ export function buildApiEnvironment(params: {
     );
   } else if (aiRequested) {
     const provider = (env["SPELLWAKE_AI_PROVIDER"] ?? "chatgpt").toLowerCase();
-    if (provider === "chatgpt" || provider === "codex") {
+    const normalProvider = (
+      env["SPELLWAKE_AI_NORMAL_PROVIDER"] ?? ""
+    ).toLowerCase();
+    const advancedProvider = (
+      env["SPELLWAKE_AI_ADVANCED_PROVIDER"] ?? ""
+    ).toLowerCase();
+    const usesCodex =
+      provider === "chatgpt" ||
+      provider === "codex" ||
+      provider === "hybrid" ||
+      provider === "auto" ||
+      provider === "chatgpt+antigravity" ||
+      normalProvider === "chatgpt" ||
+      normalProvider === "codex" ||
+      advancedProvider === "chatgpt" ||
+      advancedProvider === "codex";
+    if (usesCodex) {
       if (codexCliPath) {
         setDefault("SPELLWAKE_AI_CODEX_CLI", codexCliPath);
         if (codexHomePath) {

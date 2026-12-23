@@ -291,6 +291,29 @@ describe("dev-local API environment assembly", () => {
     expect(result.notes.some((n) => n.includes("Codex CLI"))).toBe(true);
   });
 
+  test("wires Codex CLI defaults when SPELLWAKE_AI_PROVIDER=hybrid", () => {
+    const result = buildApiEnvironment({
+      baseEnv: {},
+      dotEnv: {
+        SPELLWAKE_AI_ENABLED: "true",
+        SPELLWAKE_AI_PROVIDER: "hybrid",
+      },
+      supabaseKeys: SAMPLE_KEYS,
+      nativeAssets: {
+        metadataPath: "/tmp/oracle-metadata.json",
+        snapshotPath: "/tmp/oracle-cards.jsonl.gz",
+        vocabularyPath: "/tmp/creature-vocabulary.input.v1.json",
+      },
+      codexCliPath: "/usr/local/bin/codex",
+      codexHomePath: "/home/user/.codex",
+      options: { isNativeEnabled: true, isAiEnabled: true },
+    });
+
+    expect(result.hasAiRuntime).toBe(true);
+    expect(result.env["SPELLWAKE_AI_CODEX_CLI"]).toBe("/usr/local/bin/codex");
+    expect(result.env["SPELLWAKE_AI_CODEX_HOME"]).toBe("/home/user/.codex");
+  });
+
   test("strips native runtime vars and disables AI when --no-native is passed", () => {
     const result = buildApiEnvironment({
       baseEnv: { SPELLWAKE_NATIVE_VIEWS_POOL: "dynamic-catalog-current" },
