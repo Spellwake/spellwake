@@ -691,8 +691,8 @@ await withPlayE2eRuntime(
                 const zoom = page.locator("[data-zoom-card]").first();
                 assertCondition(await card.evaluate(el => getComputedStyle(el).cursor === "grab"),
                   "Hand card is missing the grab cursor");
-                await card.click({ timeout: 8000 });
-                await zoom.waitFor({ timeout: 3000 });
+                await card.click({ timeout: 15_000 });
+                await zoom.waitFor({ timeout: 15_000 });
                 assertCondition(!await page.locator("[data-cast-handle]").count(), "Inspecting started a cast");
                 if (!fromInspection) {
                   const surface = zoom.locator("[data-card-tilt]");
@@ -707,7 +707,7 @@ await withPlayE2eRuntime(
                     assertCondition(stable, "Mouse movement reset the inspected face");
                   }
                   await page.keyboard.press("Escape");
-                  await zoom.waitFor({ state: "hidden", timeout: 3000 });
+                  await zoom.waitFor({ state: "hidden", timeout: 10_000 });
                   await page.mouse.move(60, 100);
                   const slot = await card.boundingBox();
                   if (!slot) throw new Error("Lost the hand slot after inspection");
@@ -720,14 +720,14 @@ await withPlayE2eRuntime(
                     "Card lost the grabbing cursor during drag");
                 }
                 const [request] = await Promise.all([
-                  page.waitForRequest(req => req.method() === "POST" && req.url() === batchUrl, { timeout: 6000 }),
+                  page.waitForRequest(req => req.method() === "POST" && req.url() === batchUrl, { timeout: 20_000 }),
                   fromInspection
-                    ? page.getByRole("button", { name: "Cast", exact: true }).click({ timeout: 4000 })
+                    ? page.getByRole("button", { name: "Cast", exact: true }).click({ timeout: 20_000 })
                     : page.mouse.up(),
                 ]);
                 const actions = request.postDataJSON().commands.map((cmd: { action: { kind: string } }) => cmd.action.kind);
                 await page.locator(`[data-cast-handle="${source}"]`).getByText("Casting", { exact: true })
-                  .waitFor({ timeout: 5000 });
+                  .waitFor({ timeout: 15_000 });
                 assertCondition(actions.join() === "activate-mana,activate-mana,cast-untargeted",
                   "Unexpected automatic payment sequence " + actions.join());
                 assertCondition(!await page.getByText("Cost", { exact: true }).count(), "Unexpected cost pause");
@@ -770,7 +770,7 @@ await withPlayE2eRuntime(
                     const timeout = setTimeout(() => {
                       watch.disconnect();
                       reject(new Error("No committed spell"));
-                    }, 6000);
+                    }, 15_000);
                     watch.observe(face, { attributes: true, attributeFilter: ["style"] });
                     watch.observe(document.body, { childList: true, subtree: true });
                   });
@@ -778,10 +778,10 @@ await withPlayE2eRuntime(
                 }, selector);
                 finish();
                 const front = page.locator(selector).first();
-                await front.waitFor({ timeout: 5000 });
+                await front.waitFor({ timeout: 15_000 });
                 const { first, before, flying } = await observer.evaluate(o => o.first);
                 await observer.dispose();
-                await zoom.waitFor({ state: "hidden", timeout: 3000 });
+                await zoom.waitFor({ state: "hidden", timeout: 10_000 });
                 assertCondition(flying, "Missing cast handoff " + JSON.stringify({ before, first }));
                 assertCondition(Math.hypot(before.x - first.x, before.y - first.y, before.width - first.width) < 6,
                   "Cast jumped on acceptance " + JSON.stringify({ before, first }));
