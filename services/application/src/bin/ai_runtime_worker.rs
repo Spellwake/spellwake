@@ -2,7 +2,7 @@
 //!
 //! Runs the AI binding provisioner, opening-choice responder, and live
 //! event-driven game driver against the configured Supabase backend and LLM
-//! provider (`SPELLWAKE_AI_PROVIDER=openai|codex`).
+//! provider (`SPELLWAKE_AI_PROVIDER=hybrid|chatgpt|antigravity|openai|gemini|codex`).
 use spellwake_application::ai_runtime::AiRuntimeService;
 use tokio::sync::watch;
 use tracing_subscriber::{EnvFilter, fmt};
