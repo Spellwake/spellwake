@@ -4,6 +4,7 @@ default-run = "spellwake-reference-tools"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+autotests = false
 
 [dependencies]
 spellwake-contracts.workspace = true
@@ -20,3 +21,7 @@ workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
