@@ -18,7 +18,7 @@
  * Usage: node apps/play/scripts/qualify-3d.ts
  */
 import type { BrowserContext, Page } from "@playwright/test";
-import { previewScene, previewSnapshot } from "../src/match/preview-table.ts";
+import { previewResponses, previewScene, previewSnapshot } from "../src/match/preview-table.ts";
 import {
   CORS_HEADERS,
   apiError,
@@ -621,6 +621,182 @@ await withPlayE2eRuntime(
             );
           },
         );
+        for (const mode of ["drag", "inspect", "quick"] as const) {
+          const fromInspection = mode !== "drag";
+          const quick = mode === "quick";
+          await runtime.runCheck(
+            quick ? "Fast acceptance continues the current cast flight"
+              : fromInspection ? "Cast from inspection joins an occupied stack without jumping"
+              : "hand click inspects, drag casts with automatic land taps and a labeled source",
+            async () => {
+              const table = fromInspection ? previewResponses(SNAPSHOT) : SNAPSHOT;
+              const source = "obj-hand-6";
+              const paySources = ["obj-s1-mountain-0", "obj-s1-mountain-1"];
+              currentView = {
+                ...table,
+                castOffers: [{ source, cost: "{1}{R}", paySources,
+                  payment: { spend: [{ color: "red", amount: "2" }] } }],
+              };
+              const batchUrl = `${runtime.apiOrigin}/v1/games/${GAME_ID}/cast-batch`;
+              let finish!: () => void;
+              const hold = new Promise<void>(resolve => { finish = resolve; });
+              await page.route(batchUrl, async route => {
+                if (route.request().method() !== "POST") return route.fallback();
+                const { requestId } = route.request().postDataJSON().commands.at(-1);
+                await hold;
+                const snapshot = {
+                  ...table,
+                  basis: { ...table.basis, revision: "15" },
+                  throughEventSequence: "15",
+                  visibleObjects: table.visibleObjects.map(o => o.handle === source
+                    ? { ...o, zone: "zone-stack" } : paySources.includes(o.handle) ? { ...o, tapped: true } : o),
+                  zones: table.zones.map(z => z.visibility === "hidden" ? z : {
+                    ...z, objects: z.zoneType === "stack" ? [...z.objects, source] : z.objects.filter(id => id !== source),
+                  }),
+                  players: table.players.map(p => p.seatId !== table.viewerSeatId ? p
+                    : { ...p, handCount: String(Number(p.handCount) - 1) }),
+                  stack: [...table.stack, { handle: "stack-creature", controllerSeatId: table.viewerSeatId,
+                    sourceObject: source, label: "Goblin Piledriver", targets: [], unavailableTargets: "0" }],
+                };
+                await route.fulfill({
+                  headers: CORS_HEADERS,
+                  json: { status: "success", data: {
+                    requestId, basis: snapshot.basis, actorSeatId: snapshot.viewerSeatId, snapshot,
+                  } },
+                });
+              });
+              try {
+                await page.emulateMedia({ reducedMotion: "no-preference" });
+                await page.reload();
+                await waitForTabletopDraw(page);
+                // Interrupt each lift before it finishes. A stale projected top
+                // can otherwise leave a normal-height button above the fan.
+                const strips = await page.locator('button[data-zone="hand"]:enabled').evaluateAll(nodes =>
+                  nodes.map(node => {
+                    const r = node.getBoundingClientRect();
+                    return { x: r.left + r.width / 2, y: Math.min(innerHeight, r.bottom) - 12,
+                      anchor: node.parentElement?.getAttribute("data-anchor") };
+                  }).sort((a, b) => a.x - b.x));
+                assertCondition(strips.length >= 3, "No visible fan");
+                for (const slot of [...strips, ...strips.slice().reverse()]) {
+                  await page.mouse.move(slot.x, slot.y);
+                  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+                }
+                await page.mouse.move(60, 100);
+                const missed = await page.evaluate(points => points.filter(({ x, y, anchor }) =>
+                  !anchor || document.elementFromPoint(x, y)?.closest('button[data-zone="hand"]:enabled')
+                    ?.parentElement?.getAttribute("data-anchor") !== anchor), strips);
+                assertCondition(!missed.length, "Lost hand hit strips " + JSON.stringify(missed));
+                const card = page.locator(`[data-anchor="card:${source}"] > button[data-playable="true"]`);
+                const zoom = page.locator("[data-zoom-card]").first();
+                assertCondition(await card.evaluate(el => getComputedStyle(el).cursor === "grab"),
+                  "Hand card is missing the grab cursor");
+                await card.click({ timeout: 8000 });
+                await zoom.waitFor({ timeout: 3000 });
+                assertCondition(!await page.locator("[data-cast-handle]").count(), "Inspecting started a cast");
+                if (!fromInspection) {
+                  const surface = zoom.locator("[data-card-tilt]");
+                  await surface.hover();
+                  const box = await surface.boundingBox();
+                  if (!box) throw new Error("Missing card tilt surface");
+                  for (const offset of [0, 2, 4]) {
+                    await page.mouse.move(box.x + box.width * .75 + offset, box.y + box.height * .5);
+                    const stable = await surface.evaluate(el =>
+                      getComputedStyle(el).cursor === "grab" && el.matches(":hover") &&
+                      !!el.querySelector<HTMLElement>("[data-card-face]")?.style.transform);
+                    assertCondition(stable, "Mouse movement reset the inspected face");
+                  }
+                  await page.keyboard.press("Escape");
+                  await zoom.waitFor({ state: "hidden", timeout: 3000 });
+                  await page.mouse.move(60, 100);
+                  const slot = await card.boundingBox();
+                  if (!slot) throw new Error("Lost the hand slot after inspection");
+                  const { width, height } = page.viewportSize()!;
+                  await page.mouse.move(slot.x + slot.width / 2, Math.min(height - 14, slot.y + slot.height - 10));
+                  await page.mouse.down();
+                  await page.mouse.move(width / 2, height * .42, { steps: 8 });
+                  assertCondition(await page.evaluate(() =>
+                    getComputedStyle(document.elementFromPoint(innerWidth / 2, innerHeight * .42)!).cursor === "grabbing"),
+                    "Card lost the grabbing cursor during drag");
+                }
+                const [request] = await Promise.all([
+                  page.waitForRequest(req => req.method() === "POST" && req.url() === batchUrl, { timeout: 6000 }),
+                  fromInspection
+                    ? page.getByRole("button", { name: "Cast", exact: true }).click({ timeout: 4000 })
+                    : page.mouse.up(),
+                ]);
+                const actions = request.postDataJSON().commands.map((cmd: { action: { kind: string } }) => cmd.action.kind);
+                await page.locator(`[data-cast-handle="${source}"]`).getByText("Casting", { exact: true })
+                  .waitFor({ timeout: 5000 });
+                assertCondition(actions.join() === "activate-mana,activate-mana,cast-untargeted",
+                  "Unexpected automatic payment sequence " + actions.join());
+                assertCondition(!await page.getByText("Cost", { exact: true }).count(), "Unexpected cost pause");
+                const cast = page.locator("[data-cast-handle]").first();
+                // Motion's spring advances on animation frames, outside the
+                // browser's animation list. Wait for the actual face to settle.
+                if (!quick) await cast.evaluate(async face => {
+                  let last = face.getBoundingClientRect();
+                  let still = 0;
+                  for (let i = 0; i < 180; i++) {
+                    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+                    const r = face.getBoundingClientRect();
+                    const moving = Math.hypot(r.x - last.x, r.y - last.y, r.width - last.width);
+                    still = moving < .25 && r.left > innerWidth * .65 ? still + 1 : 0;
+                    if (still >= 5) return;
+                    last = r;
+                  }
+                  throw new Error("Casting face never settled");
+                });
+                // Sample the committed face on insertion. By the next
+                // Playwright round trip the entire flight may already be over.
+                const selector = `[data-match-stack="${table.stack.length + 1}"] [data-front]`;
+                const observer = await cast.evaluateHandle((face, selector) => {
+                  const rect = (node: Element) => {
+                    const { x, y, width } = node.getBoundingClientRect();
+                    return { x, y, width };
+                  };
+                  let before = rect(face);
+                  const first = new Promise<{ before: typeof before; first: typeof before; flying: boolean }>((resolve, reject) => {
+                    const watch = new MutationObserver(() => {
+                      const el = document.querySelector(selector);
+                      if (!el) {
+                        if (face.isConnected) before = rect(face);
+                        return;
+                      }
+                      watch.disconnect();
+                      clearTimeout(timeout);
+                      resolve({ before, first: rect(el), flying: el.hasAttribute("data-travelling") });
+                    });
+                    const timeout = setTimeout(() => {
+                      watch.disconnect();
+                      reject(new Error("No committed spell"));
+                    }, 6000);
+                    watch.observe(face, { attributes: true, attributeFilter: ["style"] });
+                    watch.observe(document.body, { childList: true, subtree: true });
+                  });
+                  return { first };
+                }, selector);
+                finish();
+                const front = page.locator(selector).first();
+                await front.waitFor({ timeout: 5000 });
+                const { first, before, flying } = await observer.evaluate(o => o.first);
+                await observer.dispose();
+                await zoom.waitFor({ state: "hidden", timeout: 3000 });
+                assertCondition(flying, "Missing cast handoff " + JSON.stringify({ before, first }));
+                assertCondition(Math.hypot(before.x - first.x, before.y - first.y, before.width - first.width) < 6,
+                  "Cast jumped on acceptance " + JSON.stringify({ before, first }));
+                await front.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => {}))));
+                const after = await front.boundingBox();
+                assertCondition(!!after && (fromInspection || Math.hypot(before.x - after.x, before.y - after.y, before.width - after.width) < 6),
+                  "First spell changed position or size " + JSON.stringify({ before, after }));
+              } finally {
+                finish();
+                await page.unroute(batchUrl);
+                currentView = SNAPSHOT;
+              }
+            },
+          );
+        }
         await runtime.runCheck(
           "attack selection is reversible and damage moves the original card toward its defender",
           async () => {

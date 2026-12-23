@@ -169,7 +169,7 @@ const viewports: Viewport[] = [
  * A second press on an offered hand card casts it. A held card is fanned,
  * tilted and half below the edge, so the press goes where the card shows.
  */
-async function pressHandCard(page: Page, name: string): Promise<void> {
+async function dragHandCard(page: Page, name: string): Promise<void> {
   const card = page.getByRole("button", {
     name: `${name}, in your hand`,
     exact: true,
@@ -188,7 +188,11 @@ async function pressHandCard(page: Page, name: string): Promise<void> {
     return null;
   });
   if (!point) throw new Error(`${name} shows no part that can be pressed.`);
-  await page.mouse.dblclick(point.x, point.y);
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  const { width, height } = page.viewportSize()!;
+  await page.mouse.move(width / 2, height * .42, { steps: 8 });
+  await page.mouse.up();
 }
 const expectText = (locator: Locator, text: string): Promise<void> =>
   expect(locator).toHaveText(text);
@@ -1807,7 +1811,7 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
     state === "match-cast-paid" ||
     state === "match-cast-creature"
   ) {
-    const cast = (name: string) => pressHandCard(page, name);
+    const cast = (name: string) => dragHandCard(page, name);
     const prompt = page.locator('[data-cast-prompt="target"]');
     const pile = (count: number) =>
       page.locator(`[data-match-stack="${count}"]`);
@@ -1882,7 +1886,7 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
     state === "match-mode-peek" ||
     state === "match-mode-cast"
   ) {
-    await pressHandCard(page, "Abrade");
+    await dragHandCard(page, "Abrade");
     const choice = page.getByRole("dialog", { name: "Choose one" });
     await choice.waitFor();
     const damage = choice.getByRole("button", {
@@ -1910,7 +1914,7 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
       await choice.getByRole("button", { name: "View Battlefield" }).click();
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
       await next.waitFor();
-      await pressHandCard(page, "Abrade");
+      await dragHandCard(page, "Abrade");
       await choice.getByRole("button", { name: "View Battlefield" }).click();
       await page.getByRole("button", { name: "Return to choice" }).waitFor();
     }
@@ -1941,7 +1945,7 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
     state === "match-mixed-targets" ||
     state === "match-mixed-cast"
   ) {
-    await pressHandCard(page, "Cryptic Command");
+    await dragHandCard(page, "Cryptic Command");
     const choice = page.getByRole("dialog", { name: "Choose two" });
     await choice.waitFor();
     const mode = (name: string) => choice.getByRole("button", { name });
@@ -2051,7 +2055,7 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
     await page.waitForTimeout(700);
   }
   if (state === "match-two-targets" || state === "match-two-targets-back") {
-    await pressHandCard(page, "Common Bond");
+    await dragHandCard(page, "Common Bond");
     const prompt = page.locator('[data-cast-prompt="target"]');
     const face = page.locator('[data-cast-source="Common Bond"]');
     const back = page.getByRole("button", { name: "Back", exact: true });
