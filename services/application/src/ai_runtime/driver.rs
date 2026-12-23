@@ -248,7 +248,7 @@ impl AiRuntimeService {
         let provider = super::provider::provider_from_env()
             .map_err(|e| e.to_string())?
             .ok_or_else(|| {
-                "AI runtime provider not configured (set SPELLWAKE_AI_PROVIDER=openai|codex)"
+                "AI runtime provider not configured (set SPELLWAKE_AI_PROVIDER=hybrid|chatgpt|antigravity|openai|gemini|codex)"
                     .to_owned()
             })?;
 

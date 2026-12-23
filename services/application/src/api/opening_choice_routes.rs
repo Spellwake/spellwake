@@ -30,52 +30,33 @@ pub(super) async fn handle(
             "p_subject":actor.subject(),"p_session":actor.session(),"p_game":intent.game_id,"p_play_first":intent.play_first,"p_prior_chooser":intent.prior_chooser_seat_id,"p_first_seat":intent.first_seat_id
         })) {
             Ok(ApiResponse::Success { data }) if data.matches(intent.game_id) => {
-                if let Some(runtime) = &config.native_views {
-                    // Open the reserved game immediately so neither host nor guests wait for
-                    // an extra `/start` poll cycle or become stuck if the host disconnects.
-                    let opened = if let Some(commander) = &config.commander_admission {
-                        match crate::native_game::open_commander_game_with_runtime(
-                            backend.clone(),
-                            runtime,
-                            commander,
-                            intent.game_id,
-                        ) {
-                            Ok(outcome) => {
-                                tracing::info!(
-                                    game_id = %intent.game_id,
-                                    ?outcome,
-                                    "commander opening triggered from opening-choice"
-                                );
-                                true
-                            }
-                            Err(err) => {
-                                tracing::debug!(
-                                    game_id = %intent.game_id,
-                                    ?err,
-                                    "commander immediate opening skipped or deferred"
-                                );
-                                false
-                            }
+                if data.first_seat_id.is_some()
+                    && let Some(runtime) = &config.native_views
+                {
+                    // Open the reserved game immediately in a single pass once the starter
+                    // is chosen so neither host nor guests wait for an extra `/start` poll.
+                    match crate::native_game::open_reserved_game_with_runtime(
+                        backend,
+                        runtime,
+                        config.commander_admission.as_deref(),
+                        config.admission.as_deref(),
+                        config.native_host_owner.as_ref(),
+                        intent.game_id,
+                    ) {
+                        Ok(outcome) => {
+                            tracing::debug!(
+                                game_id = %intent.game_id,
+                                ?outcome,
+                                "reserved game opening triggered from opening-choice"
+                            );
                         }
-                    } else {
-                        false
-                    };
-                    if !opened
-                        && let (Some(manifest), Some(owner)) =
-                            (&config.admission, &config.native_host_owner)
-                        && let Err(err) = crate::native_game::open_qualified_game_with_runtime(
-                            backend.clone(),
-                            runtime,
-                            manifest,
-                            owner,
-                            intent.game_id,
-                        )
-                    {
-                        tracing::warn!(
-                            game_id = %intent.game_id,
-                            ?err,
-                            "qualified immediate opening deferred"
-                        );
+                        Err(err) => {
+                            tracing::warn!(
+                                game_id = %intent.game_id,
+                                ?err,
+                                "immediate reserved game opening deferred"
+                            );
+                        }
                     }
                     runtime.notify_game(intent.game_id, 0);
                 }

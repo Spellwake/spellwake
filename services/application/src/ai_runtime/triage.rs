@@ -224,9 +224,9 @@ pub fn effort_for_complexity(
     let target = match (tier, complexity) {
         (_, DecisionComplexity::Critical) => base_effort,
         (AiTier::Advanced, DecisionComplexity::Standard) => ReasoningEffort::High,
-        (AiTier::Advanced, DecisionComplexity::Routine) => ReasoningEffort::Medium,
+        (AiTier::Advanced, DecisionComplexity::Routine) => ReasoningEffort::Low,
         (AiTier::Normal, DecisionComplexity::Standard) => ReasoningEffort::Medium,
-        (AiTier::Normal, DecisionComplexity::Routine) => ReasoningEffort::Medium,
+        (AiTier::Normal, DecisionComplexity::Routine) => ReasoningEffort::Low,
     };
     if rank(target) <= rank(base_effort) {
         target
@@ -930,7 +930,23 @@ mod tests {
                 ReasoningEffort::XHigh,
                 DecisionComplexity::Routine
             ),
+            ReasoningEffort::Low
+        );
+        assert_eq!(
+            effort_for_complexity(
+                AiTier::Advanced,
+                ReasoningEffort::Medium,
+                DecisionComplexity::Standard
+            ),
             ReasoningEffort::Medium
+        );
+        assert_eq!(
+            effort_for_complexity(
+                AiTier::Advanced,
+                ReasoningEffort::Medium,
+                DecisionComplexity::Routine
+            ),
+            ReasoningEffort::Low
         );
         assert_eq!(
             effort_for_complexity(
@@ -938,7 +954,15 @@ mod tests {
                 ReasoningEffort::Medium,
                 DecisionComplexity::Routine
             ),
-            ReasoningEffort::Medium
+            ReasoningEffort::Low
+        );
+        assert_eq!(
+            effort_for_complexity(
+                AiTier::Normal,
+                ReasoningEffort::Low,
+                DecisionComplexity::Critical
+            ),
+            ReasoningEffort::Low
         );
         // Never escalates past base_effort
         assert_eq!(
