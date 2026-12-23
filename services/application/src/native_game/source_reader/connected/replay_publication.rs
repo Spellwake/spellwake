@@ -231,6 +231,15 @@ pub(super) fn run(r: &Reservation, phase: &str) {
         if !source_case {
             assert_eq!(restored, positive);
         }
+        // The timeline is read before the first replay frame. An installation
+        // with a different current program pool must return the same seat page.
+        let upgraded = http::HttpProbe::configure(&base, &key, |_| {
+            NativeGameRuntime::with_pool(&base, &key, "resolution-selection").unwrap()
+        });
+        assert_eq!(
+            upgraded.history(Some(&fresh), game, &history, 200),
+            restored
+        );
         if incident {
             let own = super::replay_frames::request(
                 r,

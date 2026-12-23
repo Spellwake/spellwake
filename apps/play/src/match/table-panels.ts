@@ -1,4 +1,5 @@
-import { atom } from "jotai";
+import { createContext, useContext } from "react";
+import { atom, useAtom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import {
   parseCameraAngleMode,
@@ -52,7 +53,7 @@ const level = (value: unknown, fallback: number): number =>
 /** Whatever was stored, as settings that can be shown: unknown or damaged values fall back. */
 export function readPreferences(
   stored: unknown,
-  allowSceneOverrides = isDeveloperToolsEnabled(),
+  allowSceneOverrides = false,
 ): MatchPreferences {
   const record =
     typeof stored === "object" && stored !== null
@@ -94,27 +95,48 @@ export const matchPreferences = atomWithStorage<unknown>(
 );
 
 /** Non-production developer scene options (in-memory only, gated off in production builds). */
-export type DevSceneOptions = {
+export type DevSceneOptions = Pick<MatchPreferences, "graphicsQuality" | "cameraAngle"> & {
   freeLook: boolean;
   showPerfHud: boolean;
 };
 
 export const DEFAULT_DEV_SCENE_OPTIONS: DevSceneOptions = {
+  graphicsQuality: DEFAULT_PREFERENCES.graphicsQuality,
+  cameraAngle: DEFAULT_PREFERENCES.cameraAngle,
   freeLook: false,
   showPerfHud: false,
 };
 
-/** Non-prod developer options atom. Production builds ignore and strip these controls. */
-export const devSceneOptionsAtom = atom<DevSceneOptions>(
-  DEFAULT_DEV_SCENE_OPTIONS,
-);
+// A scene override belongs to the current approval only. Other routes use defaults.
+export const DeveloperScene = createContext<PrimitiveAtom<DevSceneOptions> | null>(null);
+const defaults = atom(DEFAULT_DEV_SCENE_OPTIONS);
 
-/**
- * True only in local/non-production builds. Production bundles dead-code-eliminate
- * all developer scene controls (Free-Look camera and performance HUD).
- */
+export function developerScene(scope: string | undefined) {
+  return scope ? atom(DEFAULT_DEV_SCENE_OPTIONS) : null;
+}
+
+export function useDeveloperScene() {
+  const scene = useContext(DeveloperScene);
+  const [options, set] = useAtom(scene ?? defaults);
+  return [options, scene ? set : ignoreSceneChange] as const;
+}
+
+function ignoreSceneChange() {}
+
+/** Development mode alone also includes Vite served over a LAN. */
+export function localDevelopmentOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    return (url.protocol === "http:" || url.protocol === "https:") &&
+      ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function isDeveloperToolsEnabled(): boolean {
-  return Boolean(import.meta.env.DEV);
+  return Boolean(import.meta.env.DEV && typeof window !== "undefined" &&
+    localDevelopmentOrigin(window.location.origin));
 }
 
 /** A table message may be this long, counted in characters as a reader sees them. */

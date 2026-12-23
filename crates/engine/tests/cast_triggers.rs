@@ -387,7 +387,7 @@ fn watcher_relations_and_type_filters_use_the_actual_caster_and_current_types() 
                     let cast = paid(&game, P0, 1, 0, None);
                     let relation_matches = match relation {
                         PlayerRelation::Controller => controller == P0,
-                        PlayerRelation::Opponent => controller != P0,
+                        PlayerRelation::Opponent | PlayerRelation::OtherPlayer => controller != P0,
                         PlayerRelation::AnyParticipant => true,
                     };
                     let matched = relation_matches && expected_types[index];

@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
-import { useAtomValue } from "jotai";
 import { tableInk, usesFlame } from "@spellwake/game-scene";
 import { useAllowsControlMotion } from "@spellwake/ui";
-import { matchPreferences, readPreferences } from "../../match/table-panels";
+import { useDeveloperScene } from "../../match/table-panels";
 import type { CurvedArrowGeom } from "./arrows";
 import type { AnchorRect } from "./anchors";
 import * as s from "./match-table.css";
@@ -18,9 +17,7 @@ export function TargetArrows({
   stack?: boolean;
   source?: AnchorRect | undefined;
 }) {
-  const quality = readPreferences(
-    useAtomValue(matchPreferences),
-  ).graphicsQuality;
+  const [{ graphicsQuality: quality }] = useDeveloperScene();
   const animated = usesFlame(quality, !useAllowsControlMotion());
   return (
     <>

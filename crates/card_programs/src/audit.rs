@@ -425,6 +425,98 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
     #[test]
+    fn named_card_survives_a_distinct_token_identity_in_either_order() {
+        let path =
+            std::env::temp_dir().join(format!("audit-collision-{}.jsonl", std::process::id()));
+        let vocabulary = spellwake_contracts::creature_types::CreatureTypeVocabulary::new(
+            "name-fixture".to_owned(),
+            [0; 32],
+            vec!["Human".to_owned()],
+        )
+        .unwrap();
+        let first = "00000000-0000-0000-0000-000000000001";
+        let last = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+        for (physical, token) in [(first, last), (last, first)] {
+            let line = |key: &str, layout: &str, ty: &str, cost: &str| {
+                serde_json::json!({
+                    "object":"card", "name":"Shared Face", "id":key, "oracle_id":key,
+                    "layout":layout, "type_line":ty, "mana_cost":cost, "oracle_text":"",
+                    "power":"1", "toughness":"1", "games":["paper"],
+                    "digital":false, "legalities":{}, "set":"tst", "set_name":"Test"
+                })
+                .to_string()
+            };
+            fs::write(
+                &path,
+                [
+                    line(physical, "normal", "Creature — Human", "{G}"),
+                    line(token, "token", "Token Creature — Human", ""),
+                ]
+                .join("\n"),
+            )
+            .unwrap();
+            let corpus = load(&path).unwrap();
+            let registry =
+                crate::Registry::from_dynamic_inventory(&corpus.inventory, &vocabulary).unwrap();
+            let get = |id: &str| {
+                registry
+                    .resolve(&crate::OracleId::try_from(id.to_owned()).unwrap())
+                    .unwrap()
+                    .program()
+            };
+            assert_ne!(get(physical), get(token));
+            assert_eq!(
+                registry.conjure_catalog()["shared face"].as_ref(),
+                get(physical)
+            );
+        }
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn named_card_catalogue_binds_each_modal_face_without_inventing_an_identity() {
+        let path = std::env::temp_dir().join(format!("audit-faces-{}.jsonl", std::process::id()));
+        let vocabulary = spellwake_contracts::creature_types::CreatureTypeVocabulary::new(
+            "named-faces".to_owned(),
+            [0; 32],
+            vec!["Bird".to_owned(), "Human".to_owned()],
+        )
+        .unwrap();
+        let key = "00000000-0000-0000-0000-000000000002";
+        let row = serde_json::json!({
+            "object":"card","name":"Guide // Raven","id":key,"oracle_id":key,
+            "layout":"modal_dfc","type_line":"Creature — Human // Legendary Creature — Bird",
+            "card_faces":[
+                {"name":"Guide","type_line":"Creature — Human","mana_cost":"{4}{U}","power":"4","toughness":"4","oracle_text":""},
+                {"name":"Raven","type_line":"Legendary Creature — Bird","mana_cost":"{1}{U}","power":"2","toughness":"3","oracle_text":"Flying"}
+            ],
+            "games":["paper"],"digital":false,"legalities":{},"set":"tst","set_name":"Test"
+        });
+        fs::write(&path, row.to_string()).unwrap();
+        let corpus = load(&path).unwrap();
+        fs::remove_file(path).unwrap();
+        let registry =
+            crate::Registry::from_dynamic_inventory(&corpus.inventory, &vocabulary).unwrap();
+        let primary = registry
+            .resolve(&crate::OracleId::try_from(key.to_owned()).unwrap())
+            .unwrap()
+            .program();
+        let catalog = registry.conjure_catalog();
+        assert_eq!(catalog["guide"].as_ref(), primary);
+        assert_eq!(
+            catalog["raven"].as_ref(),
+            primary.modal_back.as_deref().unwrap()
+        );
+        assert!(!catalog["guide"].same_printed_mana_cost(&catalog["raven"]));
+        assert!(!catalog.contains_key("guide // raven"));
+        assert_eq!(registry.coverage().cards.len(), 1);
+        let names = crate::card_name_vocabulary(&corpus.inventory.cards);
+        assert!(names.permits("Guide", false));
+        assert!(names.permits("Raven", false));
+        assert!(!names.permits("Guide // Raven", false));
+    }
+
+    #[test]
     fn catalogue_growth_includes_supplements_and_prefers_eligible_printings() {
         let path = std::env::temp_dir().join(format!("audit-rows-{}.jsonl", std::process::id()));
         let row = |id: &str, oid: &str, layout: &str, digital: bool| {

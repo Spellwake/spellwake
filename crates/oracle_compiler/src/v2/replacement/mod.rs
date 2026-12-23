@@ -3181,7 +3181,7 @@ fn parse_as_enters_choice_item(ts: &mut TokenStream<'_>) -> Option<Vec<crate::v2
             && ts.eat_word("a")
             && ts.eat_phrase(&["basic", "land", "card", "name"])
         {
-            return Some(vec![mk_char(CharacteristicKind::NonbasicLandCardName)]);
+            return Some(vec![mk_char(CharacteristicKind::CardNameExceptBasicLand)]);
         }
         ts.restore(bcp);
     }

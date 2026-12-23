@@ -209,11 +209,15 @@ export function collectPlayerCounters(
 
 type Seat = PlayerSnapshot["players"][number];
 
+export function isEmperor(player: Seat): boolean {
+  return player.emperorPosition === 1 || player.emperorPosition === 4;
+}
+
 /** A viewer can privately know a Kingdoms role long before the seat reveals it. */
 export function publicSeatRole(player: Seat, archenemy: PlayerSnapshot["archenemy"]) {
   const position = player.emperorPosition;
   if (position !== undefined)
-    return `${position < 3 ? "A" : "B"} · ${position % 3 === 1 ? "Emperor" : "General"}`;
+    return `${position < 3 ? "A" : "B"} · ${isEmperor(player) ? "Emperor" : "General"}`;
   if (archenemy) {
     if (player.seatId === archenemy.seatId) return "Archenemy";
     return archenemy.sharedLife ? "Ally · Shared life" : "Ally";
@@ -287,6 +291,16 @@ function describeRider(rider: Rider): string {
 }
 
 function describeRestriction(item: Restriction): string {
+  const source = describeLimit(item);
+  return item.additionalRestriction ? `(${source}) and (${describeLimit(item.additionalRestriction)})` : source;
+}
+
+function describeLimit(item: NonNullable<Restriction["additionalRestriction"]>): string {
+  if (item.restriction === "nth-spell-in-turn") return "spell number " + item.spellNumber + " this turn";
+  if (item.restriction === "un-costs") return "silver-bordered or acorn costs";
+  if (item.restriction === "spell-sharing-watermark-with-source") {
+    return item.sourceWatermark ? "spell with the " + item.sourceWatermark + " watermark" : "no matching source watermark";
+  }
   const p = item.predicate;
   if (!p) return words(item.restriction)
     .replace("of type", item.creatureType ?? "of the chosen type")

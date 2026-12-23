@@ -7,6 +7,7 @@ import type {
 import { previewSnapshot } from "./preview-table";
 import { CARD_RATIO, handHitSlots, layoutTable, seatBoard, tablePerspective, tableSeatOrder } from "./table-model";
 import { cardInsertion, moved } from "./card-order";
+import { pulledSeat } from "./table-navigation";
 
 const snapshot = previewSnapshot();
 const seat = snapshot.viewerSeatId;
@@ -176,6 +177,38 @@ describe("canonical match seats", () => {
     const fromAlt = tablePerspective(altOrder, "a0").slots;
     expect(fromAlt.find((s) => s.seatId === "a0")?.top).toBe(false);
     expect(fromAlt.find((s) => s.seatId === "a1")?.top).toBe(true);
+  });
+
+  test("Giant teammates share one side even when they joined alternately", () => {
+    for (const count of [4, 6]) {
+      const players = snapshot.players.slice(0, count).map((p, i) => ({
+        ...p, teamPosition: i, teamId: i % 2, sharedTeamLife: true,
+      }));
+      for (const player of players) {
+        const { playmats } = layoutTable(
+          { ...snapshot, players, viewerSeatId: player.seatId },
+          { kind: "seat", seatId: player.seatId }, stage,
+        );
+        for (const mat of playmats) {
+          const owner = players.find((p) => p.seatId === mat.seatId)!;
+          expect(mat.y > stage.height / 2).toBe(owner.teamId === player.teamId);
+        }
+      }
+    }
+  });
+
+  test("camera pulls follow the same Emperor seats as the table", () => {
+    const players = snapshot.players.map((p, i) => ({
+      ...p, emperorPosition: i, teamId: Math.floor(i / 3),
+    }));
+    const emperor = players[1]!.seatId;
+    const { slots } = layoutTable(
+      { ...snapshot, players, viewerSeatId: emperor },
+      { kind: "seat", seatId: emperor }, stage,
+    );
+    expect(pulledSeat(slots, emperor, 210, 0, 800, null)).toBe(players[0]!.seatId);
+    expect(pulledSeat(slots, emperor, -210, 0, 800, null)).toBe(players[2]!.seatId);
+    expect(pulledSeat(slots, emperor, 0, 151, 800, null)).toBe(players[4]!.seatId);
   });
 });
 
@@ -418,7 +451,7 @@ describe("fixed mat geometry", () => {
     }
   });
 
-  test("matching lands overlap in compact groups and split when tapped", () => {
+  test("tapping one or several lands preserves every pivot in a normal mana row", () => {
     const positions = (count: number, mask: number) => {
       const cards = Array.from({ length: count }, (_, index) => ({
         ...viewer.lands[0]!,
@@ -432,16 +465,11 @@ describe("fixed mat geometry", () => {
         return [p.x, p.y];
       });
     };
-    expect(positions(1, 1)).toEqual(positions(1, 0));
-    const row = positions(3, 0).map(([x]) => x!).sort((a, b) => a - b);
-    const step = row[1]! - row[0]!;
-    expect(step).toBeGreaterThan(0);
-    expect(row[2]! - row[1]!).toBeCloseTo(step);
-    const mat = layoutTable(snapshot, view, stage).playmats[0]!;
-    expect(row[2]!).toBeLessThan(mat.x);
-    expect(row[2]! - row[0]!).toBeLessThan(mat.width * 2.62 / 24);
-    const split = positions(2, 1);
-    expect(Math.abs(split[0]![0]! - split[1]![0]!)).toBeGreaterThan(mat.width * 3.135 / 24);
+    for (const count of [1, 2, 3, 4, 5, 6, 7]) {
+      const rest = positions(count, 0);
+      expect(new Set(rest.map(([x]) => x)).size).toBe(count);
+      for (const mask of [1, 2, 5, (1 << count) - 1]) expect(positions(count, mask)).toEqual(rest);
+    }
   });
 
   test("all artifacts including mana rocks sit on the right, animated lands in front", () => {
@@ -504,7 +532,7 @@ describe("fixed mat geometry", () => {
   });
 
   test("committed targets stay distinct until the stack clears", () => {
-    const cards = Array.from({ length: 5 }, (_, i) => ({
+    const cards = Array.from({ length: 10 }, (_, i) => ({
       ...viewer.lands[0]!, handle: "copy-" + i,
     }));
     const board = battlefield(cards);
@@ -515,12 +543,12 @@ describe("fixed mat geometry", () => {
     }] }, view, stage);
     for (const card of cards.slice(0, 2))
       expect(pending.placements.find(p => p.key === card.handle)?.group).toBeUndefined();
-    expect(pending.placements.find(p => p.landStack)?.landStack?.count).toBe(3);
-    expect(layoutTable(board, view, stage).placements.find(p => p.landStack)?.landStack?.count).toBe(5);
+    expect(pending.placements.find(p => p.landStack)?.landStack?.count).toBe(8);
+    expect(layoutTable(board, view, stage).placements.find(p => p.landStack)?.landStack?.count).toBe(10);
   });
 
   test("land stacks separate differing abilities, counters, attachments and selected copies", () => {
-    const cards = Array.from({ length: 6 }, (_, i) => ({
+    const cards = Array.from({ length: 10 }, (_, i) => ({
       ...viewer.lands[0]!, handle: "land-" + i,
     }));
     cards[2]!.abilities = cards[2]!.abilities.map(a => ({ ...a, exhausted: true }));
@@ -528,7 +556,7 @@ describe("fixed mat geometry", () => {
     const aura = { ...viewer.others[0]!, handle: "aura",
       attachedTo: { kind: "object" as const, handle: "land-4" } };
     const layout = layoutTable(battlefield([...cards, aura]), view, stage,
-      0, undefined, undefined, undefined, card => card.handle === "land-5" ? "selected" : "");
+      0, undefined, undefined, undefined, card => Number(card.handle.split("-")[1]) >= 5 ? card.handle : "");
     const groups = layout.placements.filter(p => p.landStack);
     expect(groups).toHaveLength(1);
     expect(groups[0]!.landStack).toEqual({ count: 2, folded: [] });
@@ -909,6 +937,17 @@ describe("viewer fan", () => {
     const shortcuts = placements.filter((p) => p.inHandFan);
     expect(shortcuts.map((p) => p.object)).toEqual([commander, partner, null, playable]);
     expect(shortcuts[2]).toMatchObject({ roleCard: true, zone: "command", seatId: seat });
+    const replay = { width: 1152, height: 720, showRoleCard: true, handBottomInset: 58 };
+    const { placements: replayCards } = layoutTable(withPartners, view, replay, 0, playableNow);
+    const dockTop = replay.height - replay.handBottomInset;
+    for (const tucked of [true, false]) {
+      const slots = handHitSlots(replayCards, tucked, dockTop);
+      for (const shortcut of shortcuts) {
+        const slot = slots.get(shortcut.key)!;
+        expect(slot.bottom).toBeLessThanOrEqual(dockTop);
+        expect(slot.top).toBeLessThan(slot.bottom);
+      }
+    }
     expect(placements.filter((p) => p.roleCard)).toHaveLength(1);
     const observer = layoutTable(withPartners, view, stage);
     expect(observer.placements.some((p) => p.roleCard)).toBe(false);

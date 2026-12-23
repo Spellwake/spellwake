@@ -3324,6 +3324,15 @@ fn lower_prior_action_count(
                     },
                 )));
             }
+            // In "draw that many cards and lose that much life", both quantities
+            // reference the damage, even if a prohibition changes the actual draw.
+            // Explicit "drawn this way" still uses the completed draw count.
+            if ctx.last_moved_binding.is_some()
+                && ctx.last_moved_binding == ctx.bindings.damage_draw_binding
+                && let Some(event) = ctx.trigger_damage_event
+            {
+                return Ok(EngineValueExpr::EventValue(event));
+            }
             if ctx.last_moved_binding.is_none() {
                 if ctx.trigger_life_paid_to_activate {
                     Ok(EngineValueExpr::StateTrackInt(Box::new(

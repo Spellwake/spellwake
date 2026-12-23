@@ -269,6 +269,10 @@ function stackKey(card: PlayerObject): string | null {
   ]);
 }
 
+// Within a normal mana row each land owns its own pivot. Fold identical
+// copies only once the lane would need to shrink past its minimum scale.
+const individualLandLimit = Math.floor((11.25 - PILE_CLEARANCE + .18) / ((SLEEVE_WIDTH + .18) * .68));
+
 /** Keep groups with different actions or selection states independently clickable. */
 function groupRow(
   cards: readonly PlayerObject[],
@@ -286,7 +290,7 @@ function groupRow(
     }
     const separate = types(card).includes("creature") && (fighting || types(card).includes("land"));
     const land = types(card).includes("land");
-    const face = separate ? null : stackKey(card);
+    const face = separate || (land && cards.length <= individualLandLimit) ? null : stackKey(card);
     const key = face && groupState ? face + groupState(card) : face;
     const prior = key && matching.get(key);
     if (prior && (land || prior.cards.length < 4)) {
@@ -366,13 +370,17 @@ function placeBoard(
   }
 
   const rows = boardRows(board);
-  function measure(cards: readonly PlayerObject[], gap: number) {
+  function measure(cards: readonly PlayerObject[], gap: number, available = 0) {
     const groups = groupRow(cards, rows.attached, fighting, groupState).map(group => {
       const lands = cards === rows.lands && !group.attached;
       const visible = lands ? Math.min(3, group.cards.length) : group.cards.length;
       const spread = Math.min(group.attached ? 0.62 : lands ? 0.42 : 0.315,
         2 / Math.max(1, visible - 1));
-      const face = Math.max(...group.cards.map(widthOf));
+      // Reserve turning room before a tap. Share the spare space in a
+      // fuller lane so tapping does not resize the other mana sources.
+      const face = lands && cards.length <= individualLandLimit
+        ? Math.max(SLEEVE_WIDTH, Math.min(SLEEVE_HEIGHT, (available - gap * (cards.length - 1)) / cards.length))
+        : Math.max(...group.cards.map(widthOf));
       return { ...group, lands, visible, spread, face, span: face + spread * (visible - 1) };
     });
     const span = groups.reduce((sum, group) => sum + group.span, 0) +
@@ -448,15 +456,15 @@ function placeBoard(
   const rearRoom = right - PILE_CLEARANCE;
   const isSide = (card: PlayerObject) =>
     types(card).includes("planeswalker") || types(card).includes("battle");
-  const lands = measure(rows.lands, 0.18);
   const front = measure(rows.front, 0.39);
   const side = measure(rows.others.filter(isSide), 0.24);
   const support = measure(rows.others.filter(card => !isSide(card)), side.gap);
+  const divider = 0.68;
+  const lands = measure(rows.lands, 0.18, rearRoom - (support.span ? support.span + divider : 0));
 
   // Move whole groups from the inner edge of the artifact row to the
   // middle, beside walkers and battles. Stop when the rear has breathing
   // room or the move would leave less room per card across the two rows.
-  const divider = 0.68;
   let moved = 0;
   const middleLimit = front.span ? middleRoom / 2 : middleRoom;
   for (const group of support.groups) {
@@ -645,7 +653,7 @@ function placeOpponentHand(
 const HAND_REVEAL = 0.64;
 
 /** The moving preview must never change who owns a resting hand slot. */
-export function handHitSlots(placements: readonly Placement[], tucked: boolean) {
+export function handHitSlots(placements: readonly Placement[], tucked: boolean, visibleBottom = Infinity) {
   const fan = placements
     .filter((p) => !p.opponentFan && (p.zone === "hand" || p.inHandFan))
     .sort((a, b) => a.x - b.x);
@@ -660,7 +668,9 @@ export function handHitSlots(placements: readonly Placement[], tucked: boolean) 
       left: Math.max(p.x - halfWidth, prev ? (p.x + prev.x) / 2 : -Infinity),
       right: Math.min(p.x + halfWidth, next ? (p.x + next.x) / 2 : Infinity),
       top: y - halfHeight,
-      bottom: y + halfHeight,
+      // The replay transport owns the covered part of each card. Keep the
+      // centre of the interactive area on the exposed part of the fan.
+      bottom: Math.min(visibleBottom, y + halfHeight),
     }] as const;
   }));
 }
@@ -867,6 +877,8 @@ function placePlanarDeck(
 }
 
 export interface TableLayout {
+  /** Navigation uses the same physical positions as the playmats. */
+  slots: FixedTableSlot[];
   planarDie?: { x: number; y: number } | undefined;
   placements: Placement[];
   roomReversed: boolean;
@@ -1025,7 +1037,7 @@ export function tableMats(seats: readonly string[], viewer: string, stage: Stage
     isViewer: seatId === viewer,
     seatIndex: seats.indexOf(seatId),
   }));
-  return { playmats, roomReversed };
+  return { playmats, roomReversed, slots };
 }
 
 /**
@@ -1033,14 +1045,14 @@ export function tableMats(seats: readonly string[], viewer: string, stage: Stage
  * - 6p Emperor (`emperorPosition` 0..5 = `[Lt0L, Emp0, Lt0R, Lt1L, Emp1, Lt1R]`):
  *   maps onto `[BC, BL, TL, TC, TR, BR]` so each Emperor holds the center throne
  *   flanked by their own Lieutenants.
- * - 4p/6p contiguous two-team games (2HG, 3HG, Team vs Team): places teammates
+ * - 4p/6p Giant games and contiguous Team vs Team games place teammates
  *   side-by-side on the same side of the table facing the opposing team.
  * - Alternating Teams & FFA preserve turn order around the circle.
  */
 export function tableSeatOrder(
   players: readonly Pick<
     PlayerSnapshot["players"][number],
-    "seatId" | "emperorPosition" | "teamPosition" | "teamId"
+    "seatId" | "emperorPosition" | "teamPosition" | "teamId" | "sharedTeamLife"
   >[],
 ): string[] {
   if (
@@ -1060,10 +1072,15 @@ export function tableSeatOrder(
     ];
   }
 
-  const ordered =
+  const byPosition =
     players.every((p) => p.teamPosition !== undefined)
       ? [...players].sort((a, b) => (a.teamPosition ?? 0) - (b.teamPosition ?? 0))
       : players;
+  // Giant teams can join in any order. Keep each team's internal order
+  // without changing turn order or grouping Alternating Teams by mistake.
+  const ordered = players.every((p) => p.sharedTeamLife && p.teamId !== undefined)
+    ? [...byPosition].sort((a, b) => a.teamId! - b.teamId!)
+    : byPosition;
 
   if (
     ordered.length === 4 &&
@@ -1116,7 +1133,7 @@ export function layoutTable(
   groupState?: (object: PlayerObject) => string,
 ): TableLayout {
   const seats = tableSeatOrder(snapshot.players);
-  const { playmats, roomReversed } = tableMats(seats, snapshot.viewerSeatId, stage);
+  const { playmats, roomReversed, slots } = tableMats(seats, snapshot.viewerSeatId, stage);
   const boards = new Map(
     seats.map((seatId) => [seatId, seatBoard(snapshot, seatId)]),
   );
@@ -1143,7 +1160,8 @@ export function layoutTable(
             (combatRank.get(right.handle) ?? combatRank.size);
         }
         // The server can rekey matching copies. Keep the available stack first.
-        return row === board.lands ? Number(left.tapped) - Number(right.tapped) : 0;
+        return row === board.lands && row.length > individualLandLimit
+          ? Number(left.tapped) - Number(right.tapped) : 0;
       });
     }
   }
@@ -1179,6 +1197,7 @@ export function layoutTable(
     placements,
     planarDie,
     handOrder,
+    slots,
     roomReversed,
     playmats,
     clearBottom: Math.max(clearBottom, stage.handBottomInset ?? 0, shown ? shown + 3 : 17),

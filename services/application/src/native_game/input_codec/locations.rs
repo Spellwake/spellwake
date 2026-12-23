@@ -93,10 +93,10 @@ fn current(
     object: ObjectId,
 ) -> Result<spellwake_engine::characteristics::ObjectCharacteristics, NativeCodecError> {
     scope
-        .source
-        .execution()
-        .current_characteristics(object)
-        .map_err(|cause| NativeBridgeError::Observation(Box::new(cause)))?
+        .evaluated_source()?
+        .objects
+        .get(&object)
+        .cloned()
         .ok_or(NativeCodecError::InvalidRecord)
 }
 #[derive(Serialize, Deserialize)]

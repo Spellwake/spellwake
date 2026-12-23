@@ -40,15 +40,13 @@ pub(super) fn printed(
         NativeAbilityReference::Triggered(id) => (text(Id::Triggered(id)), None),
         NativeAbilityReference::Continuous(id) => (text(Id::Continuous(id)), None),
         NativeAbilityReference::Activated(id) => {
-            let input = printed.activated.iter().find(|a| a.id == id).map(|a| {
-                activation(
-                    a,
-                    table.restrictions.get(&id),
-                    table.x_mana_symbols.contains_key(&id),
-                    table.variable_loyalty_costs.contains(&id),
-                )
-            });
-            (text(Id::Activated(id)), input)
+            let terms = current.activation_terms(id, None);
+            let input = printed
+                .activated
+                .iter()
+                .find(|a| a.id == id)
+                .map(|a| activation(a, &terms));
+            (terms.oracle_text.as_deref().map(str::to_owned), input)
         }
         NativeAbilityReference::Mana(reference) => {
             let wording = match reference {
@@ -74,10 +72,9 @@ pub(super) fn printed(
 
 pub(super) fn activation(
     a: &ActivatedAbility,
-    restriction: Option<&ActivationRestriction>,
-    x_mana: bool,
-    loyalty_x: bool,
+    terms: &spellwake_engine::characteristics::ActivationTerms,
 ) -> PlayerAbilityInput {
+    let restriction = terms.restriction.as_ref();
     use PlayerZoneKind as Zone;
     let cost = a.source_cost;
     let zones = if restriction.is_some_and(ActivationRestriction::is_any_zone) {
@@ -102,12 +99,15 @@ pub(super) fn activation(
     PlayerAbilityInput {
         zones,
         taps_source: cost.taps_source(),
-        chosen_x: x_mana || cost.generic_x_symbols().is_some(),
-        loyalty_x,
+        chosen_x: terms.x_mana_symbols > 0
+            || cost.uses_chosen_x()
+            || terms.extra_costs.iter().any(|cost| cost.uses_chosen_x()),
+        loyalty_x: terms.variable_loyalty,
         needs_target: !matches!(a.body.target, BodyTarget::None),
         multiple_targets: matches!(a.body.target, BodyTarget::MultiTarget(_))
             || a.body.permanent_target_bounds().is_some()
             || a.body.graveyard_target_bounds().is_some(),
-        selected_cost: cost.uses_selected_cost_origin(),
+        selected_cost: cost.uses_selected_cost_origin()
+            || terms.extra_costs.iter().any(|c| c.uses_selected_objects()),
     }
 }

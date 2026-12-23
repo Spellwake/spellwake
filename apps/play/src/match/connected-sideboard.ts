@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAccount } from "../auth/AccountProvider";
 import { matchCustomPrefix } from "../data/match-sideboard";
@@ -17,6 +17,7 @@ import {
 type Attempt = {
   savedForDecisionId: string;
   savedRevisionId: string | null;
+  chosen?: readonly SideboardCard[] | undefined;
   pending: boolean;
   failure: string | null;
 };
@@ -80,7 +81,13 @@ export function useConnectedSideboard({
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const inFlight = useRef<string | null>(null);
   const current = attempt?.savedForDecisionId === decisionId ? attempt : null;
-  const retry = retrySideboardRevision(current, decisionId);
+  const failed = pool.isError || labels.isError;
+  const reload = pool.isError ? pool.refetch : labels.refetch;
+  useEffect(() => {
+    if (!decisionId || !failed || cards || pool.isFetching || labels.isFetching) return;
+    const timer = window.setTimeout(() => void reload(), 4_000);
+    return () => window.clearTimeout(timer);
+  }, [decisionId, failed, cards, reload, pool.isFetching, labels.isFetching]);
   const revisionId = pool.data?.revisionId ?? null;
   if (!decisionId || !services || !owner)
     return { revisionId: null, sideboard: null };
@@ -95,6 +102,8 @@ export function useConnectedSideboard({
       inFlight.current === decisionId
     )
       return;
+    const retry = current?.chosen && chosen && !changed(current.chosen, chosen)
+      ? retrySideboardRevision(current, decisionId) : null;
     inFlight.current = decisionId;
     const record = (
       savedRevisionId: string | null,
@@ -103,6 +112,7 @@ export function useConnectedSideboard({
     ) =>
       setAttempt({
         savedForDecisionId: decisionId,
+        chosen,
         savedRevisionId,
         pending,
         failure,
@@ -126,21 +136,20 @@ export function useConnectedSideboard({
       record(
         accepted ? null : selected,
         false,
-        accepted ? null : "Couldn’t start the next game. Try again.",
+        accepted ? null : "Couldn’t confirm your deck choice.",
       );
     } catch {
       record(
         selected,
         false,
         selected
-          ? "Couldn’t start the next game. Try again."
-          : "Couldn’t prepare your sideboard. Try again.",
+          ? "Couldn’t confirm your deck choice."
+          : "Couldn’t prepare your sideboard.",
       );
     } finally {
       if (inFlight.current === decisionId) inFlight.current = null;
     }
   }
-  const failed = pool.isError || labels.isError;
   return {
     revisionId,
     sideboard: {
@@ -155,16 +164,6 @@ export function useConnectedSideboard({
       failure: failed
         ? "Couldn’t load the match deck."
         : (current?.failure ?? null),
-      ...(failed &&
-        !cards && {
-          retryRead: () => {
-            void (pool.isError ? pool.refetch() : labels.refetch());
-          },
-        }),
-      ...(retry && {
-        retryStart: () => void submit(),
-        edit: () => setAttempt(null),
-      }),
     },
   };
 }

@@ -192,6 +192,9 @@ export const damageName = style({
 });
 export const damageCount = style({
   flexShrink: 0,
+  maxWidth: "72%",
+  overflowX: "auto",
+  whiteSpace: "nowrap",
   fontVariantNumeric: "tabular-nums",
   color: t.ink.goldBright,
 });

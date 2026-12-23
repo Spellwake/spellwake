@@ -2035,7 +2035,9 @@ pub(crate) fn lower_object_mutation(
                 v2::CharacteristicKind::CardType | v2::CharacteristicKind::CardTypeFrom(_) => {
                     return Err(LoweringError::Unsupported("v2:become-chosen-card-type"));
                 }
-                v2::CharacteristicKind::CardName | v2::CharacteristicKind::NonlandCardName => {
+                v2::CharacteristicKind::CardName
+                | v2::CharacteristicKind::NonlandCardName
+                | v2::CharacteristicKind::CardNameExceptBasicLand => {
                     return Err(LoweringError::Unsupported("v2:become-chosen-card-name"));
                 }
                 v2::CharacteristicKind::NonbasicLandCardName => {
@@ -4106,9 +4108,7 @@ pub(crate) fn lower_object_mutation(
             let name_slot = ctx.alloc_binding()?;
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                domain: PromptDomain::CardName {
-                    nonland_only: false,
-                },
+                domain: PromptDomain::card_name(false),
                 category: ChoiceCategory::Generic,
                 bind_to: name_slot,
                 bind_unchosen: None,
@@ -4147,9 +4147,7 @@ pub(crate) fn lower_object_mutation(
                 let slot = ctx.alloc_binding()?;
                 acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                     chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                    domain: PromptDomain::CardName {
-                        nonland_only: false,
-                    },
+                    domain: PromptDomain::card_name(false),
                     category: ChoiceCategory::TabletopHonorSystem,
                     bind_to: slot,
                     bind_unchosen: None,
@@ -4210,6 +4208,85 @@ pub(crate) fn lower_object_mutation(
             }
         }
     }
+}
+
+/// Preserve every printed-name qualifier on one selected face. Object predicates that
+/// have no meaning in the public name vocabulary must never broaden the choice.
+fn lower_name_filter(
+    filter: &v2::ObjectFilter,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<PromptDomain> {
+    use spellwake_engine::toolbox::choice::CardNameFilter;
+    let mut rest = filter.clone();
+    let terms = |mask: ast::CardTypeMask| -> Vec<&'static str> {
+        [
+            (ast::CardTypeMask::CREATURE, "Creature"),
+            (ast::CardTypeMask::INSTANT, "Instant"),
+            (ast::CardTypeMask::SORCERY, "Sorcery"),
+            (ast::CardTypeMask::ARTIFACT, "Artifact"),
+            (ast::CardTypeMask::LAND, "Land"),
+            (ast::CardTypeMask::ENCHANTMENT, "Enchantment"),
+            (ast::CardTypeMask::PLANESWALKER, "Planeswalker"),
+            (ast::CardTypeMask::KINDRED, "Kindred"),
+            (ast::CardTypeMask::BATTLE, "Battle"),
+        ]
+        .into_iter()
+        .filter_map(|(flag, label)| (mask.0 & flag.0 != 0).then_some(label))
+        .collect()
+    };
+    let mut required = terms(std::mem::take(&mut rest.all_types));
+    let alternatives = terms(std::mem::take(&mut rest.any_types));
+    let mut excluded = terms(std::mem::take(&mut rest.forbidden_types));
+    for (output, mask) in [
+        (&mut required, &mut rest.required_supertypes),
+        (&mut excluded, &mut rest.forbidden_supertypes),
+    ] {
+        if mask.0 & ast::SupertypeMask::HISTORIC.0 != 0 {
+            return Err(LoweringError::Unsupported("v2:card-name:historic"));
+        }
+        output.splice(
+            0..0,
+            atoms::lower_supertype_set(std::mem::take(mask))
+                .into_iter()
+                .map(Supertype::wire_label),
+        );
+    }
+    rest.any_card = false;
+    let same_cost_as_host = rest
+        .predicates
+        .contains(&v2::FilterPredicate::IdenticalManaCostToAttached);
+    rest.predicates
+        .retain(|predicate| !matches!(predicate, v2::FilterPredicate::IdenticalManaCostToAttached));
+    let mana_value = match rest.predicates.as_slice() {
+        [
+            v2::FilterPredicate::SharesPropertyWith {
+                property: v2::SharedProperty::ManaValue,
+                reference,
+                negated: false,
+            },
+        ] => {
+            let value = value::lower_value_expr(
+                &v2::ValueExpr::ObjectStat {
+                    subject: reference.clone(),
+                    stat: ast::StatKind::ManaValue,
+                },
+                ctx,
+            )?;
+            rest.predicates.clear();
+            Some(value)
+        }
+        _ => None,
+    };
+    if !rest.is_empty() || rest.is_triggered_ability || rest.is_source {
+        return Err(LoweringError::Unsupported("v2:card-name:filter"));
+    }
+    Ok(PromptDomain::filtered_card_name(CardNameFilter {
+        same_cost_as_host,
+        required,
+        alternatives,
+        excluded,
+        mana_value,
+    }))
 }
 
 /// Lower `Effect::MutatePlayer` into one or more toolbox instructions on `acc`.
@@ -6061,14 +6138,12 @@ fn lower_player_mutation_inner(
         }
         v2::PlayerMutation::ChooseFilteredCardName { filter } => {
             require_instant_duration(duration, "v2:choose-filtered-card-name-duration")?;
-            let nonland_only = (filter.forbidden_types.0 & ast::CardTypeMask::LAND.0) != 0
-                || (!filter.all_types.is_empty()
-                    && (filter.all_types.0 & ast::CardTypeMask::LAND.0) == 0);
+            let domain = lower_name_filter(filter, ctx)?;
             let ps = atoms::lower_player_ref(player, acc, ctx)?;
             let bind_to = ctx.alloc_binding()?;
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser: ps,
-                domain: PromptDomain::card_name(nonland_only),
+                domain,
                 category: ChoiceCategory::Generic,
                 bind_to,
                 bind_unchosen: None,
@@ -20201,4 +20276,64 @@ pub(super) fn lower_plays_chosen_card_if_able(
         spec,
     ))));
     Ok(())
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+    #[test]
+    fn filtered_name_retains_shared_mana_value_and_type_requirements() {
+        use spellwake_oracle_compiler::ast::{CardTypeMask, SupertypeMask};
+        let vocab =
+            CreatureTypeVocabulary::new("name-test".into(), [0; 32], vec!["Human".to_owned()])
+                .unwrap();
+        let mut ctx = LowerCtx::new(&vocab, "Test", "Test");
+        let mut acc = BodyAcc::new();
+        let mut filter = v2::ObjectFilter {
+            all_types: CardTypeMask::CREATURE,
+            required_supertypes: SupertypeMask::LEGENDARY,
+            any_card: true,
+            predicates: vec![v2::FilterPredicate::SharesPropertyWith {
+                property: v2::SharedProperty::ManaValue,
+                reference: Box::new(v2::SubjectRef::SelfObject),
+                negated: false,
+            }],
+            ..Default::default()
+        };
+        let instruction = |filter| v2::PlayerMutation::ChooseFilteredCardName {
+            filter: Box::new(filter),
+        };
+        lower_player_mutation(
+            v2::PlayerRef::You,
+            &instruction(filter.clone()),
+            &v2::Duration::Instant,
+            &mut acc,
+            &mut ctx,
+        )
+        .unwrap();
+        let [Instruction::PromptChoice(spec)] = acc.instructions.as_slice() else {
+            panic!("expected a naming prompt")
+        };
+        let PromptDomain::CardName {
+            nonland_only: false,
+            filter: Some(restrictions),
+        } = &spec.domain
+        else {
+            panic!("lost the name restrictions");
+        };
+        assert_eq!(restrictions.required, ["Legendary", "Creature"]);
+        assert!(restrictions.mana_value.is_some());
+
+        filter.tapped = Some(true);
+        assert!(
+            lower_player_mutation(
+                v2::PlayerRef::You,
+                &instruction(filter),
+                &v2::Duration::Instant,
+                &mut acc,
+                &mut ctx
+            )
+            .is_err()
+        );
+    }
 }

@@ -450,7 +450,7 @@ export function MatchSeatBar({
                   disabled={out && !isTargetCandidate && !isTargetLocked}
                   aria-label={
                     out
-                      ? `${name || "Player"}, eliminated`
+                      ? `${name || "Player"}${role ? ", " + role : ""}, eliminated`
                       : `${actionLabel}${role ? ", " + role : ""}, ${player.life} life${takingTurn ? ", active turn" : ""}${resourceSummary}`
                   }
                   aria-current={takingTurn ? "true" : undefined}

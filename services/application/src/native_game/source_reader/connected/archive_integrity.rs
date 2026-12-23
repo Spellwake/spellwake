@@ -54,7 +54,9 @@ pub(super) fn read(store: &NativeArtifactStore, reservation: &Reservation, value
             NativeArtifactRole::Replay,
         )
         .unwrap();
-    serde_json::from_slice(artifact.bytes()).unwrap()
+    let mut budget = NativeRecoveryBudget::new(1, MAX_NATIVE_ARTIFACT_BYTES).unwrap();
+    let bytes = super::super::replay_archive::unpack_page(artifact.bytes(), &mut budget).unwrap();
+    serde_json::from_slice(&bytes).unwrap()
 }
 fn retain(
     store: &NativeArtifactStore,

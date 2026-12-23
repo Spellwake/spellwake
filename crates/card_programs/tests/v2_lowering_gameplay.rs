@@ -437,6 +437,695 @@ fn hand_count(game: &GameState, seat: SeatId) -> usize {
 }
 
 #[test]
+fn card_target_alternatives_keep_zone_owner_and_keyword_restrictions_separate() {
+    use spellwake_engine::{effects::EffectError, game::GameError, program::ProgramKind};
+    let vocab = test_vocab();
+    let spell = compile_card(
+        &vocab,
+        "Sorceress's Schemes",
+        "Sorcery",
+        Some("{3}{R}"),
+        None,
+        "Return target instant or sorcery card from your graveyard or exiled card with flashback you own to your hand. Add {R}.\nFlashback {4}{R}",
+    );
+    let instant = compile_card(
+        &vocab,
+        "Quick",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Draw a card.",
+    );
+    let sorcery = compile_card(&vocab, "Slow", "Sorcery", Some("{U}"), None, "Draw a card.");
+    let flashback = compile_card(
+        &vocab,
+        "Repeat",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Draw a card.\nFlashback {2}{U}",
+    );
+    let seed = |id, owner, destination, program| SeedCard {
+        card: CardId(id),
+        owner,
+        destination,
+        program,
+    };
+    use ObjectDestination::{Exile, Graveyard, Hand};
+    let game = start_game(
+        vocab,
+        vec![
+            seed(1, ALICE, Hand, spell.clone()),
+            seed(2, ALICE, Graveyard, instant.clone()),
+            seed(3, ALICE, Graveyard, sorcery.clone()),
+            seed(4, ALICE, Exile, flashback.clone()),
+            seed(5, BOB, Exile, flashback),
+            seed(6, ALICE, Exile, instant),
+            seed(7, BOB, Graveyard, sorcery),
+            seed(8, ALICE, Graveyard, Program::artifact(None, vec![])),
+        ],
+        &[(ALICE, ManaType::Red, 8)],
+    );
+    let ProgramKind::Spell(def) = &spell.kind else {
+        panic!("expected a spell")
+    };
+    let source = object(&game, 1).id();
+    let target = |id| TargetRef::Object(object(&game, id).id());
+    let domains = game
+        .execution()
+        .spell_target_domains(ALICE, source, &def.body, None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(domains.len(), 1);
+    assert_eq!((domains[0].minimum, domains[0].maximum), (1, 1));
+    assert_eq!(domains[0].targets, [target(2), target(3), target(4)]);
+    for id in 2..=8 {
+        let cast = game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: source,
+                target: Some(target(id)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 4)]),
+                    ..Default::default()
+                },
+            },
+        });
+        if id > 4 {
+            assert!(matches!(
+                cast,
+                Err(GameError::Effect(EffectError::IllegalTarget))
+            ));
+            continue;
+        }
+        let after = resolve_top(&cast.unwrap().into_state());
+        assert_eq!(object(&after, id).zone(), ObjectZone::Hand(ALICE));
+        assert_eq!(object(&after, 1).zone(), ObjectZone::Graveyard(ALICE));
+        assert_eq!(after.execution().mana(ALICE, ManaType::Red), 5.into());
+        let second = if id == 4 { 2 } else { 4 };
+        let recast = wave_b50_cast(
+            &after,
+            ALICE,
+            object(&after, 1).id(),
+            Some(TargetRef::Object(object(&after, second).id())),
+            &[(ManaType::Red, 5)],
+        );
+        assert_eq!(recast.execution().mana(ALICE, ManaType::Red), 0.into());
+        let done = resolve_top(&recast);
+        assert_eq!(object(&done, second).zone(), ObjectZone::Hand(ALICE));
+        assert_eq!(object(&done, 1).zone(), ObjectZone::Exile);
+        assert_eq!(done.execution().mana(ALICE, ManaType::Red), 1.into());
+    }
+}
+
+#[test]
+fn friend_or_foe_classifies_every_player_before_resolving_each_group() {
+    use spellwake_engine::occurrence::{RulesOccurrence, RulesRecord, ZoneReason};
+    use spellwake_engine::toolbox::ResolvedPromptDomain;
+
+    let vocab = test_vocab();
+    let names = Arc::new(NameRules::literal_names());
+    let charlie = SeatId(2);
+    let seats = [ALICE, BOB, charlie];
+    let mut cards = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Hand,
+        program: compile_card(
+            &vocab,
+            "Khorvath's Fury",
+            "Sorcery",
+            Some("{4}{R}"),
+            None,
+            "For each player, choose friend or foe. Each friend discards all cards from their hand, then draws that many cards plus one. Khorvath's Fury deals damage to each foe equal to the number of cards in their hand.",
+        ),
+    }];
+    for (owner, count) in seats.into_iter().zip([1, 2, 3]) {
+        for offset in 0..8 {
+            cards.push(SeedCard {
+                card: CardId(10 + u64::from(owner.0) * 10 + offset),
+                owner,
+                destination: if offset < count {
+                    ObjectDestination::Hand
+                } else {
+                    ObjectDestination::LibraryBottom
+                },
+                program: Program::artifact(None, vec![]),
+            });
+        }
+    }
+    let game = GameState::initialize_scheduled(
+        GameId(1),
+        GameContext::new(
+            "v2-lowering-gameplay".into(),
+            vocab.rules_revision().into(),
+            "0".repeat(64),
+            "v2-lowering-gameplay-v1".into(),
+            "v2-lowering-gameplay".into(),
+            vocab.id(),
+            names.id(),
+        )
+        .expect("context"),
+        GameSeed::with_uniform_life(
+            seats.into(),
+            ALICE,
+            cards,
+            vec![],
+            vec![FloatingMana {
+                player: ALICE,
+                mana_type: ManaType::Red,
+                amount: 5.into(),
+            }],
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            vocab,
+            names,
+        ),
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("three players")
+    .into_state();
+    let cast = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let start = pass(&pass(&pass(&cast)));
+    let mut game = start.clone();
+    for (seat, option) in seats.into_iter().zip([0, 1, 0]) {
+        let pending = game.pending_decision().expect("next classification");
+        let RuleFrame::PromptChoice(frame) = pending.frame() else {
+            panic!("expected a choice of friend or foe");
+        };
+        assert_eq!(pending.chooser(), ALICE);
+        assert_eq!(
+            game.execution().prompt_classification_player(frame),
+            Some(seat)
+        );
+        let ResolvedPromptDomain::Options {
+            labels, min, max, ..
+        } = &frame.domain
+        else {
+            panic!("expected options");
+        };
+        assert_eq!(labels, &["Friend", "Foe"]);
+        assert_eq!((*min, *max), (1, 1));
+        // No discard, draw, or damage can inform a later classification.
+        assert_eq!(seats.map(|s| hand_count(&game, s)), [1, 2, 3]);
+        assert_eq!(
+            seats.map(|s| life(&game, s)),
+            [20.into(), 20.into(), 20.into()]
+        );
+        assert_eq!(object(&game, 10).zone(), ObjectZone::Hand(ALICE));
+        let result = advance(
+            &game,
+            ALICE,
+            GameCommand::Reply {
+                decision: pending.id(),
+                choice: DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![option])),
+            },
+        );
+        if seat == charlie {
+            // Bob was classified before Charlie. His damage still comes after
+            // the last friend's draw.
+            let mut draws = 0;
+            let mut hits = 0;
+            let mut discarded = 0;
+            for record in &result.rules_journal().records {
+                let RulesRecord::Event(event) = record else {
+                    continue;
+                };
+                for cause in &event.occurrences {
+                    match &cause.value {
+                        RulesOccurrence::ZoneChange(change)
+                            if matches!(change.reason, ZoneReason::Discard { .. }) =>
+                        {
+                            discarded += 1;
+                        }
+                        RulesOccurrence::ZoneChange(change)
+                            if matches!(change.reason, ZoneReason::Draw { .. }) =>
+                        {
+                            assert_eq!(discarded, 4, "all friends discard before anyone draws");
+                            draws += 1
+                        }
+                        RulesOccurrence::DamageDealt { .. } => {
+                            assert_eq!(draws, 6);
+                            hits += 1;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            assert_eq!(hits, 1);
+        }
+        game = result.into_state();
+    }
+    assert!(game.pending_decision().is_none());
+    assert_eq!(seats.map(|s| hand_count(&game, s)), [2, 2, 4]);
+    assert_eq!(
+        seats.map(|s| life(&game, s)),
+        [20.into(), 18.into(), 20.into()]
+    );
+    assert_eq!(object(&game, 10).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&game, 20).zone(), ObjectZone::Hand(BOB));
+    assert_eq!(object(&game, 30).zone(), ObjectZone::Graveyard(charlie));
+    // Only the per-player classification marks are temporary. Damage also
+    // records global facts that must survive this resolution.
+    let tracks = game.execution().state_tracks();
+    let mut without_player_marks = tracks.clone();
+    without_player_marks.clear_player_key_prefix("");
+    assert_eq!(tracks, &without_player_marks);
+
+    let mut all_foes = start;
+    let mut batches = Vec::new();
+    for _ in seats {
+        let decision = all_foes.pending_decision().unwrap().id();
+        let reply = advance(
+            &all_foes,
+            ALICE,
+            GameCommand::Reply {
+                decision,
+                choice: DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
+            },
+        );
+        for record in &reply.rules_journal().records {
+            if let RulesRecord::Event(event) = record {
+                let count = event
+                    .occurrences
+                    .iter()
+                    .filter(|cause| matches!(cause.value, RulesOccurrence::DamageDealt { .. }))
+                    .count();
+                if count > 0 {
+                    batches.push(count);
+                }
+            }
+        }
+        all_foes = reply.into_state();
+    }
+    assert_eq!(batches, [3]);
+    assert_eq!(
+        seats.map(|s| life(&all_foes, s)),
+        [19.into(), 18.into(), 17.into()]
+    );
+}
+
+#[test]
+fn friend_or_foe_collects_foe_choices_before_one_sacrifice_event() {
+    use spellwake_engine::occurrence::{RulesOccurrence, RulesRecord, ZoneReason};
+    use spellwake_engine::toolbox::ResolvedPromptDomain;
+
+    let vocab = test_vocab();
+    let mut cards = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Hand,
+        program: compile_card(
+            &vocab,
+            "Virtus's Maneuver",
+            "Sorcery",
+            Some("{2}{B}"),
+            None,
+            "For each player, choose friend or foe. Each friend returns a creature card from their graveyard to their hand. Each foe sacrifices a creature of their choice.",
+        ),
+    }];
+    for (id, owner) in [(2, ALICE), (3, ALICE), (4, BOB), (5, BOB)] {
+        cards.push(SeedCard {
+            card: CardId(id),
+            owner,
+            destination: ObjectDestination::Battlefield { controller: owner },
+            program: compile_card(
+                &vocab,
+                "Bear",
+                "Creature — Bear",
+                Some("{1}{G}"),
+                Some(("2", "2")),
+                "",
+            ),
+        });
+    }
+    let game = start_game(vocab, cards, &[(ALICE, ManaType::Black, 3)]);
+    let cast = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let mut game = resolve_top(&cast);
+    for _ in 0..2 {
+        let decision = game.pending_decision().unwrap().id();
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::Reply {
+                decision,
+                choice: DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
+            },
+        )
+        .into_state();
+    }
+    for (seat, id) in [(ALICE, 3), (BOB, 4)] {
+        let pending = game.pending_decision().unwrap();
+        assert_eq!(pending.chooser(), seat);
+        let RuleFrame::PromptChoice(frame) = pending.frame() else {
+            panic!("expected sacrifice choice");
+        };
+        let ResolvedPromptDomain::Objects {
+            candidates,
+            min,
+            max,
+            ..
+        } = &frame.domain
+        else {
+            panic!("expected object domain");
+        };
+        assert_eq!((candidates.len(), *min, *max), (2, 1, 1));
+        for card in 2..=5 {
+            assert_eq!(object(&game, card).zone(), ObjectZone::Battlefield);
+        }
+        let chosen = object(&game, id).id();
+        assert!(candidates.contains(&chosen));
+        let result = advance(
+            &game,
+            seat,
+            GameCommand::Reply {
+                decision: pending.id(),
+                choice: DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![chosen])),
+            },
+        );
+        let mut sacrifices = Vec::new();
+        for record in &result.rules_journal().records {
+            if let RulesRecord::Event(event) = record {
+                let count = event
+                    .occurrences
+                    .iter()
+                    .filter(|cause| {
+                        matches!(
+                            &cause.value, RulesOccurrence::ZoneChange(change)
+                            if matches!(change.reason, ZoneReason::Sacrifice { .. })
+                        )
+                    })
+                    .count();
+                if count != 0 {
+                    sacrifices.push(count);
+                }
+            }
+        }
+        if seat == ALICE {
+            assert!(sacrifices.is_empty());
+        } else {
+            assert_eq!(sacrifices, [2]);
+        }
+        game = result.into_state();
+    }
+    assert_eq!(object(&game, 3).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&game, 4).zone(), ObjectZone::Graveyard(BOB));
+    for card in [2, 5] {
+        assert_eq!(object(&game, card).zone(), ObjectZone::Battlefield);
+    }
+}
+
+#[test]
+fn damage_trigger_amount_survives_a_capped_draw() {
+    let vocab = test_vocab();
+    let field = ObjectDestination::Battlefield { controller: ALICE };
+    let cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: field,
+            program: compile_card(
+                &vocab,
+                "Requiem Monolith",
+                "Artifact",
+                Some("{2}{B}"),
+                None,
+                "{T}: Until end of turn, target creature gains \"Whenever this creature is dealt damage, you draw that many cards and lose that much life.\" That creature's controller may have this artifact deal 1 damage to it. Activate only as a sorcery.",
+            ),
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: field,
+            program: compile_card(
+                &vocab,
+                "Test Bear",
+                "Creature — Bear",
+                Some("{3}{G}"),
+                Some(("4", "4")),
+                "",
+            ),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: compile_card(
+                &vocab,
+                "Draw Limit",
+                "Enchantment",
+                Some("{U}"),
+                None,
+                "Each opponent can't draw more than one card each turn.",
+            ),
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: compile_card(
+                &vocab,
+                "Lightning Bolt",
+                "Instant",
+                Some("{R}"),
+                None,
+                "Lightning Bolt deals 3 damage to any target.",
+            ),
+        },
+    ];
+    let game = start_game(vocab, cards, &[(ALICE, ManaType::Red, 1)]);
+    let target = TargetRef::Object(object(&game, 2).id());
+    let grant = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&game, 1).id(),
+            ability: first_activated_id(&game, 1),
+            target,
+            payment: None,
+        },
+    )
+    .into_state();
+    let ready = reply(
+        &resolve_top(&grant),
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+    );
+    let bolt = advance(
+        &ready,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&ready, 4).id(),
+            target: Some(target),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let triggered = resolve_top(&bolt);
+    assert_eq!(triggered.execution().window().entries().len(), 1);
+    let after = resolve_top(&triggered);
+    assert_eq!(object(&after, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(hand_count(&after, ALICE), 1);
+    assert_eq!(life(&after, ALICE), 17.into());
+}
+
+#[test]
+fn damage_trigger_amount_partial_sacrifice_still_takes_the_failure_branch() {
+    let vocab = test_vocab();
+    let cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: compile_card(
+                &vocab,
+                "Sacrifice Watcher",
+                "Enchantment",
+                Some("{B}"),
+                None,
+                "Whenever you're dealt damage, sacrifice that many nontoken permanents. If you can't, you lose the game.",
+            ),
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: compile_card(
+                &vocab,
+                "Shock",
+                "Instant",
+                Some("{R}"),
+                None,
+                "Shock deals 2 damage to any target.",
+            ),
+        },
+    ];
+    let game = start_game(vocab, cards, &[(ALICE, ManaType::Red, 1)]);
+    let cast = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let after = resolve_top(&resolve_top(&cast));
+    assert_eq!(object(&after, 1).zone(), ObjectZone::Graveyard(BOB));
+    assert_eq!(
+        after.outcome(),
+        Some(spellwake_engine::draw::GameOutcome::Winner(ALICE))
+    );
+}
+
+#[test]
+fn damage_trigger_amount_from_a_spell_copy_matches_the_original() {
+    let vocab = test_vocab();
+    let mut cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: compile_card(
+                &vocab,
+                "Lich",
+                "Enchantment",
+                Some("{B}{B}{B}{B}"),
+                None,
+                "As this enchantment enters, you lose life equal to your life total.\nYou don't lose the game for having 0 or less life.\nIf you would gain life, draw that many cards instead.\nWhenever you're dealt damage, sacrifice that many nontoken permanents. If you can't, you lose the game.\nWhen this enchantment is put into a graveyard from the battlefield, you lose the game.",
+            ),
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: compile_card(
+                &vocab,
+                "Shock",
+                "Instant",
+                Some("{R}"),
+                None,
+                "Shock deals 2 damage to any target.",
+            ),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: compile_card(
+                &vocab,
+                "Copy Spell",
+                "Instant",
+                Some("{U}{U}"),
+                None,
+                "Copy target instant or sorcery spell.",
+            ),
+        },
+    ];
+    for id in 4..=7 {
+        cards.push(SeedCard {
+            card: CardId(id),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: Program::artifact(None, vec![]),
+        });
+    }
+    let game = start_game(
+        vocab,
+        cards,
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Blue, 2)],
+    );
+    let cast = |game: &GameState, card, target, mana| {
+        advance(
+            game,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: object(game, card).id(),
+                target: Some(target),
+                payment: CastingPayment {
+                    mana: pay_mana(&[mana]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state()
+    };
+    let shock = cast(&game, 2, TargetRef::Player(BOB), (ManaType::Red, 1));
+    let copy = cast(
+        &shock,
+        3,
+        TargetRef::Stack(shock.execution().window().entries()[0].id()),
+        (ManaType::Blue, 2),
+    );
+    let mut stack = reply(
+        &resolve_top(&copy),
+        DecisionReply::CopyTargets(CopyTargetChoice::Retain),
+    );
+    assert_eq!(stack.execution().window().entries().len(), 2);
+    for ids in [[4, 5], [6, 7]] {
+        let dealt = resolve_top(&stack);
+        assert_eq!(life(&dealt, BOB), life(&stack, BOB).minus(&2.into()));
+        let pending = resolve_top(&dealt);
+        let decision = pending.pending_decision().expect("sacrifice prompt");
+        assert_eq!(decision.chooser(), BOB);
+        let RuleFrame::PromptChoice(prompt) = decision.frame() else {
+            panic!("expected sacrifice choice");
+        };
+        let spellwake_engine::toolbox::ResolvedPromptDomain::Objects { min, max, .. } =
+            &prompt.domain
+        else {
+            panic!("expected object choices");
+        };
+        assert_eq!((*min, *max), (2, 2));
+        stack = reply(
+            &pending,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(
+                ids.iter().map(|id| object(&pending, *id).id()).collect(),
+            )),
+        );
+        for id in ids {
+            assert_eq!(object(&stack, id).zone(), ObjectZone::Graveyard(BOB));
+        }
+    }
+    assert!(stack.execution().window().entries().is_empty());
+    assert_eq!(object(&stack, 1).zone(), ObjectZone::Battlefield);
+}
+
+#[test]
 fn slaughter_the_strong_keeps_each_players_choices_until_everyone_has_chosen() {
     let vocab = test_vocab();
     let spell = compile_card(
@@ -6581,7 +7270,7 @@ fn stage4a_mega_wave_a4_2_divided_damage_draw_double_lose_flying_max_per_turn_an
             target: None,
             payment: CastingPayment {
                 permanent_targets: vec![TargetRef::Player(BOB), TargetRef::Object(small_flier_id)],
-                target_division: vec![1, 1],
+                target_division: vec![1.into(), 1.into()],
                 mana: pay_mana(&[
                     (ManaType::Blue, 1),
                     (ManaType::Red, 1),
@@ -20221,7 +20910,7 @@ fn wave33_fight_with_fire_and_razia_multi_target_gameplay() {
             target: None,
             payment: CastingPayment {
                 slot_targets: vec![vec![TargetRef::Object(dreadmaw_id), TargetRef::Player(BOB)]],
-                target_division: vec![6, 4],
+                target_division: vec![6.into(), 4.into()],
                 additional,
                 mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Colourless, 7)]),
                 ..Default::default()
@@ -20345,7 +21034,7 @@ fn wave33_fight_with_fire_and_razia_multi_target_gameplay() {
                     vec![TargetRef::Object(bear_id), TargetRef::Player(BOB)],
                     vec![TargetRef::Object(forest_id), TargetRef::Object(island_id)],
                 ],
-                target_division: vec![2, 2],
+                target_division: vec![2.into(), 2.into()],
                 mana: pay_mana(&[
                     (ManaType::Blue, 1),
                     (ManaType::Red, 1),
@@ -23282,6 +23971,240 @@ fn lane_b_wave_b4_test_of_faith_prevents_damage_and_adds_plus_one_counters() {
     );
 }
 
+#[path = "v2_lowering_gameplay/devour_counts.rs"]
+mod devour_counts;
+#[path = "v2_lowering_gameplay/filtered_names.rs"]
+mod filtered_names;
+
+fn begin_devour_entry(
+    vocab: &Arc<CreatureTypeVocabulary>,
+    devourer: &Program,
+    token: bool,
+    fodder: Vec<Program>,
+) -> GameState {
+    begin_paid_devour_entry(vocab, devourer, token, fodder, &[(ManaType::Red, 5)], 0)
+}
+
+fn begin_paid_devour_entry(
+    vocab: &Arc<CreatureTypeVocabulary>,
+    devourer: &Program,
+    token: bool,
+    fodder: Vec<Program>,
+    cost: &[(ManaType, i64)],
+    opposing_hand: u64,
+) -> GameState {
+    let battlefield = |id, controller, program| SeedCard {
+        card: CardId(id),
+        owner: controller,
+        destination: ObjectDestination::Battlefield { controller },
+        program,
+    };
+    let spell = if token {
+        compile_card(
+            vocab,
+            "Echo",
+            "Sorcery",
+            Some("{3}{R}{R}"),
+            None,
+            "Create a token that's a copy of target creature.",
+        )
+    } else {
+        devourer.clone()
+    };
+    let mut cards = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Hand,
+        program: spell,
+    }];
+    for (id, creature) in (2..).zip(fodder) {
+        cards.push(battlefield(id, ALICE, creature));
+    }
+    if token {
+        cards.push(battlefield(10, BOB, devourer.clone()));
+    }
+    for id in 20..20 + opposing_hand {
+        cards.push(SeedCard {
+            card: CardId(id),
+            owner: BOB,
+            destination: ObjectDestination::Hand,
+            program: Program::artifact(None, vec![]),
+        });
+    }
+    let cost = if token {
+        &[(ManaType::Red, 5)][..]
+    } else {
+        cost
+    };
+    let mana: Vec<_> = cost.iter().map(|&(kind, n)| (ALICE, kind, n)).collect();
+    let game = start_game(Arc::clone(vocab), cards, &mana);
+    let cast = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: token.then(|| TargetRef::Object(object(&game, 10).id())),
+            payment: CastingPayment {
+                mana: pay_mana(cost),
+                ..Default::default()
+            },
+        },
+    );
+    resolve_top(&cast.into_state())
+}
+
+#[test]
+fn devour_static_abilities_depend_on_creatures_not_counters_for_cards_and_tokens() {
+    use spellwake_engine::{
+        characteristics::KeywordAbility,
+        effects::{CounterKind, ZoneReplacementReply},
+    };
+    let vocab = test_vocab();
+    let devourer = compile_card(
+        &vocab,
+        "Hungry Hatchling",
+        "Creature — Dragon",
+        Some("{3}{R}{R}"),
+        Some(("2", "2")),
+        "Devour artifact 2\nThis creature has flying and trample if it devoured a creature.",
+    );
+    let creature = compile_card(
+        &vocab,
+        "Clockwork Cub",
+        "Artifact Creature — Bear",
+        Some("{1}"),
+        Some(("1", "1")),
+        "",
+    );
+    for token in [false, true] {
+        for (food, sacrifice, gains_keywords) in [
+            (creature.clone(), true, true),
+            (Program::artifact(None, vec![]), true, false),
+            (creature.clone(), false, false),
+        ] {
+            let game = begin_devour_entry(&vocab, &devourer, token, vec![food]);
+            let choice = sacrifice.then(|| object(&game, 2).id());
+            let after = reply(
+                &game,
+                DecisionReply::ZoneReplacement(ZoneReplacementReply::Devour(choice)),
+            );
+            let entrant = if token {
+                after
+                    .execution()
+                    .window()
+                    .cards()
+                    .iter()
+                    .find(|card| card.is_token() && card.zone() == ObjectZone::Battlefield)
+                    .expect("token copy entered")
+            } else {
+                object(&after, 1)
+            };
+            assert_eq!(entrant.zone(), ObjectZone::Battlefield);
+            assert_eq!(
+                object(&after, 2).zone() == ObjectZone::Graveyard(ALICE),
+                sacrifice
+            );
+            assert_eq!(
+                after
+                    .execution()
+                    .counters_of_kind(entrant.id(), CounterKind::PlusOne),
+                if sacrifice { 2.into() } else { 0.into() }
+            );
+            let current = after
+                .execution()
+                .current_characteristics(entrant.id())
+                .unwrap()
+                .unwrap();
+            for keyword in [KeywordAbility::Flying, KeywordAbility::Trample] {
+                assert_eq!(
+                    current.has_keyword(keyword),
+                    gains_keywords,
+                    "token={token}, sacrifice={sacrifice}, keyword={keyword:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn devour_card_and_token_copy_count_only_sacrificed_goblins() {
+    use spellwake_engine::effects::{
+        CounterKind, EntryCopySubject, ZoneReplacementReply, ZoneReplacementRequest,
+    };
+    let vocab = test_vocab();
+    let dragon = compile_card(
+        &vocab,
+        "Voracious Dragon",
+        "Creature — Dragon",
+        Some("{3}{R}{R}"),
+        Some(("4", "4")),
+        "Flying\nDevour 1\nWhen this creature enters, it deals damage to any target equal to twice the number of Goblins it devoured.",
+    );
+    let fodder =
+        |name: &str, ty: &str| compile_card(&vocab, name, ty, Some("{1}"), Some(("1", "1")), "");
+    let goblin = fodder("Scout", "Creature — Goblin");
+    let bear = fodder("Cub", "Creature — Bear");
+    for token in [false, true] {
+        for (goblins, expected_life) in [(0, 20), (1, 18), (2, 16)] {
+            let fodder = (0..2)
+                .map(|i| {
+                    if i < goblins {
+                        goblin.clone()
+                    } else {
+                        bear.clone()
+                    }
+                })
+                .collect();
+            let mut game = begin_devour_entry(&vocab, &dragon, token, fodder);
+            for card in [2, 3] {
+                let sacrifice = object(&game, card).id();
+                let RuleFrame::ZoneReplacement(frame) = game.pending_decision().unwrap().frame()
+                else {
+                    panic!("expected devour, token={token}");
+                };
+                let ZoneReplacementRequest::Devour { entrant, choices } = frame.request() else {
+                    panic!("expected devour, got {:?}", frame.request());
+                };
+                assert_eq!(matches!(entrant, EntryCopySubject::Token(_)), token);
+                assert!(choices.contains(&sacrifice));
+                game = reply(
+                    &game,
+                    DecisionReply::ZoneReplacement(ZoneReplacementReply::Devour(Some(sacrifice))),
+                );
+            }
+            game = reply(
+                &game,
+                DecisionReply::ZoneReplacement(ZoneReplacementReply::DevourGraveyardOrder(
+                    object(&game, 2).id(),
+                )),
+            );
+            for card in [2, 3] {
+                assert_eq!(object(&game, card).zone(), ObjectZone::Graveyard(ALICE));
+            }
+            let mut entrants =
+                game.execution().window().cards().iter().filter(|c| {
+                    c.zone() == ObjectZone::Battlefield && c.controller() == Some(ALICE)
+                });
+            let entrant = entrants.next().expect("devourer entered");
+            assert!(entrants.next().is_none());
+            assert_eq!(entrant.is_token(), token);
+            assert_eq!(
+                game.execution()
+                    .counters_of_kind(entrant.id(), CounterKind::PlusOne),
+                2.into()
+            );
+            let targeted = reply(&game, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+            assert_eq!(targeted.execution().window().entries().len(), 1);
+            let after = resolve_top(&targeted);
+            assert_eq!(
+                life(&after, BOB),
+                expected_life.into(),
+                "token={token} goblins={goblins}"
+            );
+        }
+    }
+}
+
 #[test]
 fn wave_c4_croaking_counterpart_token_copy_replaces_subtypes_and_pt() {
     let vocab = test_vocab();
@@ -24441,6 +25364,113 @@ fn wave_c6_sphinx_of_the_second_sun_adds_beginning_phase() {
         end_hand,
         start_hand + 1,
         "Alice should draw 1 card during the additional beginning phase's draw step"
+    );
+}
+
+#[test]
+fn face_down_permission_is_a_continuous_effect_with_a_scoped_duration() {
+    use spellwake_engine::face_down::FaceDownKind;
+    let vocab = test_vocab();
+    let ability = compile_card(
+        &vocab,
+        "Lumbering Laundry",
+        "Artifact Creature — Golem",
+        Some("{5}"),
+        Some(("4", "5")),
+        "{2}: Until end of turn, you may look at face-down creatures you don't control any time.\nDisguise {5}",
+    );
+    let hidden = compile_card(
+        &vocab,
+        "Fixture",
+        "Creature — Goblin",
+        Some("{R}"),
+        Some(("1", "1")),
+        "Morph {R}",
+    );
+    let mut game = start_game_at(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ability,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: hidden.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: hidden.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: hidden,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        0,
+        Step::End,
+    );
+    let enemy = game
+        .seed_card_face_down_on_battlefield(CardId(2), BOB, FaceDownKind::Morph)
+        .unwrap();
+    let forest = game
+        .seed_card_face_down_on_battlefield(CardId(3), BOB, FaceDownKind::Forest)
+        .unwrap();
+    let friendly = game
+        .seed_card_face_down_on_battlefield(CardId(4), ALICE, FaceDownKind::Morph)
+        .unwrap();
+    let activation = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&game, 1).id(),
+            ability: first_activated_id(&game, 1),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    assert!(
+        !activation
+            .execution()
+            .player_may_look_at_face_down(ALICE, enemy)
+    );
+    let active = resolve_top(&activation);
+    assert!(
+        active.pending_decision().is_none(),
+        "pending {:?}",
+        active.pending_decision()
+    );
+    assert_eq!(active.execution().temporary_rules_count(), 1);
+    assert!(
+        active
+            .execution()
+            .player_may_look_at_face_down(ALICE, enemy)
+    );
+    assert!(
+        !active
+            .execution()
+            .player_may_look_at_face_down(ALICE, friendly)
+    );
+    assert!(
+        !active
+            .execution()
+            .player_may_look_at_face_down(ALICE, forest)
+    );
+    let expired = resolve_top(&active);
+    assert_eq!(expired.turn().unwrap().position().number, 2);
+    assert!(
+        !expired
+            .execution()
+            .player_may_look_at_face_down(ALICE, enemy)
     );
 }
 
@@ -26778,6 +27808,12 @@ fn wave_b10_mana_spend_conversion_and_non_mana_attack_tax_gameplay() {
                 card: CardId(4),
                 owner: ALICE,
                 destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
                 program: plains,
             },
         ],
@@ -26801,13 +27837,43 @@ fn wave_b10_mana_spend_conversion_and_non_mana_attack_tax_gameplay() {
             defending_planeswalker: None,
         }]),
     );
-    game_attack = reply(
-        &game_attack,
-        DecisionReply::PayAttackCost {
-            life_symbols: 0.into(),
-            mana: spellwake_engine::mana::ManaPayment::default(),
-        },
+    let land = object(&game_attack, 4).id();
+    let other = object(&game_attack, 5).id();
+    assert_eq!(
+        game_attack.execution().combat_payment_candidates().unwrap(),
+        vec![vec![land, other]]
     );
+    let pay = |selected_objects| DecisionReply::PayAttackCost {
+        life_symbols: 0.into(),
+        mana: ManaPayment::default(),
+        selected_objects,
+    };
+    let before = game_attack.clone();
+    let decision = game_attack.pending_decision().unwrap().id();
+    for bad in [vec![], vec![dragon_id], vec![land, land], vec![land, other]] {
+        assert!(
+            game_attack
+                .advance(GameInput {
+                    basis: game_attack.basis().clone(),
+                    actor: ALICE,
+                    command: GameCommand::Reply {
+                        decision,
+                        choice: pay(bad)
+                    },
+                })
+                .is_err()
+        );
+        assert_eq!(game_attack, before);
+    }
+    let alternate = reply(&game_attack, pay(vec![other]));
+    assert_eq!(object(&alternate, 4).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&alternate, 5).zone(), ObjectZone::Graveyard(ALICE));
+    let backed_up = reply(&game_attack, DecisionReply::RedeclareAttackers);
+    assert_eq!(object(&backed_up, 4).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&backed_up, 5).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&backed_up, 3).tapped(), Some(false));
+    game_attack = reply(&game_attack, pay(vec![land]));
+    assert_eq!(object(&game_attack, 5).zone(), ObjectZone::Battlefield);
     assert_eq!(
         object(&game_attack, 4).zone(),
         ObjectZone::Graveyard(ALICE),
@@ -30385,6 +31451,8 @@ fn overnight_qa_urn_of_godfire_pure_mana_filter_uses_mana_ability_without_tappin
     );
 }
 
+#[path = "v2_lowering_gameplay/event_amounts.rs"]
+mod event_amounts;
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;
 #[test]
@@ -34302,6 +35370,7 @@ fn wave_c20_warbreak_trumpeter_morph_variable_x_creates_x_goblins() {
         &game,
         ALICE,
         GameCommand::CastFaceDown {
+            restricted_mana: Vec::new(),
             spell: object(&game, 1).id(),
             kind: spellwake_engine::face_down::FaceDownKind::Morph,
             payment: pay_mana(&[(ManaType::Colourless, 3)]),
@@ -35228,6 +36297,7 @@ fn wave_b18_morph_with_x_and_bruenor_per_recipient_equipment_scaling() {
         &game,
         ALICE,
         GameCommand::CastFaceDown {
+            restricted_mana: Vec::new(),
             spell: object(&game, 1).id(),
             kind: spellwake_engine::face_down::FaceDownKind::Morph,
             payment: pay_mana(&[(ManaType::Colourless, 3)]),
@@ -49071,6 +50141,181 @@ fn wave_b22_combat_attack_requirements_and_direction() {
             || !matches!(g.pending_decision().unwrap().frame(), RuleFrame::Combat(_)),
         "declaring 1 attacker must satisfy Seeker of Slaanesh"
     );
+}
+
+#[test]
+fn conflicting_attack_requirements_compare_legal_groups_instead_of_forcing_every_creature() {
+    use spellwake_engine::combat::AttackDeclaration;
+    let vocabulary = Arc::new(test_vocab());
+    let seed = |id, name, text| SeedCard {
+        card: CardId(id),
+        owner: ALICE,
+        destination: ObjectDestination::Battlefield { controller: ALICE },
+        program: compile_card(
+            &vocabulary,
+            name,
+            "Creature — Warrior",
+            Some("{2}"),
+            Some(("2", "2")),
+            text,
+        ),
+    };
+    for ordinary in 1..=2u64 {
+        let mut cards = vec![seed(
+            1,
+            "Lone Wolf",
+            "Haste\nLone Wolf attacks each combat if able.\nLone Wolf can only attack or block alone.",
+        )];
+        for i in 0..ordinary {
+            cards.push(seed(
+                i + 2,
+                "Charger",
+                "Haste\nCharger attacks each combat if able.",
+            ));
+        }
+        let mut game = start_game(Arc::clone(&vocabulary), cards, &[]);
+        while game.pending_decision().is_none() {
+            game = pass(&game);
+        }
+        for mask in 0..1u64 << (ordinary + 1) {
+            let selected = (1..=ordinary + 1)
+                .filter(|id| mask & (1 << (id - 1)) != 0)
+                .map(|id| AttackDeclaration {
+                    attacker: object(&game, id).id(),
+                    defender: BOB,
+                    defending_planeswalker: None,
+                })
+                .collect();
+            let accepted = game
+                .advance(GameInput {
+                    basis: game.basis().clone(),
+                    actor: ALICE,
+                    command: GameCommand::Reply {
+                        decision: game.pending_decision().unwrap().id(),
+                        choice: DecisionReply::DeclareAttackers(selected),
+                    },
+                })
+                .is_ok();
+            assert_eq!(
+                accepted,
+                (ordinary == 1 && mask == 1) || mask == (1 << (ordinary + 1)) - 2,
+                "ordinary={ordinary}, mask={mask}"
+            );
+        }
+    }
+}
+
+#[test]
+fn paid_attackers_do_not_make_player_or_capped_requirements_compulsory() {
+    use spellwake_engine::combat::{AttackDeclaration, CombatDecision};
+    let vocab = Arc::new(test_vocab());
+    let creature = |name, text| {
+        compile_card(
+            &vocab,
+            name,
+            "Creature — Warrior",
+            Some("{2}"),
+            Some(("2", "2")),
+            text,
+        )
+    };
+    let seeker = creature(
+        "Seeker of Slaanesh",
+        "Haste\nAllure of Slaanesh — Each opponent must attack with at least one creature each combat if able.",
+    );
+    let cap = compile_card(
+        &vocab,
+        "Defender Limit",
+        "Enchantment",
+        Some("{2}"),
+        None,
+        "No more than one creature can attack you each combat.",
+    );
+    let taxed = creature(
+        "Paid Attacker",
+        "Haste\nThis creature can't attack unless you sacrifice a land.",
+    );
+    let compelled = creature(
+        "Paid Charger",
+        "Haste\nThis creature attacks each combat if able.\nThis creature can't attack unless you sacrifice a land.",
+    );
+    let partner = creature("Team Charger", "Haste\nTeam Charger can't attack alone.");
+    let land = compile_card(&vocab, "Plains", "Basic Land — Plains", None, None, "");
+    let seed = |card, owner, program| SeedCard {
+        card: CardId(card),
+        owner,
+        destination: ObjectDestination::Battlefield { controller: owner },
+        program,
+    };
+    for (capped, needs_partner) in [(false, false), (false, true), (true, false)] {
+        for has_land in [false, true] {
+            let (rule, attacker) = if capped {
+                (cap.clone(), compelled.clone())
+            } else {
+                (seeker.clone(), taxed.clone())
+            };
+            let mut cards = vec![seed(1, BOB, rule), seed(2, ALICE, attacker)];
+            if has_land {
+                cards.push(seed(3, ALICE, land.clone()));
+            }
+            if needs_partner {
+                cards.push(seed(4, ALICE, partner.clone()));
+            }
+            let mut game = start_game(Arc::clone(&vocab), cards, &[]);
+            while game.pending_decision().is_none() {
+                game = pass(&game);
+            }
+            let pending = game.pending_decision().unwrap();
+            let RuleFrame::Combat(CombatDecision::Attackers(frame)) = pending.frame() else {
+                panic!("attack declaration")
+            };
+            assert_eq!(frame.capped_defenders().contains(&BOB), capped);
+            assert_eq!(
+                frame.eligible_attackers().contains(&object(&game, 2).id()),
+                has_land,
+                "keep the pass action while hiding attacks with no payment"
+            );
+            assert!(frame.required_attacks().is_empty());
+            let skipped = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+            assert_eq!(object(&skipped, 2).tapped(), Some(false));
+            let attack = |card| AttackDeclaration {
+                attacker: object(&game, card).id(),
+                defender: BOB,
+                defending_planeswalker: None,
+            };
+            let mut attacks = vec![attack(2)];
+            if needs_partner {
+                attacks.push(attack(4));
+            }
+            let declaration = DecisionReply::DeclareAttackers(attacks);
+            if !has_land {
+                assert!(
+                    game.advance(GameInput {
+                        basis: game.basis().clone(),
+                        actor: ALICE,
+                        command: GameCommand::Reply {
+                            decision: pending.id(),
+                            choice: declaration,
+                        },
+                    })
+                    .is_err()
+                );
+                continue;
+            }
+            assert_eq!(object(&skipped, 3).zone(), ObjectZone::Battlefield);
+            let offered = reply(&game, declaration);
+            let paid = reply(
+                &offered,
+                DecisionReply::PayAttackCost {
+                    life_symbols: 0.into(),
+                    mana: ManaPayment::default(),
+                    selected_objects: vec![object(&game, 3).id()],
+                },
+            );
+            assert_eq!(object(&paid, 3).zone(), ObjectZone::Graveyard(ALICE));
+            assert_eq!(object(&paid, 2).tapped(), Some(true));
+        }
+    }
 }
 
 #[test]
@@ -71382,6 +72627,430 @@ fn wave_a33_tainted_pact_exile_until_hand_or_duplicate_name() {
 }
 
 #[test]
+fn paid_blockers_do_not_make_a_menace_requirement_compulsory() {
+    check_voluntary_block_with_paid_partner(true, false, true);
+}
+
+#[test]
+fn paid_blockers_do_not_force_a_creature_to_block_alone() {
+    for helper in [false, true] {
+        check_voluntary_block_with_paid_partner(false, helper, true);
+    }
+}
+
+#[test]
+fn paid_blockers_do_not_offer_an_unpayable_solo_block() {
+    check_voluntary_block_with_paid_partner(false, false, false);
+}
+
+fn check_voluntary_block_with_paid_partner(menace: bool, helper: bool, partner: bool) {
+    use spellwake_engine::combat::{AttackDeclaration, BlockDeclaration, CombatDecision};
+    let vocab = Arc::new(test_vocab());
+    let creature = |name, text| {
+        compile_card(
+            &vocab,
+            name,
+            "Creature — Warrior",
+            Some("{2}"),
+            Some(("2", "2")),
+            text,
+        )
+    };
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: creature(
+                "Demanding Attacker",
+                if menace {
+                    "Haste, menace\nThis creature must be blocked if able."
+                } else {
+                    "Haste\nThis creature must be blocked if able."
+                },
+            ),
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: creature(
+                "Paid Blocker",
+                "This creature can't attack or block unless you tap an untapped creature you control not declared as an attacking or blocking creature this combat.",
+            ),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: if menace {
+                creature("Free Blocker", "")
+            } else {
+                creature("Shy Guard", "Shy Guard can't block alone.")
+            },
+        },
+    ];
+    if !partner {
+        seeds.retain(|card| card.card != CardId(3));
+    }
+    if helper {
+        seeds.push(SeedCard {
+            card: CardId(4),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: creature("Helper", "This creature can't block."),
+        });
+    }
+    let mut game = start_game(Arc::clone(&vocab), seeds, &[]);
+    while game.pending_decision().is_none() {
+        game = pass(&game);
+    }
+    let attacker = object(&game, 1).id();
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    if !partner {
+        // No one can tap to pay. The game must reach damage without
+        // offering a block that would fail on submission.
+        for _ in 0..16 {
+            assert!(game.pending_decision().is_none());
+            if game.execution().life_total(BOB) == Some(&18.into()) {
+                assert_eq!(object(&game, 2).tapped(), Some(false));
+                return;
+            }
+            game = pass(&game);
+        }
+        panic!("expected unblocked combat damage");
+    }
+    while game.pending_decision().is_none() {
+        game = pass(&game);
+    }
+    let pending = game.pending_decision().unwrap();
+    let RuleFrame::Combat(CombatDecision::Blockers(frame)) = pending.frame() else {
+        panic!("blockers")
+    };
+    assert!(!frame.has_satisfiable_block_requirements());
+    assert_eq!(frame.eligible_blockers().len(), 2);
+    for ids in [vec![2], vec![3], vec![2, 3]] {
+        let paid_alone = ids == [2] && !menace;
+        let paid_pair = ids == [2, 3] && helper;
+        let blocks = ids
+            .into_iter()
+            .map(|id| BlockDeclaration {
+                attacker,
+                blocker: object(&game, id).id(),
+            })
+            .collect();
+        let declaration = DecisionReply::DeclareBlockers(blocks);
+        if paid_alone || paid_pair {
+            let payment = reply(&game, declaration);
+            let payer = if paid_pair { 4 } else { 3 };
+            let paid = reply(
+                &payment,
+                DecisionReply::PayAttackCost {
+                    life_symbols: 0.into(),
+                    mana: ManaPayment::default(),
+                    selected_objects: vec![object(&payment, payer).id()],
+                },
+            );
+            assert_eq!(object(&paid, payer).tapped(), Some(true));
+            continue;
+        }
+        assert!(
+            game.advance(GameInput {
+                basis: game.basis().clone(),
+                actor: BOB,
+                command: GameCommand::Reply {
+                    decision: pending.id(),
+                    choice: declaration
+                }
+            })
+            .is_err()
+        );
+    }
+    reply(&game, DecisionReply::DeclareBlockers(vec![]));
+}
+
+#[test]
+fn compound_combat_payment_rechecks_helpers_and_reprices_only_after_redeclaration() {
+    use spellwake_engine::combat::{AttackDeclaration, CombatDecision};
+    use spellwake_engine::mana::ManaAbilityRef;
+    let vocab = test_vocab();
+    let attacker = compile_card(
+        &vocab,
+        "Toll Warrior",
+        "Creature — Warrior",
+        Some("{3}"),
+        Some(("3", "3")),
+        "Haste\nThis creature can't attack unless you sacrifice a land.\nThis creature can't attack or block unless you tap an untapped creature you control not declared as an attacking or blocking creature this combat.\nThis creature can't attack or block unless you pay {1} for each untapped Elf on the battlefield.",
+    );
+    let elf = compile_card(
+        &vocab,
+        "Hasty Mana Elf",
+        "Creature — Elf",
+        Some("{G}"),
+        Some(("1", "1")),
+        "Haste\n{T}: Add {G}.",
+    );
+    let ability = ManaAbilityRef::Printed(elf.mana[0].id);
+    let helper = compile_card(
+        &vocab,
+        "Helper",
+        "Land Creature — Bear",
+        None,
+        Some(("1", "1")),
+        "",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let cards = [attacker, elf, helper, forest]
+        .into_iter()
+        .enumerate()
+        .map(|(n, program)| SeedCard {
+            card: CardId(n as u64 + 1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program,
+        })
+        .collect();
+    let mut game = start_game(vocab, cards, &[]);
+    while game.pending_decision().is_none() {
+        game = pass(&game);
+    }
+    let [warrior, elf, land, forest] = [1, 2, 3, 4].map(|n| object(&game, n).id());
+    let attack = DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+        attacker: warrior,
+        defender: BOB,
+        defending_planeswalker: None,
+    }]);
+    let check_price = |game: &GameState, amount: i64, helpers| {
+        let RuleFrame::Combat(CombatDecision::Attackers(f)) =
+            game.pending_decision().unwrap().frame()
+        else {
+            panic!("expected payment");
+        };
+        assert_eq!(f.payment().unwrap().generic, amount.into());
+        assert_eq!(
+            game.execution().combat_payment_candidates().unwrap(),
+            vec![helpers, vec![land, forest]]
+        );
+    };
+    let staged = reply(&game, attack.clone());
+    check_price(&staged, 1, vec![elf, land]);
+    let funded = advance(
+        &staged,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: elf,
+            ability,
+        },
+    )
+    .into_state();
+    check_price(&funded, 1, vec![land]);
+    let pay = |selected_objects, mana| DecisionReply::PayAttackCost {
+        life_symbols: 0.into(),
+        mana,
+        selected_objects,
+    };
+    let spend = pay_mana(&[(ManaType::Green, 1)]).unwrap();
+    for picks in [
+        vec![elf, forest],
+        vec![warrior, forest],
+        vec![land],
+        vec![land, elf],
+        vec![land, land, forest],
+    ] {
+        let before = funded.clone();
+        assert!(
+            funded
+                .advance(GameInput {
+                    basis: funded.basis().clone(),
+                    actor: ALICE,
+                    command: GameCommand::Reply {
+                        decision: funded.pending_decision().unwrap().id(),
+                        choice: pay(picks, spend.clone()),
+                    },
+                })
+                .is_err()
+        );
+        assert_eq!(funded, before);
+    }
+    let undone = reply(&funded, DecisionReply::RedeclareAttackers);
+    for n in 1..=4 {
+        assert_eq!(object(&undone, n).tapped(), Some(false));
+    }
+    assert_eq!(undone.execution().mana(ALICE, ManaType::Green), 0.into());
+    check_price(&reply(&undone, attack.clone()), 1, vec![elf, land]);
+    let kept = reply(&funded, DecisionReply::RedeclareKeepingMana);
+    let repriced = reply(&kept, attack);
+    check_price(&repriced, 0, vec![land]);
+    let paid = reply(&repriced, pay(vec![land, land], ManaPayment::default()));
+    assert_eq!(paid.execution().mana(ALICE, ManaType::Green), 1.into());
+    assert_eq!(object(&paid, 3).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&paid, 4).id(), forest);
+    assert_eq!(object(&paid, 4).tapped(), Some(false));
+    let paid = reply(&funded, pay(vec![land, forest], spend));
+    assert_eq!(paid.execution().mana(ALICE, ManaType::Green), 0.into());
+    assert_eq!(object(&paid, 4).zone(), ObjectZone::Graveyard(ALICE));
+    for (n, id) in [(1, warrior), (2, elf), (3, land)] {
+        assert_eq!(object(&paid, n).id(), id);
+        assert_eq!(object(&paid, n).tapped(), Some(true));
+    }
+    assert!(
+        paid.execution()
+            .combat()
+            .unwrap()
+            .attacker(warrior)
+            .is_some()
+    );
+}
+
+#[test]
+fn combat_taps_precede_removal_and_revalidate_restricted_permanents() {
+    use spellwake_engine::combat::AttackDeclaration;
+    let vocab = Arc::new(test_vocab());
+    let attacker = |name, text| {
+        compile_card(
+            &vocab,
+            name,
+            "Creature — Warrior",
+            Some("{2}"),
+            Some(("2", "2")),
+            text,
+        )
+    };
+    let land = |name, text| {
+        compile_card(
+            &vocab,
+            name,
+            "Land Creature — Bear",
+            None,
+            Some(("1", "1")),
+            text,
+        )
+    };
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attacker(
+                    "Sacrifice Attacker",
+                    "Haste\nThis creature can't attack unless you sacrifice a land.",
+                ),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attacker(
+                    "Tap Attacker",
+                    "Haste\nThis creature can't attack or block unless you tap an untapped creature you control not declared as an attacking or blocking creature this combat.",
+                ),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: land("Free Land", ""),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: land(
+                    "Anchored Land",
+                    "Anchored Land can't leave the battlefield as long as you control a Warrior.",
+                ),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Tap Lock",
+                    "Sorcery",
+                    Some("{0}"),
+                    None,
+                    "Until your next turn, target creature can't become tapped unless it's being declared as an attacker.",
+                ),
+            },
+        ],
+        &[],
+    );
+    let free = object(&game, 3).id();
+    let locked = object(&game, 4).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: Some(TargetRef::Object(locked)),
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    while game.pending_decision().is_none() {
+        game = pass(&game);
+    }
+    for order in [[1, 2], [2, 1]] {
+        let attacks = order
+            .into_iter()
+            .map(|id| AttackDeclaration {
+                attacker: object(&game, id).id(),
+                defender: BOB,
+                defending_planeswalker: None,
+            })
+            .collect();
+        let staged = reply(&game, DecisionReply::DeclareAttackers(attacks));
+        let before = staged.clone();
+        assert_eq!(
+            staged.execution().combat_payment_candidates().unwrap(),
+            vec![vec![free], vec![free]]
+        );
+        let pay = |selected_objects| DecisionReply::PayAttackCost {
+            life_symbols: 0.into(),
+            mana: ManaPayment::default(),
+            selected_objects,
+        };
+        for picks in [vec![locked, free], vec![free, locked]] {
+            assert!(
+                staged
+                    .advance(GameInput {
+                        basis: staged.basis().clone(),
+                        actor: ALICE,
+                        command: GameCommand::Reply {
+                            decision: staged.pending_decision().unwrap().id(),
+                            choice: pay(picks)
+                        }
+                    })
+                    .is_err()
+            );
+            assert_eq!(staged, before);
+        }
+        let after = reply(&staged, pay(vec![free, free]));
+        assert_eq!(object(&after, 3).zone(), ObjectZone::Graveyard(ALICE));
+        assert_eq!(object(&after, 4).zone(), ObjectZone::Battlefield);
+        assert_eq!(object(&after, 4).tapped(), Some(false));
+    }
+}
+
+#[test]
 fn wave_b35_hollow_warrior_combat_tap_extra_cost_live_gameplay() {
     let vocab = Arc::new(test_vocab());
     let hollow_warrior = compile_card(
@@ -71498,11 +73167,18 @@ fn wave_b35_hollow_warrior_combat_tap_extra_cost_live_gameplay() {
             defending_planeswalker: None,
         }]),
     );
+    assert_eq!(g2.pending_decision().unwrap().chooser(), ALICE);
+    assert_eq!(object(&g2, 2).tapped(), Some(false));
+    assert_eq!(
+        g2.execution().combat_payment_candidates().unwrap(),
+        vec![vec![alice_bear]]
+    );
     g2 = reply(
         &g2,
         DecisionReply::PayAttackCost {
             life_symbols: 0.into(),
-            mana: spellwake_engine::mana::ManaPayment::default(),
+            mana: ManaPayment::default(),
+            selected_objects: vec![alice_bear],
         },
     );
     assert_eq!(
@@ -71565,11 +73241,18 @@ fn wave_b35_hollow_warrior_combat_tap_extra_cost_live_gameplay() {
             attacker: alice_hw,
         }]),
     );
+    assert_eq!(g2.pending_decision().unwrap().chooser(), BOB);
+    assert_eq!(object(&g2, 4).tapped(), Some(false));
+    assert_eq!(
+        g2.execution().combat_payment_candidates().unwrap(),
+        vec![vec![bob_bear]]
+    );
     g2 = reply(
         &g2,
         DecisionReply::PayAttackCost {
             life_symbols: 0.into(),
-            mana: spellwake_engine::mana::ManaPayment::default(),
+            mana: ManaPayment::default(),
+            selected_objects: vec![bob_bear],
         },
     );
     assert_eq!(
@@ -78483,7 +80166,8 @@ fn wave_b38_die_roll_activation_cost_clay_golem_monstrosity_and_berserk() {
         ],
         &[(ALICE, ManaType::Colourless, 6)],
         6,
-    );
+    )
+    .with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![6]));
 
     let golem_id = object(&g, 1).id();
     let bob_bear_id = object(&g, 2).id();
@@ -78515,11 +80199,9 @@ fn wave_b38_die_roll_activation_cost_clay_golem_monstrosity_and_berserk() {
             _ => None,
         })
         .expect("Activating Clay Golem must emit a d8 DieRolled occurrence as part of the cost");
-    assert!(
-        (1..=8).contains(&rolled_value),
-        "d8 roll result must be in 1..=8, got {rolled_value}"
-    );
+    assert_eq!(rolled_value, 7);
     g = tr.into_state();
+    assert_eq!(g.entropy().unwrap().position(), 1);
 
     // Resolve the Monstrosity X ability -> Clay Golem becomes monstrous with `rolled_value` +1/+1 counters and Berserk triggers!
     g = resolve_top(&g);
@@ -80329,6 +82011,7 @@ fn wave_b39_variable_x_disguise_aurelias_vindicator_exiles_up_to_x_and_returns_o
         &g,
         ALICE,
         GameCommand::CastFaceDown {
+            restricted_mana: Vec::new(),
             spell: object(&g, 1).id(),
             kind: spellwake_engine::face_down::FaceDownKind::Disguise,
             payment: pay_mana(&[(ManaType::Colourless, 3)]),
@@ -93963,6 +95646,7 @@ fn qa_wave9_cr614_as_turned_face_up_counters_not_on_normal_cast() {
         &g,
         ALICE,
         GameCommand::CastFaceDown {
+            restricted_mana: Vec::new(),
             spell: disguise_id,
             kind: spellwake_engine::face_down::FaceDownKind::Disguise,
             payment: pay_mana(&[(ManaType::Colourless, 3)]),
@@ -94516,7 +96200,7 @@ fn wave_a44_coin_flip_replacements_krarks_thumb_and_edgar() {
         "Flip a coin. If you win the flip, you gain 3 life.",
     );
 
-    // 1. Krark's Thumb: tape [0, 1] -> raw first flip loses, second wins; Thumb keeps the win!
+    // 1. A mixed pair permits keeping either outcome without drawing again.
     let mut g = start_game_with_entropy(
         Arc::clone(&vocab),
         vec![
@@ -94545,12 +96229,19 @@ fn wave_a44_coin_flip_replacements_krarks_thumb_and_edgar() {
         },
     )
     .into_state();
-    g = resolve_top(&g);
-    assert_eq!(
-        life(&g, ALICE),
-        23.into(),
-        "Krark's Thumb must flip two coins [0, 1], ignore the loss, and win the flip (+3 life)"
-    );
+    let choice = resolve_top(&g);
+    assert_eq!(choice.entropy().unwrap().position(), 2);
+    let pending = choice.pending_decision().unwrap();
+    let RuleFrame::OptionIndex(options) = pending.frame() else {
+        panic!("expected choice of flip")
+    };
+    assert_eq!(options.labels(), ["Keep win", "Keep loss"]);
+    let loss = reply(&choice, DecisionReply::OptionIndex(1));
+    assert_eq!(life(&loss, ALICE), 20.into());
+    assert_eq!(loss.entropy().unwrap().position(), 2);
+    g = reply(&choice, DecisionReply::OptionIndex(0));
+    assert_eq!(life(&g, ALICE), 23.into());
+    assert_eq!(g.entropy().unwrap().position(), 2);
 
     // 2. Edgar, King of Figaro: tape [0, 0, 0, 0] -> all raw flips lose.
     // First flip this turn MUST win (+3 life); second flip this turn MUST lose (stays 23).
@@ -112836,6 +114527,7 @@ fn wave_b63_fugitive_codebreaker_disguise_cost_reduction() {
         &game,
         ALICE,
         GameCommand::CastFaceDown {
+            restricted_mana: Vec::new(),
             spell: cb_id,
             kind: spellwake_engine::face_down::FaceDownKind::Disguise,
             payment: pay_mana(&[(ManaType::Colourless, 3)]),
@@ -113845,6 +115537,7 @@ fn wave_b64_vesuvan_shapeshifter_turn_face_up_copy_and_face_down_expiry() {
         &game,
         ALICE,
         GameCommand::CastFaceDown {
+            restricted_mana: Vec::new(),
             spell: ss_hand,
             kind: spellwake_engine::face_down::FaceDownKind::Morph,
             payment: pay_mana(&[(ManaType::Colourless, 3)]),
@@ -115889,6 +117582,7 @@ fn wave_b65_vedalken_squirrel_whacker_die_roll_base_stat_exchange() {
     );
 
     // Entropy stream:
+    // - Vedalken Squirrel-Whacker AsEnters rolls 2 d6: words 1, 2 -> base 2/3.
     // - Test Roll d6 rolls 1 d6: word 5 -> roll 6.
     // - Test Roll d20 rolls 1 d20: word 14 -> roll 15.
     let mut game = start_game_with_entropy(
@@ -115914,7 +117608,7 @@ fn wave_b65_vedalken_squirrel_whacker_die_roll_base_stat_exchange() {
             },
         ],
         &[(ALICE, ManaType::Blue, 4), (ALICE, ManaType::Red, 2)],
-        vec![5, 14],
+        vec![1, 2, 5, 14],
     );
 
     // 1. Cast Vedalken Squirrel-Whacker: enters with base P/T in 1..=6 without prompting its own replacement (CR 614.12).
@@ -118700,6 +120394,167 @@ fn kruphix_god_of_horizons_converts_step_and_mana_short_and_prompts_with_omnath_
 }
 
 #[test]
+fn aura_granted_loyalty_costs_and_limit_belong_to_the_enchanted_permanent() {
+    use spellwake_engine::{effects::EffectError, game::GameError, stack_window::StackWindowError};
+    let vocab = test_vocab();
+    let walker = wave_b52_compile_planeswalker(
+        &vocab,
+        "Test Walker",
+        "Legendary Planeswalker — Jace",
+        "{U}",
+        "3",
+        "0: You gain 1 life.",
+    );
+    let aura = compile_card(
+        &vocab,
+        "Gift of Insight",
+        "Enchantment — Aura",
+        Some("{W}"),
+        None,
+        "Enchant planeswalker\nEnchanted planeswalker has hexproof and gains the following abilities —\n+1: Draw a card.\n−4: You gain 4 life.\n−X: You gain X life.",
+    );
+    let mut game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: walker,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: aura,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::White, 1)],
+    );
+    game = resolve_top(&wave_b50_cast(
+        &game,
+        ALICE,
+        object(&game, 1).id(),
+        None,
+        &[(ManaType::Blue, 1)],
+    ));
+    let source = object(&game, 1).id();
+    game = resolve_top(&wave_b50_cast(
+        &game,
+        ALICE,
+        object(&game, 2).id(),
+        Some(TargetRef::Object(source)),
+        &[(ManaType::White, 1)],
+    ));
+    let host = game
+        .execution()
+        .current_characteristics(source)
+        .unwrap()
+        .unwrap();
+    assert_eq!(host.granted_activated.len(), 3);
+    for terms in host.inherited_activation_terms.values() {
+        let text = match (terms.loyalty, terms.variable_loyalty) {
+            (_, true) => "−X: You gain X life.",
+            (Some(1), false) => "+1: Draw a card.",
+            (Some(-4), false) => "−4: You gain 4 life.",
+            _ => panic!("unexpected grant"),
+        };
+        assert_eq!(terms.oracle_text.as_deref(), Some(text));
+    }
+    let variable = *host
+        .granted_activated
+        .keys()
+        .find(|k| host.inherited_activation_terms[*k].variable_loyalty)
+        .expect("variable grant");
+    let with_x = |x: i64| GameCommand::ActivateWithRestrictedMana {
+        source,
+        ability: spellwake_engine::activated::ActivatedAbilityId(0),
+        granting_effect: Some(variable),
+        origin: spellwake_engine::activated::ActivationOrigin::Untargeted,
+        chosen_x: Some(x.into()),
+        payment: None,
+        restricted_mana: vec![],
+    };
+    let activate = |cost| {
+        let effect = *host
+            .granted_activated
+            .keys()
+            .find(|key| host.inherited_activation_terms[*key].loyalty == Some(cost))
+            .expect("distinct loyalty grant");
+        GameCommand::ActivateGranted {
+            source,
+            effect,
+            target: None,
+            payment: None,
+        }
+    };
+    let reject = |state: &GameState, actor, cost, expected| {
+        let before = state.clone();
+        let error = state
+            .advance(GameInput {
+                basis: state.basis().clone(),
+                actor,
+                command: activate(cost),
+            })
+            .expect_err("invalid loyalty activation");
+        assert_eq!(error, GameError::Effect(expected));
+        assert_eq!(state, &before);
+    };
+    assert_eq!(
+        game.execution().loyalty_counters().get(&source),
+        Some(&3.into())
+    );
+    reject(&game, ALICE, -4, EffectError::InsufficientLoyalty);
+    let before = game.clone();
+    assert_eq!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: with_x(4)
+        })
+        .unwrap_err(),
+        GameError::Effect(EffectError::InsufficientLoyalty)
+    );
+    assert_eq!(game, before);
+    let variable_cast = advance(&game, ALICE, with_x(2)).into_state();
+    assert_eq!(
+        variable_cast.execution().loyalty_counters().get(&source),
+        Some(&1.into())
+    );
+    assert_eq!(
+        variable_cast.execution().window().entries()[0].oracle_text(),
+        Some("−X: You gain X life.")
+    );
+    let after_x = resolve_top(&variable_cast);
+    assert_eq!(life(&after_x, ALICE), 22.into());
+    reject(&after_x, ALICE, 1, EffectError::LoyaltyAlreadyActivated);
+    let hand = hand_count(&game, ALICE);
+    game = advance(&game, ALICE, activate(1)).into_state();
+    assert_eq!(
+        game.execution().loyalty_counters().get(&source),
+        Some(&4.into())
+    );
+    assert_eq!(hand_count(&game, ALICE), hand);
+    game = resolve_top(&game);
+    assert_eq!(hand_count(&game, ALICE), hand + 1);
+    reject(&game, ALICE, -4, EffectError::LoyaltyAlreadyActivated);
+
+    game = wave_a21_advance_to_step(game, BOB, Step::PrecombatMain);
+    reject(
+        &game,
+        BOB,
+        1,
+        EffectError::from(StackWindowError::WrongController),
+    );
+    game = wave_a21_advance_to_step(game, ALICE, Step::PrecombatMain);
+    game = advance(&game, ALICE, activate(-4)).into_state();
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Graveyard(ALICE));
+    game = resolve_top(&game);
+    assert_eq!(life(&game, ALICE), 24.into());
+}
+
+#[test]
 fn multikicker_damage_reaches_each_player_in_the_announced_group() {
     let vocab = test_vocab();
     let spell = compile_card(
@@ -118739,4 +120594,3307 @@ fn multikicker_damage_reaches_each_player_in_the_announced_group() {
     let result = resolve_top(&cast);
     assert_eq!(life(&result, ALICE), 18.into());
     assert_eq!(life(&result, BOB), 18.into());
+}
+
+#[test]
+fn build111_hexproof_mana_spend_conversion_temp_static_and_splice_target_shape() {
+    use spellwake_engine::mana::SpliceChoice;
+    let vocab = test_vocab();
+    let try_advance = |game: &GameState, actor: SeatId, command: GameCommand| {
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor,
+            command,
+        })
+    };
+
+    // D1: ManaSpendConversion (Sunglasses of Urza) and IgnorableStatic (Leonin Arbiter) must NEVER
+    // bypass an opponent's player hexproof (Leyline of Sanctity).
+    let sunglasses = compile_card(
+        &vocab,
+        "Sunglasses of Urza",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "You may spend white mana as though it were red mana.",
+    );
+    let arbiter = compile_card(
+        &vocab,
+        "Leonin Arbiter",
+        "Creature — Cat Cleric",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "Players can't search libraries. Any player may pay {2} for that player to ignore this effect until end of turn.",
+    );
+    let leyline = compile_card(
+        &vocab,
+        "Leyline of Sanctity",
+        "Enchantment",
+        Some("{2}{W}{W}"),
+        None,
+        "You have hexproof.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let hexproof_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sunglasses,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: arbiter,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: leyline,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+        0,
+    );
+    let bolt_id = object(&hexproof_game, 4).id();
+    assert!(
+        try_advance(
+            &hexproof_game,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: bolt_id,
+                target: Some(TargetRef::Player(BOB)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 1)]),
+                    ..CastingPayment::default()
+                },
+            },
+        )
+        .is_err(),
+        "Sunglasses of Urza and Leonin Arbiter must not bypass opponent player hexproof"
+    );
+
+    // D2 & D3: Celestial Dawn (permanent) and False Dawn (TemporaryStatic):
+    // white mana pays any color; non-white colored mana can ONLY pay generic / {C}, never colored pips.
+    let celestial_dawn = compile_card(
+        &vocab,
+        "Celestial Dawn",
+        "Enchantment",
+        Some("{1}{W}{W}"),
+        None,
+        "You may spend white mana as though it were mana of any color. You may spend other mana only as though it were colorless mana.",
+    );
+    let false_dawn = compile_card(
+        &vocab,
+        "False Dawn",
+        "Sorcery",
+        Some("{1}{W}"),
+        None,
+        "Until end of turn, spells and abilities you control that would add colored mana instead add that much white mana. Until end of turn, you may spend white mana as though it were mana of any color.\nDraw a card.",
+    );
+    let opt = compile_card(
+        &vocab,
+        "Opt",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Scry 1.\nDraw a card.",
+    );
+    let colorless_pip_spell = compile_card(
+        &vocab,
+        "Warping Wail Probe",
+        "Instant",
+        Some("{C}"),
+        None,
+        "You gain 1 life.",
+    );
+    let blue_activator = compile_card(
+        &vocab,
+        "Blue Activator",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{U}: You gain 1 life.",
+    );
+
+    // D2a: Celestial Dawn rejects paying {U} with {U}, accepts paying {U} with {W}, accepts paying {C} with {U}.
+    let cd_blue_only = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: celestial_dawn.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: opt.clone(),
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: colorless_pip_spell.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1)],
+        0,
+    );
+    assert!(
+        try_advance(
+            &cd_blue_only,
+            ALICE,
+            GameCommand::CastUntargeted {
+                spell: object(&cd_blue_only, 11).id(),
+                payment: pay_mana(&[(ManaType::Blue, 1)]),
+            },
+        )
+        .is_err(),
+        "Celestial Dawn must reject spending blue mana to pay a blue pip"
+    );
+    let cd_paid_c = advance(
+        &cd_blue_only,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&cd_blue_only, 12).id(),
+            payment: pay_mana(&[(ManaType::Blue, 1)]),
+        },
+    )
+    .into_state();
+    let cd_paid_c = resolve_top(&cd_paid_c);
+    assert_eq!(
+        life(&cd_paid_c, ALICE),
+        21.into(),
+        "Celestial Dawn must allow spending blue mana as colorless to pay {{C}}"
+    );
+
+    let cd_white = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(13),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: celestial_dawn,
+            },
+            SeedCard {
+                card: CardId(14),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: opt.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::White, 1)],
+        0,
+    );
+    assert!(
+        try_advance(
+            &cd_white,
+            ALICE,
+            GameCommand::CastUntargeted {
+                spell: object(&cd_white, 14).id(),
+                payment: pay_mana(&[(ManaType::White, 1)]),
+            },
+        )
+        .is_ok(),
+        "Celestial Dawn must allow spending white mana to pay a blue pip"
+    );
+
+    // D3a: False Dawn TemporaryStatic works for BOTH spell casting and activated abilities.
+    let mut fd_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(20),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: false_dawn,
+            },
+            SeedCard {
+                card: CardId(21),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: opt.clone(),
+            },
+            SeedCard {
+                card: CardId(22),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: blue_activator,
+            },
+        ],
+        &[(ALICE, ManaType::White, 4)],
+        4,
+    );
+    fd_game = advance(
+        &fd_game,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&fd_game, 20).id(),
+            payment: pay_mana(&[(ManaType::White, 2)]),
+        },
+    )
+    .into_state();
+    fd_game = resolve_top(&fd_game);
+    while let Some(pending) = fd_game.pending_decision() {
+        assert!(
+            matches!(pending.frame(), RuleFrame::OptionalEffect(_)),
+            "unexpected pending after False Dawn: {pending:?}"
+        );
+        fd_game = reply(
+            &fd_game,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    let act_id = first_activated_id(&fd_game, 22);
+    // Accept {W} paying {U} on both activated ability and spell under False Dawn temporary static.
+    fd_game = advance(
+        &fd_game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&fd_game, 22).id(),
+            ability: act_id,
+            payment: pay_mana(&[(ManaType::White, 1)]),
+        },
+    )
+    .into_state();
+    fd_game = resolve_top(&fd_game);
+    assert_eq!(life(&fd_game, ALICE), 21.into());
+    assert!(
+        try_advance(
+            &fd_game,
+            ALICE,
+            GameCommand::CastUntargeted {
+                spell: object(&fd_game, 21).id(),
+                payment: pay_mana(&[(ManaType::White, 1)]),
+            },
+        )
+        .is_ok(),
+        "False Dawn TemporaryStatic must allow paying {{U}} spell with {{W}}"
+    );
+
+    // D3b: TemporaryStatic SpendManaAsAnyColor applies during spell casting (not just abilities).
+    let temp_any_color = compile_card(
+        &vocab,
+        "Temp Rainbow Ritual",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "Until end of turn, you may spend mana as though it were mana of any color.",
+    );
+    let mut ts_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(30),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: temp_any_color,
+            },
+            SeedCard {
+                card: CardId(31),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: opt,
+            },
+        ],
+        &[(ALICE, ManaType::White, 1), (ALICE, ManaType::Green, 1)],
+        0,
+    );
+    ts_game = advance(
+        &ts_game,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&ts_game, 30).id(),
+            payment: pay_mana(&[(ManaType::White, 1)]),
+        },
+    )
+    .into_state();
+    ts_game = resolve_top(&ts_game);
+    assert!(
+        try_advance(
+            &ts_game,
+            ALICE,
+            GameCommand::CastUntargeted {
+                spell: object(&ts_game, 31).id(),
+                payment: pay_mana(&[(ManaType::Green, 1)]),
+            },
+        )
+        .is_ok(),
+        "TemporaryStatic SpendManaAsAnyColor must allow casting {{U}} spell with {{G}}"
+    );
+
+    // D4: SpellTargetShape cost increase sees targets introduced via Splice (CR 702.47a).
+    let base_arcane = compile_card(
+        &vocab,
+        "Reach Through Mists",
+        "Instant — Arcane",
+        Some("{U}"),
+        None,
+        "Draw a card.",
+    );
+    let splice_arcane = compile_card(
+        &vocab,
+        "Glacial Ray",
+        "Instant — Arcane",
+        Some("{1}{R}"),
+        None,
+        "Glacial Ray deals 2 damage to any target.\nSplice onto Arcane {1}{R}",
+    );
+    let target_tax = compile_card(
+        &vocab,
+        "Kopala Probe",
+        "Creature — Merfolk Wizard",
+        Some("{1}{U}{U}"),
+        Some(("2", "2")),
+        "Spells your opponents cast that target a creature you control cost {2} more to cast.",
+    );
+    let splice_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(40),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: base_arcane,
+            },
+            SeedCard {
+                card: CardId(41),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: splice_arcane,
+            },
+            SeedCard {
+                card: CardId(42),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: target_tax,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Red, 4)],
+        0,
+    );
+    let reach_id = object(&splice_game, 40).id();
+    let ray_id = object(&splice_game, 41).id();
+    let kopala_id = object(&splice_game, 42).id();
+    let untaxed_splice = CastingPayment {
+        mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Red, 2)]),
+        splice: vec![SpliceChoice {
+            card: ray_id,
+            target: Some(TargetRef::Object(kopala_id)),
+            extra_targets: Vec::new(),
+        }],
+        ..CastingPayment::default()
+    };
+    assert!(
+        try_advance(
+            &splice_game,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: reach_id,
+                target: None,
+                payment: untaxed_splice,
+            },
+        )
+        .is_err(),
+        "SpellTargetShape tax must apply to targets introduced by Splice (CR 702.47a)"
+    );
+    let taxed_splice = CastingPayment {
+        mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Red, 4)]),
+        splice: vec![SpliceChoice {
+            card: ray_id,
+            target: Some(TargetRef::Object(kopala_id)),
+            extra_targets: Vec::new(),
+        }],
+        ..CastingPayment::default()
+    };
+    assert!(
+        try_advance(
+            &splice_game,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: reach_id,
+                target: None,
+                payment: taxed_splice,
+            },
+        )
+        .is_ok(),
+        "Paying the +{{2}} SpellTargetShape tax for a spliced creature target must succeed"
+    );
+}
+
+#[test]
+fn build112_mana_spend_policy_recovery_life_sub_cr101_2_restricted_and_mana_ability() {
+    use spellwake_engine::effects::CastRecoveryChoice;
+    use spellwake_engine::mana::ManaAbilityRef;
+
+    let vocab = test_vocab();
+    let try_advance = |game: &GameState, actor: SeatId, command: GameCommand| {
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor,
+            command,
+        })
+    };
+    let celestial_dawn = compile_card(
+        &vocab,
+        "Celestial Dawn",
+        "Enchantment",
+        Some("{1}{W}{W}"),
+        None,
+        "You may spend white mana as though it were mana of any color. You may spend other mana only as though it were colorless mana.",
+    );
+    let chromatic_orrery = compile_card(
+        &vocab,
+        "Chromatic Orrery",
+        "Legendary Artifact",
+        Some("{7}"),
+        None,
+        "You may spend mana as though it were mana of any color.",
+    );
+    let sunglasses = compile_card(
+        &vocab,
+        "Sunglasses of Urza",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "You may spend white mana as though it were red mana.",
+    );
+    let opt = compile_card(
+        &vocab,
+        "Opt",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Scry 1.\nDraw a card.",
+    );
+    let colorless_pip_spell = compile_card(
+        &vocab,
+        "Warping Wail Probe",
+        "Instant",
+        Some("{C}"),
+        None,
+        "You gain 1 life.",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land — Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+
+    // 1. R5-D1: open_mana_window (CastRecovery) re-evaluates Celestial Dawn policy in finish_cast_payment.
+    let mut rec_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: celestial_dawn.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: opt.clone(),
+            },
+        ],
+        &[],
+        2,
+    );
+    let opt_id = object(&rec_game, 4).id();
+    let plains_id = object(&rec_game, 2).id();
+    let island_id = object(&rec_game, 3).id();
+    rec_game = advance(
+        &rec_game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: opt_id,
+            target: None,
+            payment: CastingPayment {
+                open_mana_window: true,
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    assert!(
+        matches!(
+            rec_game.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::CastRecovery(_))
+        ),
+        "open_mana_window must open CastRecovery window under Celestial Dawn"
+    );
+    // Tap Island for {U}: retrying with {U} must fail under Celestial Dawn.
+    let rec_with_blue = advance(
+        &rec_game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: island_id,
+            ability: ManaAbilityRef::BasicLand(spellwake_engine::land::BasicLandType::Island),
+        },
+    )
+    .into_state();
+    assert!(
+        try_advance(
+            &rec_with_blue,
+            ALICE,
+            GameCommand::Reply {
+                decision: rec_with_blue.pending_decision().unwrap().id(),
+                choice: DecisionReply::CastRecovery(CastRecoveryChoice::Retry(pay_mana(&[(
+                    ManaType::Blue,
+                    1,
+                )]))),
+            },
+        )
+        .is_err(),
+        "CastRecovery under Celestial Dawn must reject paying {{U}} with {{U}}"
+    );
+    // Tap Plains for {W}: retrying with {W} must succeed under Celestial Dawn!
+    let rec_with_white = advance(
+        &rec_game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: plains_id,
+            ability: ManaAbilityRef::BasicLand(spellwake_engine::land::BasicLandType::Plains),
+        },
+    )
+    .into_state();
+    let rec_cast = reply(
+        &rec_with_white,
+        DecisionReply::CastRecovery(CastRecoveryChoice::Retry(pay_mana(&[(ManaType::White, 1)]))),
+    );
+    assert_eq!(
+        rec_cast.execution().window().entries().len(),
+        1,
+        "CastRecovery under Celestial Dawn must accept paying {{U}} with {{W}}"
+    );
+
+    // 2. R5-D2: K'rrik pay-life substitution works under Celestial Dawn with empty mana pool.
+    let krrik = compile_card(
+        &vocab,
+        "K'rrik, Son of Yawgmoth",
+        "Legendary Creature — Zombie",
+        Some("{4}{B/P}{B/P}{B/P}"),
+        Some(("2", "2")),
+        "For each {B} in a cost, you may pay 2 life rather than pay that mana.",
+    );
+    let dark_ritual = compile_card(
+        &vocab,
+        "Dark Ritual Probe",
+        "Instant",
+        Some("{B}"),
+        None,
+        "You gain 1 life.",
+    );
+    let mut krrik_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: celestial_dawn.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: krrik,
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: dark_ritual,
+            },
+        ],
+        &[],
+        0,
+    );
+    krrik_game = advance(
+        &krrik_game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&krrik_game, 12).id(),
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    krrik_game = resolve_top(&krrik_game);
+    assert_eq!(
+        life(&krrik_game, ALICE),
+        19.into(),
+        "K'rrik pay-life substitution must succeed under Celestial Dawn (20 - 2 + 1 = 19)"
+    );
+
+    // 3. R5-D3: CR 101.2 precedence — Celestial Dawn colorless_only beats Chromatic Orrery SpendManaAsAnyColor.
+    let cr101_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(20),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: celestial_dawn.clone(),
+            },
+            SeedCard {
+                card: CardId(21),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: chromatic_orrery,
+            },
+            SeedCard {
+                card: CardId(22),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: opt.clone(),
+            },
+            SeedCard {
+                card: CardId(23),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: colorless_pip_spell,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1)],
+        0,
+    );
+    assert!(
+        try_advance(
+            &cr101_game,
+            ALICE,
+            GameCommand::CastUntargeted {
+                spell: object(&cr101_game, 22).id(),
+                payment: pay_mana(&[(ManaType::Blue, 1)]),
+            },
+        )
+        .is_err(),
+        "CR 101.2: Celestial Dawn colorless_only must override Chromatic Orrery for {{U}} paying {{U}}"
+    );
+    assert!(
+        try_advance(
+            &cr101_game,
+            ALICE,
+            GameCommand::CastUntargeted {
+                spell: object(&cr101_game, 23).id(),
+                payment: pay_mana(&[(ManaType::Blue, 1)]),
+            },
+        )
+        .is_ok(),
+        "CR 101.2: Celestial Dawn + Chromatic Orrery still allows {{U}} to pay {{C}}"
+    );
+
+    // 4. R5-D4: Sunglasses of Urza + restricted {W} mana auto-pay (payment.mana == None).
+    let restricted_white_dork = compile_card(
+        &vocab,
+        "Creature-Only White Source",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {W}. Spend this mana only to cast a creature spell.",
+    );
+    let dork_ab = restricted_white_dork.mana[0].id;
+    let goblin_piker = compile_card(
+        &vocab,
+        "Raging Goblin Probe",
+        "Creature — Goblin",
+        Some("{R}"),
+        Some(("1", "1")),
+        "",
+    );
+    let mut rest_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(30),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sunglasses,
+            },
+            SeedCard {
+                card: CardId(31),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: restricted_white_dork,
+            },
+            SeedCard {
+                card: CardId(32),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: goblin_piker,
+            },
+        ],
+        &[],
+        0,
+    );
+    rest_game = advance(
+        &rest_game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&rest_game, 31).id(),
+            ability: ManaAbilityRef::Printed(dork_ab),
+        },
+    )
+    .into_state();
+    rest_game = advance(
+        &rest_game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&rest_game, 32).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: None,
+                restricted_mana: vec![spellwake_engine::mana::RestrictedManaSpend {
+                    mana_type: ManaType::White,
+                    amount: 1.into(),
+                    restriction: spellwake_engine::mana::ManaRestriction::CreatureSpell,
+                }],
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        rest_game.execution().window().entries().len(),
+        1,
+        "Sunglasses of Urza must auto-pay {{R}} creature spell using restricted {{W}} mana"
+    );
+
+    // 5. R5-D5: Mana ability with colored cost ({G}: Add {R}) honors Celestial Dawn.
+    let color_filter = compile_card(
+        &vocab,
+        "Leafcaller Probe",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{G}: Add {R}.",
+    );
+    let filter_ab = color_filter.mana[0].id;
+    let mana_ab_white = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(40),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: celestial_dawn.clone(),
+            },
+            SeedCard {
+                card: CardId(41),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: color_filter.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::White, 1)],
+        0,
+    );
+    let after_filter = advance(
+        &mana_ab_white,
+        ALICE,
+        GameCommand::ActivateManaWithPayment {
+            source: object(&mana_ab_white, 41).id(),
+            ability: ManaAbilityRef::Printed(filter_ab),
+            payment: pay_mana(&[(ManaType::White, 1)]).unwrap(),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        after_filter.execution().mana(ALICE, ManaType::Red),
+        1.into(),
+        "Celestial Dawn must allow paying {{G}} cost of a mana ability with {{W}}"
+    );
+    let mana_ab_green = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(42),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: celestial_dawn,
+            },
+            SeedCard {
+                card: CardId(43),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: color_filter,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1)],
+        0,
+    );
+    assert!(
+        try_advance(
+            &mana_ab_green,
+            ALICE,
+            GameCommand::ActivateManaWithPayment {
+                source: object(&mana_ab_green, 43).id(),
+                ability: ManaAbilityRef::Printed(filter_ab),
+                payment: pay_mana(&[(ManaType::Green, 1)]).unwrap(),
+            },
+        )
+        .is_err(),
+        "Celestial Dawn must reject paying {{G}} cost of a mana ability with {{G}}"
+    );
+
+    // 6. R8-D1: ExileCastOffer effective price reflects static cost reducers (Goblin Electromancer)
+    //    on mid-resolution Madness cast offers (CR 601.2f).
+    let electromancer = compile_card(
+        &vocab,
+        "Goblin Electromancer",
+        "Creature — Goblin Wizard",
+        Some("{U}{R}"),
+        Some(("2", "2")),
+        "Instant and sorcery spells you cast cost {1} less to cast.",
+    );
+    let discard_enabler = compile_card(
+        &vocab,
+        "Discard Probe",
+        "Sorcery",
+        Some("{0}"),
+        None,
+        "Discard a card.",
+    );
+    let madness_instant = compile_card(
+        &vocab,
+        "Madness Insight Probe",
+        "Instant",
+        Some("{2}{U}"),
+        None,
+        "Madness {1}{U}\nYou gain 1 life.",
+    );
+    let mut mad_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(50),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: electromancer,
+            },
+            SeedCard {
+                card: CardId(51),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: discard_enabler,
+            },
+            SeedCard {
+                card: CardId(52),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: madness_instant,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1)],
+        0,
+    );
+    mad_game = advance(
+        &mad_game,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&mad_game, 51).id(),
+            payment: None,
+        },
+    )
+    .into_state();
+    mad_game = resolve_top(&mad_game);
+    // Resolve Madness replacement or discard choice if prompted.
+    while let Some(pending) = mad_game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::OptionalEffect(opt) if opt.exile_cast().is_some() => break,
+            RuleFrame::OptionalEffect(_) => {
+                mad_game = reply(
+                    &mad_game,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            RuleFrame::ResolutionSelect(sel) => {
+                let first = sel.domain()[0];
+                mad_game = reply(&mad_game, DecisionReply::SelectResolution(vec![first]));
+            }
+            other => panic!("unexpected pending frame before Madness trigger: {other:?}"),
+        }
+    }
+    // Resolve the Madness trigger on the stack so it emits the ExileCast offer.
+    if mad_game.pending_decision().is_none() {
+        mad_game = resolve_top(&mad_game);
+    }
+    let Some(RuleFrame::OptionalEffect(opt_frame)) = mad_game.pending_decision().map(|p| p.frame())
+    else {
+        panic!(
+            "expected OptionalEffect(ExileCast) offer for Madness, got {:?}",
+            mad_game.pending_decision()
+        );
+    };
+    let offer = opt_frame
+        .exile_cast()
+        .expect("expected ExileCastOffer inside OptionalEffectFrame");
+    assert_eq!(
+        offer.madness_price.as_ref().map(|c| c.generic.clone()),
+        Some(0.into()),
+        "ExileCastOffer must quote Goblin Electromancer reduction on Madness ({{1}}{{U}} -> {{U}}, generic == 0)"
+    );
+}
+
+#[test]
+fn build113_round6_mana_spend_policy_krrik_morph_attack_cost_and_2hg_combat() {
+    use spellwake_engine::characteristics::{Color, StaticAbilityId, StaticContinuousAbility};
+    use spellwake_engine::combat::{AttackDeclaration, CombatDecision, CombatRules};
+    use spellwake_engine::effects::CastRecoveryChoice;
+    use spellwake_engine::setup::StartingLife;
+    use spellwake_engine::variants::{TableVariant, TeamId};
+
+    let vocab = test_vocab();
+    let try_advance = |game: &GameState, actor: SeatId, command: GameCommand| {
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor,
+            command,
+        })
+    };
+    let celestial_dawn = compile_card(
+        &vocab,
+        "Celestial Dawn",
+        "Enchantment",
+        Some("{1}{W}{W}"),
+        None,
+        "You may spend white mana as though it were mana of any color. You may spend other mana only as though it were colorless mana.",
+    );
+    let chromatic_orrery = compile_card(
+        &vocab,
+        "Chromatic Orrery",
+        "Legendary Artifact",
+        Some("{7}"),
+        None,
+        "You may spend mana as though it were mana of any color.",
+    );
+    let sunglasses = compile_card(
+        &vocab,
+        "Sunglasses of Urza",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "You may spend white mana as though it were red mana.",
+    );
+    let krrik = compile_card(
+        &vocab,
+        "K'rrik, Son of Yawgmoth",
+        "Legendary Creature — Zombie",
+        Some("{4}{B/P}{B/P}{B/P}"),
+        Some(("2", "2")),
+        "For each {B} in a cost, you may pay 2 life rather than pay that mana.",
+    );
+    let dark_ritual = compile_card(
+        &vocab,
+        "Dark Ritual Probe",
+        "Instant",
+        Some("{B}"),
+        None,
+        "You gain 1 life.",
+    );
+
+    // 1. R6-D1: Turning a {R} Morph face up using {W} under Celestial Dawn (0 {R} in pool).
+    let red_morph = compile_card(
+        &vocab,
+        "Red Morph Probe",
+        "Creature — Goblin",
+        Some("{2}{R}"),
+        Some(("2", "2")),
+        "Morph {R}",
+    );
+    let mut morph_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: celestial_dawn.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: red_morph,
+            },
+        ],
+        &[(ALICE, ManaType::White, 4)],
+        0,
+    );
+    morph_game = advance(
+        &morph_game,
+        ALICE,
+        GameCommand::CastFaceDown {
+            spell: object(&morph_game, 2).id(),
+            kind: spellwake_engine::face_down::FaceDownKind::Morph,
+            payment: pay_mana(&[(ManaType::White, 3)]),
+            restricted_mana: Vec::new(),
+        },
+    )
+    .into_state();
+    morph_game = resolve_top(&morph_game);
+    let morph_bf_id = object(&morph_game, 2).id();
+    morph_game = advance(
+        &morph_game,
+        ALICE,
+        GameCommand::TurnFaceUp {
+            permanent: morph_bf_id,
+            ability: 0,
+            payment: pay_mana(&[(ManaType::White, 1)]),
+            selected_objects: Vec::new(),
+        },
+    )
+    .into_state();
+    assert!(
+        object(&morph_game, 2).face_down().is_none(),
+        "R6-D1: Turning {{R}} Morph face up with {{W}} under Celestial Dawn must succeed"
+    );
+
+    // 2. R6-D2: Non-transitive conversions (W->R + R->U) paying {R}{U} with {W:1, R:1}.
+    let mut red_as_blue = compile_card(
+        &vocab,
+        "Red-to-Blue Lens",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "",
+    );
+    red_as_blue.continuous = Some(StaticContinuousAbility::ManaSpendConversion {
+        id: StaticAbilityId(900),
+        from: std::collections::BTreeSet::from([Color::Red]),
+        to: std::collections::BTreeSet::from([Color::Blue]),
+        colorless_only: false,
+        self_activations_only: false,
+    });
+    let izzet_spell = compile_card(
+        &vocab,
+        "Izzet Probe",
+        "Instant",
+        Some("{R}{U}"),
+        None,
+        "You gain 1 life.",
+    );
+    let mut chain_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sunglasses,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: red_as_blue,
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: izzet_spell,
+            },
+        ],
+        &[(ALICE, ManaType::White, 1), (ALICE, ManaType::Red, 1)],
+        0,
+    );
+    chain_game = advance(
+        &chain_game,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&chain_game, 12).id(),
+            payment: pay_mana(&[(ManaType::White, 1), (ManaType::Red, 1)]),
+        },
+    )
+    .into_state();
+    chain_game = resolve_top(&chain_game);
+    assert_eq!(
+        life(&chain_game, ALICE),
+        21.into(),
+        "R6-D2: Reversible Edmonds-Karp must allow W->R + R->U chain paying {{R}}{{U}} with {{W}}{{R}}"
+    );
+
+    // 3. R6-D3: K'rrik + Celestial Dawn paying {B} with explicit {W} spends 0 life (no WrongTotal),
+    //    and K'rrik + open_mana_window preserves unpaid {B} in CastRecovery.
+    let mut krrik_pay_w = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(20),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: celestial_dawn,
+            },
+            SeedCard {
+                card: CardId(21),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: krrik.clone(),
+            },
+            SeedCard {
+                card: CardId(22),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: dark_ritual.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::White, 1)],
+        0,
+    );
+    krrik_pay_w = advance(
+        &krrik_pay_w,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&krrik_pay_w, 22).id(),
+            payment: pay_mana(&[(ManaType::White, 1)]),
+        },
+    )
+    .into_state();
+    krrik_pay_w = resolve_top(&krrik_pay_w);
+    assert_eq!(
+        life(&krrik_pay_w, ALICE),
+        21.into(),
+        "R6-D3: K'rrik + Celestial Dawn paying {{B}} with explicit {{W}} must spend 0 life (20 + 1 = 21)"
+    );
+
+    let swamp = compile_card(
+        &vocab,
+        "Swamp",
+        "Basic Land — Swamp",
+        None,
+        None,
+        "{T}: Add {B}.",
+    );
+    let mut krrik_rec = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(23),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: krrik,
+            },
+            SeedCard {
+                card: CardId(24),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp,
+            },
+            SeedCard {
+                card: CardId(25),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: dark_ritual,
+            },
+        ],
+        &[],
+        0,
+    );
+    krrik_rec = advance(
+        &krrik_rec,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&krrik_rec, 25).id(),
+            target: None,
+            payment: CastingPayment {
+                open_mana_window: true,
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    assert!(
+        matches!(
+            krrik_rec.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::CastRecovery(_))
+        ),
+        "R6-D3: K'rrik must defer life substitution when open_mana_window opens CastRecovery"
+    );
+    krrik_rec = advance(
+        &krrik_rec,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&krrik_rec, 24).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Swamp,
+            ),
+        },
+    )
+    .into_state();
+    krrik_rec = reply(
+        &krrik_rec,
+        DecisionReply::CastRecovery(CastRecoveryChoice::Retry(pay_mana(&[(ManaType::Black, 1)]))),
+    );
+    krrik_rec = resolve_top(&krrik_rec);
+    assert_eq!(
+        life(&krrik_rec, ALICE),
+        21.into(),
+        "R6-D3: Retrying CastRecovery with tapped Swamp under K'rrik must spend {{B}} and 0 life"
+    );
+
+    // 4. R5-R6-D1: Norn's Annex ({W/P} attack tax) + Chromatic Orrery paid with {G}.
+    let norns_annex = compile_card(
+        &vocab,
+        "Norn's Annex",
+        "Artifact",
+        Some("{3}{W/P}{W/P}"),
+        None,
+        "Creatures can't attack you or planeswalkers you control unless their controller pays {W/P} for each of those creatures.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let mut annex_game = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(30),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: chromatic_orrery,
+            },
+            SeedCard {
+                card: CardId(31),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(32),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: norns_annex,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1)],
+        0,
+        Step::DeclareAttackers,
+    );
+    let bear_id = object(&annex_game, 31).id();
+    annex_game = reply(
+        &annex_game,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: bear_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    assert!(
+        matches!(
+            annex_game.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(CombatDecision::Attackers(_)))
+        ),
+        "Norn's Annex must prompt combat attack payment"
+    );
+    annex_game = reply(
+        &annex_game,
+        DecisionReply::PayAttackCost {
+            life_symbols: 0.into(),
+            mana: pay_mana(&[(ManaType::Green, 1)]).unwrap(),
+            selected_objects: Vec::new(),
+        },
+    );
+    assert_eq!(
+        annex_game.execution().mana(ALICE, ManaType::Green),
+        0.into(),
+        "R5-R6-D1: Chromatic Orrery must allow paying Norn's Annex {{W/P}} attack tax with {{G}}"
+    );
+
+    // 5. R5-R6-D2 & R5-R6-D3: 2HG OpponentWithMostLife ignores higher-life teammate, and
+    //    CombatSelector::AttackingOpponents excludes teammates.
+    let must_attack_most_life = compile_card(
+        &vocab,
+        "Most-Life Provoker",
+        "Creature — Goblin",
+        Some("{1}{R}"),
+        Some(("2", "2")),
+        "Haste\nThis creature attacks the opponent with the most life each combat if able.",
+    );
+    let attacking_opponents_anthem = compile_card(
+        &vocab,
+        "Attacking Opponents Anthem",
+        "Enchantment",
+        Some("{2}{W}"),
+        None,
+        "Attacking creatures your opponents control get -1/-0.",
+    );
+    let team_a_0 = SeatId(0);
+    let team_a_1 = SeatId(1);
+    let team_b_0 = SeatId(2);
+    let team_b_1 = SeatId(3);
+    let names = Arc::new(NameRules::literal_names());
+    let ctx = GameContext::new(
+        "build113-2hg".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "build113-2hg-v1".into(),
+        "build113-2hg".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut seed = GameSeed::with_uniform_life(
+        vec![team_a_0, team_a_1, team_b_0, team_b_1],
+        team_a_0,
+        vec![
+            SeedCard {
+                card: CardId(40),
+                owner: team_a_0,
+                destination: ObjectDestination::Battlefield {
+                    controller: team_a_0,
+                },
+                program: must_attack_most_life,
+            },
+            SeedCard {
+                card: CardId(41),
+                owner: team_a_1,
+                destination: ObjectDestination::Battlefield {
+                    controller: team_a_1,
+                },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(42),
+                owner: team_a_0,
+                destination: ObjectDestination::Battlefield {
+                    controller: team_a_0,
+                },
+                program: attacking_opponents_anthem,
+            },
+        ],
+        vec![CardId(40), CardId(41), CardId(42)],
+        Vec::new(),
+        25.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        names,
+    );
+    seed.life = vec![
+        StartingLife {
+            player: team_a_0,
+            total: 40.into(),
+        },
+        StartingLife {
+            player: team_a_1,
+            total: 40.into(),
+        },
+        StartingLife {
+            player: team_b_0,
+            total: 25.into(),
+        },
+        StartingLife {
+            player: team_b_1,
+            total: 25.into(),
+        },
+    ];
+    seed.table_variant = TableVariant::TwoHeadedGiant;
+    seed.seat_teams = std::collections::BTreeMap::from([
+        (team_a_0, TeamId(0)),
+        (team_a_1, TeamId(0)),
+        (team_b_0, TeamId(1)),
+        (team_b_1, TeamId(1)),
+    ]);
+    let mut thg = GameState::initialize_scheduled(
+        GameId(113),
+        ctx,
+        seed,
+        TurnStart {
+            number: 1,
+            step: Step::DeclareAttackers,
+        },
+    )
+    .expect("init 2hg")
+    .into_state();
+    // Declining to attack with empty attackers must be REJECTED because OpponentWithMostLife
+    // must ignore team_a_1 (40 life) and require attacking opposing team (25 life)!
+    let pending_id = thg.pending_decision().unwrap().id();
+    assert!(
+        try_advance(
+            &thg,
+            team_a_0,
+            GameCommand::Reply {
+                decision: pending_id,
+                choice: DecisionReply::DeclareAttackers(Vec::new()),
+            },
+        )
+        .is_err(),
+        "R5-R6-D2: 2HG OpponentWithMostLife must ignore higher-life teammate and require attacking opposing team"
+    );
+    // Attack with both team_a_0's provoker and team_a_1's bear, and verify team_a_0's
+    // "Attacking creatures your opponents control get -1/-0" does NOT shrink teammate team_a_1's bear!
+    let provoker_id = object(&thg, 40).id();
+    let teammate_bear_id = object(&thg, 41).id();
+    thg = reply(
+        &thg,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: provoker_id,
+            defender: team_b_0,
+            defending_planeswalker: None,
+        }]),
+    );
+    thg = reply(
+        &thg,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: teammate_bear_id,
+            defender: team_b_0,
+            defending_planeswalker: None,
+        }]),
+    );
+    let teammate_power = thg
+        .execution()
+        .current_characteristics(teammate_bear_id)
+        .expect("eval")
+        .expect("teammate bear")
+        .power_toughness
+        .expect("pt")
+        .derived
+        .power
+        .clone();
+    assert_eq!(
+        teammate_power,
+        2.into(),
+        "2HG attacking creatures your opponents control must NOT debuff teammate's attacking creature"
+    );
+}
+
+#[test]
+fn build114_round7_deferred_krrik_resolution_payment_no_generic_and_2hg_opponent_filters() {
+    use spellwake_engine::combat::{AttackDeclaration, CombatRules};
+    use spellwake_engine::effects::{CastRecoveryChoice, ResolutionPaymentReply};
+    use spellwake_engine::setup::StartingLife;
+    use spellwake_engine::variants::{TableVariant, TeamId};
+
+    let vocab = test_vocab();
+    let celestial_dawn = compile_card(
+        &vocab,
+        "Celestial Dawn",
+        "Enchantment",
+        Some("{1}{W}{W}"),
+        None,
+        "You may spend white mana as though it were mana of any color. You may spend other mana only as though it were colorless mana.",
+    );
+    let chromatic_orrery = compile_card(
+        &vocab,
+        "Chromatic Orrery",
+        "Legendary Artifact",
+        Some("{7}"),
+        None,
+        "You may spend mana as though it were mana of any color.",
+    );
+    let krrik = compile_card(
+        &vocab,
+        "K'rrik, Son of Yawgmoth",
+        "Legendary Creature — Zombie",
+        Some("{4}{B/P}{B/P}{B/P}"),
+        Some(("2", "2")),
+        "For each {B} in a cost, you may pay 2 life rather than pay that mana.",
+    );
+
+    // 1. R7-D3: Deferred K'rrik life substitution re-applies in finish_cast_payment after
+    //    open_mana_window + tapping Mountain -> CastRecoveryChoice::Retry(Some({R: 1})) pays 2 life for {B}.
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let spell_1b = compile_card(
+        &vocab,
+        "Deferred Black Probe",
+        "Instant",
+        Some("{1}{B}"),
+        None,
+        "You gain 1 life.",
+    );
+    let mut rec_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: krrik.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: spell_1b,
+            },
+        ],
+        &[],
+        0,
+    );
+    rec_game = advance(
+        &rec_game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&rec_game, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                open_mana_window: true,
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    rec_game = advance(
+        &rec_game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&rec_game, 2).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Mountain,
+            ),
+        },
+    )
+    .into_state();
+    rec_game = reply(
+        &rec_game,
+        DecisionReply::CastRecovery(CastRecoveryChoice::Retry(pay_mana(&[(ManaType::Red, 1)]))),
+    );
+    rec_game = resolve_top(&rec_game);
+    assert_eq!(
+        life(&rec_game, ALICE),
+        19.into(),
+        "R7-D3: Deferred K'rrik retry with {{R}} must pay 2 life for {{B}} and resolve (+1 life => 19)"
+    );
+
+    // 2. R7-D4: Celestial Dawn + K'rrik auto-pay (`selected = None`) on {W}{B} with pool {W:1, R:1}
+    //    must NOT double-count {W} across both {W} and {B}; must pay {W} + 2 life.
+    let spell_wb = compile_card(
+        &vocab,
+        "Orzhov Probe",
+        "Instant",
+        Some("{W}{B}"),
+        None,
+        "You gain 1 life.",
+    );
+    let mut wb_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: celestial_dawn,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: krrik,
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: spell_wb,
+            },
+        ],
+        &[(ALICE, ManaType::White, 1), (ALICE, ManaType::Red, 1)],
+        0,
+    );
+    wb_game = advance(
+        &wb_game,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&wb_game, 12).id(),
+            payment: None,
+        },
+    )
+    .into_state();
+    wb_game = resolve_top(&wb_game);
+    assert_eq!(
+        life(&wb_game, ALICE),
+        19.into(),
+        "R7-D4: Celestial Dawn + K'rrik auto-pay on {{W}}{{B}} with {{W:1, R:1}} must pay {{W}} + 2 life and resolve"
+    );
+
+    // 3. R7-D5: Resolution payment (`You may pay {U}`) under Chromatic Orrery accepts {G}.
+    let pay_u_etb = compile_card(
+        &vocab,
+        "Resolution Tax Probe",
+        "Artifact",
+        Some("{0}"),
+        None,
+        "When this artifact enters, you may pay {U}. If you do, you gain 3 life.",
+    );
+    let mut res_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(20),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: chromatic_orrery,
+            },
+            SeedCard {
+                card: CardId(21),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: pay_u_etb,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1)],
+        0,
+    );
+    res_game = advance(
+        &res_game,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&res_game, 21).id(),
+            payment: None,
+        },
+    )
+    .into_state();
+    res_game = resolve_top(&res_game);
+    res_game = resolve_top(&res_game);
+    assert!(
+        matches!(
+            res_game.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::ResolutionPayment(_))
+        ),
+        "ETB must open ResolutionPayment for {{U}}"
+    );
+    res_game = reply(
+        &res_game,
+        DecisionReply::ResolutionPayment(ResolutionPaymentReply::Pay(
+            pay_mana(&[(ManaType::Green, 1)]).unwrap(),
+        )),
+    );
+    assert_eq!(
+        life(&res_game, ALICE),
+        23.into(),
+        "R7-D5: resume_resolution_payment must accept {{G}} for {{U}} under Chromatic Orrery"
+    );
+
+    // 4. R5-R7-D1, R5-R7-D4 / R1-D1, R1-D2: Genuine `CombatSelector::AttackingOpponents` AND
+    //    `CombatFilter::AttackingOpponent` in 2HG must NOT buff an opposing creature attacking
+    //    your teammate!
+    let attacking_opps_selector_anthem = compile_card(
+        &vocab,
+        "Attacking Opponents Selector Anthem",
+        "Enchantment",
+        Some("{2}{R}"),
+        None,
+        "Creatures attacking your opponents get +2/+0.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let team_a_0 = SeatId(0);
+    let team_a_1 = SeatId(1);
+    let team_b_0 = SeatId(2);
+    let team_b_1 = SeatId(3);
+    let names = Arc::new(NameRules::literal_names());
+    let ctx = GameContext::new(
+        "build114-2hg".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "build114-2hg-v1".into(),
+        "build114-2hg".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut seed = GameSeed::with_uniform_life(
+        vec![team_a_0, team_a_1, team_b_0, team_b_1],
+        team_b_0,
+        vec![
+            SeedCard {
+                card: CardId(40),
+                owner: team_a_0,
+                destination: ObjectDestination::Battlefield {
+                    controller: team_a_0,
+                },
+                program: attacking_opps_selector_anthem,
+            },
+            SeedCard {
+                card: CardId(41),
+                owner: team_b_0,
+                destination: ObjectDestination::Battlefield {
+                    controller: team_b_0,
+                },
+                program: bear,
+            },
+        ],
+        vec![CardId(40), CardId(41)],
+        Vec::new(),
+        30.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        names,
+    );
+    seed.life = vec![
+        StartingLife {
+            player: team_a_0,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_a_1,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_b_0,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_b_1,
+            total: 30.into(),
+        },
+    ];
+    seed.table_variant = TableVariant::TwoHeadedGiant;
+    seed.seat_teams = std::collections::BTreeMap::from([
+        (team_a_0, TeamId(0)),
+        (team_a_1, TeamId(0)),
+        (team_b_0, TeamId(1)),
+        (team_b_1, TeamId(1)),
+    ]);
+    let mut thg = GameState::initialize_scheduled(
+        GameId(114),
+        ctx,
+        seed,
+        TurnStart {
+            number: 1,
+            step: Step::DeclareAttackers,
+        },
+    )
+    .expect("init 2hg")
+    .into_state();
+    let enemy_bear_id = object(&thg, 41).id();
+    // Team B's creature attacks Team A's teammate (team_a_1) — NOT an opponent of team_a_0!
+    thg = reply(
+        &thg,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: enemy_bear_id,
+            defender: team_a_1,
+            defending_planeswalker: None,
+        }]),
+    );
+    if thg.pending_decision().is_some() {
+        thg = reply(&thg, DecisionReply::DeclareAttackers(Vec::new()));
+    }
+    let enemy_power = thg
+        .execution()
+        .current_characteristics(enemy_bear_id)
+        .expect("eval")
+        .expect("enemy bear")
+        .power_toughness
+        .expect("pt")
+        .derived
+        .power
+        .clone();
+    assert_eq!(
+        enemy_power,
+        2.into(),
+        "R5-R7-D4/R1-D2: 2HG CombatSelector::AttackingOpponents must NOT buff enemy attacking teammate team_a_1"
+    );
+}
+
+#[test]
+fn build115_round8_extra_cost_policy_scourge_world_eval_and_2hg_triggers() {
+    use spellwake_engine::combat::AttackDeclaration;
+    use spellwake_engine::setup::StartingLife;
+    use spellwake_engine::variants::{TableVariant, TeamId};
+
+    let vocab = test_vocab();
+
+    // 1. R2-R8-D1: ExtraActivationCost::PayMana (Eaten Alive: {B} + "sacrifice a creature or pay {3}{B}")
+    //    under Celestial Dawn accepts {W: 5} AND rejects illegal {W: 1, B: 4} (CR 101.2 colorless_only).
+    let dawn = compile_card(
+        &vocab,
+        "Celestial Dawn",
+        "Enchantment",
+        Some("{1}{W}{W}"),
+        None,
+        "Lands you control are Plains.\nNonland cards you own that aren't on the battlefield, spells you control, and nonland permanents you control are white.\nYou may spend white mana as though it were mana of any color. You may spend other mana only as though it were colorless mana.",
+    );
+    let eaten_alive = compile_card(
+        &vocab,
+        "Eaten Alive",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "As an additional cost to cast this spell, sacrifice a creature or pay {3}{B}.\nExile target creature or planeswalker.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+
+    let ok_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: dawn.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: eaten_alive.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::White, 5)],
+        0,
+    );
+    let eaten_id = object(&ok_game, 2).id();
+    let bob_bear_id = object(&ok_game, 3).id();
+    let cast_ok = ok_game.advance(GameInput {
+        basis: ok_game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: eaten_id,
+            target: Some(TargetRef::Object(bob_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        cast_ok.is_ok(),
+        "R2-R8-D1: Eaten Alive ({{B}} + extra {{3}}{{B}}) under Celestial Dawn must succeed with {{W:5}}: {:?}",
+        cast_ok.err()
+    );
+    let after_ok = cast_ok.unwrap().into_state();
+    assert_eq!(
+        after_ok.execution().mana(ALICE, ManaType::White),
+        0.into(),
+        "R2-R8-D1: Base {{B}} + extra {{3}}{{B}} must debit all 5 White mana"
+    );
+
+    let bad_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: dawn,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: eaten_alive.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::White, 1), (ALICE, ManaType::Black, 4)],
+        0,
+    );
+    let bad_eaten_id = object(&bad_game, 2).id();
+    let bad_bear_id = object(&bad_game, 3).id();
+    assert!(
+        bad_game
+            .advance(GameInput {
+                basis: bad_game.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::CastWithResources {
+                    spell: bad_eaten_id,
+                    target: Some(TargetRef::Object(bad_bear_id)),
+                    payment: CastingPayment {
+                        mana: pay_mana(&[(ManaType::White, 1)]),
+                        ..Default::default()
+                    },
+                },
+            })
+            .is_err(),
+        "R2-R8-D1: Eaten Alive extra {{3}}{{B}} under Celestial Dawn must REJECT {{W:1, B:4}} (CR 101.2 colorless_only)"
+    );
+
+    // 2. R2-R8-D2: Chromatic Orrery allows paying colored ExtraActivationCost::PayMana with Green mana.
+    let orrery = compile_card(
+        &vocab,
+        "Chromatic Orrery",
+        "Legendary Artifact",
+        Some("{7}"),
+        None,
+        "You may spend mana as though it were mana of any color.\n{T}: Add {C}{C}{C}{C}{C}.\n{5}, {T}: Draw a card for each color among permanents you control.",
+    );
+    let orrery_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: orrery,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: eaten_alive,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Green, 5)],
+        0,
+    );
+    assert!(
+        orrery_game
+            .advance(GameInput {
+                basis: orrery_game.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::CastWithResources {
+                    spell: object(&orrery_game, 2).id(),
+                    target: Some(TargetRef::Object(object(&orrery_game, 3).id())),
+                    payment: CastingPayment {
+                        mana: pay_mana(&[(ManaType::Green, 1)]),
+                        ..Default::default()
+                    },
+                },
+            })
+            .is_ok(),
+        "R2-R8-D1/D2: Eaten Alive under Chromatic Orrery must accept {{G:5}}"
+    );
+
+    // 3. R1-R8-D1: Scourge of the Throne intervening-if ("if it's attacking the player with the
+    //    most life or tied for most life") must NOT trigger when attacking a lower-life opponent!
+    let scourge = compile_card(
+        &vocab,
+        "Scourge of the Throne",
+        "Creature — Dragon",
+        Some("{4}{R}{R}"),
+        Some(("5", "5")),
+        "Flying\nHaste\nDethrone\nWhenever this creature attacks for the first time each turn, if it's attacking the player with the most life or tied for most life, untap all attacking creatures. After this phase, there is an additional combat phase.",
+    );
+    let names = Arc::new(NameRules::literal_names());
+    let ctx_s = GameContext::new(
+        "build115-scourge".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "build115-scourge-v1".into(),
+        "build115-scourge".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut seed_s = GameSeed::with_uniform_life(
+        vec![ALICE, BOB],
+        ALICE,
+        vec![SeedCard {
+            card: CardId(10),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: scourge,
+        }],
+        vec![CardId(10)],
+        Vec::new(),
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        Arc::clone(&names),
+    );
+    seed_s.life = vec![
+        StartingLife {
+            player: ALICE,
+            total: 25.into(),
+        },
+        StartingLife {
+            player: BOB,
+            total: 10.into(),
+        },
+    ];
+    let mut s_game = GameState::initialize_scheduled(
+        GameId(11501),
+        ctx_s,
+        seed_s,
+        TurnStart {
+            number: 1,
+            step: Step::DeclareAttackers,
+        },
+    )
+    .expect("init scourge")
+    .into_state();
+    let scourge_id = object(&s_game, 10).id();
+    s_game = reply(
+        &s_game,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: scourge_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    assert!(
+        s_game.execution().window().entries().is_empty(),
+        "R1-R8-D1: Scourge of the Throne must NOT trigger when attacking lower-life opponent (got {} stack entries)",
+        s_game.execution().window().entries().len()
+    );
+
+    // 4. R1-R8-D2 & R5-R8-D3: Live 2HG teammate ETB ("creature an opponent controls enters") AND
+    //    enemy attacking teammate ("attack an opponent or a planeswalker an opponent controls")
+    //    must NOT trigger for team_a_0!
+    let opp_etb_watcher = compile_card(
+        &vocab,
+        "Authority Watcher Test",
+        "Enchantment",
+        Some("{W}"),
+        None,
+        "Whenever a creature an opponent controls enters, you gain 2 life.",
+    );
+    let opp_attack_watcher = compile_card(
+        &vocab,
+        "Attack Watcher Test",
+        "Enchantment",
+        Some("{W}"),
+        None,
+        "Whenever one or more creatures attack an opponent or a planeswalker an opponent controls, you gain 3 life.",
+    );
+    let team_a_0 = SeatId(0);
+    let team_a_1 = SeatId(1);
+    let team_b_0 = SeatId(2);
+    let team_b_1 = SeatId(3);
+    let ctx_2hg = GameContext::new(
+        "build115-2hg".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "build115-2hg-v1".into(),
+        "build115-2hg".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut seed_2hg = GameSeed::with_uniform_life(
+        vec![team_a_0, team_a_1, team_b_0, team_b_1],
+        team_b_0,
+        vec![
+            SeedCard {
+                card: CardId(20),
+                owner: team_a_0,
+                destination: ObjectDestination::Battlefield {
+                    controller: team_a_0,
+                },
+                program: opp_etb_watcher.clone(),
+            },
+            SeedCard {
+                card: CardId(21),
+                owner: team_a_0,
+                destination: ObjectDestination::Battlefield {
+                    controller: team_a_0,
+                },
+                program: opp_attack_watcher,
+            },
+            SeedCard {
+                card: CardId(22),
+                owner: team_b_0,
+                destination: ObjectDestination::Battlefield {
+                    controller: team_b_0,
+                },
+                program: bear.clone(),
+            },
+        ],
+        vec![CardId(20), CardId(21), CardId(22)],
+        Vec::new(),
+        30.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        Arc::clone(&names),
+    );
+    seed_2hg.life = vec![
+        StartingLife {
+            player: team_a_0,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_a_1,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_b_0,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_b_1,
+            total: 30.into(),
+        },
+    ];
+    seed_2hg.table_variant = TableVariant::TwoHeadedGiant;
+    seed_2hg.seat_teams = std::collections::BTreeMap::from([
+        (team_a_0, TeamId(0)),
+        (team_a_1, TeamId(0)),
+        (team_b_0, TeamId(1)),
+        (team_b_1, TeamId(1)),
+    ]);
+    let mut thg_atk = GameState::initialize_scheduled(
+        GameId(11502),
+        ctx_2hg,
+        seed_2hg,
+        TurnStart {
+            number: 1,
+            step: Step::DeclareAttackers,
+        },
+    )
+    .expect("init 2hg attack")
+    .into_state();
+    let enemy_bear_id = object(&thg_atk, 22).id();
+    thg_atk = reply(
+        &thg_atk,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: enemy_bear_id,
+            defender: team_a_1,
+            defending_planeswalker: None,
+        }]),
+    );
+    if thg_atk.pending_decision().is_some() {
+        thg_atk = reply(&thg_atk, DecisionReply::DeclareAttackers(Vec::new()));
+    }
+    assert!(
+        thg_atk.execution().window().entries().is_empty(),
+        "R1-R8-D2: 2HG AttackTriggerMode::AtOpponentOrPlaneswalker must NOT fire when enemy attacks teammate team_a_1"
+    );
+
+    // Live 2HG ETB test: teammate team_a_1 casts a creature -> must NOT trigger team_a_0's "creature an opponent controls enters"!
+    let ctx_2hg_etb = GameContext::new(
+        "build115-2hg-etb".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "build115-2hg-etb-v1".into(),
+        "build115-2hg-etb".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut seed_2hg_etb = GameSeed::with_uniform_life(
+        vec![team_a_0, team_a_1, team_b_0, team_b_1],
+        team_a_1,
+        vec![
+            SeedCard {
+                card: CardId(30),
+                owner: team_a_0,
+                destination: ObjectDestination::Battlefield {
+                    controller: team_a_0,
+                },
+                program: opp_etb_watcher,
+            },
+            SeedCard {
+                card: CardId(31),
+                owner: team_a_1,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+        ],
+        vec![CardId(30)],
+        vec![FloatingMana {
+            player: team_a_1,
+            mana_type: ManaType::Green,
+            amount: 2.into(),
+        }],
+        30.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        names,
+    );
+    seed_2hg_etb.life = vec![
+        StartingLife {
+            player: team_a_0,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_a_1,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_b_0,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_b_1,
+            total: 30.into(),
+        },
+    ];
+    seed_2hg_etb.table_variant = TableVariant::TwoHeadedGiant;
+    seed_2hg_etb.seat_teams = std::collections::BTreeMap::from([
+        (team_a_0, TeamId(0)),
+        (team_a_1, TeamId(0)),
+        (team_b_0, TeamId(1)),
+        (team_b_1, TeamId(1)),
+    ]);
+    let mut thg_etb = GameState::initialize_scheduled(
+        GameId(11503),
+        ctx_2hg_etb,
+        seed_2hg_etb,
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("init 2hg etb")
+    .into_state();
+    while thg_etb
+        .execution()
+        .window()
+        .unpassed_priority_holders()
+        .first()
+        .copied()
+        != Some(team_a_1)
+    {
+        let p = thg_etb.execution().window().unpassed_priority_holders()[0];
+        thg_etb = advance(&thg_etb, p, GameCommand::Pass).into_state();
+    }
+    let mate_bear_id = object(&thg_etb, 31).id();
+    thg_etb = advance(
+        &thg_etb,
+        team_a_1,
+        GameCommand::CastWithResources {
+            spell: mate_bear_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while !thg_etb.execution().window().entries().is_empty() {
+        let p = thg_etb.execution().window().unpassed_priority_holders()[0];
+        thg_etb = advance(&thg_etb, p, GameCommand::Pass).into_state();
+    }
+    assert_eq!(
+        life(&thg_etb, team_a_0),
+        30.into(),
+        "R5-R8-D3: 2HG teammate's creature entering must NOT fire 'creature an opponent controls enters'"
+    );
+
+    // 5. R6-R8-D1: Extended library search with reveal lowers to ChoiceCategory::Search + hidden: true.
+    let chord = compile_card(
+        &vocab,
+        "Extended Search Test",
+        "Sorcery",
+        Some("{2}{G}"),
+        None,
+        "Search your library for a creature card, reveal it, put it onto the battlefield with a +1/+1 counter on it, then shuffle.",
+    );
+    let mut found_search_prompt = false;
+    if let spellwake_engine::program::ProgramKind::Spell(spell) = &chord.kind {
+        for instr in &spell.body.instructions {
+            if let spellwake_engine::program::Instruction::ZoneOp(spec) = instr
+                && let spellwake_engine::toolbox::ZoneSelection::Prompt {
+                    category, hidden, ..
+                } = &spec.selection
+            {
+                found_search_prompt = true;
+                assert_eq!(
+                    *category,
+                    spellwake_engine::toolbox::ChoiceCategory::Search,
+                    "R6-R8-D1: extended library search must use ChoiceCategory::Search"
+                );
+                assert!(
+                    *hidden,
+                    "R6-R8-D1: extended library search must set hidden: true even when reveal is true"
+                );
+            }
+        }
+    }
+    assert!(
+        found_search_prompt,
+        "R6-R8-D1: expected ZoneOp Prompt selection in extended library search test card"
+    );
+}
+
+#[test]
+fn build116_round9_attack_subject_2hg_hexproof_tokens_bloodthirst_and_policy_prechecks() {
+    use spellwake_engine::combat::AttackDeclaration;
+    use spellwake_engine::setup::StartingLife;
+    use spellwake_engine::variants::{TableVariant, TeamId};
+
+    let vocab = test_vocab();
+    let names = Arc::new(NameRules::literal_names());
+
+    // 1. R1-R9-D1 (a & b): AttackTriggerMode::AtControllerOrPlaneswalker AND AttackTriggerMode::Alone
+    //    MUST enforce subject filters! A non-flying Bear attacking alone must NOT trigger
+    //    "Whenever a creature with flying attacks you or a planeswalker you control" OR
+    //    "Whenever a Samurai or Warrior you control attacks alone".
+    let haste_bear = compile_card(
+        &vocab,
+        "Haste Bear Probe",
+        "Creature — Bear",
+        Some("{1}{R}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let samurai_watch = compile_card(
+        &vocab,
+        "Samurai Watch Probe",
+        "Creature — Warrior",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "Whenever a Warrior or Elf you control attacks alone, you gain 3 life.",
+    );
+    let flyer_watch = compile_card(
+        &vocab,
+        "Flyer Watch Probe",
+        "Creature — Elf",
+        Some("{2}{G}"),
+        Some(("2", "3")),
+        "Whenever a creature with flying attacks you or a planeswalker you control, you gain 2 life.",
+    );
+    let ctx_atk = GameContext::new(
+        "build116-atk-subject".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "build116-atk-subject-v1".into(),
+        "build116-atk-subject".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let seed_atk = GameSeed::with_uniform_life(
+        vec![ALICE, BOB],
+        ALICE,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: haste_bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: samurai_watch,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: flyer_watch,
+            },
+        ],
+        vec![CardId(1), CardId(2), CardId(3)],
+        Vec::new(),
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        Arc::clone(&names),
+    );
+    let mut atk_game = GameState::initialize_scheduled(
+        GameId(11600),
+        ctx_atk,
+        seed_atk,
+        TurnStart {
+            number: 1,
+            step: Step::DeclareAttackers,
+        },
+    )
+    .expect("init atk")
+    .into_state();
+    let bear_id = object(&atk_game, 1).id();
+    atk_game = reply(
+        &atk_game,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: bear_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    assert!(
+        atk_game.execution().window().entries().is_empty(),
+        "R1-R9-D1: non-flying Bear attacking alone must NOT trigger Flyer Watch or Samurai Watch"
+    );
+
+    // 2. R1-R9-D2 / R5-R9-D3 / R5-R9-D5: 2HG opponent-vs-teammate checks:
+    //    - Teammate's Hexproof creature CAN be targeted by Alice's spell (CR 702.11b: Hexproof blocks opponents only).
+    //    - TokenRecipients::EachOpponent creates tokens ONLY for opponents (team B), NOT teammate!
+    let team_a_0 = SeatId(1);
+    let team_a_1 = SeatId(2);
+    let team_b_0 = SeatId(3);
+    let team_b_1 = SeatId(4);
+    let hexproof_ally = compile_card(
+        &vocab,
+        "Hexproof Ally Probe",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Hexproof",
+    );
+    let giant_growth = compile_card(
+        &vocab,
+        "Ally Pump Probe",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Target creature gets +3/+3 until end of turn.",
+    );
+    let gift_opps = compile_card(
+        &vocab,
+        "Each Opponent Token Probe",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "Each opponent creates a 1/1 white Soldier creature token.",
+    );
+    let ctx_2hg = GameContext::new(
+        "build116-2hg-test".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "build116-2hg-v1".into(),
+        "build116-2hg".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("2hg context");
+    let mut seed_2hg = GameSeed::with_uniform_life(
+        vec![team_a_0, team_a_1, team_b_0, team_b_1],
+        team_a_0,
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: team_a_1,
+                destination: ObjectDestination::Battlefield {
+                    controller: team_a_1,
+                },
+                program: hexproof_ally,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: team_a_0,
+                destination: ObjectDestination::Hand,
+                program: giant_growth,
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: team_a_0,
+                destination: ObjectDestination::Hand,
+                program: gift_opps,
+            },
+        ],
+        vec![CardId(10)],
+        vec![
+            FloatingMana {
+                player: team_a_0,
+                mana_type: ManaType::Green,
+                amount: 1.into(),
+            },
+            FloatingMana {
+                player: team_a_0,
+                mana_type: ManaType::White,
+                amount: 1.into(),
+            },
+        ],
+        30.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        Arc::clone(&names),
+    );
+    seed_2hg.life = vec![
+        StartingLife {
+            player: team_a_0,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_a_1,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_b_0,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_b_1,
+            total: 30.into(),
+        },
+    ];
+    seed_2hg.table_variant = TableVariant::TwoHeadedGiant;
+    seed_2hg.seat_teams = std::collections::BTreeMap::from([
+        (team_a_0, TeamId(0)),
+        (team_a_1, TeamId(0)),
+        (team_b_0, TeamId(1)),
+        (team_b_1, TeamId(1)),
+    ]);
+    let mut thg = GameState::initialize_scheduled(
+        GameId(11601),
+        ctx_2hg,
+        seed_2hg,
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("init 2hg")
+    .into_state();
+
+    // Cast Ally Pump Probe targeting teammate's Hexproof creature -> MUST succeed!
+    let ally_hex_id = object(&thg, 10).id();
+    let pump_id = object(&thg, 11).id();
+    thg = advance(
+        &thg,
+        team_a_0,
+        GameCommand::CastWithResources {
+            spell: pump_id,
+            target: Some(TargetRef::Object(ally_hex_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while !thg.execution().window().entries().is_empty() {
+        let p = thg.execution().window().unpassed_priority_holders()[0];
+        thg = advance(&thg, p, GameCommand::Pass).into_state();
+    }
+    let pumped_power = thg
+        .execution()
+        .current_characteristics(ally_hex_id)
+        .expect("eval")
+        .expect("ally")
+        .power_toughness
+        .expect("pt")
+        .derived
+        .power
+        .clone();
+    assert_eq!(
+        pumped_power,
+        5.into(),
+        "R5-R9-D3: 2HG teammate's Hexproof creature must be legally targetable by ally"
+    );
+
+    // Cast Each Opponent Token Probe -> only team_b_0 and team_b_1 get tokens, NEVER team_a_1!
+    let tok_spell_id = object(&thg, 12).id();
+    thg = advance(
+        &thg,
+        team_a_0,
+        GameCommand::CastWithResources {
+            spell: tok_spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while !thg.execution().window().entries().is_empty() {
+        let p = thg.execution().window().unpassed_priority_holders()[0];
+        thg = advance(&thg, p, GameCommand::Pass).into_state();
+    }
+    let mut teammate_tokens = 0usize;
+    let mut opp_tokens = 0usize;
+    for card in thg.execution().window().cards().iter() {
+        if card.zone() != ObjectZone::Battlefield || card.id() == ally_hex_id {
+            continue;
+        }
+        let ctrl = thg
+            .execution()
+            .current_characteristics(card.id())
+            .expect("eval")
+            .and_then(|ch| ch.controller);
+        if ctrl == Some(team_a_1) {
+            teammate_tokens += 1;
+        } else if matches!(ctrl, Some(seat) if seat == team_b_0 || seat == team_b_1) {
+            opp_tokens += 1;
+        }
+    }
+    assert_eq!(
+        teammate_tokens, 0,
+        "R5-R9-D5: EachOpponent token creation must NOT give a token to 2HG teammate"
+    );
+    assert_eq!(
+        opp_tokens, 2,
+        "R5-R9-D5: EachOpponent token creation must give 1 token to each of the 2 opponents"
+    );
+
+    // 3. R1-R9-D4: Doomsday lowers with hidden: true so opponent never sees library/graveyard prompt!
+    let doomsday = compile_card(
+        &vocab,
+        "Doomsday",
+        "Sorcery",
+        Some("{B}{B}{B}"),
+        None,
+        "Search your library and graveyard for five cards and exile the rest. Put the chosen cards on top of your library in any order. You lose half your life, rounded up.",
+    );
+    let mut found_hidden_doomsday = false;
+    if let spellwake_engine::program::ProgramKind::Spell(spell) = &doomsday.kind {
+        for instr in &spell.body.instructions {
+            if let spellwake_engine::program::Instruction::ZoneOp(spec) = instr
+                && let spellwake_engine::toolbox::ZoneSelection::Prompt { hidden, .. } =
+                    &spec.selection
+            {
+                assert!(
+                    *hidden,
+                    "R1-R9-D4: Doomsday ZoneOp Prompt must set hidden: true"
+                );
+                found_hidden_doomsday = true;
+            }
+        }
+    }
+    assert!(
+        found_hidden_doomsday,
+        "R1-R9-D4: expected hidden ZoneOp Prompt in Doomsday lowering"
+    );
+
+    // 4. R2-R9-D3: Exile-cast with any_color ("and mana of any type can be spent to cast that spell")
+    //    preserves mana_spend_policy in DeferredCast for supplementary extra mana costs too!
+    let exile_theft = compile_card(
+        &vocab,
+        "Exile Any Color Probe",
+        "Sorcery",
+        Some("{1}"),
+        None,
+        "Exile the top card of target opponent's library. You may cast that card for as long as it remains exiled, and mana of any type can be spent to cast that spell.",
+    );
+    let stolen_eaten = compile_card(
+        &vocab,
+        "Stolen Extra Cost Probe",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "As an additional cost to cast this spell, sacrifice a creature or pay {3}{B}.\nDestroy target creature.",
+    );
+    let victim_bear = compile_card(
+        &vocab,
+        "Victim Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut gonti_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(20),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: exile_theft,
+            },
+            SeedCard {
+                card: CardId(21),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: stolen_eaten,
+            },
+            SeedCard {
+                card: CardId(22),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: victim_bear,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 6)],
+        1,
+    );
+    let theft_id = object(&gonti_game, 20).id();
+    gonti_game = advance(
+        &gonti_game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: theft_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    gonti_game = resolve_top(&gonti_game);
+    let exiled_eaten_id = object(&gonti_game, 21).id();
+    let victim_id = object(&gonti_game, 22).id();
+    gonti_game = advance(
+        &gonti_game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: exiled_eaten_id,
+            target: Some(TargetRef::Object(victim_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        gonti_game.execution().mana(ALICE, ManaType::Green),
+        0.into(),
+        "R2-R9-D3: base {{B}} + extra {{3}}{{B}} must debit all 5 remaining Green mana using preserved any_color policy"
+    );
+    gonti_game = resolve_top(&gonti_game);
+    assert_ne!(
+        object(&gonti_game, 22).zone(),
+        ObjectZone::Battlefield,
+        "R2-R9-D3: exiled spell with any_color permission must accept {{G:5}} for base {{B}} + extra {{3}}{{B}}"
+    );
+}
+
+#[test]
+fn build117_round10_waterbend_any_color_and_2hg_protection_resolution_and_aura() {
+    use spellwake_engine::setup::StartingLife;
+    use spellwake_engine::variants::{TableVariant, TeamId};
+
+    let vocab = test_vocab();
+    let names = Arc::new(NameRules::literal_names());
+
+    // 1. R2-R10-D1: Optional resolution PayWaterbend {2}{U} under Chromatic Orrery (any_color):
+    //    (a) 0 floating mana + 3 untapped Bears MUST auto-decline cleanly (no false Waterbend prompt / InsufficientMana).
+    //    (b) {W} floating + 3 untapped Bears MUST prompt with max_taps == 2 (NOT 3!), accept 2 Bears, debit {W}, and gain 4 life.
+    let orrery = compile_card(
+        &vocab,
+        "Chromatic Orrery",
+        "Legendary Artifact",
+        Some("{7}"),
+        None,
+        "You may spend mana as though it were mana of any color.\n{T}: Add {C}{C}{C}{C}{C}.\n{5}, {T}: Draw a card for each color among permanents you control.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Helper Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let wb_spell = Program::sorcery(
+        spellwake_engine::mana::ManaCost::free(),
+        spellwake_engine::program::ExecutableBody::new(
+            spellwake_engine::program::BodyTarget::None,
+            vec![
+                spellwake_engine::program::Instruction::BindEnv {
+                    binding: spellwake_engine::toolbox::BindingId(0),
+                    value: Box::new(spellwake_engine::toolbox::ExecValue::Bool(false)),
+                },
+                spellwake_engine::program::Instruction::MutatePlayer(Box::new(
+                    spellwake_engine::toolbox::MutatePlayerSpec::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::toolbox::PlayerMutation::KeywordAction(
+                            spellwake_engine::toolbox::PlayerKeywordAction::PayWaterbend {
+                                mana: spellwake_engine::mana::ManaCost {
+                                    generic: 2.into(),
+                                    required: BTreeMap::from([(ManaType::Blue, 1.into())]),
+                                },
+                                x_symbols: 0,
+                                optional: true,
+                                helpers: None,
+                                bind_paid: Some(spellwake_engine::toolbox::BindingId(0)),
+                            },
+                        ),
+                    ),
+                )),
+                spellwake_engine::program::Instruction::BranchCondition {
+                    condition: Box::new(spellwake_engine::toolbox::ConditionExpr::BoundBool(
+                        spellwake_engine::toolbox::BindingId(0),
+                    )),
+                    destination: 4,
+                },
+                spellwake_engine::program::Instruction::AdjustLife(Box::new(
+                    spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(4),
+                    ),
+                )),
+            ],
+        ),
+    );
+
+    // (a) 0 floating mana + Chromatic Orrery + 3 untapped Bears -> auto-declines!
+    let mut wb_zero = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: orrery.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: wb_spell.clone(),
+            },
+        ],
+        &[],
+        1,
+    );
+    let wb_zero_id = object(&wb_zero, 5).id();
+    wb_zero = advance(
+        &wb_zero,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: wb_zero_id,
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    wb_zero = resolve_top(&wb_zero);
+    assert!(
+        wb_zero.pending_decision().is_none(),
+        "R2-R10-D1: optional PayWaterbend {{2}}{{U}} with 0 mana + Chromatic Orrery MUST auto-decline without prompting"
+    );
+    assert_eq!(
+        life(&wb_zero, ALICE),
+        20.into(),
+        "R2-R10-D1: auto-declined PayWaterbend must not gain life"
+    );
+
+    // (b) {W} floating + Chromatic Orrery + 3 untapped Bears -> prompts OptionalEffect then Objects(min=2, max=2)!
+    let mut wb_one = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: orrery,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: wb_spell,
+            },
+        ],
+        &[(ALICE, ManaType::White, 1)],
+        1,
+    );
+    let wb_one_id = object(&wb_one, 5).id();
+    wb_one = advance(
+        &wb_one,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: wb_one_id,
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    wb_one = resolve_top(&wb_one);
+    wb_one = reply(
+        &wb_one,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+    match wb_one.pending_decision().map(|p| p.frame()) {
+        Some(RuleFrame::PromptChoice(frame)) => match &frame.domain {
+            spellwake_engine::toolbox::ResolvedPromptDomain::Objects { min, max, .. } => {
+                assert_eq!(*min, 2, "R2-R10-D1: min_taps must be 2");
+                assert_eq!(
+                    *max, 2,
+                    "R2-R10-D1: max_taps must be capped at total_cost.generic (2), NOT 3"
+                );
+            }
+            other => panic!("R2-R10-D1: expected Objects domain, got {other:?}"),
+        },
+        other => panic!("R2-R10-D1: expected PromptChoice(Objects 2..=2), got {other:?}"),
+    }
+    let h1 = object(&wb_one, 2).id();
+    let h2 = object(&wb_one, 3).id();
+    wb_one = reply(
+        &wb_one,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![h1, h2])),
+    );
+    assert_eq!(
+        wb_one.execution().mana(ALICE, ManaType::White),
+        0.into(),
+        "R2-R10-D1: {{W}} must be spent for {{U}} under Chromatic Orrery"
+    );
+    assert_eq!(
+        life(&wb_one, ALICE),
+        24.into(),
+        "R2-R10-D1: PayWaterbend {{2}}{{U}} with {{W}} + 2 tapped helpers must resolve and gain 4 life"
+    );
+
+    // 2. R5-R10-D1: 2HG protection / HexproofFrom / Player Hexproof across spell resolution & teammate Aura SBA!
+    let team_a_0 = SeatId(1);
+    let team_a_1 = SeatId(2);
+    let team_b_0 = SeatId(3);
+    let team_b_1 = SeatId(4);
+    let hex_green_ally = compile_card(
+        &vocab,
+        "Hexproof Green Ally",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Hexproof from green",
+    );
+    let leyline = compile_card(
+        &vocab,
+        "Leyline Ally Probe",
+        "Enchantment",
+        Some("{2}{W}{W}"),
+        None,
+        "You have hexproof.",
+    );
+    let mut prot_opps_ally = compile_card(
+        &vocab,
+        "Prot Opponents Ally",
+        "Creature — Bear",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "",
+    );
+    prot_opps_ally.printed_keywords.insert(
+        spellwake_engine::characteristics::KeywordAbility::ProtectionFrom(
+            spellwake_engine::characteristics::ProtectionFromQuality::Opponents,
+        ),
+    );
+    let green_pump = compile_card(
+        &vocab,
+        "Green Ally Pump",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Target creature gets +3/+3 until end of turn.",
+    );
+    let player_heal = compile_card(
+        &vocab,
+        "Ally Heal Probe",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "Target player gains 4 life.",
+    );
+    let ally_aura = compile_card(
+        &vocab,
+        "Ally Buff Aura",
+        "Enchantment — Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +2/+2.",
+    );
+    let ctx_2hg = GameContext::new(
+        "build117-2hg-prot".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "build117-2hg-prot-v1".into(),
+        "build117-2hg-prot".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut seed_2hg = GameSeed::with_uniform_life(
+        vec![team_a_0, team_a_1, team_b_0, team_b_1],
+        team_a_0,
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: team_a_1,
+                destination: ObjectDestination::Battlefield {
+                    controller: team_a_1,
+                },
+                program: hex_green_ally,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: team_a_1,
+                destination: ObjectDestination::Battlefield {
+                    controller: team_a_1,
+                },
+                program: leyline,
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: team_a_1,
+                destination: ObjectDestination::Battlefield {
+                    controller: team_a_1,
+                },
+                program: prot_opps_ally,
+            },
+            SeedCard {
+                card: CardId(13),
+                owner: team_a_0,
+                destination: ObjectDestination::Hand,
+                program: green_pump,
+            },
+            SeedCard {
+                card: CardId(14),
+                owner: team_a_0,
+                destination: ObjectDestination::Hand,
+                program: player_heal,
+            },
+            SeedCard {
+                card: CardId(15),
+                owner: team_a_0,
+                destination: ObjectDestination::Hand,
+                program: ally_aura,
+            },
+        ],
+        vec![CardId(10), CardId(11), CardId(12)],
+        vec![
+            FloatingMana {
+                player: team_a_0,
+                mana_type: ManaType::Green,
+                amount: 1.into(),
+            },
+            FloatingMana {
+                player: team_a_0,
+                mana_type: ManaType::White,
+                amount: 2.into(),
+            },
+        ],
+        30.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        Arc::clone(&names),
+    );
+    seed_2hg.life = vec![
+        StartingLife {
+            player: team_a_0,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_a_1,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_b_0,
+            total: 30.into(),
+        },
+        StartingLife {
+            player: team_b_1,
+            total: 30.into(),
+        },
+    ];
+    seed_2hg.table_variant = TableVariant::TwoHeadedGiant;
+    seed_2hg.seat_teams = std::collections::BTreeMap::from([
+        (team_a_0, TeamId(0)),
+        (team_a_1, TeamId(0)),
+        (team_b_0, TeamId(1)),
+        (team_b_1, TeamId(1)),
+    ]);
+    let mut thg = GameState::initialize_scheduled(
+        GameId(11701),
+        ctx_2hg,
+        seed_2hg,
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("init 2hg")
+    .into_state();
+
+    // (a) A0 casts Green Ally Pump on A1's Hexproof-from-green Bear -> must NOT fizzle!
+    let hex_green_id = object(&thg, 10).id();
+    let pump_id = object(&thg, 13).id();
+    thg = advance(
+        &thg,
+        team_a_0,
+        GameCommand::CastWithResources {
+            spell: pump_id,
+            target: Some(TargetRef::Object(hex_green_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while !thg.execution().window().entries().is_empty() {
+        let p = thg.execution().window().unpassed_priority_holders()[0];
+        thg = advance(&thg, p, GameCommand::Pass).into_state();
+    }
+    let hex_power = thg
+        .execution()
+        .current_characteristics(hex_green_id)
+        .expect("eval")
+        .expect("hex bear")
+        .power_toughness
+        .expect("pt")
+        .derived
+        .power
+        .clone();
+    assert_eq!(
+        hex_power,
+        5.into(),
+        "R5-R10-D1: A0's green spell targeting teammate A1's Hexproof-from-green creature MUST resolve (2 -> 5), NOT fizzle!"
+    );
+
+    // (b) A0 casts Ally Heal Probe targeting A1 (who has Player Hexproof from Leyline) -> must NOT fizzle!
+    let heal_id = object(&thg, 14).id();
+    thg = advance(
+        &thg,
+        team_a_0,
+        GameCommand::CastWithResources {
+            spell: heal_id,
+            target: Some(TargetRef::Player(team_a_1)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while !thg.execution().window().entries().is_empty() {
+        let p = thg.execution().window().unpassed_priority_holders()[0];
+        thg = advance(&thg, p, GameCommand::Pass).into_state();
+    }
+    assert_eq!(
+        life(&thg, team_a_0),
+        34.into(),
+        "R5-R10-D1: A0's spell targeting teammate A1 with Player Hexproof MUST resolve (30 -> 34), NOT fizzle!"
+    );
+
+    // (c) A0 casts Ally Buff Aura targeting A1's Protection-from-your-opponents Bear -> must resolve AND stay attached across SBAs!
+    let prot_id = object(&thg, 12).id();
+    let aura_id = object(&thg, 15).id();
+    thg = advance(
+        &thg,
+        team_a_0,
+        GameCommand::CastWithResources {
+            spell: aura_id,
+            target: Some(TargetRef::Object(prot_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while !thg.execution().window().entries().is_empty() {
+        let p = thg.execution().window().unpassed_priority_holders()[0];
+        thg = advance(&thg, p, GameCommand::Pass).into_state();
+    }
+    assert_eq!(
+        object(&thg, 15).zone(),
+        ObjectZone::Battlefield,
+        "R5-R10-D1: A0's Aura attached to teammate A1's Protection-from-opponents creature MUST stay attached across SBAs!"
+    );
+    let prot_power = thg
+        .execution()
+        .current_characteristics(prot_id)
+        .expect("eval")
+        .expect("prot bear")
+        .power_toughness
+        .expect("pt")
+        .derived
+        .power
+        .clone();
+    assert_eq!(
+        prot_power,
+        4.into(),
+        "R5-R10-D1: A0's +2/+2 Aura on teammate A1's Protection-from-opponents creature MUST buff 2 -> 4!"
+    );
 }

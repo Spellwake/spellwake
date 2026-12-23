@@ -368,13 +368,7 @@ export async function verifyTournamentUpdate(
         process.platform === "linux" &&
         process.env["GITHUB_ACTIONS"] === "true"
       ) {
-        await page.setViewportSize({ width: 1024, height: 768 });
-        await page.addInitScript(() => {
-          localStorage.setItem(
-            "spellwake:match:preferences:v1",
-            JSON.stringify({ graphicsQuality: "potato" }),
-          );
-        });
+        await page.setViewportSize({ width: 800, height: 600 });
       }
       // Disable entrance/logo motion so modal actions settle immediately under
       // fake-clock ticks and CI software rendering.
@@ -496,10 +490,10 @@ export async function verifyTournamentUpdate(
         );
         await table.waitFor({ timeout: 60_000 });
         if (round === 1) publish();
-        // Cover the five-minute update poll, advancing in heartbeat-sized
-        // steps so the watchdog never misses a simulated server message.
-        for (let i = 0; i < (round === 1 ? 62 : 7); i++)
-          await page.clock.fastForward(5000);
+        // Cover the five-minute update poll, advancing in sub-watchdog steps
+        // so the stream heartbeat stays fresh without saturating SwiftShader.
+        for (let i = 0; i < (round === 1 ? 31 : 4); i++)
+          await page.clock.fastForward(10_000);
         await expect
           .poll(() => count("plugin:updater|download"))
           .toBe(downloads);
@@ -588,7 +582,8 @@ export async function verifyTournamentUpdate(
           );
         }
         // A staged release must still allow actual game commands in each pairing.
-        await pass.click();
+        await expect(pass).toBeEnabled({ timeout: 60_000 });
+        await pass.click({ timeout: 60_000 });
         await expect(
           page.getByRole("button", { name: /^Pass(ing…)?$/ }),
         ).toBeHidden();

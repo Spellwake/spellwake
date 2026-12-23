@@ -11,6 +11,31 @@ use crate::{
 };
 
 mod blocking;
+
+fn obligation_owner(
+    frame: &AttackersDecision,
+    current: &EvaluatedCharacteristics,
+    target: TargetRef,
+) -> Option<SeatId> {
+    match target {
+        TargetRef::Player(seat) => Some(seat),
+        TargetRef::Object(pw) if frame.planeswalkers().contains(&pw) => {
+            current.get(pw).and_then(|v| v.controller)
+        }
+        _ => None,
+    }
+}
+
+fn attack_company(current: &EvaluatedCharacteristics, id: ObjectId) -> (bool, bool) {
+    use crate::characteristics::BlockingRestriction::{CanOnlyAttackAlone, CannotAttackAlone};
+    current.get(id).map_or((false, false), |v| {
+        (
+            v.blocking_restrictions.contains(&CannotAttackAlone),
+            v.blocking_restrictions.contains(&CanOnlyAttackAlone),
+        )
+    })
+}
+
 #[cfg(test)]
 mod occurrence_tests;
 
@@ -779,6 +804,66 @@ impl EffectWindow {
         Ok(frame)
     }
 
+    /// One maximum-scoring assignment for the acting player. Previous
+    /// declarations are pinned. Future teammates remain private.
+    /// Returns a context error outside the declaration, or a combat error
+    /// if no completion exists under the current frame.
+    pub fn attack_requirement_plan(&self) -> Result<Vec<(ObjectId, TargetRef)>, EffectError> {
+        let Some(PendingWork::Combat(cursor)) = self.pending_work.as_ref() else {
+            return Err(CombatError::WrongFrame.into());
+        };
+        let CombatDecision::Attackers(frame) = &cursor.frame else {
+            return Err(CombatError::WrongFrame.into());
+        };
+        if frame.payment().is_some() {
+            return Err(CombatError::WrongFrame.into());
+        }
+        if frame.scores_with_caps.is_empty() {
+            let mut rows = Vec::new();
+            for (&id, targets) in frame.required_attacks() {
+                if let Some(&target) = targets
+                    .iter()
+                    .find(|&&target| frame.free_attacks.contains(&(id, target)))
+                {
+                    rows.push((id, target));
+                    if frame.single_attacker() {
+                        return Ok(rows);
+                    }
+                }
+            }
+            if rows.is_empty()
+                && frame.single_attacker()
+                && let Some((&id, targets)) = frame.required_attacks().iter().next()
+                && let Some(&target) = targets.first()
+            {
+                rows.push((id, target));
+            }
+            return Ok(rows);
+        }
+        let selected = cursor
+            .staged_attacks
+            .iter()
+            .flat_map(|s| s.selected.iter().copied())
+            .collect::<Vec<_>>();
+        let current = self.evaluated_characteristics()?;
+        let offered = |id| frame.eligible_attackers().contains(&id);
+        let mut rows = frame.attack_completion(
+            &selected,
+            |id| {
+                offered(id)
+                    || frame
+                        .team_controllers
+                        .get(&id)
+                        .is_some_and(|seat| cursor.remaining_actors.contains(seat))
+            },
+            |target| obligation_owner(frame, &current, target),
+            |id| attack_company(&current, id),
+            true,
+        )?;
+        rows.retain(|&(id, _)| offered(id));
+        Ok(rows)
+    }
+
     pub(crate) fn begin_declare_attackers(
         &self,
         expected: u64,
@@ -792,8 +877,10 @@ impl EffectWindow {
         let mut next = self.clone();
         next.revision = revision;
         let evaluated = next.evaluated_characteristics()?;
-        // Pre-filter active teammates to those with eligible attackers so `remaining_actors`
-        // accurately reflects whether later teammates will actually declare attackers (CR 805.10b).
+        // Keep one pass action if every attack lacks a payment. A teammate
+        // without a legal attacker must never count as a later alternative
+        // to the current player's required attack.
+        let mut pass_only = None;
         let mut actors = Vec::new();
         for seat in next.active_team_seats() {
             let frame = next.build_attacker_decision(seat, &evaluated)?;
@@ -804,7 +891,12 @@ impl EffectWindow {
             }
             if !frame.eligible_attackers().is_empty() {
                 actors.push(seat);
+            } else if frame.missing_attack_payment {
+                pass_only.get_or_insert(seat);
             }
+        }
+        if actors.is_empty() {
+            actors.extend(pass_only);
         }
         let before_all = Arc::new(next.clone());
         next.advance_attacker_actors(
@@ -833,9 +925,115 @@ impl EffectWindow {
                     .could_attack_this_turn
                     .extend(frame.eligible_attackers().iter().copied());
             }
-            if frame.eligible_attackers().is_empty() {
+            if !frame.has_attack_prompt() {
                 continue;
             }
+            let mut frame = frame;
+            let staged = staged_attacks.iter().flat_map(|stage| &stage.selected);
+            let mut staged_count = 0usize;
+            let mut occupied = BTreeMap::new();
+            let mut alone = false;
+            for attack in staged {
+                staged_count += 1;
+                let target = attack
+                    .defending_planeswalker
+                    .map_or(TargetRef::Player(attack.defender), TargetRef::Object);
+                *occupied.entry(target).or_insert(0usize) += 1;
+                alone |= evaluated.get(attack.attacker).is_some_and(|v| {
+                    v.blocking_restrictions
+                        .contains(&crate::characteristics::BlockingRestriction::CanOnlyAttackAlone)
+                });
+            }
+            if staged_count > 0 {
+                let full = alone
+                    || frame.single_attacker()
+                    || frame.max_attackers.is_some_and(|max| staged_count >= max);
+                // Combined validation still uses the original team caps. Only
+                // remove destinations which a previous teammate filled.
+                let destinations: Vec<_> = frame
+                    .defenders()
+                    .iter()
+                    .copied()
+                    .map(TargetRef::Player)
+                    .chain(
+                        frame
+                            .planeswalkers()
+                            .iter()
+                            .chain(frame.battles())
+                            .copied()
+                            .map(TargetRef::Object),
+                    )
+                    .collect();
+                for id in frame.eligible_attackers().to_vec() {
+                    for (&target, &count) in &occupied {
+                        if frame
+                            .defender_target_caps
+                            .get(&target)
+                            .is_some_and(|&cap| count >= cap)
+                            || matches!(target, TargetRef::Player(seat) if frame.capped_defenders().contains(&seat))
+                        {
+                            frame.forbid_defender(id, target);
+                        }
+                    }
+                    if full
+                        || destinations.iter().all(|target| {
+                            frame
+                                .forbidden_defenders()
+                                .get(&id)
+                                .is_some_and(|set| set.contains(target))
+                        })
+                        || evaluated.get(id).is_some_and(|v| {
+                            v.blocking_restrictions.contains(
+                                &crate::characteristics::BlockingRestriction::CanOnlyAttackAlone,
+                            )
+                        })
+                    {
+                        frame.exclude_attacker(id);
+                    }
+                }
+            }
+            // A partner may only come from this declaration or a later
+            // teammate. A player forbidden to send an odd number cannot
+            // supply a single creature, even when attacks are voluntary.
+            if staged_count == 0 && !frame.scores_with_caps.is_empty() {
+                use crate::characteristics::BlockingRestriction::{
+                    CanOnlyAttackAlone, CannotAttackAlone,
+                };
+                let mut counts = BTreeMap::new();
+                for &id in frame.scores_with_caps.keys() {
+                    if let Some(view) = evaluated.get(id)
+                        && !view.blocking_restrictions.contains(&CanOnlyAttackAlone)
+                        && let Some(controller) = view.controller
+                        && (controller == player || remaining_iter.as_slice().contains(&controller))
+                    {
+                        *counts.entry(controller).or_insert(0usize) += 1;
+                    }
+                }
+                let possible: usize = counts
+                    .into_iter()
+                    .map(|(controller, n)| {
+                        let odd = if controller == player {
+                            frame.forbidden_attack_parity()
+                        } else {
+                            frame.team_parity.get(&controller).copied()
+                        };
+                        n - usize::from(odd == Some(n % 2 == 1))
+                    })
+                    .sum();
+                let only_one = frame.eligible_attackers().len() == 1
+                    && frame.forbidden_attack_parity() == Some(true);
+                for id in frame.eligible_attackers().to_vec() {
+                    if only_one
+                        || (possible < 2
+                            && evaluated.get(id).is_some_and(|v| {
+                                v.blocking_restrictions.contains(&CannotAttackAlone)
+                            }))
+                    {
+                        frame.exclude_attacker(id);
+                    }
+                }
+            }
+            frame.staged_targets = occupied;
             let frame = CombatDecision::Attackers(frame);
             self.pending_work = Some(PendingWork::Combat(CombatCursor {
                 attack_payment: None,
@@ -1028,6 +1226,17 @@ impl EffectWindow {
                     && staged_blocks.iter().any(|s| {
                         crate::variants::are_teammates(&self.seat_teams, player, s.player)
                     });
+                if team_staged_exists {
+                    // Preserve cap-exhausted teammates in `staged_blocks` so cancelling
+                    // an earlier head's paid block restores them to `later_teammates`
+                    // and `remaining_actors`.
+                    staged_blocks.push(crate::combat::StagedTeamBlock {
+                        locked_cost: Default::default(),
+                        player,
+                        selected: Vec::new(),
+                        participants: Vec::new(),
+                    });
+                }
                 if !later_teammates.is_empty() {
                     // Later teammates on this defending team will handle blocking/finalization.
                     continue;
@@ -1286,36 +1495,14 @@ impl EffectWindow {
         }
     }
 
+    /// Only a locked attack or block price opens the combat mana window.
+    /// Activations and their reversal history must start at the same cut.
     pub(crate) fn is_paying_attack_cost(&self) -> bool {
         matches!(
             &self.pending_work,
             Some(PendingWork::Combat(cursor))
                 if cursor.attack_payment.is_some() || cursor.block_payment.is_some()
         )
-    }
-
-    /// CR 508.1i / CR 509.1e: True when combat declaration is pending and either an attack/block
-    /// payment is in progress or an active battlefield attack/block tax (e.g. Propaganda) grants
-    /// a mana-ability activation window during declaration.
-    pub(crate) fn has_combat_mana_ability_window(&self) -> bool {
-        if self.is_paying_attack_cost() {
-            return true;
-        }
-        if !matches!(&self.pending_work, Some(PendingWork::Combat(_))) {
-            return false;
-        }
-        self.evaluated_characteristics().is_ok_and(|evaluated| {
-            evaluated.objects.values().any(|object| {
-                object.zone == ObjectZone::Battlefield
-                    && (!object.combat_declaration_taxes.is_empty()
-                        || object.abilities.all_attack_requirements().any(|req| {
-                            matches!(
-                                req,
-                                crate::program::AttackRequirement::PayPerAttacker { .. }
-                            )
-                        }))
-            })
-        })
     }
 
     fn await_attack_payment(self, frame: CombatDecision, append: RulesJournal) -> RuleProgress {
@@ -1333,7 +1520,9 @@ impl EffectWindow {
         )
     }
 
-    fn filter_excludes_declared_combatants(filter: crate::program::ObjectFilter) -> bool {
+    pub(super) fn filter_excludes_declared_combatants(
+        filter: crate::program::ObjectFilter,
+    ) -> bool {
         let clause_excludes = |clause: &crate::program::ObjectClause| {
             matches!(
                 clause.combat,
@@ -1353,40 +1542,229 @@ impl EffectWindow {
         }
     }
 
+    /// Legal objects for each non-mana price of the current declaration, in payment order.
+    /// Recompute after mana abilities because a previously available object can disappear.
+    ///
+    /// # Errors
+    /// Fails if there is no combat payment or the payment has an unsupported shape.
+    pub fn combat_payment_candidates(&self) -> Result<Vec<Vec<ObjectId>>, EffectError> {
+        Ok(self.combat_payment_options()?.candidates)
+    }
+
+    /// Quote life and object choices from the same reversible payment state.
+    ///
+    /// # Errors
+    /// Fails if no combat payment is pending or the price cannot be evaluated.
+    pub fn combat_payment_options(
+        &self,
+    ) -> Result<crate::combat::CombatPaymentOptions, EffectError> {
+        use crate::combat::CombatPaymentOptions;
+
+        let Some(PendingWork::Combat(cursor)) = &self.pending_work else {
+            return Err(CombatError::WrongFrame.into());
+        };
+        let (actor, cost, declared, staged) =
+            match (&cursor.frame, &cursor.attack_payment, &cursor.block_payment) {
+                (CombatDecision::Attackers(f), Some(work), None) => (
+                    work.attacking_player,
+                    f.payment(),
+                    work.selected.iter().map(|a| a.attacker).collect(),
+                    &work.staged_payments,
+                ),
+                (CombatDecision::Blockers(f), None, Some(work)) => (
+                    work.defender,
+                    f.payment(),
+                    work.selected.iter().map(|b| b.blocker).collect(),
+                    &work.staged_payments,
+                ),
+                _ => return Err(CombatError::WrongFrame.into()),
+            };
+        let cost = cost.ok_or(CombatError::WrongFrame)?;
+        let uses_life = cost.life.is_positive() || cost.white_phyrexian.is_positive();
+        if cost.extra_costs.is_empty() && !uses_life {
+            return Ok(CombatPaymentOptions {
+                candidates: Vec::new(),
+                life_budget: None,
+            });
+        }
+        // The public battlefield remains reversible until everyone pays.
+        // A teammate's earlier choice can remove a grant or a restriction.
+        let probe;
+        let at_payment = if staged.is_empty() {
+            self
+        } else {
+            probe = match self.after_staged_combat_payments(staged) {
+                Ok(state) => state,
+                // A subsequent mana ability invalidated an earlier choice.
+                // Keep the decision available for reversal.
+                Err(EffectError::InvalidCastResource) => {
+                    return Ok(CombatPaymentOptions {
+                        candidates: vec![Vec::new(); cost.extra_costs.len()],
+                        life_budget: uses_life.then(|| 0.into()),
+                    });
+                }
+                Err(error) => return Err(error),
+            };
+            &probe
+        };
+        let evaluated = at_payment.evaluated_characteristics_shared()?;
+        let life_budget = uses_life.then(|| {
+            let total = at_payment
+                .life_total(actor)
+                .cloned()
+                .unwrap_or_else(|| 0.into());
+            if total.is_positive() && at_payment.can_pay_life_at(&evaluated, actor, &total) {
+                total
+            } else {
+                0.into()
+            }
+        });
+        let candidates = cost
+            .extra_costs
+            .iter()
+            .map(|extra| {
+                at_payment
+                    .combat_cost_objects(actor, extra, &declared, &evaluated)
+                    .map(|(_, ids)| ids)
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(CombatPaymentOptions {
+            candidates,
+            life_budget,
+        })
+    }
+
+    // Price every edge in a declaration against one immutable evaluation.
+    // During an advance the window is unsealed, so asking for the current
+    // characteristics in this loop would rerun every layer per edge.
+    pub(super) fn combat_cost_objects(
+        &self,
+        actor: SeatId,
+        extra: &crate::activated::ExtraActivationCost,
+        declared: &BTreeSet<ObjectId>,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Result<(usize, Vec<ObjectId>), EffectError> {
+        use crate::activated::ExtraActivationCost::*;
+        let (filter, count) = match extra {
+            SacrificePermanent { filter, count, .. } | TapPermanent { filter, count, .. } => {
+                (*filter, count.map_or(1, |n| usize::from(n.get())))
+            }
+            BouncePermanent {
+                filter,
+                count: Some(n),
+                ..
+            } => (*filter, usize::from(n.get())),
+            _ => return Err(EffectError::InvalidCastResource),
+        };
+        let excluded = BTreeSet::new();
+        let ids = evaluated
+            .objects
+            .values()
+            .filter(|v| {
+                v.zone == ObjectZone::Battlefield
+                    && !v.phased_out
+                    && v.controller == Some(actor)
+                    && (matches!(extra, TapPermanent { .. }) || !v.cant_leave_battlefield)
+                    && (!matches!(extra, TapPermanent { .. })
+                        || !v.cant_become_tapped_except_attacking)
+                    && (!matches!(extra, SacrificePermanent { .. })
+                        || !evaluated.sacrifice_prohibited(v.object))
+                    && (!matches!(extra, TapPermanent { .. })
+                        || ((!Self::filter_excludes_declared_combatants(filter)
+                            || !declared.contains(&v.object))
+                            && self
+                                .window
+                                .cards()
+                                .get(v.object)
+                                .and_then(GameObject::tapped)
+                                == Some(false)))
+                    && self.matches_object_filter(filter, v, actor, None, &excluded, evaluated)
+            })
+            .map(|v| v.object)
+            .collect();
+        Ok((count, ids))
+    }
+
+    // A single object cannot pay two taps or two zone changes. Test the
+    // overlapping filters together rather than greedily spending a witness.
+    pub(super) fn prepare_combat_objects(
+        &self,
+        actor: SeatId,
+        cost: &mut crate::combat::AttackCost,
+        declared: BTreeSet<ObjectId>,
+        taps_on_declaration: bool,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Result<Vec<crate::combat::CombatObjectSlot>, EffectError> {
+        use crate::activated::ExtraActivationCost::TapPermanent;
+        use crate::combat::{AttackResource, CombatObjectSlot, can_assign_combat_objects};
+        // One permanent may tap before leaving the battlefield, regardless
+        // of the order the creatures were declared.
+        cost.extra_costs
+            .sort_by_key(|e| !matches!(e, TapPermanent { .. }));
+        let mut slots = Vec::new();
+        for extra in &cost.extra_costs {
+            let (count, ids) = self.combat_cost_objects(actor, extra, &declared, evaluated)?;
+            if ids.len() < count {
+                return Err(EffectError::InvalidCastResource);
+            }
+            let tap = matches!(extra, TapPermanent { .. });
+            let excludes = matches!(extra, TapPermanent { filter, .. }
+                if Self::filter_excludes_declared_combatants(*filter));
+            let candidates = ids
+                .into_iter()
+                .map(|object| {
+                    let must_stay_back = tap
+                        && (excludes
+                            || (taps_on_declaration
+                                && !evaluated.get(object).is_some_and(|v| {
+                                    v.has_keyword(KeywordAbility::Vigilance)
+                                        || v.blocking_restrictions.contains(
+                                            &crate::characteristics::BlockingRestriction::AttackingDoesntTap,
+                                        )
+                                })));
+                    AttackResource {
+                        object,
+                        tap,
+                        must_stay_back,
+                    }
+                })
+                .collect();
+            slots.push(CombatObjectSlot { count, candidates });
+        }
+        // Check that all slots (including non-vigilance declared attackers that tap
+        // on declaration before tax payment) can be satisfied by distinct permanents.
+        if !slots.is_empty() && !can_assign_combat_objects(slots.iter().map(|s| (1, s)), &declared)
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        Ok(slots)
+    }
+
     fn pay_combat_extra_costs(
         &mut self,
-        actor: SeatId,
-        costs: &[crate::activated::ExtraActivationCost],
-        declared_combatants: &BTreeSet<ObjectId>,
+        payment: &crate::combat::StagedCombatTaxPayment,
         cause: &EventCause,
         turn: Option<&TurnScheduler>,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
-        let excluded = BTreeSet::new();
-        for extra in costs {
+        let actor = payment.player;
+        let mut remaining = payment.selected_objects.as_slice();
+        for extra in &payment.cost.extra_costs {
+            // Prior payments may have tapped or moved an object. Refresh
+            // the cut here, unlike the immutable declaration probes.
+            let evaluated = self.evaluated_characteristics_shared()?;
+            let (needed, legal) =
+                self.combat_cost_objects(actor, extra, &payment.declared_objects, &evaluated)?;
+            let Some((chosen, rest)) = remaining.split_at_checked(needed) else {
+                return Err(EffectError::InvalidCastResource);
+            };
+            remaining = rest;
+            let matching: BTreeSet<_> = chosen.iter().copied().collect();
+            if matching.len() != needed || !matching.iter().all(|id| legal.contains(id)) {
+                return Err(EffectError::InvalidCastResource);
+            }
             match extra {
-                crate::activated::ExtraActivationCost::SacrificePermanent {
-                    filter, count, ..
-                } => {
-                    let needed = count.map_or(1, |n| usize::from(n.get()));
-                    let evaluated = self.evaluated_characteristics()?;
-                    let matching: Vec<ObjectId> = evaluated
-                        .objects
-                        .values()
-                        .filter(|view| {
-                            view.zone == ObjectZone::Battlefield
-                                && view.controller == Some(actor)
-                                && !view.cannot_be_sacrificed
-                                && self.matches_object_filter(
-                                    *filter, view, actor, None, &excluded, &evaluated,
-                                )
-                        })
-                        .map(|view| view.object)
-                        .take(needed)
-                        .collect();
-                    if matching.len() < needed {
-                        return Err(EffectError::InvalidCastResource);
-                    }
+                crate::activated::ExtraActivationCost::SacrificePermanent { .. } => {
                     let moves: Vec<_> = matching
                         .iter()
                         .map(|&id| (id, crate::object_identity::ObjectDestination::Graveyard))
@@ -1409,30 +1787,7 @@ impl EffectWindow {
                             .collect()
                     })?;
                 }
-                crate::activated::ExtraActivationCost::BouncePermanent {
-                    filter, count, ..
-                } => {
-                    let Some(nz) = count else {
-                        return Err(EffectError::InvalidCastResource);
-                    };
-                    let needed = usize::from(nz.get());
-                    let evaluated = self.evaluated_characteristics()?;
-                    let matching: Vec<ObjectId> = evaluated
-                        .objects
-                        .values()
-                        .filter(|view| {
-                            view.zone == ObjectZone::Battlefield
-                                && view.controller == Some(actor)
-                                && self.matches_object_filter(
-                                    *filter, view, actor, None, &excluded, &evaluated,
-                                )
-                        })
-                        .map(|view| view.object)
-                        .take(needed)
-                        .collect();
-                    if matching.len() < needed {
-                        return Err(EffectError::InvalidCastResource);
-                    }
+                crate::activated::ExtraActivationCost::BouncePermanent { .. } => {
                     let moves: Vec<_> = matching
                         .iter()
                         .map(|&id| (id, crate::object_identity::ObjectDestination::Hand))
@@ -1455,34 +1810,7 @@ impl EffectWindow {
                             .collect()
                     })?;
                 }
-                crate::activated::ExtraActivationCost::TapPermanent { filter, count, .. } => {
-                    let needed = count.map_or(1, |n| usize::from(n.get()));
-                    let exclude_declared = Self::filter_excludes_declared_combatants(*filter);
-                    let evaluated = self.evaluated_characteristics()?;
-                    let matching: Vec<ObjectId> = evaluated
-                        .objects
-                        .values()
-                        .filter(|view| {
-                            view.zone == ObjectZone::Battlefield
-                                && view.controller == Some(actor)
-                                && (!exclude_declared
-                                    || !declared_combatants.contains(&view.object))
-                                && self
-                                    .window
-                                    .cards()
-                                    .get(view.object)
-                                    .and_then(GameObject::tapped)
-                                    == Some(false)
-                                && self.matches_object_filter(
-                                    *filter, view, actor, None, &excluded, &evaluated,
-                                )
-                        })
-                        .map(|view| view.object)
-                        .take(needed)
-                        .collect();
-                    if matching.len() < needed {
-                        return Err(EffectError::InvalidCastResource);
-                    }
+                crate::activated::ExtraActivationCost::TapPermanent { .. } => {
                     for &id in &matching {
                         self.turn_face_up_if_pending_before_event(
                             id,
@@ -1495,7 +1823,7 @@ impl EffectWindow {
                     let (window, changes) = self.window.record_combat_cost_taps(
                         self.window.revision(),
                         actor,
-                        &matching,
+                        chosen,
                     )?;
                     self.window = window;
                     self.emit_from(cause.clone(), &before, turn, append, |_, _, _| {
@@ -1507,6 +1835,9 @@ impl EffectWindow {
                 }
                 _ => return Err(EffectError::InvalidCastResource),
             }
+        }
+        if !remaining.is_empty() {
+            return Err(EffectError::InvalidCastResource);
         }
         Ok(())
     }
@@ -1537,7 +1868,12 @@ impl EffectWindow {
                 reply == DecisionReply::RedeclareKeepingMana,
             );
         }
-        let DecisionReply::PayAttackCost { life_symbols, mana } = reply else {
+        let DecisionReply::PayAttackCost {
+            life_symbols,
+            mana,
+            selected_objects,
+        } = reply
+        else {
             return Err(EffectError::WrongDecisionKind);
         };
         if life_symbols < 0.into() || life_symbols > cost.white_phyrexian {
@@ -1548,30 +1884,27 @@ impl EffectWindow {
         if white.is_positive() {
             price.required.insert(ManaType::White, white);
         }
+        let policy = self.general_mana_spend_policy(actor);
+        if !policy.is_default() {
+            crate::mana::apply_mana_spend_policy(&mut price, &policy, Some(&mana), |kind| {
+                self.unrestricted_mana(actor, kind)
+            })?;
+        }
         let spend = prepare_payment(&price, Some(&mana), |kind| {
             self.unrestricted_mana(actor, kind)
         })
         .map_err(EffectError::InvalidManaPayment)?;
         let mut staged_payments = work.staged_payments.clone();
         staged_payments.push(crate::combat::StagedCombatTaxPayment {
+            turn: turn.clone(),
             player: actor,
             cost: cost.clone(),
             life_symbols,
             mana,
             spend,
+            selected_objects,
             declared_objects: work.selected.iter().map(|a| a.attacker).collect(),
         });
-        // Validate cumulative team tax payments on a scratch clone (checking shared-team life
-        // affordability and extra costs) without mutating `self` until every teammate pays, so
-        // CR 734.1 redeclaration never leaks an earlier teammate's spent mana, life, or costs.
-        {
-            let mut probe = self.clone();
-            probe.pending_work = None;
-            let mut probe_append = RulesJournal::default();
-            for payment in &staged_payments {
-                probe.apply_staged_combat_tax_payment(payment, turn, &mut probe_append)?;
-            }
-        }
         let mut next = self.clone();
         next.revision = revision;
         next.pending_work = None;
@@ -1586,12 +1919,27 @@ impl EffectWindow {
         )
     }
 
+    // Validate the cumulative price before handing off to another payer.
+    // The final submission already applies every payment on a fresh clone.
+    fn after_staged_combat_payments(
+        &self,
+        staged: &[crate::combat::StagedCombatTaxPayment],
+    ) -> Result<Self, EffectError> {
+        let mut probe = self.clone();
+        probe.pending_work = None;
+        let mut journal = RulesJournal::default();
+        for payment in staged {
+            probe.apply_staged_combat_tax_payment(payment, &mut journal)?;
+        }
+        Ok(probe)
+    }
+
     fn apply_staged_combat_tax_payment(
         &mut self,
         payment: &crate::combat::StagedCombatTaxPayment,
-        turn: &TurnScheduler,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        let turn = &payment.turn;
         let cause = EventCause::AttackCostPaid {
             position: turn.position(),
             player: payment.player,
@@ -1617,16 +1965,7 @@ impl EffectWindow {
             )?;
             self.debit_mana(payment.player, &payment.spend);
         }
-        if !payment.cost.extra_costs.is_empty() {
-            self.pay_combat_extra_costs(
-                payment.player,
-                &payment.cost.extra_costs,
-                &payment.declared_objects,
-                &cause,
-                Some(turn),
-                append,
-            )?;
-        }
+        self.pay_combat_extra_costs(payment, &cause, Some(turn), append)?;
         self.emit_from(cause, &before, Some(turn), append, |_, _, _| {
             Ok(vec![RulesOccurrence::AttackCostPaid {
                 player: payment.player,
@@ -1638,10 +1977,36 @@ impl EffectWindow {
         Ok(())
     }
 
+    fn prepared_attack_cost(
+        &self,
+        actor: SeatId,
+        selected: &[crate::combat::AttackDeclaration],
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Result<crate::combat::AttackCost, EffectError> {
+        let mut cost = crate::combat::AttackCost::default();
+        for attack in selected {
+            let target = attack
+                .defending_planeswalker
+                .map_or(TargetRef::Player(attack.defender), TargetRef::Object);
+            cost.add(&self.defender_attack_cost(target, evaluated)?);
+            cost.add(&self.attacker_declaration_cost(attack.attacker, target, evaluated)?);
+        }
+        if !cost.extra_costs.is_empty() {
+            self.prepare_combat_objects(
+                actor,
+                &mut cost,
+                selected.iter().map(|a| a.attacker).collect(),
+                true,
+                evaluated,
+            )?;
+        }
+        Ok(cost)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn advance_attack_tax_payments(
         mut self,
-        staged_attacks: Vec<crate::combat::StagedTeamAttack>,
+        mut staged_attacks: Vec<crate::combat::StagedTeamAttack>,
         start_index: usize,
         staged_payments: Vec<crate::combat::StagedCombatTaxPayment>,
         before_all: Arc<EffectWindow>,
@@ -1649,42 +2014,25 @@ impl EffectWindow {
         turn: &TurnScheduler,
         mut append: RulesJournal,
     ) -> Result<RuleProgress, EffectError> {
-        let evaluated = self.evaluated_characteristics()?;
+        // CR 508.1h and 805.10b. The team declares simultaneously. Lock
+        // every amount before the first payer can activate mana abilities.
+        let evaluated = self.evaluated_characteristics_shared()?;
+        if start_index == 0 {
+            for stage in &mut staged_attacks {
+                stage.locked_cost =
+                    self.prepared_attack_cost(stage.player, &stage.selected, &evaluated)?;
+            }
+        }
         for idx in start_index..staged_attacks.len() {
             let stage = &staged_attacks[idx];
-            if stage.selected.is_empty() {
+            if stage.locked_cost == crate::combat::AttackCost::default() {
                 continue;
             }
-            let mut cost = crate::combat::AttackCost::default();
-            for attack in &stage.selected {
-                let target = attack
-                    .defending_planeswalker
-                    .map_or(TargetRef::Player(attack.defender), TargetRef::Object);
-                cost.add(&self.defender_attack_cost(target, &evaluated)?);
-                cost.add(&self.attacker_declaration_cost(attack.attacker, target, &evaluated)?);
-            }
-            if cost == crate::combat::AttackCost::default() {
-                continue;
-            }
-            if !cost.extra_costs.is_empty() {
-                let declared_objects: BTreeSet<ObjectId> =
-                    stage.selected.iter().map(|a| a.attacker).collect();
-                let mut probe = self.clone();
-                let cause = EventCause::AttackCostPaid {
-                    position: turn.position(),
-                    player: stage.player,
-                };
-                probe.pay_combat_extra_costs(
-                    stage.player,
-                    &cost.extra_costs,
-                    &declared_objects,
-                    &cause,
-                    Some(turn),
-                    &mut RulesJournal::default(),
-                )?;
+            if !staged_payments.is_empty() {
+                self.after_staged_combat_payments(&staged_payments)?;
             }
             let mut offered = self.build_attacker_decision(stage.player, &evaluated)?;
-            offered.payment = Some(cost);
+            offered.payment = Some(stage.locked_cost.clone());
             let frame = CombatDecision::Attackers(offered);
             self.pending_work = Some(PendingWork::Combat(CombatCursor {
                 attack_payment: Some(Box::new(crate::combat::AttackPaymentWork {
@@ -1710,15 +2058,34 @@ impl EffectWindow {
             return Ok(self.await_attack_payment(frame, append));
         }
         for payment in &staged_payments {
-            self.apply_staged_combat_tax_payment(payment, turn, &mut append)?;
+            self.apply_staged_combat_tax_payment(payment, &mut append)?;
         }
         self.finish_staged_attacks(staged_attacks, turn, append)
+    }
+
+    fn prepared_block_cost(
+        &self,
+        actor: SeatId,
+        selected: &[crate::combat::BlockDeclaration],
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Result<crate::combat::AttackCost, EffectError> {
+        let mut cost = self.blocker_declaration_cost(selected, evaluated)?;
+        if !cost.extra_costs.is_empty() {
+            self.prepare_combat_objects(
+                actor,
+                &mut cost,
+                selected.iter().map(|b| b.blocker).collect(),
+                false,
+                evaluated,
+            )?;
+        }
+        Ok(cost)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn advance_block_tax_payments(
         mut self,
-        team_blocks: Vec<crate::combat::StagedTeamBlock>,
+        mut team_blocks: Vec<crate::combat::StagedTeamBlock>,
         start_index: usize,
         staged_payments: Vec<crate::combat::StagedCombatTaxPayment>,
         remaining_actors: Vec<SeatId>,
@@ -1728,36 +2095,25 @@ impl EffectWindow {
         turn: &TurnScheduler,
         mut append: RulesJournal,
     ) -> Result<RuleProgress, EffectError> {
-        let evaluated = self.evaluated_characteristics()?;
+        // CR 509.1 and 805.10d. As for attacks, lock all prices together.
+        let evaluated = self.evaluated_characteristics_shared()?;
+        if start_index == 0 {
+            for stage in &mut team_blocks {
+                stage.locked_cost =
+                    self.prepared_block_cost(stage.player, &stage.selected, &evaluated)?;
+            }
+        }
         for idx in start_index..team_blocks.len() {
             let stage = &team_blocks[idx];
-            if stage.selected.is_empty() {
+            if stage.locked_cost == crate::combat::AttackCost::default() {
                 continue;
             }
-            let block_cost = self.blocker_declaration_cost(&stage.selected, &evaluated)?;
-            if block_cost == crate::combat::AttackCost::default() {
-                continue;
-            }
-            if !block_cost.extra_costs.is_empty() {
-                let declared_objects: BTreeSet<ObjectId> =
-                    stage.selected.iter().map(|b| b.blocker).collect();
-                let mut probe = self.clone();
-                let cause = EventCause::AttackCostPaid {
-                    position: turn.position(),
-                    player: stage.player,
-                };
-                probe.pay_combat_extra_costs(
-                    stage.player,
-                    &block_cost.extra_costs,
-                    &declared_objects,
-                    &cause,
-                    Some(turn),
-                    &mut RulesJournal::default(),
-                )?;
+            if !staged_payments.is_empty() {
+                self.after_staged_combat_payments(&staged_payments)?;
             }
             let mut offered =
-                self.blocking_domain_with_team_context(stage.player, &other_staged_blocks, &[])?;
-            offered.payment = Some(block_cost);
+                self.blocking_domain_at(stage.player, &other_staged_blocks, &[], &evaluated)?;
+            offered.payment = Some(stage.locked_cost.clone());
             let frame = CombatDecision::Blockers(offered);
             self.pending_work = Some(PendingWork::Combat(CombatCursor {
                 attack_payment: None,
@@ -1782,7 +2138,7 @@ impl EffectWindow {
             return Ok(self.await_attack_payment(frame, append));
         }
         for payment in &staged_payments {
-            self.apply_staged_combat_tax_payment(payment, turn, &mut append)?;
+            self.apply_staged_combat_tax_payment(payment, &mut append)?;
         }
         let team_len = team_blocks.len();
         for (idx, stage) in team_blocks.into_iter().enumerate() {
@@ -1804,6 +2160,27 @@ impl EffectWindow {
         self.advance_blocker_actors(remaining_actors, other_staged_blocks, records, turn, append)
     }
 
+    fn defending_creature_count(
+        &self,
+        defender: SeatId,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> usize {
+        let shared_team = self.table_variant.uses_shared_team_turns();
+        evaluated
+            .objects
+            .values()
+            .filter(|c| {
+                c.zone == ObjectZone::Battlefield
+                    && c.is_creature()
+                    && c.controller.is_some_and(|ctrl| {
+                        ctrl == defender
+                            || (shared_team
+                                && crate::variants::are_teammates(&self.seat_teams, defender, ctrl))
+                    })
+            })
+            .count()
+    }
+
     fn validate_combined_team_blocks(
         &self,
         defender: SeatId,
@@ -1820,15 +2197,12 @@ impl EffectWindow {
                 *counts_by_attacker.entry(row.attacker).or_insert(0) += 1;
             }
         }
+        if shared_team {
+            let _ = self.team_block_obligations(team_blocks, &[], &evaluated)?;
+        }
         // CR 805.10d: Validate CannotBlockAlone / CanOnlyBlockAlone on the defending team's
         // combined blocking declaration.
-        if distinct_blockers.len() == 1
-            && let Some(&sole) = distinct_blockers.iter().next()
-            && evaluated.get(sole).is_some_and(|view| {
-                view.blocking_restrictions
-                    .contains(&crate::characteristics::BlockingRestriction::CannotBlockAlone)
-            })
-        {
+        if blocking::needs_companion(&distinct_blockers, &evaluated) {
             return Err(CombatError::IllegalBlocker.into());
         }
         if distinct_blockers.len() > 1 {
@@ -1865,19 +2239,7 @@ impl EffectWindow {
         {
             return Err(CombatError::IllegalBlocker.into());
         }
-        let defending_creatures = evaluated
-            .objects
-            .values()
-            .filter(|c| {
-                c.zone == ObjectZone::Battlefield
-                    && c.is_creature()
-                    && c.controller.is_some_and(|ctrl| {
-                        ctrl == defender
-                            || (shared_team
-                                && crate::variants::are_teammates(&self.seat_teams, defender, ctrl))
-                    })
-            })
-            .count();
+        let defending_creatures = self.defending_creature_count(defender, &evaluated);
         for attack in combat.attackers().filter(|attack| {
             attack.defender() == defender
                 || (shared_team
@@ -1892,60 +2254,102 @@ impl EffectWindow {
                 continue;
             };
             let count = counts_by_attacker.get(&id).copied().unwrap_or(0);
-            use crate::characteristics::BlockingRestriction;
-            let max_one = attacker
-                .blocking_restrictions
-                .contains(&BlockingRestriction::AtMostOneBlocker)
-                || attacker
-                    .blocking_restrictions
-                    .contains(&BlockingRestriction::CannotBeBlockedByMoreThan(1));
-            if max_one && count > 1 {
+            if blocking::blocker_limit(attacker).is_some_and(|cap| count > cap)
+                || (count > 0 && count < blocking::group_minimum(attacker, defending_creatures))
+            {
                 return Err(CombatError::IllegalBlockTarget.into());
-            }
-            if count > 0 {
-                let mut minimum = if attacker.has_keyword(KeywordAbility::Menace) {
-                    2
-                } else {
-                    1
-                };
-                for restriction in &attacker.blocking_restrictions {
-                    if let BlockingRestriction::AtLeastBlockers(n) = *restriction {
-                        minimum = minimum.max(usize::from(n));
-                    }
-                }
-                if attacker
-                    .blocking_restrictions
-                    .contains(&BlockingRestriction::AllDefendingCreaturesMustBlock)
-                {
-                    minimum = minimum.max(defending_creatures);
-                }
-                if count < minimum {
-                    return Err(CombatError::IllegalBlockTarget.into());
-                }
             }
         }
         Ok(())
     }
 
+    // A staged voluntary block can consume a creature or helper needed for
+    // a different mandatory block. Preserve the first seat's team-wide
+    // score when checking a prefix and when accepting the last seat.
+    fn team_block_obligations(
+        &self,
+        stages: &[crate::combat::StagedTeamBlock],
+        later: &[SeatId],
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Result<Option<Vec<crate::combat::BlockDeclaration>>, EffectError> {
+        let Some((first, rest)) = stages.split_first() else {
+            return Ok(None);
+        };
+        let teammates = rest
+            .iter()
+            .map(|s| s.player)
+            .chain(later.iter().copied())
+            .collect::<Vec<_>>();
+        if teammates.is_empty() || stages.iter().all(|s| s.selected.is_empty()) {
+            return Ok(None);
+        }
+        let initial;
+        let frame = if rest.is_empty()
+            && let Some(PendingWork::Combat(cursor)) = self.pending_work.as_ref()
+            && let CombatDecision::Blockers(bound) = &cursor.frame
+            && bound.defending_player() == first.player
+        {
+            bound
+        } else {
+            initial = self.blocking_domain_at(first.player, &[], &teammates, evaluated)?;
+            &initial
+        };
+        let selected = stages
+            .iter()
+            .flat_map(|s| s.selected.iter().copied())
+            .collect::<Vec<_>>();
+        let owner = |id| evaluated.get(id).and_then(|view| view.controller);
+        frame.team_obligation_plan(
+            &selected,
+            |id| owner(id).is_some_and(|seat| later.contains(&seat)),
+            |rows| {
+                for &seat in later {
+                    let choices = rows
+                        .iter()
+                        .copied()
+                        .filter(|r| owner(r.blocker) == Some(seat))
+                        .collect::<Vec<_>>();
+                    if choices.is_empty() {
+                        continue;
+                    }
+                    match self.prepared_block_cost(seat, &choices, evaluated) {
+                        Ok(_) => {}
+                        Err(EffectError::InvalidCastResource) => {
+                            return Ok(Some(choices.iter().map(|r| r.blocker).collect()));
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+                Ok(None)
+            },
+        )
+    }
+
     /// CR 805.10d + CR 509.1: Ensure an earlier defending teammate's staged blocks admit at least
     /// one legal completion by `later_teammates` (preventing deadlocks such as splitting 1 blocker
     /// onto each of two Menace attackers when the remaining teammate has only 1 blocker).
-    fn validate_staged_team_blocks_completable(
+    fn staged_team_block_completion(
         &self,
         defender: SeatId,
         team_blocks: &[crate::combat::StagedTeamBlock],
         later_teammates: &[SeatId],
-    ) -> Result<(), EffectError> {
+    ) -> Result<Vec<crate::combat::BlockDeclaration>, EffectError> {
         let combat = self.combat.as_ref().ok_or(CombatError::InvalidContext)?;
         let evaluated = self.evaluated_characteristics()?;
         let shared_team = self.table_variant.uses_shared_team_turns();
         let mut counts_by_attacker: BTreeMap<ObjectId, usize> = BTreeMap::new();
         let mut distinct_blockers: BTreeSet<ObjectId> = BTreeSet::new();
         for stage in team_blocks {
+            // No teammate can supply the same player's tap or sacrifice.
+            // Verify the whole declaration before advancing the cursor.
+            self.prepared_block_cost(stage.player, &stage.selected, &evaluated)?;
             for row in &stage.selected {
                 distinct_blockers.insert(row.blocker);
                 *counts_by_attacker.entry(row.attacker).or_insert(0) += 1;
             }
+        }
+        if let Some(plan) = self.team_block_obligations(team_blocks, later_teammates, &evaluated)? {
+            return Ok(plan);
         }
         let max_blockers: Option<usize> = evaluated
             .objects
@@ -1976,20 +2380,22 @@ impl EffectWindow {
         // 3HG where P3/P4/P5 each contribute 1 blocker to an attacker requiring 3 blockers) are
         // evaluated jointly rather than failing each teammate's individual minimum.
         struct LaterBlocker {
+            owner: SeatId,
+            id: ObjectId,
             cap: usize,
             can_only_block_alone: bool,
             legal_attackers: BTreeSet<ObjectId>,
         }
         let mut later_blockers: Vec<LaterBlocker> = Vec::new();
         let mut later_has_non_solo_blocker = false;
-        let attacking_count = combat.attackers().count();
+
         for (i, &mate) in later_teammates.iter().enumerate() {
             let other_later: Vec<SeatId> = later_teammates
                 .iter()
                 .enumerate()
                 .filter_map(|(j, &seat)| (j != i).then_some(seat))
                 .collect();
-            let domain = self.blocking_domain_with_team_context(mate, team_blocks, &other_later)?;
+            let domain = self.blocking_domain_at(mate, team_blocks, &other_later, &evaluated)?;
             for &blocker_id in domain.eligible_blockers() {
                 let Some(view) = evaluated.get(blocker_id) else {
                     continue;
@@ -2002,14 +2408,7 @@ impl EffectWindow {
                 if legal_attackers.is_empty() {
                     continue;
                 }
-                let cap = if view
-                    .blocking_restrictions
-                    .contains(&crate::characteristics::BlockingRestriction::CanBlockAnyNumber)
-                {
-                    attacking_count
-                } else {
-                    1usize.saturating_add(domain.additional_blocks(blocker_id))
-                };
+                let cap = domain.maximum_blocks(blocker_id);
                 if cap == 0 {
                     continue;
                 }
@@ -2017,6 +2416,8 @@ impl EffectWindow {
                     later_has_non_solo_blocker = true;
                 }
                 later_blockers.push(LaterBlocker {
+                    owner: mate,
+                    id: blocker_id,
                     cap,
                     can_only_block_alone,
                     legal_attackers,
@@ -2025,19 +2426,15 @@ impl EffectWindow {
         }
         // If only 1 blocker is staged and it has `CannotBlockAlone`, a later teammate must be
         // able to supply at least one non-`CanOnlyBlockAlone` blocker (and team limit must allow >= 2).
-        if distinct_blockers.len() == 1
-            && let Some(&sole) = distinct_blockers.iter().next()
-            && evaluated.get(sole).is_some_and(|view| {
-                view.blocking_restrictions
-                    .contains(&crate::characteristics::BlockingRestriction::CannotBlockAlone)
-            })
+        let needs_companion = blocking::needs_companion(&distinct_blockers, &evaluated);
+        if needs_companion
             && (!later_has_non_solo_blocker || effective_limit.is_some_and(|l| l < 2))
         {
             return Err(CombatError::IllegalBlocker.into());
         }
-        // Collect remaining minimum-blocker deficits (Menace / AtLeastBlockers) across all partially
-        // blocked attackers.
+        let defending_creatures = self.defending_creature_count(defender, &evaluated);
         let mut deficits: Vec<(ObjectId, usize)> = Vec::new();
+        let mut alternatives = Vec::new();
         for attack in combat.attackers().filter(|attack| {
             attack.defender() == defender
                 || (shared_team
@@ -2049,29 +2446,23 @@ impl EffectWindow {
         }) {
             let id = attack.combatant().object();
             let count = counts_by_attacker.get(&id).copied().unwrap_or(0);
-            if count == 0 {
-                continue;
-            }
             let Some(attacker) = evaluated.get(id) else {
                 continue;
             };
-            use crate::characteristics::BlockingRestriction;
-            let mut minimum = if attacker.has_keyword(KeywordAbility::Menace) {
-                2
-            } else {
-                1
-            };
-            for restriction in &attacker.blocking_restrictions {
-                if let BlockingRestriction::AtLeastBlockers(n) = *restriction {
-                    minimum = minimum.max(usize::from(n));
-                }
+            if blocking::blocker_limit(attacker).is_some_and(|cap| count > cap) {
+                return Err(CombatError::IllegalBlockTarget.into());
             }
-            if count < minimum {
+            let minimum = blocking::group_minimum(attacker, defending_creatures);
+            if count > 0 && count < minimum {
                 deficits.push((id, minimum - count));
+            } else if needs_companion {
+                // One legal new link is enough, unless starting a fresh
+                // group brings a larger minimum along with it.
+                alternatives.push((id, minimum.saturating_sub(count).max(1)));
             }
         }
-        if deficits.is_empty() {
-            return Ok(());
+        if deficits.is_empty() && !needs_companion {
+            return Ok(Vec::new());
         }
         // If any staged blocker can only block alone, no later teammate can add any blocker to
         // satisfy remaining deficits (and multiple staged blockers with it is already illegal).
@@ -2088,36 +2479,87 @@ impl EffectWindow {
         if remaining_blocker_cap == Some(0) {
             return Err(CombatError::IllegalBlockTarget.into());
         }
-        // Any deficit attacker already has >= 1 staged blocker (`distinct_blockers.len() >= 1`), so
-        // `CanOnlyBlockAlone` creatures on later teammates cannot participate in completing deficits.
-        let mut eligible_caps: Vec<usize> = Vec::new();
-        let mut eligible_edges: Vec<Vec<usize>> = Vec::new();
-        for b in &later_blockers {
-            if b.can_only_block_alone {
-                continue;
+        // Any completion includes another blocker. Try a complete
+        // assignment per destination, never just its first candidate.
+        let cover = |deficits: &[(ObjectId, usize)]| -> Result<Option<Vec<_>>, EffectError> {
+            let mut eligible_caps: Vec<usize> = Vec::new();
+            let mut eligible_edges: Vec<Vec<usize>> = Vec::new();
+            let mut eligible = Vec::new();
+            for b in &later_blockers {
+                if b.can_only_block_alone {
+                    continue;
+                }
+                let edges: Vec<usize> = deficits
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(a_idx, &(att_id, _))| {
+                        b.legal_attackers.contains(&att_id).then_some(a_idx)
+                    })
+                    .collect();
+                if !edges.is_empty() {
+                    eligible.push((b.owner, b.id));
+                    eligible_caps.push(b.cap.min(edges.len()));
+                    eligible_edges.push(edges);
+                }
             }
-            let edges: Vec<usize> = deficits
-                .iter()
-                .enumerate()
-                .filter_map(|(a_idx, &(att_id, _))| {
-                    b.legal_attackers.contains(&att_id).then_some(a_idx)
-                })
-                .collect();
-            if !edges.is_empty() {
-                eligible_caps.push(b.cap.min(edges.len()));
-                eligible_edges.push(edges);
+            let demand: Vec<usize> = deficits.iter().map(|&(_, d)| d).collect();
+            // A flow witness can require two different creatures to tap the
+            // same helper. Only split on actual conflicts, and retry alternative
+            // assignments without conflating blockers from different seats.
+            let mut pending = vec![eligible_edges];
+            let mut seen = BTreeSet::new();
+            while let Some(edges) = pending.pop() {
+                let Some(witness) =
+                    cover_block_deficits(&eligible_caps, &edges, &demand, remaining_blocker_cap)
+                else {
+                    continue;
+                };
+                let mut by_seat = BTreeMap::<_, Vec<_>>::new();
+                for &(b, a) in &witness {
+                    let (owner, blocker) = eligible[b];
+                    by_seat
+                        .entry(owner)
+                        .or_default()
+                        .push(crate::combat::BlockDeclaration {
+                            blocker,
+                            attacker: deficits[a].0,
+                        });
+                }
+                let mut conflict = None;
+                for (&owner, choices) in &by_seat {
+                    match self.prepared_block_cost(owner, choices, &evaluated) {
+                        Ok(_) => {}
+                        Err(EffectError::InvalidCastResource) => {
+                            conflict = Some(owner);
+                            break;
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+                let Some(owner) = conflict else {
+                    return Ok(Some(by_seat.into_values().flatten().collect()));
+                };
+                for (b, a) in witness {
+                    if eligible[b].0 == owner {
+                        let mut next = edges.clone();
+                        next[b].retain(|&edge| edge != a);
+                        if seen.insert(next.clone()) {
+                            pending.push(next);
+                        }
+                    }
+                }
+            }
+            Ok(None)
+        };
+        if !deficits.is_empty() {
+            return cover(&deficits)?.ok_or_else(|| CombatError::IllegalBlockTarget.into());
+        }
+        for alternative in alternatives {
+            if let Some(plan) = cover(std::slice::from_ref(&alternative))? {
+                return Ok(plan);
             }
         }
-        let demand: Vec<usize> = deficits.iter().map(|&(_, d)| d).collect();
-        if !can_cover_block_deficits(
-            &eligible_caps,
-            &eligible_edges,
-            &demand,
-            remaining_blocker_cap,
-        ) {
-            return Err(CombatError::IllegalBlockTarget.into());
-        }
-        Ok(())
+        Err(CombatError::IllegalBlockTarget.into())
     }
 
     fn resume_block_payment(
@@ -2144,7 +2586,12 @@ impl EffectWindow {
                 reply == DecisionReply::RedeclareKeepingMana,
             );
         }
-        let DecisionReply::PayAttackCost { life_symbols, mana } = reply else {
+        let DecisionReply::PayAttackCost {
+            life_symbols,
+            mana,
+            selected_objects,
+        } = reply
+        else {
             return Err(EffectError::WrongDecisionKind);
         };
         if life_symbols < 0.into() || life_symbols > cost.white_phyrexian {
@@ -2155,29 +2602,27 @@ impl EffectWindow {
         if white.is_positive() {
             price.required.insert(ManaType::White, white);
         }
+        let policy = self.general_mana_spend_policy(actor);
+        if !policy.is_default() {
+            crate::mana::apply_mana_spend_policy(&mut price, &policy, Some(&mana), |kind| {
+                self.unrestricted_mana(actor, kind)
+            })?;
+        }
         let spend = prepare_payment(&price, Some(&mana), |kind| {
             self.unrestricted_mana(actor, kind)
         })
         .map_err(EffectError::InvalidManaPayment)?;
         let mut staged_payments = work.staged_payments.clone();
         staged_payments.push(crate::combat::StagedCombatTaxPayment {
+            turn: turn.clone(),
             player: actor,
             cost: cost.clone(),
             life_symbols,
             mana,
             spend,
+            selected_objects,
             declared_objects: work.selected.iter().map(|b| b.blocker).collect(),
         });
-        // Validate cumulative team block tax payments on a scratch clone without mutating `self`
-        // until every defending teammate pays, so CR 734.1 redeclaration never leaks payments.
-        {
-            let mut probe = self.clone();
-            probe.pending_work = None;
-            let mut probe_append = RulesJournal::default();
-            for payment in &staged_payments {
-                probe.apply_staged_combat_tax_payment(payment, turn, &mut probe_append)?;
-            }
-        }
         let mut next = self.clone();
         next.revision = revision;
         next.pending_work = None;
@@ -2558,6 +3003,14 @@ impl EffectWindow {
                         return Err(CombatError::IllegalDefender.into());
                     }
                 }
+                // A restriction on a player counts only that player's
+                // creatures. A teammate cannot repair an illegal number.
+                if let Some(forbid_odd) = bound.forbid_attacker_count_parity
+                    && !selected.is_empty()
+                    && (selected.len() % 2 == 1) == forbid_odd
+                {
+                    return Err(CombatError::IllegalAttacker.into());
+                }
                 let has_later_teammates = !cursor.remaining_actors.is_empty();
                 let mut combined: Vec<AttackDeclaration> = cursor
                     .staged_attacks
@@ -2599,7 +3052,36 @@ impl EffectWindow {
                         return Err(CombatError::IllegalDefender.into());
                     }
                 }
+                if !bound.scores_with_caps.is_empty() {
+                    let eval_req = self.evaluated_characteristics()?;
+                    let owner = |target| obligation_owner(bound, &eval_req, target);
+                    let restrictions = |id| attack_company(&eval_req, id);
+                    if has_later_teammates {
+                        bound.validate_attack_prefix(
+                            &combined,
+                            |id| {
+                                eval_req
+                                    .get(id)
+                                    .and_then(|v| v.controller)
+                                    .is_some_and(|seat| cursor.remaining_actors.contains(&seat))
+                            },
+                            owner,
+                            restrictions,
+                        )?;
+                    } else {
+                        bound.validate_attack_requirements(&combined, owner, restrictions)?;
+                    }
+                }
                 if has_later_teammates {
+                    // An attacking seat cannot borrow a teammate's permanents.
+                    // Validate its whole price before handing off the decision.
+                    if !selected.is_empty() {
+                        self.prepared_attack_cost(
+                            attacking_player,
+                            &selected,
+                            &self.evaluated_characteristics()?,
+                        )?;
+                    }
                     // CR 805.10b + CR 508.1: Verify staged solo `CannotAttackAlone` can still be
                     // legally completed by a later teammate before committing the staging step.
                     if combined.len() == 1
@@ -2639,6 +3121,7 @@ impl EffectWindow {
                     next.pending_work = None;
                     let mut staged = cursor.staged_attacks.clone();
                     staged.push(crate::combat::StagedTeamAttack {
+                        locked_cost: Default::default(),
                         player: attacking_player,
                         selected,
                         bands,
@@ -2676,221 +3159,6 @@ impl EffectWindow {
                         return Err(CombatError::IllegalAttacker.into());
                     }
                 }
-                if let Some(forbid_odd) = bound.forbid_attacker_count_parity
-                    && !combined.is_empty()
-                    && (combined.len() % 2 == 1) == forbid_odd
-                {
-                    return Err(CombatError::IllegalAttacker.into());
-                }
-                if !bound.must_attack_with_at_least_one.is_empty()
-                    && !bound.scores_with_caps.is_empty()
-                    && bound.capped_defenders.is_empty()
-                {
-                    let eval_req = self.evaluated_characteristics()?;
-                    let target_owner_of = |target: TargetRef| -> Option<SeatId> {
-                        match target {
-                            TargetRef::Player(seat) => Some(seat),
-                            TargetRef::Object(pw) if bound.planeswalkers().contains(&pw) => {
-                                eval_req.get(pw).and_then(|v| v.controller)
-                            }
-                            _ => None,
-                        }
-                    };
-                    let mut any_weight: usize = 0;
-                    let mut seat_weight_map: BTreeMap<SeatId, usize> = BTreeMap::new();
-                    for req_owner in &bound.must_attack_with_at_least_one {
-                        match req_owner {
-                            None => any_weight += 1,
-                            Some(seat) => *seat_weight_map.entry(*seat).or_insert(0) += 1,
-                        }
-                    }
-                    let seat_weights: Vec<(SeatId, usize)> = seat_weight_map.into_iter().collect();
-                    let k = seat_weights.len();
-                    let mut actual_score: i64 = 0;
-                    let mut satisfied_seats: BTreeSet<SeatId> = BTreeSet::new();
-                    for attack in &combined {
-                        let target = attack
-                            .defending_planeswalker
-                            .map_or(TargetRef::Player(attack.defender), TargetRef::Object);
-                        if let Some(opts) = bound.scores_with_caps.get(&attack.attacker)
-                            && let Some((_, s)) = opts.iter().find(|(t, _)| *t == target)
-                        {
-                            actual_score += *s as i64;
-                        }
-                        if let Some(owner) = target_owner_of(target) {
-                            satisfied_seats.insert(owner);
-                        }
-                    }
-                    if !combined.is_empty() {
-                        actual_score += any_weight as i64;
-                    }
-                    for &(seat, weight) in &seat_weights {
-                        if satisfied_seats.contains(&seat) {
-                            actual_score += weight as i64;
-                        }
-                    }
-
-                    let lone_cannot_attack_alone = cursor.staged_attacks.is_empty()
-                        && bound.eligible_attackers().len() == 1
-                        && bound.eligible_attackers().first().is_some_and(|&att| {
-                            eval_req.get(att).is_some_and(|v| {
-                                v.blocking_restrictions.contains(
-                                    &crate::characteristics::BlockingRestriction::CannotAttackAlone,
-                                )
-                            })
-                        });
-                    let mut max_free_score: i64 = 0;
-                    if bound.single_attacker() {
-                        if !lone_cannot_attack_alone {
-                            for (&att, opts) in &bound.scores_with_caps {
-                                for &(target, s) in opts {
-                                    if !bound.defender_costs.contains_key(&target)
-                                        && self.attacker_declaration_cost(att, target, &eval_req)?
-                                            == crate::combat::AttackCost::default()
-                                    {
-                                        let mut total = (s + any_weight) as i64;
-                                        if let Some(owner) = target_owner_of(target)
-                                            && let Some(&(_, w)) =
-                                                seat_weights.iter().find(|&&(st, _)| st == owner)
-                                        {
-                                            total += w as i64;
-                                        }
-                                        max_free_score = max_free_score.max(total);
-                                    }
-                                }
-                            }
-                        }
-                    } else if !lone_cannot_attack_alone && k <= 12 {
-                        let mut base: i64 = 0;
-                        let mut has_any_free_attack = false;
-                        let neg_inf: i64 = i64::MIN / 4;
-                        let mut dp = vec![neg_inf; 1usize << k];
-                        dp[0] = 0;
-                        for (&att, opts) in &bound.scores_with_caps {
-                            let mut free_best: usize = 0;
-                            let mut free_for_seat: Vec<Option<usize>> = vec![None; k];
-                            for &(target, s) in opts {
-                                if !bound.defender_costs.contains_key(&target)
-                                    && self.attacker_declaration_cost(att, target, &eval_req)?
-                                        == crate::combat::AttackCost::default()
-                                {
-                                    has_any_free_attack = true;
-                                    free_best = free_best.max(s);
-                                    if let Some(owner) = target_owner_of(target)
-                                        && let Some(idx) =
-                                            seat_weights.iter().position(|&(st, _)| st == owner)
-                                    {
-                                        free_for_seat[idx] =
-                                            Some(free_for_seat[idx].map_or(s, |prev| prev.max(s)));
-                                    }
-                                }
-                            }
-                            base += free_best as i64;
-                            let mut next_dp = dp.clone();
-                            for (mask, &cur) in dp.iter().enumerate() {
-                                if cur <= neg_inf / 2 {
-                                    continue;
-                                }
-                                for (j, seat_opt) in free_for_seat.iter().enumerate() {
-                                    if (mask & (1usize << j)) != 0 {
-                                        continue;
-                                    }
-                                    if let Some(s_score) = seat_opt {
-                                        let delta = (*s_score as i64) - (free_best as i64);
-                                        let nmask = mask | (1usize << j);
-                                        next_dp[nmask] = next_dp[nmask].max(cur + delta);
-                                    }
-                                }
-                            }
-                            dp = next_dp;
-                        }
-                        for (mask, &delta) in dp.iter().enumerate() {
-                            if delta <= neg_inf / 2 {
-                                continue;
-                            }
-                            let mut bonus: i64 = 0;
-                            for (j, &(_, w)) in seat_weights.iter().enumerate() {
-                                if (mask & (1usize << j)) != 0 {
-                                    bonus += w as i64;
-                                }
-                            }
-                            if mask != 0 || base > 0 || has_any_free_attack {
-                                bonus += any_weight as i64;
-                            }
-                            max_free_score = max_free_score.max(base + delta + bonus);
-                        }
-                    }
-                    if actual_score < max_free_score {
-                        return Err(CombatError::IllegalAttacker.into());
-                    }
-                } else {
-                    for required_target_owner in &bound.must_attack_with_at_least_one {
-                        let matches_req_target = |target: TargetRef| -> bool {
-                            match required_target_owner {
-                                None => true,
-                                Some(owner) => match target {
-                                    TargetRef::Player(seat) => seat == *owner,
-                                    TargetRef::Object(pw) => {
-                                        bound.planeswalkers().contains(&pw)
-                                            && self
-                                                .current_characteristics(pw)
-                                                .ok()
-                                                .flatten()
-                                                .and_then(|v| v.controller)
-                                                == Some(*owner)
-                                    }
-                                    TargetRef::Stack(_) => false,
-                                },
-                            }
-                        };
-                        let already_satisfied = combined.iter().any(|a| {
-                            let target = a
-                                .defending_planeswalker
-                                .map_or(TargetRef::Player(a.defender), TargetRef::Object);
-                            matches_req_target(target)
-                        });
-                        if !already_satisfied {
-                            let can_satisfy = bound.eligible_attackers().iter().any(|&attacker| {
-                                if cursor.staged_attacks.is_empty()
-                                    && bound.eligible_attackers().len() == 1
-                                    && self
-                                        .current_characteristics(attacker)
-                                        .ok()
-                                        .flatten()
-                                        .is_some_and(|v| {
-                                            v.blocking_restrictions.contains(
-                                                &crate::characteristics::BlockingRestriction::CannotAttackAlone,
-                                            )
-                                        })
-                                {
-                                    return false;
-                                }
-                                let forbidden = bound.forbidden_defenders().get(&attacker);
-                                bound
-                                    .defenders()
-                                    .iter()
-                                    .copied()
-                                    .map(TargetRef::Player)
-                                    .chain(
-                                        bound
-                                            .planeswalkers()
-                                            .iter()
-                                            .chain(bound.battles())
-                                            .copied()
-                                            .map(TargetRef::Object),
-                                    )
-                                    .any(|target| {
-                                        matches_req_target(target)
-                                            && !forbidden.is_some_and(|f| f.contains(&target))
-                                            && !bound.defender_costs.contains_key(&target)
-                                    })
-                            });
-                            if can_satisfy {
-                                return Err(CombatError::IllegalAttacker.into());
-                            }
-                        }
-                    }
-                }
                 selected.sort_unstable_by_key(|a| a.attacker);
                 let before_all = cursor
                     .attack_before
@@ -2898,6 +3166,7 @@ impl EffectWindow {
                     .unwrap_or_else(|| Arc::new(self.clone()));
                 let mut all_staged = cursor.staged_attacks.clone();
                 all_staged.push(crate::combat::StagedTeamAttack {
+                    locked_cost: Default::default(),
                     player: attacking_player,
                     selected,
                     bands,
@@ -3065,11 +3334,12 @@ impl EffectWindow {
                         .cloned()
                         .collect();
                     team_staged.push(crate::combat::StagedTeamBlock {
+                        locked_cost: Default::default(),
                         player: defender,
                         selected: selected.clone(),
                         participants: participants.clone(),
                     });
-                    self.validate_staged_team_blocks_completable(
+                    let _ = self.staged_team_block_completion(
                         defender,
                         &team_staged,
                         &later_teammates,
@@ -3079,6 +3349,7 @@ impl EffectWindow {
                     next.pending_work = None;
                     let mut staged_blocks = cursor.staged_blocks.clone();
                     staged_blocks.push(crate::combat::StagedTeamBlock {
+                        locked_cost: Default::default(),
                         player: defender,
                         selected,
                         participants,
@@ -3102,6 +3373,7 @@ impl EffectWindow {
                                 ))
                     });
                 team_blocks.push(crate::combat::StagedTeamBlock {
+                    locked_cost: Default::default(),
                     player: defender,
                     selected,
                     participants,
@@ -3332,20 +3604,20 @@ impl EffectWindow {
 /// - `edges[b]` lists the distinct deficit attacker indices blocker `b` may legally block.
 /// - `demand[a]` is the remaining minimum-blocker deficit for attacker `a` (> 0).
 /// - `max_distinct_blockers` is the optional remaining team-wide distinct-blocker budget.
-fn can_cover_block_deficits(
+fn cover_block_deficits(
     caps: &[usize],
     edges: &[Vec<usize>],
     demand: &[usize],
     max_distinct_blockers: Option<usize>,
-) -> bool {
+) -> Option<Vec<(usize, usize)>> {
     let total_demand: usize = demand.iter().copied().sum();
     if total_demand == 0 {
-        return true;
+        return Some(Vec::new());
     }
     let num_blockers = caps.len();
     let num_attackers = demand.len();
     if max_distinct_blockers == Some(0) || num_blockers == 0 {
-        return false;
+        return None;
     }
     let mut capable: Vec<Vec<usize>> = vec![Vec::new(); num_attackers];
     for (b, att_list) in edges.iter().enumerate() {
@@ -3358,7 +3630,7 @@ fn can_cover_block_deficits(
     }
     for a in 0..num_attackers {
         if capable[a].len() < demand[a] {
-            return false;
+            return None;
         }
     }
     // Step 1: Exact polynomial-time bipartite max-flow (Edmonds-Karp) without the blocker-count cap:
@@ -3428,14 +3700,24 @@ fn can_cover_block_deficits(
         flow += 1;
     }
     if flow < total_demand {
-        return false;
+        return None;
     }
-    let Some(limit) = max_distinct_blockers else {
-        return true;
-    };
-    if num_blockers <= limit {
-        return true;
+    let limit = max_distinct_blockers.unwrap_or(num_blockers);
+    let mut witness = Vec::with_capacity(total_demand);
+    let mut used = 0;
+    for b in 0..num_blockers {
+        let before = witness.len();
+        for edge in &adj[blocker_base + b] {
+            if edge.to >= attacker_base && edge.cap == 0 {
+                witness.push((b, edge.to - attacker_base));
+            }
+        }
+        used += usize::from(witness.len() > before);
     }
+    if used <= limit {
+        return Some(witness);
+    }
+    witness.clear();
     // Step 2: Exact capped subset-assignment search when distinct blockers are bounded (`limit < num_blockers`).
     // Order attackers by ascending capable-blocker count (MRV heuristic) and deduplicate symmetric
     // blockers (same remaining capacity, used state, and legal deficit edges) at each branch point.
@@ -3457,6 +3739,7 @@ fn can_cover_block_deficits(
         edges: &[Vec<usize>],
         rem_cap: &mut [usize],
         used_flags: &mut [bool],
+        witness: &mut Vec<(usize, usize)>,
     ) -> bool {
         if pos == order.len() {
             return true;
@@ -3511,6 +3794,7 @@ fn can_cover_block_deficits(
                 edges,
                 rem_cap,
                 used_flags,
+                witness,
             );
         }
         let list = &capable[att];
@@ -3546,10 +3830,12 @@ fn can_cover_block_deficits(
                 edges,
                 rem_cap,
                 used_flags,
+                witness,
             );
             rem_cap[b] += 1;
             used_flags[b] = was_used;
             if found {
+                witness.push((b, att));
                 return true;
             }
         }
@@ -3568,7 +3854,9 @@ fn can_cover_block_deficits(
         edges,
         &mut rem_cap,
         &mut used_flags,
+        &mut witness,
     )
+    .then_some(witness)
 }
 
 #[cfg(test)]
@@ -4084,6 +4372,7 @@ mod tests {
                 &pay_atk_frame,
                 A,
                 DecisionReply::PayAttackCost {
+                    selected_objects: vec![],
                     life_symbols: 0.into(),
                     mana: paid_mana,
                 },
@@ -4176,6 +4465,7 @@ mod tests {
                 &pay_blk_frame,
                 B,
                 DecisionReply::PayAttackCost {
+                    selected_objects: vec![],
                     life_symbols: 0.into(),
                     mana: crate::mana::ManaPayment::default(),
                 },

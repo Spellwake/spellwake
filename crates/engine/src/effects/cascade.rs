@@ -18,7 +18,134 @@ impl CascadeBatch {
         self.candidate == Some(selected) && below_cascade_limit(result, &self.limit)
     }
 }
+// A roll creates a separate journal occurrence for every result. Refuse
+// excessive materialization before drawing or reserving, returning a typed
+// resource failure to the host with the whole action still uncommitted.
+pub(super) enum RandomBatchKind {
+    Roll,
+    Conjure,
+}
+pub(super) fn check_random_batch(
+    kind: RandomBatchKind,
+    count: usize,
+) -> Result<(), crate::shuffle::EntropyError> {
+    // Portable charges avoid changing the acceptance boundary across ABIs.
+    // A conjure also materializes a card program and a new game object.
+    const MAX_BATCH_CHARGE: usize = 64 * 1024 * 1024;
+    let charge = match kind {
+        RandomBatchKind::Roll => 8 * 1024,
+        RandomBatchKind::Conjure => 64 * 1024,
+    };
+    if count > MAX_BATCH_CHARGE / charge {
+        return Err(crate::shuffle::EntropyError::Capacity);
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(super) struct CoinBatch {
+    pub(super) kept: Vec<bool>,
+    pub(super) pending: std::collections::VecDeque<usize>,
+}
+impl CoinBatch {
+    fn push(&mut self, result: Option<bool>) {
+        if result.is_none() {
+            self.pending.push_back(self.kept.len());
+        }
+        self.kept.push(result.unwrap_or(false));
+    }
+}
+
+pub(super) struct DieRollPlan {
+    sides: std::num::NonZeroU16,
+    count: usize,
+    ignore_lowest: usize,
+    ignore_highest: usize,
+    pub(super) ignore_chosen: usize,
+    pub(super) sum_extra: usize,
+    delta: i32,
+}
+
+impl DieRollPlan {
+    /// Apply the same extra dice, modifiers and ignored roll order to both
+    /// stack and replacement rolls, drawing from the caller's entropy cut.
+    pub(super) fn roll(
+        &self,
+        tape: &EntropyTape,
+    ) -> Result<(Vec<u16>, EntropyTape), crate::shuffle::EntropyError> {
+        use crate::shuffle::EntropyError;
+        let total = [
+            self.ignore_lowest,
+            self.ignore_highest,
+            self.ignore_chosen,
+            self.sum_extra,
+        ]
+        .into_iter()
+        .try_fold(self.count, usize::checked_add)
+        .ok_or(EntropyError::Capacity)?;
+        check_random_batch(RandomBatchKind::Roll, total)?;
+        let (indices, entropy) = tape.uniform_indices(usize::from(self.sides.get()), total)?;
+        let mut rolls = indices
+            .into_iter()
+            .map(|idx| {
+                let raw = u16::try_from(idx + 1).map_err(|_| EntropyError::InvalidBound)?;
+                Ok(EffectWindow::apply_die_roll_delta(raw, self.delta))
+            })
+            .collect::<Result<Vec<_>, EntropyError>>()?;
+        if self.ignore_lowest + self.ignore_highest > 0 {
+            // Equal rolls retain their original order. Lowest removes the first
+            // tie and highest removes the last tie.
+            let mut order = (0..rolls.len()).collect::<Vec<_>>();
+            order.sort_unstable_by_key(|i| (rolls[*i], *i));
+            let mut keep = vec![true; rolls.len()];
+            for &idx in order
+                .iter()
+                .take(self.ignore_lowest)
+                .chain(order.iter().rev().take(self.ignore_highest))
+            {
+                keep[idx] = false;
+            }
+            let mut index = 0;
+            rolls.retain(|_| {
+                index += 1;
+                keep[index - 1]
+            });
+        }
+        Ok((rolls, entropy))
+    }
+}
 impl EffectWindow {
+    pub(super) fn die_roll_plan(
+        &mut self,
+        player: SeatId,
+        sides: std::num::NonZeroU16,
+        count: &RulesInteger,
+    ) -> Result<DieRollPlan, EffectError> {
+        let count = if count.is_positive() {
+            count
+                .to_usize()
+                .ok_or(EffectError::ReplacementWorkExceeded)?
+        } else {
+            0
+        };
+        let (ignore_lowest, ignore_highest, ignore_chosen, sum_extra) = if count > 0 {
+            let current = self.evaluated_characteristics()?;
+            let (low, high, chosen) = self.count_roll_dice_replacements(&current, player, false);
+            let extra = self.consume_roll_multiple_dice_take_total(&current, player, sides.get());
+            (low, high, chosen, extra)
+        } else {
+            (0, 0, 0, 0)
+        };
+        Ok(DieRollPlan {
+            sides,
+            count,
+            ignore_lowest,
+            ignore_highest,
+            ignore_chosen,
+            sum_extra,
+            delta: self.die_roll_result_delta(player),
+        })
+    }
     /// Return the CR 202.3e mana value of a spell object currently on the stack,
     /// including chosen X values and face-down/transformed adjustments.
     pub fn stack_spell_mana_value(&self, object: ObjectId) -> Result<RulesInteger, EffectError> {
@@ -93,6 +220,7 @@ impl EffectWindow {
                 if matches!(
                     spec.op,
                     crate::toolbox::PlayerMutation::SacrificeRandomUntilLand
+                        | crate::toolbox::PlayerMutation::ChooseRandomCardName { .. }
                         | crate::toolbox::PlayerMutation::KeywordAction(
                             crate::toolbox::PlayerKeywordAction::RollToVisitAttractions
                         )
@@ -397,6 +525,7 @@ impl EffectWindow {
                 matches!(
                     spec.op,
                     crate::toolbox::PlayerMutation::SacrificeRandomUntilLand
+                        | crate::toolbox::PlayerMutation::ChooseRandomCardName { .. }
                         | crate::toolbox::PlayerMutation::KeywordAction(
                             crate::toolbox::PlayerKeywordAction::RollToVisitAttractions
                         )
@@ -422,6 +551,23 @@ impl EffectWindow {
             _ => false,
         }
     }
+    // A random instruction can immediately trigger a replacement that also
+    // needs random input. Hand that executor the exact post-draw tape.
+    fn continue_after_random(
+        mut self,
+        entropy: EntropyTape,
+        append: RulesJournal,
+    ) -> Result<(RuleProgress, EntropyTape), crate::game::GameError> {
+        self.set_cost_entropy(Some(entropy.clone()));
+        let progress = self.progress_rules(
+            DamageJournal::default(),
+            vec![],
+            vec![],
+            DrawJournal::default(),
+            append,
+        )?;
+        Ok((progress, entropy))
+    }
     pub(crate) fn finish_random_resolution(
         mut self,
         tape: &EntropyTape,
@@ -438,16 +584,7 @@ impl EffectWindow {
             let (order, entropy) = tape.shuffled(remainder)?;
             piles.bottom_order = Some(order);
             self.pending_work = Some(PendingWork::Resolution(work.cursor));
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )?,
-                entropy,
-            ));
+            return self.continue_after_random(entropy, RulesJournal::default());
         }
         if work
             .cursor
@@ -480,16 +617,7 @@ impl EffectWindow {
                 d.bottom_order = Some(order);
             }
             self.pending_work = Some(PendingWork::Resolution(work.cursor));
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )?,
-                entropy,
-            ));
+            return self.continue_after_random(entropy, RulesJournal::default());
         }
         if let Some(Instruction::MutatePlayer(spec)) = self
             .payloads
@@ -543,16 +671,7 @@ impl EffectWindow {
                         .die_roll_reroll_done
                         .retain(|&(_, _, done_idx)| done_idx != reroll_idx);
                 }
-                return Ok((
-                    self.progress_rules(
-                        DamageJournal::default(),
-                        vec![],
-                        vec![],
-                        DrawJournal::default(),
-                        RulesJournal::default(),
-                    )?,
-                    next_tape,
-                ));
+                return self.continue_after_random(next_tape, RulesJournal::default());
             }
             let delta = self.die_roll_result_delta(work.chooser);
             let mut rolls = Vec::with_capacity(indices.len());
@@ -578,16 +697,7 @@ impl EffectWindow {
                 cur.results.die_roll_mod_done.clear();
                 cur.results.die_roll_reroll_done.clear();
             }
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    append,
-                )?,
-                entropy,
-            ));
+            return self.continue_after_random(entropy, append);
         }
         if let Some(Instruction::MutatePlayer(spec)) = self
             .payloads
@@ -639,66 +749,13 @@ impl EffectWindow {
                         .die_roll_reroll_done
                         .retain(|&(_, _, done_idx)| done_idx != reroll_idx);
                 }
-                return Ok((
-                    self.progress_rules(
-                        DamageJournal::default(),
-                        vec![],
-                        vec![],
-                        DrawJournal::default(),
-                        RulesJournal::default(),
-                    )?,
-                    next_tape,
-                ));
+                return self.continue_after_random(next_tape, RulesJournal::default());
             }
             let raw_n = self.resolve_value_expr(controller, &count)?;
-            let n = if raw_n.is_positive() {
-                raw_n.to_usize().unwrap_or(1).min(64)
-            } else {
-                0
-            };
-            let (extra_ignore_lowest, extra_ignore_highest, extra_ignore_chosen, extra_sum_dice) =
-                if n > 0 {
-                    let current = self.evaluated_characteristics()?;
-                    let (il, ih, ic) = self.count_roll_dice_replacements(&current, player, false);
-                    let es =
-                        self.consume_roll_multiple_dice_take_total(&current, player, sides.get());
-                    (il, ih, ic, es)
-                } else {
-                    (0, 0, 0, 0)
-                };
-            let base_kept = n.saturating_add(extra_sum_dice);
-            let total_rolls = base_kept
-                .saturating_add(extra_ignore_lowest)
-                .saturating_add(extra_ignore_highest)
-                .saturating_add(extra_ignore_chosen)
-                .min(64);
-            let delta = self.die_roll_result_delta(player);
-            let mut entropy = tape.clone();
-            let mut rolls = Vec::with_capacity(total_rolls);
-            for _ in 0..total_rolls {
-                let (idx, next) = entropy.uniform_index(side_count)?;
-                entropy = next;
-                let raw = u16::try_from(idx + 1).unwrap_or(sides.get());
-                rolls.push(Self::apply_die_roll_delta(raw, delta));
-            }
-            // CR 706.6: Each active "roll that many dice plus one and ignore the lowest/highest roll"
-            // replacement drops one roll before results are used or triggers fire.
-            for _ in 0..extra_ignore_lowest {
-                if rolls.len() <= base_kept {
-                    break;
-                }
-                if let Some((min_idx, _)) = rolls.iter().enumerate().min_by_key(|&(_, &v)| v) {
-                    rolls.remove(min_idx);
-                }
-            }
-            for _ in 0..extra_ignore_highest {
-                if rolls.len() <= base_kept {
-                    break;
-                }
-                if let Some((max_idx, _)) = rolls.iter().enumerate().max_by_key(|&(_, &v)| v) {
-                    rolls.remove(max_idx);
-                }
-            }
+            let plan = self.die_roll_plan(player, sides, &raw_n)?;
+            let (rolls, entropy) = plan.roll(tape)?;
+            let extra_ignore_chosen = plan.ignore_chosen;
+            let extra_sum_dice = plan.sum_extra;
             let append = RulesJournal::default();
             if let Some(cur) = self.resolution_cursor_mut() {
                 cur.results.last_die_rolls = rolls;
@@ -709,16 +766,7 @@ impl EffectWindow {
                 cur.results.die_roll_mod_done.clear();
                 cur.results.die_roll_reroll_done.clear();
             }
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    append,
-                )?,
-                entropy,
-            ));
+            return self.continue_after_random(entropy, append);
         }
         if let Some(Instruction::MutatePlayer(spec)) = self
             .payloads
@@ -764,16 +812,35 @@ impl EffectWindow {
                 cur.results.random_counter_kind = chosen_kind;
                 cur.results.random_counter_ready = true;
             }
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )?,
-                entropy,
-            ));
+            return self.continue_after_random(entropy, RulesJournal::default());
+        }
+        if let Some(Instruction::MutatePlayer(spec)) = self
+            .payloads
+            .get(&work.cursor.entry)
+            .and_then(StackPayload::instructions)
+            .and_then(|ops| ops.get(work.cursor.instruction))
+            && let crate::toolbox::PlayerMutation::ChooseRandomCardName {
+                nonland_only,
+                bind_to,
+            } = spec.op
+        {
+            // A player's deck is private and cannot define a random name pool.
+            let names = self
+                .card_name_vocabulary
+                .as_ref()
+                .ok_or(EffectError::InconsistentProgram)?
+                .prompt_names(nonland_only);
+            if names.is_empty() {
+                return Err(EffectError::InconsistentProgram.into());
+            }
+            let (index, entropy) = tape.uniform_index(names.len())?;
+            work.cursor.env.bind(
+                bind_to,
+                crate::toolbox::ExecValue::CardName(names[index].as_str().to_owned()),
+            );
+            self.pending_work = Some(PendingWork::Resolution(work.cursor));
+            self.advance_instruction()?;
+            return self.continue_after_random(entropy, RulesJournal::default());
         }
         if let Some(Instruction::MutatePlayer(spec)) = self
             .payloads
@@ -798,35 +865,22 @@ impl EffectWindow {
                 Some(&cursor),
             )?;
             let raw_count = self.resolve_value_expr(entry.controller(), &conjure.count)?;
-            let count = if raw_count.is_positive() {
-                raw_count.to_usize().unwrap_or(0)
-            } else {
-                0
-            };
-            let total_draws = seats.len().saturating_mul(count);
-            let mut entropy = tape.clone();
-            let mut indices = Vec::with_capacity(total_draws);
-            if !conjure.card_names.is_empty() {
-                for _ in 0..total_draws {
-                    let (idx, next) = entropy.uniform_index(conjure.card_names.len())?;
-                    entropy = next;
-                    indices.push(idx);
-                }
-            }
+            let total_draws =
+                if raw_count.is_positive() && !seats.is_empty() && !conjure.card_names.is_empty() {
+                    raw_count
+                        .to_usize()
+                        .and_then(|n| n.checked_mul(seats.len()))
+                        .ok_or(crate::shuffle::EntropyError::Capacity)?
+                } else {
+                    0
+                };
+            check_random_batch(RandomBatchKind::Conjure, total_draws)?;
+            let (indices, entropy) = tape.uniform_indices(conjure.card_names.len(), total_draws)?;
             if let Some(cur) = self.resolution_cursor_mut() {
                 cur.results.random_conjure_indices = indices;
                 cur.results.random_conjure_ready = true;
             }
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )?,
-                entropy,
-            ));
+            return self.continue_after_random(entropy, RulesJournal::default());
         }
         if let Some(Instruction::MutatePlayer(spec)) = self
             .payloads
@@ -850,138 +904,70 @@ impl EffectWindow {
             let (thumb_count, mut force_win) =
                 self.count_coin_flip_replacements(&evaluated, player);
             let mut entropy = tape.clone();
-            let mut wins: usize = 0;
-            let mut losses: usize = 0;
-            let mut last_won_override: Option<bool> = None;
-            let mut last_flip_outcome: Option<bool> = None;
-            let mut occs = Vec::new();
-            let flip_one = |entropy: &mut EntropyTape,
-                            forced: bool|
-             -> Result<bool, crate::shuffle::EntropyError> {
-                if forced {
-                    return Ok(true);
-                }
-                let coins = 1usize << thumb_count.min(4);
-                let mut any_won = false;
-                for _ in 0..coins {
-                    let (won, next) = entropy.flip_coin()?;
-                    *entropy = next;
-                    if won {
-                        any_won = true;
-                    }
-                }
-                Ok(any_won)
-            };
+            let mut flips = cursor.results.pending_flips.unwrap_or_default();
+            use crate::program::CoinFlipMode;
             match mode {
-                crate::program::CoinFlipMode::Single => {
-                    let won = flip_one(&mut entropy, force_win)?;
-                    if won {
-                        wins = 1;
-                    } else {
-                        losses = 1;
-                    }
-                    last_flip_outcome = Some(won);
-                    occs.push(RulesOccurrence::CoinFlipped { player, won });
-                }
-                crate::program::CoinFlipMode::Count(ref expr) => {
-                    let raw_n = self.resolve_value_expr(controller, expr)?;
-                    let n = if raw_n.is_positive() {
-                        raw_n.to_usize().unwrap_or(1).min(256)
-                    } else {
-                        0
-                    };
-                    for _ in 0..n {
-                        let won = flip_one(&mut entropy, force_win)?;
-                        if won {
-                            wins += 1;
+                CoinFlipMode::UntilLose => {
+                    loop {
+                        check_random_batch(RandomBatchKind::Roll, flips.kept.len() + 1)?;
+                        let outcome = if force_win {
+                            Some(true)
                         } else {
-                            losses += 1;
-                        }
-                        last_flip_outcome = Some(won);
-                        occs.push(RulesOccurrence::CoinFlipped { player, won });
-                    }
-                }
-                crate::program::CoinFlipMode::UntilLose => {
-                    for idx in 0..256 {
-                        if idx > 0 {
-                            force_win = self.count_coin_flip_replacements(&evaluated, player).1;
-                        }
-                        let won = flip_one(&mut entropy, force_win)?;
-                        *self
+                            entropy.coin_group(thumb_count)?
+                        };
+                        flips.push(outcome);
+                        let events = self
                             .characteristics
                             .coin_flips_this_turn
                             .entry(player)
-                            .or_insert(0) += 1;
-                        last_flip_outcome = Some(won);
-                        occs.push(RulesOccurrence::CoinFlipped { player, won });
-                        if won {
-                            wins += 1;
-                        } else {
-                            losses += 1;
+                            .or_default();
+                        *events = events.saturating_add(1);
+                        if outcome != Some(true) {
                             break;
+                        }
+                        if force_win {
+                            force_win = self.count_coin_flip_replacements(&evaluated, player).1;
+                            // A persistent mandatory win cannot reach a losing flip.
+                            if force_win {
+                                return Err(EffectError::ReplacementWorkExceeded.into());
+                            }
                         }
                     }
                 }
-                crate::program::CoinFlipMode::AccumulateSingle => {
-                    let won = flip_one(&mut entropy, force_win)?;
-                    let prev_wins = self
-                        .resolution_cursor()
-                        .and_then(|c| c.results.last_coin_flips_won.as_ref())
-                        .and_then(|v| v.to_usize())
-                        .unwrap_or(0);
-                    let prev_losses = self
-                        .resolution_cursor()
-                        .and_then(|c| c.results.last_coin_flips_lost.as_ref())
-                        .and_then(|v| v.to_usize())
-                        .unwrap_or(0);
-                    wins = if won { prev_wins + 1 } else { prev_wins };
-                    losses = if won { prev_losses } else { prev_losses + 1 };
-                    last_won_override = Some(won);
-                    last_flip_outcome = Some(won);
-                    occs.push(RulesOccurrence::CoinFlipped { player, won });
+                CoinFlipMode::Single | CoinFlipMode::AccumulateSingle | CoinFlipMode::Count(_) => {
+                    let count = if let CoinFlipMode::Count(expr) = &mode {
+                        let n = self.resolve_value_expr(controller, expr)?;
+                        if n.is_positive() {
+                            n.to_usize().ok_or(crate::shuffle::EntropyError::Capacity)?
+                        } else {
+                            0
+                        }
+                    } else {
+                        1
+                    };
+                    check_random_batch(RandomBatchKind::Roll, count)?;
+                    for _ in 0..count {
+                        flips.push(if force_win {
+                            Some(true)
+                        } else {
+                            entropy.coin_group(thumb_count)?
+                        });
+                    }
+                    if count > 0 {
+                        let events = self
+                            .characteristics
+                            .coin_flips_this_turn
+                            .entry(player)
+                            .or_default();
+                        *events = events.saturating_add(1);
+                    }
                 }
             }
-            if !occs.is_empty() && !matches!(mode, crate::program::CoinFlipMode::UntilLose) {
-                *self
-                    .characteristics
-                    .coin_flips_this_turn
-                    .entry(player)
-                    .or_insert(0) += 1;
-            }
-            if !occs.is_empty() {
-                occs.push(RulesOccurrence::KeywordActionPerformed {
-                    player,
-                    action: crate::program::PlayerTriggerAction::FlippedOneOrMoreCoins,
-                });
-            }
-            let cause = EventCause::Instruction {
-                entry: cursor.entry,
-                instruction: cursor.instruction,
-            };
-            let before = self.rules_snapshot(None)?;
-            let mut append = RulesJournal::default();
-            if !occs.is_empty() {
-                self.emit_from(cause, &before, None, &mut append, |_, _, _| Ok(occs))?;
-            }
-            if let Some(cur) = self.resolution_cursor_mut() {
-                cur.results.last_coin_flips_won = Some(RulesInteger::from_usize(wins));
-                cur.results.last_coin_flips_lost = Some(RulesInteger::from_usize(losses));
-                cur.results.last_coin_flip_won = Some(last_won_override.unwrap_or(wins > 0));
-                if let Some(outcome) = last_flip_outcome {
-                    cur.results.last_coin_flip_by_player.insert(player, outcome);
-                }
-                cur.results.coin_flip_ready = true;
-            }
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    append,
-                )?,
-                entropy,
-            ));
+            self.resolution_cursor_mut()
+                .ok_or(EffectError::WrongResolutionFrame)?
+                .results
+                .pending_flips = Some(flips);
+            return self.continue_after_random(entropy, RulesJournal::default());
         }
         if let Some(Instruction::PromptChoice(spec)) = self
             .payloads
@@ -1019,16 +1005,7 @@ impl EffectWindow {
                 }
                 cur.results.random_player_ready = true;
             }
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )?,
-                entropy,
-            ));
+            return self.continue_after_random(entropy, RulesJournal::default());
         }
         if let Some(Instruction::PromptChoice(spec)) = self
             .payloads
@@ -1050,16 +1027,7 @@ impl EffectWindow {
                 cur.results.chosen_number = chosen_num.map(|v| RulesInteger::from(i64::from(v)));
                 cur.results.random_option_ready = true;
             }
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )?,
-                entropy,
-            ));
+            return self.continue_after_random(entropy, RulesJournal::default());
         }
         if let Some(Instruction::PromptChoice(spec)) = self
             .payloads
@@ -1081,16 +1049,7 @@ impl EffectWindow {
                 cur.results.chosen_option_index = chosen_idx;
                 cur.results.random_option_ready = true;
             }
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )?,
-                entropy,
-            ));
+            return self.continue_after_random(entropy, RulesJournal::default());
         }
         if let Some(instruction) = self
             .payloads
@@ -1113,16 +1072,7 @@ impl EffectWindow {
             self.resolution_cursor_mut()
                 .ok_or(EffectError::WrongResolutionFrame)?
                 .random_selection = Some(candidates[index]);
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )?,
-                entropy,
-            ));
+            return self.continue_after_random(entropy, RulesJournal::default());
         }
         let ids = self.cascade_remaining(work.cursor.entry)?;
         let (order, entropy) = tape.shuffled(ids)?;
@@ -1130,16 +1080,7 @@ impl EffectWindow {
         self.pending_work = Some(PendingWork::Resolution(cursor.clone()));
         let mut append = RulesJournal::default();
         self.return_cascade_cards(&cursor, &order, &mut append)?;
-        Ok((
-            self.progress_rules(
-                DamageJournal::default(),
-                vec![],
-                vec![],
-                DrawJournal::default(),
-                append,
-            )?,
-            entropy,
-        ))
+        self.continue_after_random(entropy, append)
     }
 }
 
@@ -1161,4 +1102,40 @@ mod tests {
         assert!(!below_cascade_limit(&higher, &limit));
         assert!(!below_cascade_limit(&limit, &limit));
     }
+}
+
+#[test]
+fn random_batches_reject_unrepresentable_work_without_spending_entropy() {
+    use crate::shuffle::EntropyError;
+    let mut tape = EntropyTape::new(vec![3]);
+    tape.bind_reserve(77, [9; 32]).unwrap();
+    let roll = |count| {
+        DieRollPlan {
+            sides: std::num::NonZeroU16::new(6).unwrap(),
+            count,
+            ignore_highest: 0,
+            ignore_lowest: 0,
+            ignore_chosen: 0,
+            sum_extra: 0,
+            delta: 0,
+        }
+        .roll(&tape)
+    };
+    assert!(check_random_batch(RandomBatchKind::Roll, 8192).is_ok());
+    assert_eq!(
+        check_random_batch(RandomBatchKind::Roll, 8193),
+        Err(EntropyError::Capacity)
+    );
+    assert!(check_random_batch(RandomBatchKind::Conjure, 1024).is_ok());
+    assert_eq!(
+        check_random_batch(RandomBatchKind::Conjure, 1025),
+        Err(EntropyError::Capacity)
+    );
+    assert_eq!(roll(usize::MAX), Err(EntropyError::Capacity));
+    assert_eq!(roll(1_000_000), Err(EntropyError::Capacity));
+    assert_eq!(tape.position(), 0);
+    let (rolls, after) = roll(257).unwrap();
+    assert_eq!(rolls.len(), 257);
+    assert_eq!(rolls[0], 4);
+    assert_eq!(after.position(), 257);
 }

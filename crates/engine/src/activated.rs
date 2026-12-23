@@ -9,6 +9,190 @@ use crate::{
     stack_window::StackEntryId,
 };
 
+/// One demand in an ordered price. Revealing leaves the same object
+/// available to later demands, but cannot use a previously removed object.
+#[derive(Debug, Clone, Copy)]
+pub struct ObjectDemand<'a, T> {
+    pub candidates: &'a [T],
+    pub count: usize,
+    pub reveal: bool,
+}
+
+/// Assign distinct resources by iterative augmenting paths. The caller
+/// supplies the resource identity (e.g. tap vs. remove for a combat cost).
+pub(crate) fn assign_distinct<K: Ord + Copy, I: Iterator<Item = K>>(
+    count: usize,
+    candidates: impl Fn(usize) -> I,
+) -> Option<Vec<K>> {
+    use std::collections::{BTreeMap, VecDeque};
+    let mut assigned = BTreeMap::<K, usize>::new();
+    let mut result = vec![None; count];
+    for start in 0..count {
+        let mut previous = BTreeMap::new();
+        let mut queue = VecDeque::from([start]);
+        let (mut row, mut key) = 'search: loop {
+            let index = queue.pop_front()?;
+            for key in candidates(index) {
+                if let Some(&other) = assigned.get(&key) {
+                    if let std::collections::btree_map::Entry::Vacant(entry) = previous.entry(other)
+                    {
+                        entry.insert((index, key));
+                        queue.push_back(other);
+                    }
+                } else {
+                    break 'search (index, key);
+                }
+            }
+        };
+        loop {
+            assigned.insert(key, row);
+            result[row] = Some(key);
+            let Some(parent) = previous.remove(&row) else {
+                break;
+            };
+            (row, key) = parent;
+        }
+    }
+    result.into_iter().collect()
+}
+
+/// Find one payment in printed order. Solve all removals together and
+/// branch only on a reveal which cannot share its objects with an earlier
+/// removal. No permutations of equivalent removal slots are generated.
+pub fn object_payment<T: Ord + Clone>(steps: &[ObjectDemand<'_, T>]) -> Option<Vec<T>> {
+    use crate::targets::{TargetSearch, TargetSearchSlot, TargetSearchStep};
+    use std::collections::BTreeSet;
+    let mut rows = Vec::new();
+    let mut reveals = Vec::new();
+    let mut available = BTreeSet::<&T>::new();
+    for (i, step) in steps.iter().enumerate() {
+        if step.count > step.candidates.len() {
+            return None;
+        }
+        if step.reveal {
+            if !rows.is_empty() {
+                reveals.push(i);
+            }
+        } else {
+            available.extend(step.candidates);
+            rows.extend(std::iter::repeat_n(i, step.count));
+            if rows.len() > available.len() {
+                return None;
+            }
+        }
+    }
+    let solve = |reserved: &[BTreeSet<&T>]| {
+        let until_steps = &reveals;
+        let assigned = assign_distinct(rows.len(), |row| {
+            let i = rows[row];
+            steps[i].candidates.iter().filter(move |card| {
+                !reserved
+                    .iter()
+                    .zip(until_steps)
+                    .any(|(set, &until)| i < until && set.contains(*card))
+            })
+        })?;
+        let mut spent = BTreeSet::<&T>::new();
+        let mut payment = Vec::new();
+        let mut cards = assigned.into_iter();
+        for step in steps {
+            if step.reveal {
+                let mut seen = BTreeSet::new();
+                let mut choices = step
+                    .candidates
+                    .iter()
+                    .filter(|c| !spent.contains(*c) && seen.insert(*c));
+                for _ in 0..step.count {
+                    payment.push(choices.next()?.clone());
+                }
+            } else {
+                for _ in 0..step.count {
+                    let card = cards.next()?;
+                    spent.insert(card);
+                    payment.push(card.clone());
+                }
+            }
+        }
+        Some(payment)
+    };
+    if let Some(first) = solve(&[]) {
+        return Some(first);
+    }
+    if reveals.is_empty() {
+        return None;
+    }
+    // A single reveal at the end is just another set of exclusive slots.
+    // Check every such prefix first, also rejecting impossible overlap
+    // without walking any combinations of the preceding removal slots.
+    assign_distinct(rows.len(), |r| steps[rows[r]].candidates.iter())?;
+    for &i in &reveals {
+        let n = rows.partition_point(|&row| row < i);
+        let mut before = rows[..n].to_vec();
+        before.extend(std::iter::repeat_n(i, steps[i].count));
+        let matched = assign_distinct(before.len(), |r| steps[before[r]].candidates.iter())?;
+        if reveals.len() == 1 && n == rows.len() {
+            return solve(&[matched[n..].iter().copied().collect()]);
+        }
+    }
+    let mut search = TargetSearch::new(reveals.iter().map(|&i| TargetSearchSlot {
+        minimum: steps[i].count,
+        maximum: steps[i].count,
+        candidates: steps[i].candidates.len(),
+    }));
+    loop {
+        match search.step(|_, _| true) {
+            TargetSearchStep::Exhausted => return None,
+            TargetSearchStep::Pending => (),
+            TargetSearchStep::Assignment => {
+                let reserved = search
+                    .picks()
+                    .iter()
+                    .zip(&reveals)
+                    .map(|(picks, &i)| picks.iter().map(|&j| &steps[i].candidates[j]).collect())
+                    .collect::<Vec<_>>();
+                if let Some(payment) = solve(&reserved) {
+                    return Some(payment);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod payment_tests {
+    use super::*;
+    #[test]
+    fn overlapping_payments_retain_late_only_objects_and_ordered_reveals() {
+        let all = (0..40).collect::<Vec<_>>();
+        let mut rows = [
+            ObjectDemand {
+                candidates: &all,
+                count: 20,
+                reveal: false,
+            },
+            ObjectDemand {
+                candidates: &all[..20],
+                count: 20,
+                reveal: false,
+            },
+        ];
+        let paid = object_payment(&rows).unwrap();
+        assert!(paid[..20].iter().all(|&v| v >= 20));
+        assert_eq!(&paid[20..], &all[..20]);
+        rows[0].count = 21;
+        assert_eq!(object_payment(&rows), None);
+        let step = |candidates, reveal| ObjectDemand {
+            candidates,
+            count: 1,
+            reveal,
+        };
+        let mut mixed = [step(&[1, 2], false), step(&[1], true), step(&[1, 2], false)];
+        assert_eq!(object_payment(&mixed), Some(vec![2, 1, 1]));
+        mixed[2] = step(&[2], false);
+        assert_eq!(object_payment(&mixed), None);
+    }
+}
+
 /// Dynamic mana cost equal to the printed mana cost of a referenced object
 /// (e.g. Back from the Brink, Merseine).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -747,6 +931,24 @@ impl SourceCost {
                 }
                 | Self::TapPermanents { .. } if !self.uses_contributors_origin()
         )
+    }
+
+    /// X can also be paid in counters or life, independently of mana.
+    #[must_use]
+    pub const fn uses_chosen_x(self) -> bool {
+        self.generic_x_symbols().is_some()
+            || matches!(
+                self,
+                Self::Counter {
+                    delta: CounterCostDelta::RemoveX,
+                    ..
+                } | Self::PayLife {
+                    amount: LifeCostAmount::ChosenX,
+                    ..
+                } | Self::GraveyardPayLife {
+                    amount: LifeCostAmount::ChosenX
+                }
+            )
     }
 
     /// Whether this cost pays generic mana for printed X symbols.
@@ -1668,7 +1870,7 @@ pub enum ActivationOrigin {
     /// Multi-target or fixed-target activation paired with disjoint selected cost objects.
     SelectedCostWithTargets {
         /// Shares in target order, declared before paying costs.
-        target_division: Vec<u16>,
+        target_division: Vec<spellwake_contracts::RulesInteger>,
         targets: Vec<crate::targets::TargetRef>,
         objects: Vec<ObjectId>,
         extra_objects: Vec<ObjectId>,

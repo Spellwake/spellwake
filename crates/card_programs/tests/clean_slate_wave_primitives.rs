@@ -3569,7 +3569,16 @@ fn booby_trap_compiles_and_triggers_only_on_chosen_card_name_draw() {
         &[(ALICE, ManaType::Colourless, 6), (ALICE, ManaType::Blue, 2)],
     );
 
-    // Cast Booby Trap and choose BOB (and as_enters names "Shock", CardId(1)).
+    // The filtered domain comes from a pinned public vocabulary, independent of decks.
+    gm.set_card_name_vocabulary(Arc::new(
+        spellwake_engine::toolbox::choice::CardNameVocabulary::from_faces([
+            ("Shock", "Instant"),
+            ("Forest", "Basic Land"),
+            ("Cradle", "Land"),
+            ("Outside", "Creature"),
+        ]),
+    ));
+    // Cast Booby Trap and choose BOB and Shock.
     let trap_id = object(&gm, 2).id();
     gm = advance(
         &gm,
@@ -3600,7 +3609,14 @@ fn booby_trap_compiles_and_triggers_only_on_chosen_card_name_draw() {
             }
             RuleFrame::OpponentChoice(_) => DecisionReply::OpponentChoice(BOB),
             RuleFrame::PromptChoice(frame) => match &frame.domain {
-                spellwake_engine::toolbox::ResolvedPromptDomain::CardName { .. } => {
+                spellwake_engine::toolbox::ResolvedPromptDomain::CardName {
+                    nonland_only,
+                    vocabulary: Some(names),
+                } => {
+                    assert!(names.permits("Shock", *nonland_only));
+                    assert!(names.permits("Outside", *nonland_only));
+                    assert!(names.permits("Cradle", *nonland_only));
+                    assert!(!names.permits("Forest", *nonland_only));
                     DecisionReply::PromptChoice(
                         spellwake_engine::toolbox::PromptChoiceReply::CardName("Shock".to_owned()),
                     )
@@ -8963,7 +8979,7 @@ fn cast_time_x_equals_opponent_value_spoils_of_war_behavior() {
                 mana: pay_mana(&[(ManaType::Black, 2)]),
                 chosen_x: Some(1.into()),
                 permanent_targets: vec![spellwake_engine::targets::TargetRef::Object(bear_id)],
-                target_division: vec![1],
+                target_division: vec![1.into()],
                 ..CastingPayment::default()
             },
         },
@@ -8984,7 +9000,7 @@ fn cast_time_x_equals_opponent_value_spoils_of_war_behavior() {
                 mana: pay_mana(&[(ManaType::Black, 4)]),
                 chosen_x: Some(3.into()),
                 permanent_targets: vec![spellwake_engine::targets::TargetRef::Object(bear_id)],
-                target_division: vec![3],
+                target_division: vec![3.into()],
                 ..CastingPayment::default()
             },
         },
@@ -9005,7 +9021,7 @@ fn cast_time_x_equals_opponent_value_spoils_of_war_behavior() {
                 mana: pay_mana(&[(ManaType::Black, 3)]),
                 chosen_x: Some(2.into()),
                 permanent_targets: vec![spellwake_engine::targets::TargetRef::Object(bear_id)],
-                target_division: vec![2],
+                target_division: vec![2.into()],
                 ..CastingPayment::default()
             },
         },
@@ -42174,7 +42190,7 @@ fn static_damage_add_die_roll_and_fail_closed_checks() {
         "Goblin Bowling Team must lower to StaticDamageOp::AddDieRoll {{ sides: 6 }}"
     );
 
-    // 2. Execute Goblin Bowling Team dealing 1 combat damage to Bob -> Bob loses 2..=7 life (1 + d6).
+    // 2. The tape word 4 gives face 5, so one point of combat damage becomes six.
     let g = start_game(
         Arc::clone(&vocab),
         vec![SeedCard {
@@ -42185,8 +42201,7 @@ fn static_damage_add_die_roll_and_fail_closed_checks() {
         }],
         &[],
     );
-    // Advance to DeclareAttackers -> attack with Goblin Bowling Team -> deal combat damage.
-    let mut g = g;
+    let mut g = g.with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![4]));
     while g.pending_decision().is_none() {
         g = pass(&g);
     }
@@ -42212,10 +42227,8 @@ fn static_damage_add_die_roll_and_fail_closed_checks() {
         }
     }
     let bob_life = g.execution().life_total(BOB).expect("bob life").clone();
-    assert!(
-        bob_life <= 18.into() && bob_life >= 13.into(),
-        "1/1 Goblin Bowling Team + d6 must deal 2..=7 damage to Bob (expected life 13..=18, got {bob_life:?})"
-    );
+    assert_eq!(bob_life, 14.into());
+    assert_eq!(g.entropy().unwrap().position(), 1);
 }
 
 #[test]

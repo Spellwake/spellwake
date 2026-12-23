@@ -59,6 +59,10 @@ mod native_reconnect_routes;
 mod native_replay_routes;
 mod native_stream_routes;
 mod native_view_routes;
+#[cfg(test)]
+pub(crate) use native_view_routes::combat::probe_test;
+#[cfg(test)]
+pub(crate) use native_view_routes::mana::mana_quote_test;
 mod onboarding_routes;
 mod opening_choice_routes;
 mod patreon_routes;
@@ -328,6 +332,10 @@ impl ApiConfig {
         )
         .map_err(|_| ActorError::Configuration)?
         .map(Arc::new);
+        // Include successor routers built by the live catalogue monitor.
+        if let Some(runtime) = &config.native_views {
+            runtime.enable_archive_worker();
+        }
         config.commander_admission = commander.map(Arc::new);
         config.admission = admission.map(Arc::new);
         if let Some(runtime) = &config.native_views
@@ -951,6 +959,22 @@ fn router_with_state(state: ApiState) -> Router {
             post(opening_choice_routes::handle),
         )
         .route("/v1/games/{game}/view", post(native_view_routes::read))
+        .route(
+            "/v1/games/{game}/mana-quote",
+            post(native_view_routes::mana::read),
+        )
+        .route(
+            "/v1/games/{game}/combat-probe",
+            post(native_view_routes::combat::read),
+        )
+        .route(
+            "/v1/games/{game}/price-page",
+            post(native_view_routes::prices::read),
+        )
+        .route(
+            "/v1/games/{game}/target-page",
+            post(native_view_routes::target_page),
+        )
         .route(
             "/v1/games/{game}/choices",
             post(native_view_routes::choices),

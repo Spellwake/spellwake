@@ -321,7 +321,7 @@ native!(ExecutableBody, self, {
                 } => !*owned_flashback_only || *filter != ObjectFilter::any(),
                 TargetZone::RecentlyDiscardedOrFromLibrary => false,
                 TargetZone::BattlefieldOrAnyGraveyard
-                | TargetZone::OwnGraveyardOrExile { .. }
+                | TargetZone::OwnGraveyardOrExile
                 | TargetZone::Ante
                 | TargetZone::Stack
                 | TargetZone::Hand { .. } => true,
@@ -1077,6 +1077,7 @@ native!(TriggerCauseSet, self, {
             | TriggerRelated::SpellCopied { .. }
             | TriggerRelated::TargetingEntry(_)
             | TriggerRelated::TargetedPermanent(_)
+            | TriggerRelated::NonObjectDamage { .. }
             | TriggerRelated::DamageSource(_)
             | TriggerRelated::StateTriggerSource(_)
             | TriggerRelated::FinalSagaChapter { .. }

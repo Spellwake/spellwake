@@ -57,6 +57,7 @@ export function ReplayPage({
         <ActionButton onClick={onBack}>Back</ActionButton>
       </section>
     );
+  const canSwitch = source.status === "ready" && source.everyHand === true && source.steps > 0;
   return (
     <section className={s.empty} aria-label="Replay unavailable">
       <EmptyState
@@ -67,6 +68,9 @@ export function ReplayPage({
         }
         action={<ActionButton onClick={onBack}>Back</ActionButton>}
       />
+      {canSwitch && (
+        <ActionButton onClick={() => source.setEveryHand(false)}>View from my seat</ActionButton>
+      )}
       {source.status === "ready" &&
         source.games.map(
           (game, index) =>

@@ -13,6 +13,7 @@ import {
 } from "./player-reconnect.ts";
 import {
   playerVisibleEventSchema,
+  completedVisibleEventSchema,
   validPlayerVisibleEvent,
   type PlayerEventFacts,
 } from "./player-history.ts";
@@ -50,6 +51,9 @@ export const playerHistoryPageSchema = z.strictObject({
   scannedThrough: playerCursorSchema,
   hasMore: z.boolean(),
 });
+export const completedHistoryPageSchema = playerHistoryPageSchema.extend({
+  events: z.array(completedVisibleEventSchema).max(100),
+});
 export type PlayerHistoryPage = z.infer<typeof playerHistoryPageSchema>;
 /** Actual historical source facts, not a caller-supplied claim of visibility. */
 export type PlayerHistoryFacts = {
@@ -65,8 +69,15 @@ export function validPlayerHistoryPage(
   original: PlayerHistoryQuery,
   f: PlayerHistoryFacts,
 ): boolean {
+  const schema = f.events.every(
+    (e) =>
+      e.beforeProjection.authorizedFullDisclosure &&
+      e.afterProjection.authorizedFullDisclosure,
+  )
+    ? completedHistoryPageSchema
+    : playerHistoryPageSchema;
   if (
-    !playerHistoryPageSchema.safeParse(page).success ||
+    !schema.safeParse(page).success ||
     !validPlayerHistoryQuery(original, f.viewer, f.requestedCursor) ||
     !validPlayerCursor(page.scannedThrough, f.scannedCursor, f.viewer) ||
     !samePlayerWireValue(page.query, original) ||

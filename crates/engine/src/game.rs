@@ -482,6 +482,7 @@ pub enum GameCommand {
         spell: ObjectId,
         kind: crate::face_down::FaceDownKind,
         payment: Option<ManaPayment>,
+        restricted_mana: Vec<crate::mana::RestrictedManaSpend>,
     },
     /// Turn this controlled face-down permanent up as a special action.
     TurnFaceUp {
@@ -673,6 +674,7 @@ pub enum GameCommand {
     ActivateManaWithRestrictedPayment {
         source: ObjectId,
         ability: crate::mana::ManaAbilityRef,
+        cost_objects: Vec<ObjectId>,
         payment: ManaPayment,
         restricted_mana: Vec<crate::mana::RestrictedManaSpend>,
         bundle: Option<BTreeMap<crate::mana::ManaType, spellwake_contracts::RulesInteger>>,
@@ -815,6 +817,45 @@ impl NativeCandidate {
     ) -> Result<(), crate::program::DefinitionError> {
         self.next.register_conjure_program(program)
     }
+    /// Bind a deterministic private reserve once before accepting an opening.
+    /// # Errors
+    /// Rejects advances, missing opening entropy or attempts to replace a reserve.
+    pub fn seed_entropy_reserve(&mut self, seed: [u8; 32]) -> Result<(), GameError> {
+        let CandidateBase::Initialize { game, .. } = &self.base else {
+            return Err(EffectError::InvalidSetup.into());
+        };
+        self.next
+            .random
+            .as_mut()
+            .ok_or(EffectError::InvalidSetup)?
+            .bind_reserve(game.0, seed)?;
+        Ok(())
+    }
+    /// Bind the selected physical printings once, before accepting the opening.
+    /// # Errors
+    /// Rejects an already bound opening, an advance or an unknown card identity.
+    pub fn seed_physical_printings(
+        &mut self,
+        printings: BTreeMap<crate::object_identity::CardId, crate::program::PhysicalPrinting>,
+    ) -> Result<(), GameError> {
+        if !matches!(self.base, CandidateBase::Initialize { .. }) {
+            return Err(GameError::Effect(crate::effects::EffectError::InvalidSetup));
+        }
+        self.next
+            .execution
+            .seed_physical_printings(printings)
+            .map_err(GameError::Effect)?;
+        self.next.execution.0.seal_evaluated_cache();
+        Ok(())
+    }
+    /// Attach the public, release-scoped vocabulary before any cards are drawn.
+    pub fn set_card_name_vocabulary(
+        &mut self,
+        names: std::sync::Arc<crate::toolbox::choice::CardNameVocabulary>,
+    ) {
+        self.next.set_card_name_vocabulary(names);
+    }
+
     /// Attach a shared pre-validated named-card conjure catalog to this opening candidate.
     pub fn set_conjure_catalog(
         &mut self,
@@ -1052,6 +1093,13 @@ impl SealedExecution {
         self.0.seal_evaluated_cache();
     }
 
+    // Casting and activation probes clone a sealed state for each proposed
+    // payment. The cost tape is not an input to characteristic evaluation.
+    // Keep the shared evaluation until the first actual window mutation.
+    fn set_cost_entropy(&mut self, entropy: Option<EntropyTape>) {
+        self.0.set_cost_entropy(entropy);
+    }
+
     fn clone_window(&self) -> EffectWindow {
         (*self.0).clone()
     }
@@ -1276,6 +1324,14 @@ impl GameState {
         program: crate::program::Program,
     ) -> Result<(), crate::program::DefinitionError> {
         self.execution.0.register_conjure_program(program)
+    }
+
+    /// Attach the pinned public vocabulary to direct game fixtures.
+    pub fn set_card_name_vocabulary(
+        &mut self,
+        names: std::sync::Arc<crate::toolbox::choice::CardNameVocabulary>,
+    ) {
+        self.execution.0.card_name_vocabulary = Some(names);
     }
 
     /// Attach a shared pre-validated named-card conjure catalog to this game.
@@ -1688,6 +1744,7 @@ impl GameState {
             .next
             .execution
             .set_commander_damage_threshold(rules.commander_damage_threshold.map(Into::into));
+        opening.next.execution.seal();
         Ok(opening)
     }
 
@@ -1724,6 +1781,7 @@ impl GameState {
             .next
             .execution
             .set_commander_color_identities(identities);
+        opening.next.execution.seal();
         Ok(opening)
     }
 
@@ -2118,6 +2176,40 @@ impl GameState {
             self.pending.as_deref()
         }
     }
+    /// Resolve the authorized player to the seat whose mana abilities and
+    /// pool fund this action. A player controlling a cast makes the choices,
+    /// while the caster still pays. Inspecting a library never opens payment.
+    ///
+    /// # Errors
+    /// Rejects ended games, unknown actors, other decisions and wrong choosers.
+    pub fn mana_activation_actor(&self, actor: SeatId) -> Result<SeatId, GameError> {
+        if self.outcome().is_some() {
+            return Err(GameError::GameEnded);
+        }
+        if !self.execution.window().participants().contains(&actor) {
+            return Err(GameError::UnknownActor);
+        }
+        let Some(pending) = self.pending_decision() else {
+            self.execution
+                .window()
+                .validate_action_actor(actor)
+                .map_err(EffectError::from)?;
+            return Ok(actor);
+        };
+        let payer = match pending.frame() {
+            RuleFrame::ResolutionPayment(frame) => frame.payer(),
+            RuleFrame::CastRecovery(frame) => frame.payer(),
+            RuleFrame::Combat(_) if self.execution.is_paying_attack_cost() => actor,
+            _ => return Err(GameError::DecisionRequired),
+        };
+        if !self
+            .execution
+            .can_activate_mana_for_pending(actor, pending.chooser())
+        {
+            return Err(GameError::WrongChooser);
+        }
+        Ok(payer)
+    }
     /// Original inactive decision retained after game end; never rebound as a capability.
     pub fn retained_terminal_decision(&self) -> Option<&DecisionState> {
         self.conclusion.as_ref().and(self.pending.as_deref())
@@ -2420,7 +2512,37 @@ impl GameState {
     /// Concession additionally rejects root revision exhaustion and unsupported
     /// suspended continuations.
     pub fn advance(&self, input: GameInput) -> Result<NativeCandidate, GameError> {
-        self.advance_with_attack_mana(input)
+        // Replacement bookkeeping and attack payments can still mutate
+        // execution after advance_inner. Seal only at the public boundary.
+        let mut result = self.advance_with_attack_mana(input)?;
+        if !result.next.execution.inline_search_reveals.is_empty() {
+            let revealed = std::mem::take(&mut result.next.execution.inline_search_reveals);
+            if let Some((revision, cards)) = &mut result.next.search_reveal
+                && *revision == result.next.basis.revision
+            {
+                cards.extend(revealed);
+            } else {
+                result.next.search_reveal = Some((result.next.basis.revision, revealed));
+            }
+        }
+        if !result.next.execution.inline_search_shuffles.is_empty() {
+            result
+                .facts
+                .shuffle_journal
+                .append(&mut result.next.execution.inline_search_shuffles);
+        }
+        if let Some(entropy) = result.next.random.as_mut() {
+            entropy.finish_input();
+        }
+        result.next.execution.seal();
+        Ok(result)
+    }
+
+    // Mana and entry instructions may invoke an unrelated replacement
+    // requiring a random choice. Use the same private cursor as other costs.
+    fn execution_with_entropy(&mut self) -> &EffectWindow {
+        self.execution.set_cost_entropy(self.random.clone());
+        &self.execution
     }
 
     fn advance_inner(&self, input: GameInput) -> Result<NativeCandidate, GameError> {
@@ -2453,18 +2575,20 @@ impl GameState {
                     .pending
                     .as_ref()
                     .is_some_and(|pending| self.frame_matches_turn_work(&pending.frame, work));
-            let attack_mana = work == TurnWork::DeclareAttackers
-                && matches!(
-                    input.command,
-                    GameCommand::ActivateMana { .. }
-                        | GameCommand::ActivateHybridMana { .. }
-                        | GameCommand::ActivateManaWithBundle { .. }
-                        | GameCommand::ActivateManaWithCostObjects { .. }
-                        | GameCommand::ActivateManaForPlayer { .. }
-                        | GameCommand::ActivateManaWithRestrictedPayment { .. }
-                        | GameCommand::ActivateManaWithPayment { .. }
-                );
-            if !work_reply && !attack_mana {
+            let combat_mana =
+                matches!(work, TurnWork::DeclareAttackers | TurnWork::DeclareBlockers)
+                    && self.execution.is_paying_attack_cost()
+                    && matches!(
+                        input.command,
+                        GameCommand::ActivateMana { .. }
+                            | GameCommand::ActivateHybridMana { .. }
+                            | GameCommand::ActivateManaWithBundle { .. }
+                            | GameCommand::ActivateManaWithCostObjects { .. }
+                            | GameCommand::ActivateManaForPlayer { .. }
+                            | GameCommand::ActivateManaWithRestrictedPayment { .. }
+                            | GameCommand::ActivateManaWithPayment { .. }
+                    );
+            if !work_reply && !combat_mana {
                 return Err(GameError::TurnWorkRequired(work));
             }
         }
@@ -2866,186 +2990,38 @@ impl GameState {
                     )
                 }
             }
-            (Some(pending), GameCommand::ActivateMana { source, ability })
-                if self.execution.is_paying_attack_cost()
-                    || matches!(
-                        pending.frame,
-                        RuleFrame::ResolutionPayment(_)
-                            | RuleFrame::CastRecovery(_)
-                            | RuleFrame::Combat(crate::combat::CombatDecision::Attackers(_))
-                            | RuleFrame::LibraryTop(_)
-                    ) =>
-            {
-                if !self
-                    .execution
-                    .can_activate_mana_for_pending(input.actor, pending.chooser)
-                {
-                    return Err(GameError::WrongChooser);
-                }
-                let mana_actor = match &pending.frame {
-                    RuleFrame::LibraryTop(frame) => frame.searched_library_owner(),
-                    RuleFrame::CastRecovery(frame) => frame.payer(),
-                    _ => input.actor,
-                };
-                mana_progress = Some(self.execution.begin_mana_activation(
-                    self.execution.revision(),
-                    mana_actor,
-                    source,
-                    ability,
-                )?);
-                None
-            }
             (
-                Some(pending),
-                GameCommand::ActivateManaWithCostObjects {
+                _,
+                GameCommand::ActivateManaWithBundle {
                     source,
                     ability,
-                    objects,
-                },
-            ) if self.execution.is_paying_attack_cost()
-                || matches!(
-                    pending.frame,
-                    RuleFrame::ResolutionPayment(_)
-                        | RuleFrame::CastRecovery(_)
-                        | RuleFrame::Combat(crate::combat::CombatDecision::Attackers(_))
-                        | RuleFrame::LibraryTop(_)
-                ) =>
-            {
-                if !self
-                    .execution
-                    .can_activate_mana_for_pending(input.actor, pending.chooser)
-                {
-                    return Err(GameError::WrongChooser);
-                }
-                let mana_actor = match &pending.frame {
-                    RuleFrame::LibraryTop(frame) => frame.searched_library_owner(),
-                    RuleFrame::CastRecovery(frame) => frame.payer(),
-                    _ => input.actor,
-                };
-                mana_progress = Some(self.execution.begin_mana_activation_with_cost_objects(
-                    self.execution.revision(),
-                    mana_actor,
-                    source,
-                    ability,
-                    &objects,
-                )?);
-                None
-            }
-            (
-                Some(pending),
-                GameCommand::ActivateManaForPlayer {
-                    source,
-                    ability,
-                    recipient,
-                },
-            ) if self.execution.is_paying_attack_cost()
-                || matches!(
-                    pending.frame,
-                    RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
-                ) =>
-            {
-                if !self
-                    .execution
-                    .can_activate_mana_for_pending(input.actor, pending.chooser)
-                {
-                    return Err(GameError::WrongChooser);
-                }
-                mana_progress = Some(self.execution.begin_mana_activation_for_player(
-                    self.execution.revision(),
-                    input.actor,
-                    source,
-                    ability,
-                    recipient,
-                )?);
-                None
-            }
-            (
-                Some(pending),
-                GameCommand::ActivateManaWithRestrictedPayment {
-                    source,
-                    ability,
-                    payment,
-                    restricted_mana,
                     bundle,
                 },
-            ) if self.execution.is_paying_attack_cost()
-                || matches!(
-                    pending.frame,
-                    RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
-                ) =>
-            {
-                if !self
-                    .execution
-                    .can_activate_mana_for_pending(input.actor, pending.chooser)
-                {
-                    return Err(GameError::WrongChooser);
-                }
+            ) => {
                 mana_progress = Some(
-                    self.execution
-                        .begin_mana_activation_with_restricted_payment(
+                    next.execution_with_entropy()
+                        .begin_mana_activation_with_bundle(
                             self.execution.revision(),
-                            input.actor,
+                            self.mana_activation_actor(input.actor)?,
                             source,
                             ability,
-                            &payment,
-                            &restricted_mana,
-                            bundle.as_ref(),
+                            &bundle,
                         )?,
                 );
                 None
             }
-            (None, GameCommand::Concede) => return Err(GameError::UnexpectedKernelPhase),
             (
-                Some(pending),
-                GameCommand::ActivateManaWithPayment {
-                    source,
-                    ability,
-                    payment,
-                },
-            ) if self.execution.is_paying_attack_cost()
-                || matches!(
-                    pending.frame,
-                    RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
-                ) =>
-            {
-                if !self
-                    .execution
-                    .can_activate_mana_for_pending(input.actor, pending.chooser)
-                {
-                    return Err(GameError::WrongChooser);
-                }
-                mana_progress = Some(self.execution.begin_mana_activation_with_payment(
-                    self.execution.revision(),
-                    input.actor,
-                    source,
-                    ability,
-                    &payment,
-                )?);
-                None
-            }
-            (
-                Some(pending),
+                _,
                 GameCommand::ActivateHybridMana {
                     source,
                     ability,
                     payment,
                     bundle,
                 },
-            ) if self.execution.is_paying_attack_cost()
-                || matches!(
-                    pending.frame,
-                    RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
-                ) =>
-            {
-                if !self
-                    .execution
-                    .can_activate_mana_for_pending(input.actor, pending.chooser)
-                {
-                    return Err(GameError::WrongChooser);
-                }
-                mana_progress = Some(self.execution.begin_hybrid_mana_activation(
+            ) => {
+                mana_progress = Some(next.execution_with_entropy().begin_hybrid_mana_activation(
                     self.execution.revision(),
-                    input.actor,
+                    self.mana_activation_actor(input.actor)?,
                     source,
                     ability,
                     &payment,
@@ -3054,30 +3030,94 @@ impl GameState {
                 None
             }
             (
-                Some(pending),
-                GameCommand::ActivateManaWithBundle {
+                _,
+                GameCommand::ActivateManaWithPayment {
                     source,
                     ability,
+                    payment,
+                },
+            ) => {
+                mana_progress = Some(
+                    next.execution_with_entropy()
+                        .begin_mana_activation_with_payment(
+                            self.execution.revision(),
+                            self.mana_activation_actor(input.actor)?,
+                            source,
+                            ability,
+                            &payment,
+                        )?,
+                );
+                None
+            }
+            (_, GameCommand::ActivateMana { source, ability }) => {
+                mana_progress = Some(next.execution_with_entropy().begin_mana_activation(
+                    self.execution.revision(),
+                    self.mana_activation_actor(input.actor)?,
+                    source,
+                    ability,
+                )?);
+                None
+            }
+            (
+                _,
+                GameCommand::ActivateManaWithCostObjects {
+                    source,
+                    ability,
+                    objects,
+                },
+            ) => {
+                mana_progress = Some(
+                    next.execution_with_entropy()
+                        .begin_mana_activation_with_cost_objects(
+                            self.execution.revision(),
+                            self.mana_activation_actor(input.actor)?,
+                            source,
+                            ability,
+                            &objects,
+                        )?,
+                );
+                None
+            }
+            (
+                _,
+                GameCommand::ActivateManaForPlayer {
+                    source,
+                    ability,
+                    recipient,
+                },
+            ) => {
+                mana_progress = Some(
+                    next.execution_with_entropy()
+                        .begin_mana_activation_for_player(
+                            self.execution.revision(),
+                            self.mana_activation_actor(input.actor)?,
+                            source,
+                            ability,
+                            recipient,
+                        )?,
+                );
+                None
+            }
+            (
+                _,
+                GameCommand::ActivateManaWithRestrictedPayment {
+                    source,
+                    ability,
+                    cost_objects,
+                    payment,
+                    restricted_mana,
                     bundle,
                 },
-            ) if self.execution.is_paying_attack_cost()
-                || matches!(
-                    pending.frame,
-                    RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
-                ) =>
-            {
-                if !self
-                    .execution
-                    .can_activate_mana_for_pending(input.actor, pending.chooser)
-                {
-                    return Err(GameError::WrongChooser);
-                }
-                mana_progress = Some(self.execution.begin_mana_activation_with_bundle(
+            ) => {
+                mana_progress = Some(next.execution_with_entropy().begin_paid_mana_activation(
                     self.execution.revision(),
-                    input.actor,
+                    self.mana_activation_actor(input.actor)?,
                     source,
                     ability,
-                    &bundle,
+                    &payment,
+                    &restricted_mana,
+                    bundle.as_ref(),
+                    &cost_objects,
                 )?);
                 None
             }
@@ -3277,7 +3317,7 @@ impl GameState {
                     input.actor,
                     &self.execution.land_play_allowance(input.actor)?,
                 )?;
-                let progress = self.execution.begin_land_play(
+                let progress = next.execution_with_entropy().begin_land_play(
                     self.execution.revision(),
                     input.actor,
                     land,
@@ -3296,7 +3336,7 @@ impl GameState {
                     input.actor,
                     &self.execution.land_play_allowance(input.actor)?,
                 )?;
-                let progress = self.execution.begin_land_play(
+                let progress = next.execution_with_entropy().begin_land_play(
                     self.execution.revision(),
                     input.actor,
                     land,
@@ -3315,7 +3355,7 @@ impl GameState {
                     input.actor,
                     &self.execution.land_play_allowance(input.actor)?,
                 )?;
-                let progress = self.execution.begin_land_play(
+                let progress = next.execution_with_entropy().begin_land_play(
                     self.execution.revision(),
                     input.actor,
                     land,
@@ -3650,126 +3690,6 @@ impl GameState {
             }
             (
                 None,
-                GameCommand::ActivateManaWithBundle {
-                    source,
-                    ability,
-                    bundle,
-                },
-            ) => {
-                mana_progress = Some(self.execution.begin_mana_activation_with_bundle(
-                    self.execution.revision(),
-                    input.actor,
-                    source,
-                    ability,
-                    &bundle,
-                )?);
-                None
-            }
-            (
-                None,
-                GameCommand::ActivateHybridMana {
-                    source,
-                    ability,
-                    payment,
-                    bundle,
-                },
-            ) => {
-                mana_progress = Some(self.execution.begin_hybrid_mana_activation(
-                    self.execution.revision(),
-                    input.actor,
-                    source,
-                    ability,
-                    &payment,
-                    &bundle,
-                )?);
-                None
-            }
-            (
-                None,
-                GameCommand::ActivateManaWithPayment {
-                    source,
-                    ability,
-                    payment,
-                },
-            ) => {
-                mana_progress = Some(self.execution.begin_mana_activation_with_payment(
-                    self.execution.revision(),
-                    input.actor,
-                    source,
-                    ability,
-                    &payment,
-                )?);
-                None
-            }
-            (None, GameCommand::ActivateMana { source, ability }) => {
-                mana_progress = Some(self.execution.begin_mana_activation(
-                    self.execution.revision(),
-                    input.actor,
-                    source,
-                    ability,
-                )?);
-                None
-            }
-            (
-                None,
-                GameCommand::ActivateManaWithCostObjects {
-                    source,
-                    ability,
-                    objects,
-                },
-            ) => {
-                mana_progress = Some(self.execution.begin_mana_activation_with_cost_objects(
-                    self.execution.revision(),
-                    input.actor,
-                    source,
-                    ability,
-                    &objects,
-                )?);
-                None
-            }
-            (
-                None,
-                GameCommand::ActivateManaForPlayer {
-                    source,
-                    ability,
-                    recipient,
-                },
-            ) => {
-                mana_progress = Some(self.execution.begin_mana_activation_for_player(
-                    self.execution.revision(),
-                    input.actor,
-                    source,
-                    ability,
-                    recipient,
-                )?);
-                None
-            }
-            (
-                None,
-                GameCommand::ActivateManaWithRestrictedPayment {
-                    source,
-                    ability,
-                    payment,
-                    restricted_mana,
-                    bundle,
-                },
-            ) => {
-                mana_progress = Some(
-                    self.execution
-                        .begin_mana_activation_with_restricted_payment(
-                            self.execution.revision(),
-                            input.actor,
-                            source,
-                            ability,
-                            &payment,
-                            &restricted_mana,
-                            bundle.as_ref(),
-                        )?,
-                );
-                None
-            }
-            (
-                None,
                 GameCommand::CastWithResources {
                     spell,
                     target,
@@ -3797,6 +3717,7 @@ impl GameState {
                     spell,
                     kind,
                     payment,
+                    restricted_mana,
                 },
             ) => {
                 next.execution.set_cost_entropy(next.random.clone());
@@ -3805,7 +3726,11 @@ impl GameState {
                     input.actor,
                     spell,
                     kind,
-                    payment,
+                    crate::mana::CastingPayment {
+                        mana: payment,
+                        restricted_mana,
+                        ..Default::default()
+                    },
                     self.turn.as_ref(),
                 )?;
                 let payment = next.accept_execution(cast, &mut facts);
@@ -3890,6 +3815,7 @@ impl GameState {
                 }
                 None
             }
+            (None, GameCommand::Concede) => return Err(GameError::UnexpectedKernelPhase),
         };
         next.basis.revision = revision;
         if let Some(frame) = planar_choice {
@@ -3908,7 +3834,6 @@ impl GameState {
         let mut next = next.drive(&mut facts)?;
         next.capture_face_down_reveals(&facts.rules_journal);
         next.finalize_checked_losses();
-        next.execution.seal();
         Ok(NativeCandidate {
             base: CandidateBase::Advance(self.basis.clone()),
             next,
@@ -3998,7 +3923,7 @@ impl GameState {
         Ok(())
     }
     fn frame_matches_turn_work(&self, frame: &RuleFrame, work: TurnWork) -> bool {
-        if work == TurnWork::DeclareAttackers
+        if matches!(work, TurnWork::DeclareAttackers | TurnWork::DeclareBlockers)
             && self.execution.has_attack_mana_child()
             && matches!(
                 frame,
@@ -4809,14 +4734,25 @@ impl GameState {
                                         queue.push_back((seat, 1));
                                         continue;
                                     }
+                                    let active_is_opponent =
+                                        self.execution.opponents_of(seat).is_ok_and(|opps| {
+                                            active_team.iter().any(|act| opps.contains(act))
+                                        });
                                     let count = evaluated.controlled_rules(seat, |rule| {
                                         matches!(
                                             rule,
                                             crate::characteristics::StaticContinuousAbility::DrawRule {
-                                                rule: crate::characteristics::StaticDrawRule::DrawDuringOpponentsDrawStep,
+                                                rule: crate::characteristics::StaticDrawRule::DrawDuringOtherPlayersDrawStep,
                                                 ..
                                             }
-                                        )
+                                        ) || (active_is_opponent
+                                            && matches!(
+                                                rule,
+                                                crate::characteristics::StaticContinuousAbility::DrawRule {
+                                                    rule: crate::characteristics::StaticDrawRule::DrawDuringOpponentsDrawStep,
+                                                    ..
+                                                }
+                                            ))
                                     });
                                     if count > 0 {
                                         queue.push_back((seat, count));
@@ -4830,6 +4766,7 @@ impl GameState {
                                 .and_then(|q| q.front().copied())
                             {
                                 let amount = i64::try_from(count).unwrap_or(i64::MAX);
+                                self.execution.set_cost_entropy(self.random.clone());
                                 let transition = self.execution.progress_direct_draw(
                                     self.execution.revision(),
                                     seat,
@@ -4895,6 +4832,7 @@ impl GameState {
                             }
                             let turn =
                                 self.turn.as_ref().ok_or(GameError::UnexpectedKernelPhase)?;
+                            self.execution.set_cost_entropy(self.random.clone());
                             let progress = self
                                 .execution
                                 .begin_combat_damage(self.execution.revision(), turn)?;

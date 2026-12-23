@@ -2,6 +2,724 @@
 use super::*;
 
 impl EffectWindow {
+    fn ability_spend_kind(
+        selected: &crate::activated::ActivatedAbility,
+        restriction: Option<&crate::activated::ActivationRestriction>,
+    ) -> Option<crate::mana::AbilitySpendKind> {
+        if restriction.is_some_and(crate::activated::ActivationRestriction::has_power_up) {
+            Some(crate::mana::AbilitySpendKind::PowerUp)
+        } else if selected.body.instructions.iter().any(|ins| {
+            matches!(
+                ins,
+                Instruction::MutateObject(spec)
+                    if matches!(
+                        spec.op,
+                        crate::toolbox::ObjectMutation::StateMarker(
+                            crate::toolbox::ObjectStateMarkerOp::AdvanceClassLevel(_)
+                        )
+                    )
+            )
+        }) {
+            Some(crate::mana::AbilitySpendKind::GainClassLevel)
+        } else if selected.body.instructions.iter().any(|ins| {
+            matches!(
+                ins,
+                Instruction::MutateObject(spec)
+                    if matches!(
+                        spec.op,
+                        crate::toolbox::ObjectMutation::Attach(
+                            crate::toolbox::AttachOp::ToObject {
+                                ability: Some(crate::attachment::AttachAbility::Equip),
+                                ..
+                            }
+                        )
+                    )
+            )
+        }) {
+            Some(crate::mana::AbilitySpendKind::Equip)
+        } else {
+            None
+        }
+    }
+
+    /// Evaluate the active engine mana-spend policy (`SpendManaAsAnyColor` + `ManaSpendConversion`)
+    /// for `actor` activating an ability on `source`.
+    pub fn activation_mana_spend_policy(
+        &self,
+        actor: SeatId,
+        source: ObjectId,
+    ) -> crate::mana::ManaSpendPolicy {
+        let Ok(evaluated) = self.evaluated_characteristics() else {
+            return crate::mana::ManaSpendPolicy::default();
+        };
+        let Some(current) = evaluated.get(source) else {
+            return self.general_mana_spend_policy_at(&evaluated, actor);
+        };
+        self.collect_activation_mana_spend_policy(&evaluated, actor, source, current)
+    }
+
+    /// Evaluate the active player-wide mana-spend policy (not scoped to a specific spell or
+    /// source filter), e.g. for special actions or general mana probing.
+    pub fn general_mana_spend_policy(&self, actor: SeatId) -> crate::mana::ManaSpendPolicy {
+        let Ok(evaluated) = self.evaluated_characteristics() else {
+            return crate::mana::ManaSpendPolicy::default();
+        };
+        self.general_mana_spend_policy_at(&evaluated, actor)
+    }
+
+    fn general_mana_spend_policy_at(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        actor: SeatId,
+    ) -> crate::mana::ManaSpendPolicy {
+        let spend_mana_any_color = evaluated
+            .objects
+            .values()
+            .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
+            .filter_map(|permanent| {
+                let perm_ctrl = permanent.controller?;
+                permanent
+                    .active_battlefield_rules()
+                    .filter_map(move |rule| {
+                        let crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule:
+                                crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                                    player,
+                                    filter: None,
+                                    ability_source: None,
+                                    any_type,
+                                },
+                            ..
+                        } = rule
+                        else {
+                            return None;
+                        };
+                        let ok = match player {
+                            crate::program::PlayerRelation::Controller => perm_ctrl == actor,
+                            crate::program::PlayerRelation::Opponent => self
+                                .opponents_of(perm_ctrl)
+                                .is_ok_and(|ops| ops.contains(&actor)),
+                            crate::program::PlayerRelation::OtherPlayer => perm_ctrl != actor,
+                            crate::program::PlayerRelation::AnyParticipant => true,
+                        };
+                        ok.then_some(*any_type)
+                    })
+                    .reduce(|a, b| a || b)
+            })
+            .chain(evaluated.emblem_rules.iter().filter_map(|(seat, rule)| {
+                let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                            player,
+                            filter: None,
+                            ability_source: None,
+                            any_type,
+                        },
+                    ..
+                } = rule
+                else {
+                    return None;
+                };
+                let ok = match player {
+                    crate::program::PlayerRelation::Controller => *seat == actor,
+                    crate::program::PlayerRelation::Opponent => self
+                        .opponents_of(*seat)
+                        .is_ok_and(|ops| ops.contains(&actor)),
+                    crate::program::PlayerRelation::OtherPlayer => *seat != actor,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                ok.then_some(*any_type)
+            }))
+            .chain(self.temporary_rules.iter().filter_map(|active| {
+                let rule = self.active_temporary_static(active, evaluated)?;
+                let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                            player,
+                            filter: None,
+                            ability_source: None,
+                            any_type,
+                        },
+                    ..
+                } = rule
+                else {
+                    return None;
+                };
+                let ok = match player {
+                    crate::program::PlayerRelation::Controller => active.controller == actor,
+                    crate::program::PlayerRelation::Opponent => self
+                        .opponents_of(active.controller)
+                        .is_ok_and(|ops| ops.contains(&actor)),
+                    crate::program::PlayerRelation::OtherPlayer => active.controller != actor,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                ok.then_some(*any_type)
+            }))
+            .reduce(|a, b| a || b);
+        let conversions = evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield && p.controller == Some(actor))
+            .flat_map(|p| p.active_battlefield_rules())
+            .chain(
+                evaluated
+                    .emblem_rules
+                    .iter()
+                    .filter_map(|(seat, rule)| (*seat == actor).then_some(rule)),
+            )
+            .chain(self.temporary_rules.iter().filter_map(|active| {
+                (active.controller == actor)
+                    .then(|| self.active_temporary_static(active, evaluated))
+                    .flatten()
+            }))
+            .filter_map(|rule| match rule {
+                crate::characteristics::StaticContinuousAbility::ManaSpendConversion {
+                    from,
+                    to,
+                    colorless_only,
+                    self_activations_only: false,
+                    ..
+                } => Some(crate::mana::ManaSpendConversionRule {
+                    from: from.clone(),
+                    to: to.clone(),
+                    colorless_only: *colorless_only,
+                }),
+                _ => None,
+            })
+            .collect();
+        crate::mana::ManaSpendPolicy {
+            any_color: spend_mana_any_color,
+            conversions,
+        }
+    }
+
+    pub(super) fn collect_activation_mana_spend_policy(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        actor: SeatId,
+        source: ObjectId,
+        current: &ObjectCharacteristics,
+    ) -> crate::mana::ManaSpendPolicy {
+        let spend_mana_any_color: Option<bool> = evaluated
+            .objects
+            .values()
+            .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
+            .filter_map(|permanent| {
+                let perm_ctrl = permanent.controller?;
+                permanent
+                    .active_battlefield_rules()
+                    .filter_map(move |rule| {
+                        let crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule:
+                                crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                                    player,
+                                    filter: None,
+                                    ability_source,
+                                    any_type,
+                                },
+                            ..
+                        } = rule
+                        else {
+                            return None;
+                        };
+                        let ok = match player {
+                            crate::program::PlayerRelation::Controller => perm_ctrl == actor,
+                            crate::program::PlayerRelation::Opponent => self
+                                .opponents_of(perm_ctrl)
+                                .is_ok_and(|ops| ops.contains(&actor)),
+                            crate::program::PlayerRelation::OtherPlayer => perm_ctrl != actor,
+                            crate::program::PlayerRelation::AnyParticipant => true,
+                        };
+                        if !ok {
+                            return None;
+                        }
+                        if let Some(src_filter) = ability_source
+                            && (current.zone != ObjectZone::Battlefield
+                                || !self.matches_object_filter(
+                                    **src_filter,
+                                    current,
+                                    perm_ctrl,
+                                    Some(permanent.object),
+                                    &BTreeSet::new(),
+                                    evaluated,
+                                ))
+                        {
+                            return None;
+                        }
+                        Some(*any_type)
+                    })
+                    .reduce(|a, b| a || b)
+            })
+            .chain(evaluated.emblem_rules.iter().filter_map(|(seat, rule)| {
+                let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                            player,
+                            filter: None,
+                            ability_source,
+                            any_type,
+                        },
+                    ..
+                } = rule
+                else {
+                    return None;
+                };
+                let ok = match player {
+                    crate::program::PlayerRelation::Controller => *seat == actor,
+                    crate::program::PlayerRelation::Opponent => self
+                        .opponents_of(*seat)
+                        .is_ok_and(|ops| ops.contains(&actor)),
+                    crate::program::PlayerRelation::OtherPlayer => *seat != actor,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                if !ok {
+                    return None;
+                }
+                if let Some(src_filter) = ability_source
+                    && (current.zone != ObjectZone::Battlefield
+                        || !self.matches_object_filter(
+                            **src_filter,
+                            current,
+                            *seat,
+                            None,
+                            &BTreeSet::new(),
+                            evaluated,
+                        ))
+                {
+                    return None;
+                }
+                Some(*any_type)
+            }))
+            .chain(self.temporary_rules.iter().filter_map(|active| {
+                let rule = self.active_temporary_static(active, evaluated)?;
+                let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                            player,
+                            filter: None,
+                            ability_source,
+                            any_type,
+                        },
+                    ..
+                } = rule
+                else {
+                    return None;
+                };
+                let ok = match player {
+                    crate::program::PlayerRelation::Controller => active.controller == actor,
+                    crate::program::PlayerRelation::Opponent => self
+                        .opponents_of(active.controller)
+                        .is_ok_and(|ops| ops.contains(&actor)),
+                    crate::program::PlayerRelation::OtherPlayer => active.controller != actor,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                if !ok {
+                    return None;
+                }
+                if let Some(src_filter) = ability_source
+                    && (current.zone != ObjectZone::Battlefield
+                        || !self.matches_object_filter(
+                            **src_filter,
+                            current,
+                            active.controller,
+                            active.source_object,
+                            &BTreeSet::new(),
+                            evaluated,
+                        ))
+                {
+                    return None;
+                }
+                Some(*any_type)
+            }))
+            .reduce(|a, b| a || b);
+        let conversions = evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield && p.controller == Some(actor))
+            .flat_map(|p| {
+                let perm_id = p.object;
+                p.active_battlefield_rules()
+                    .filter_map(move |rule| match rule {
+                        crate::characteristics::StaticContinuousAbility::ManaSpendConversion {
+                            from,
+                            to,
+                            colorless_only,
+                            self_activations_only,
+                            ..
+                        } if !self_activations_only || perm_id == source => {
+                            Some(crate::mana::ManaSpendConversionRule {
+                                from: from.clone(),
+                                to: to.clone(),
+                                colorless_only: *colorless_only,
+                            })
+                        }
+                        _ => None,
+                    })
+            })
+            .chain(evaluated.emblem_rules.iter().filter_map(|(seat, rule)| {
+                (*seat == actor)
+                    .then_some(rule)
+                    .and_then(|rule| match rule {
+                        crate::characteristics::StaticContinuousAbility::ManaSpendConversion {
+                            from,
+                            to,
+                            colorless_only,
+                            self_activations_only: false,
+                            ..
+                        } => Some(crate::mana::ManaSpendConversionRule {
+                            from: from.clone(),
+                            to: to.clone(),
+                            colorless_only: *colorless_only,
+                        }),
+                        _ => None,
+                    })
+            }))
+            .chain(self.temporary_rules.iter().filter_map(|active| {
+                if active.controller != actor {
+                    return None;
+                }
+                let rule = self.active_temporary_static(active, evaluated)?;
+                match rule {
+                    crate::characteristics::StaticContinuousAbility::ManaSpendConversion {
+                        from,
+                        to,
+                        colorless_only,
+                        self_activations_only,
+                        ..
+                    } if !self_activations_only || active.source_object == Some(source) => {
+                        Some(crate::mana::ManaSpendConversionRule {
+                            from: from.clone(),
+                            to: to.clone(),
+                            colorless_only: *colorless_only,
+                        })
+                    }
+                    _ => None,
+                }
+            }))
+            .collect();
+        crate::mana::ManaSpendPolicy {
+            any_color: spend_mana_any_color,
+            conversions,
+        }
+    }
+
+    /// Return all currently floating restricted mana lots owned by `actor` that are
+    /// legally compatible with activating `selected` on `current` at `cost`.
+    #[must_use]
+    pub fn activation_compatible_restricted_lots(
+        &self,
+        actor: SeatId,
+        current: &ObjectCharacteristics,
+        selected: &crate::activated::ActivatedAbility,
+        terms: &crate::characteristics::ActivationTerms,
+        cost: &ManaCost,
+        has_x: bool,
+    ) -> Vec<crate::mana::RestrictedManaSpend> {
+        let kind = Self::ability_spend_kind(selected, terms.restriction.as_ref());
+        let permits = |rule: &crate::mana::ManaRestriction| {
+            self.restriction_allows_ability(rule, current, cost, has_x, kind)
+        };
+        let mut out = Vec::new();
+        for ((seat, color, rule), amount) in &self.restricted_mana {
+            if *seat != actor || !amount.is_positive() {
+                continue;
+            }
+            if rule.permits_spend(&permits) {
+                out.push(crate::mana::RestrictedManaSpend {
+                    mana_type: *color,
+                    restriction: rule.clone(),
+                    amount: amount.clone(),
+                });
+            }
+        }
+        out
+    }
+
+    /// Price a concrete activation against the full floating pool. The proposal
+    /// still checks the selected targets, activation timing and other costs.
+    /// # Errors
+    /// Returns the payment failure if the eligible lots cannot cover this price.
+    pub fn activation_floating_payment(
+        &self,
+        actor: SeatId,
+        current: &ObjectCharacteristics,
+        selected: &crate::activated::ActivatedAbility,
+        terms: &crate::characteristics::ActivationTerms,
+        cost: &ManaCost,
+        has_x: bool,
+    ) -> Result<(ManaPayment, Vec<crate::mana::RestrictedManaSpend>), EffectError> {
+        let kind = Self::ability_spend_kind(selected, terms.restriction.as_ref());
+        let permits = |rule: &crate::mana::ManaRestriction| {
+            self.restriction_allows_ability(rule, current, cost, has_x, kind)
+        };
+        let compatible = |rule: &crate::mana::ManaRestriction| rule.permits_spend(&permits);
+        let spend_policy = self.activation_mana_spend_policy(actor, current.object);
+        let mut effective_cost = cost.clone();
+        if !spend_policy.is_default() {
+            let total_avail = self.available_compatible_mana(actor, compatible);
+            let no_generic_avail = self.no_generic_compatible_mana(actor, compatible);
+            crate::mana::apply_mana_spend_policy_with_no_generic(
+                &mut effective_cost,
+                &spend_policy,
+                &total_avail,
+                &no_generic_avail,
+                true,
+            )?;
+        }
+        let bands = self.mana_input_bands(&effective_cost, actor, compatible)?;
+        let payment = Self::mana_input_witness(&effective_cost, &bands);
+        let (_, lots) =
+            self.allocate_compatible_mana(&effective_cost, Some(&payment), actor, compatible)?;
+        self.prepare_restricted_mana_payment_with_policy(
+            cost,
+            &spend_policy,
+            Some(&payment),
+            actor,
+            &lots,
+            permits,
+        )?;
+        Ok((payment, lots))
+    }
+
+    fn legal_activation_object(
+        &self,
+        actor: SeatId,
+        current: &ObjectCharacteristics,
+        body: &ExecutableBody,
+        bound_target: &BodyTarget,
+        target: TargetRef,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        let source = current.object;
+        if (matches!(body.target,
+            BodyTarget::Object { zone: crate::program::TargetZone::Battlefield, filter }
+            | BodyTarget::SpellOrPermanent { permanent: filter, .. }
+            if filter.excludes_ability_source()
+        ) && target == TargetRef::Object(source))
+            || self.protected_target_in_window(
+                target,
+                &protection::ProtectionSource::from(current).with_ability_controller(actor),
+                evaluated,
+            )
+        {
+            return false;
+        }
+        let ctx = TargetSourceContext {
+            id: Some(source),
+            names: Some(&current.current_names),
+            related_player: None,
+        };
+        if bound_target == &body.target {
+            self.legal_body_target_in_with_source(body, target, actor, ctx, evaluated)
+        } else {
+            self.legal_target_kind_with_source(bound_target, target, actor, ctx, evaluated)
+        }
+    }
+
+    /// Independent object picks for a fixed or optional activation. The
+    /// ability can target its own source unless the predicate forbids it.
+    /// Correlated clauses and variable payments need joint validation.
+    pub fn independent_activation_objects(
+        &self,
+        actor: SeatId,
+        source: ObjectId,
+        body: &ExecutableBody,
+    ) -> Option<BTreeSet<TargetRef>> {
+        let (minimum, maximum) = body.permanent_target_bounds()?;
+        if maximum < 2
+            || body.has_x_target_count()
+            || body.has_up_to_x_target_count()
+            || body.has_multi_target_constraints()
+            || body.target_division_total().is_some()
+            || body.unpaid_target_bounds.is_some()
+            || !matches!(body.target, BodyTarget::Object { .. })
+            || body
+                .instructions
+                .iter()
+                .any(|op| matches!(op, Instruction::FixedTargetClause(_)))
+        {
+            return None;
+        }
+        let evaluated = self.evaluated_characteristics_shared().ok()?;
+        let current = evaluated.get(source)?;
+        if minimum != maximum
+            && evaluated.objects.values().any(|o| {
+                o.active_battlefield_rules().any(|rule| {
+                    matches!(
+                        rule,
+                        crate::characteristics::StaticContinuousAbility::CostModifier {
+                            modifier:
+                                crate::characteristics::SpellCostModifier::AdditionalExtraCost {
+                                    is_activation: true,
+                                    scale: crate::characteristics::AdditionalCostScale::PerTarget,
+                                    ..
+                                },
+                            ..
+                        }
+                    )
+                })
+            })
+        {
+            return None;
+        }
+        let bound = body.target.clone().with_ability_source(source);
+        Some(
+            self.window
+                .cards()
+                .iter()
+                .map(|card| TargetRef::Object(card.id()))
+                .filter(|&target| {
+                    self.legal_activation_object(actor, current, body, &bound, target, &evaluated)
+                })
+                .collect(),
+        )
+    }
+
+    /// Combine printed and battlefield costs at announcement. Both client offers
+    /// and authoritative payment use these terms. A prior payment cannot change
+    /// a quantity already determined from the announcing player's board.
+    pub fn activation_extra_costs(
+        &self,
+        actor: SeatId,
+        evaluated: &EvaluatedCharacteristics,
+        current: &ObjectCharacteristics,
+        selected: &crate::activated::ActivatedAbility,
+        target_count: usize,
+        mut costs: Vec<crate::activated::ExtraActivationCost>,
+    ) -> Result<Vec<crate::activated::ExtraActivationCost>, EffectError> {
+        use crate::activated::ExtraActivationCost;
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(perm_ctrl) = perm.controller else {
+                continue;
+            };
+            for rule in perm.active_battlefield_rules() {
+                let crate::characteristics::StaticContinuousAbility::CostModifier {
+                    modifier:
+                        crate::characteristics::SpellCostModifier::AdditionalExtraCost {
+                            filter,
+                            cost: extra_cost,
+                            is_activation: true,
+                            mana_abilities_only: false,
+                            self_only,
+                            scale,
+                        },
+                    ..
+                } = rule
+                else {
+                    continue;
+                };
+                // The subject of an activation surcharge is the ability source.
+                // A card outside the battlefield may have no controller, while
+                // its activated ability still has an announcing player.
+                let mut controlled;
+                let subject = if current.controller.is_none() {
+                    controlled = current.clone();
+                    controlled.controller = Some(actor);
+                    &controlled
+                } else {
+                    current
+                };
+                if (*self_only && perm.object != current.object)
+                    || !self.matches_object_filter(
+                        **filter,
+                        subject,
+                        perm_ctrl,
+                        Some(perm.object),
+                        &BTreeSet::new(),
+                        evaluated,
+                    )
+                {
+                    continue;
+                }
+                let mult = match scale {
+                    crate::characteristics::AdditionalCostScale::Fixed => 1usize,
+                    crate::characteristics::AdditionalCostScale::PerTarget => target_count,
+                    crate::characteristics::AdditionalCostScale::PerManaSymbol(mt) => selected
+                        .mana_cost
+                        .required
+                        .get(mt)
+                        .and_then(RulesInteger::to_usize)
+                        .unwrap_or(0),
+                };
+                for _ in 0..mult {
+                    costs.push((**extra_cost).clone());
+                }
+            }
+        }
+        for cost in &mut costs {
+            if let ExtraActivationCost::SacrificePermanent {
+                count_expr: Some(expr),
+                ..
+            }
+            | ExtraActivationCost::ExileObjects {
+                count_expr: Some(expr),
+                ..
+            } = cost
+            {
+                let amount =
+                    self.resolve_value_expr_with_source(actor, expr, None, Some(current.object))?;
+                **expr = crate::program::ValueExpr::Literal(amount.max(0.into()));
+            }
+        }
+        Ok(costs)
+    }
+
+    /// Use the same filter and sacrifice prohibitions for previews and payment.
+    pub fn matches_selected_sacrifice(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        actor: SeatId,
+        source: ObjectId,
+        id: ObjectId,
+        filter: crate::activated::SelectedSacrificeFilter,
+    ) -> Result<bool, EffectError> {
+        use crate::activated::SelectedSacrificeFilter;
+        let candidate = evaluated.get(id).ok_or(EffectError::InvalidCastResource)?;
+        Ok(!evaluated.sacrifice_prohibited(id)
+            && !self.cost_sacrifice_prohibited(evaluated, id)
+            && candidate.zone == ObjectZone::Battlefield
+            && candidate.controller == Some(actor)
+            && match filter {
+                SelectedSacrificeFilter::Subtype(kind) => {
+                    candidate.current_creature_subtypes.contains(&kind)
+                }
+                SelectedSacrificeFilter::Artifact => candidate.has_type(CardType::Artifact),
+                SelectedSacrificeFilter::OtherEnchantment => {
+                    id != source && candidate.has_type(CardType::Enchantment)
+                }
+                SelectedSacrificeFilter::OtherCreature => id != source && candidate.is_creature(),
+                SelectedSacrificeFilter::Creature => candidate.is_creature(),
+                SelectedSacrificeFilter::CreatureOrEnchantment => {
+                    candidate.is_creature() || candidate.has_type(CardType::Enchantment)
+                }
+                SelectedSacrificeFilter::ArtifactOrCreature => {
+                    candidate.is_creature() || candidate.has_type(CardType::Artifact)
+                }
+                SelectedSacrificeFilter::Desert => {
+                    candidate.has_type(CardType::Land)
+                        && candidate
+                            .current_land_subtypes
+                            .contains(&crate::land::LandType::Desert)
+                }
+                SelectedSacrificeFilter::GrantingPermanent => false,
+                SelectedSacrificeFilter::Matching(obj_filter) => {
+                    let empty = BTreeSet::new();
+                    self.matches_object_filter(
+                        obj_filter,
+                        candidate,
+                        actor,
+                        Some(source),
+                        &empty,
+                        evaluated,
+                    )
+                }
+            })
+    }
+
     /// Quote the effective mana cost of a printed activated ability on `source`, accounting for
     /// its printed `cost_reduction`, `mana_cost_reductions`, and `cost_increases` (CR 602.2b).
     #[must_use]
@@ -19,7 +737,77 @@ impl EffectWindow {
             .activated
             .iter()
             .find(|ab| ab.id == ability_id)?;
-        let mut quoted = selected.mana_cost.clone();
+        let terms = current.activation_terms(ability_id, None);
+        Some(self.activation_base_price(
+            &evaluated,
+            current,
+            selected,
+            &terms,
+            actor,
+            (target, &0.into()),
+        ))
+    }
+
+    fn initial_activation_price(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        current: &ObjectCharacteristics,
+        selected: &crate::activated::ActivatedAbility,
+        terms: &crate::characteristics::ActivationTerms,
+        actor: SeatId,
+        chosen_x: &RulesInteger,
+    ) -> ManaCost {
+        if let Some(symbols) = selected
+            .source_cost
+            .generic_x_symbols()
+            .or_else(|| (terms.x_mana_symbols > 0).then_some(terms.x_mana_symbols))
+        {
+            let mut cost = selected.mana_cost.clone();
+            cost.generic = cost
+                .generic
+                .plus(&chosen_x.times(&i64::from(symbols).into()));
+            cost
+        } else if terms
+            .restriction
+            .as_ref()
+            .is_some_and(|r| r.has_legendary_discount())
+        {
+            let mut price = selected.mana_cost.clone();
+            let count = evaluated
+                .objects
+                .values()
+                .filter(|p| {
+                    p.zone == ObjectZone::Battlefield
+                        && p.controller == Some(actor)
+                        && p.current_supertypes
+                            .contains(&crate::program::Supertype::Legendary)
+                        && (p.is_creature() || p.has_type(CardType::Planeswalker))
+                })
+                .count();
+            price.generic = price
+                .generic
+                .minus(&RulesInteger::from_usize(count))
+                .max(0.into());
+            price
+        } else if terms.restriction.as_ref().is_some_and(|r| r.has_power_up()) {
+            self.power_up_mana_cost(current.object, &selected.mana_cost)
+        } else {
+            selected.mana_cost.clone()
+        }
+    }
+
+    /// Shared quote including X before optional choices, object payments and target discounts.
+    #[must_use]
+    pub fn activation_base_price(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        current: &ObjectCharacteristics,
+        selected: &crate::activated::ActivatedAbility,
+        terms: &crate::characteristics::ActivationTerms,
+        actor: SeatId,
+        (target, chosen_x): (Option<TargetRef>, &RulesInteger),
+    ) -> ManaCost {
+        let source = current.object;
         let trigger_subject = match target {
             Some(TargetRef::Object(id)) => Some(id),
             _ => None,
@@ -42,22 +830,25 @@ impl EffectWindow {
             defending_player: None,
             mana: Some(&self.mana),
         };
-        if let Some(reduction_expr) = current
-            .printed_text
-            .activation_tables
-            .cost_reductions
-            .get(&ability_id)
-        {
+        Self::adjust_activation_price(
+            self.initial_activation_price(evaluated, current, selected, terms, actor, chosen_x),
+            terms,
+            ctx,
+        )
+    }
+
+    fn adjust_activation_price(
+        mut quoted: ManaCost,
+        terms: &crate::characteristics::ActivationTerms,
+        mut ctx: crate::characteristics::WorldEvalCtx<'_>,
+    ) -> ManaCost {
+        if let Some(reduction_expr) = terms.cost_reduction.as_ref() {
             let discount =
                 crate::characteristics::eval_world_value_expr(&ctx, reduction_expr).max(0.into());
             quoted.generic = quoted.generic.minus(&discount).max(0.into());
         }
-        if let Some((discount_mana, cond)) = current
-            .printed_text
-            .activation_tables
-            .mana_cost_reductions
-            .get(&ability_id)
-        {
+        ctx.trigger_subject = None;
+        if let Some((discount_mana, cond)) = terms.details.mana_discount.as_deref() {
             let applies = match cond {
                 None => true,
                 Some(rc) => {
@@ -80,17 +871,12 @@ impl EffectWindow {
                 }
             }
         }
-        if let Some(increase_expr) = current
-            .printed_text
-            .activation_tables
-            .cost_increases
-            .get(&ability_id)
-        {
+        if let Some(increase_expr) = terms.details.increase.as_deref() {
             let increase =
                 crate::characteristics::eval_world_value_expr(&ctx, increase_expr).max(0.into());
             quoted.generic = quoted.generic.plus(&increase);
         }
-        Some(quoted)
+        quoted
     }
 
     #[inline(never)]
@@ -253,48 +1039,7 @@ impl EffectWindow {
             TapCostFilter,
         };
         let matches_sacrifice_filter =
-            |id: ObjectId, filter: SelectedSacrificeFilter| -> Result<bool, EffectError> {
-                let candidate = evaluated.get(id).ok_or(EffectError::InvalidCastResource)?;
-                Ok(candidate.zone == ObjectZone::Battlefield
-                    && candidate.controller == Some(actor)
-                    && match filter {
-                        SelectedSacrificeFilter::Subtype(kind) => {
-                            candidate.current_creature_subtypes.contains(&kind)
-                        }
-                        SelectedSacrificeFilter::Artifact => candidate.has_type(CardType::Artifact),
-                        SelectedSacrificeFilter::OtherEnchantment => {
-                            id != source && candidate.has_type(CardType::Enchantment)
-                        }
-                        SelectedSacrificeFilter::OtherCreature => {
-                            id != source && candidate.is_creature()
-                        }
-                        SelectedSacrificeFilter::Creature => candidate.is_creature(),
-                        SelectedSacrificeFilter::CreatureOrEnchantment => {
-                            candidate.is_creature() || candidate.has_type(CardType::Enchantment)
-                        }
-                        SelectedSacrificeFilter::ArtifactOrCreature => {
-                            candidate.is_creature() || candidate.has_type(CardType::Artifact)
-                        }
-                        SelectedSacrificeFilter::Desert => {
-                            candidate.has_type(CardType::Land)
-                                && candidate
-                                    .current_land_subtypes
-                                    .contains(&crate::land::LandType::Desert)
-                        }
-                        SelectedSacrificeFilter::GrantingPermanent => false,
-                        SelectedSacrificeFilter::Matching(obj_filter) => {
-                            let empty = BTreeSet::new();
-                            self.matches_object_filter(
-                                obj_filter,
-                                candidate,
-                                actor,
-                                Some(source),
-                                &empty,
-                                &evaluated,
-                            )
-                        }
-                    })
-            };
+            |id, filter| self.matches_selected_sacrifice(&evaluated, actor, source, id, filter);
         let pay_with_counter = matches!(origin, ActivationOrigin::PowerCounter(_));
         let origin = if let ActivationOrigin::PowerCounter(member) = origin {
             let (kind, _) = selected
@@ -418,9 +1163,12 @@ impl EffectWindow {
         } else {
             origin
         };
-        let terms = current.activation_terms(ability, granting_effect);
-        let (restriction, loyalty_cost, variable_loyalty) =
-            (terms.restriction, terms.loyalty, terms.variable_loyalty);
+        let mut terms = current.activation_terms(ability, granting_effect);
+        let (restriction, loyalty_cost, variable_loyalty) = (
+            terms.restriction.clone(),
+            terms.loyalty,
+            terms.variable_loyalty,
+        );
         let counter_cost_plan = if let Some((kind, delta)) = selected.source_cost.counter_cost() {
             let current_count = self.counters_of_kind(source, kind);
             let (change, paid) = match delta {
@@ -505,12 +1253,9 @@ impl EffectWindow {
         } else {
             selected
         };
-        let modal_activation = if let Some(spec) = current
-            .printed_text
-            .activation_tables
-            .modes
-            .get(&selected.id)
-        {
+        let exhausted_id = self.activation_instance(current, ability, &terms);
+        let modal_spec = terms.details.modes.as_deref();
+        let modal_activation = if let Some(spec) = modal_spec {
             let (ActivationOrigin::Modal(chosen_modes)
             | ActivationOrigin::ModalWithCostObjects {
                 modes: chosen_modes,
@@ -521,12 +1266,12 @@ impl EffectWindow {
             };
             let used_modes: Option<&BTreeSet<u8>> = match spec.uniqueness {
                 crate::program::ModalUniqueness::None => None,
-                crate::program::ModalUniqueness::OncePerTurn => self
-                    .chosen_activated_modal_modes_turn
-                    .get(&(source, selected.id)),
-                crate::program::ModalUniqueness::OncePerGame => self
-                    .chosen_activated_modal_modes_ever
-                    .get(&(source, selected.id)),
+                crate::program::ModalUniqueness::OncePerTurn => {
+                    self.chosen_activated_modal_modes_turn.get(&exhausted_id)
+                }
+                crate::program::ModalUniqueness::OncePerGame => {
+                    self.chosen_activated_modal_modes_ever.get(&exhausted_id)
+                }
             };
             if let Some(used) = used_modes
                 && chosen_modes
@@ -552,6 +1297,7 @@ impl EffectWindow {
                 };
             let empty_kicker_counts = BTreeMap::new();
             let multi_ctx = super::modes::ModalMultiTargetContext {
+                mode_slots: None,
                 actor,
                 source_ctx: TargetSourceContext {
                     id: Some(source),
@@ -602,7 +1348,7 @@ impl EffectWindow {
                             ..
                         } if filter.excludes_ability_source()
                     ) && target == TargetRef::Object(source))
-                        && !Self::protected_target(
+                        && !self.protected_target_in_window(
                             target,
                             &protection::ProtectionSource::from(current)
                                 .with_ability_controller(actor),
@@ -727,111 +1473,35 @@ impl EffectWindow {
         let selected_targets_at_random = multi_target_activation
             .as_ref()
             .is_some_and(|captured| captured.selected_at_random);
-        let mut extra_activation_costs_owned: Vec<crate::activated::ExtraActivationCost> =
-            terms.extra_costs.clone();
-        for perm in evaluated
-            .objects
-            .values()
-            .filter(|p| p.zone == ObjectZone::Battlefield)
-        {
-            let Some(perm_ctrl) = perm.controller else {
-                continue;
-            };
-            for rule in perm.active_battlefield_rules() {
-                let crate::characteristics::StaticContinuousAbility::CostModifier {
-                    modifier:
-                        crate::characteristics::SpellCostModifier::AdditionalExtraCost {
-                            filter,
-                            cost: extra_cost,
-                            is_activation: true,
-                            mana_abilities_only: false,
-                            self_only: false,
-                            scale,
-                            ..
-                        },
-                    ..
-                } = rule
-                else {
-                    continue;
-                };
-                let (c0, c1) = filter.clauses();
-                let source_matches = std::iter::once(&c0).chain(c1.as_ref()).any(|clause| {
-                    let ctrl_ok = match clause.controller {
-                        crate::program::ControllerFilter::Any => true,
-                        crate::program::ControllerFilter::You => perm_ctrl == actor,
-                        crate::program::ControllerFilter::Opponent => perm_ctrl != actor,
-                        _ => false,
-                    };
-                    if !ctrl_ok {
-                        return false;
-                    }
-                    if !clause.any_types.is_empty()
-                        && !current
-                            .current_types
-                            .iter()
-                            .any(|ct| clause.any_types.contains(*ct))
-                    {
-                        return false;
-                    }
-                    if !clause.forbidden_types.is_empty()
-                        && current
-                            .current_types
-                            .iter()
-                            .any(|ct| clause.forbidden_types.contains(*ct))
-                    {
-                        return false;
-                    }
-                    true
-                });
-                if !source_matches {
-                    continue;
-                }
-                let mult = match scale {
-                    crate::characteristics::AdditionalCostScale::Fixed => 1usize,
-                    crate::characteristics::AdditionalCostScale::PerTarget => match &origin {
-                        ActivationOrigin::Targeted(_) => 1,
-                        ActivationOrigin::PermanentTargets(t)
-                        | ActivationOrigin::SelectedCostWithTargets { targets: t, .. } => t.len(),
-                        ActivationOrigin::SlotTargets { slot_targets, .. } => {
-                            slot_targets.iter().map(Vec::len).sum()
-                        }
-                        _ => 0,
-                    },
-                    crate::characteristics::AdditionalCostScale::PerManaSymbol(mt) => selected
-                        .mana_cost
-                        .required
-                        .get(mt)
-                        .and_then(RulesInteger::to_usize)
-                        .unwrap_or(0),
-                };
-                for _ in 0..mult {
-                    extra_activation_costs_owned.push((**extra_cost).clone());
-                }
+        let target_count = match &origin {
+            ActivationOrigin::Targeted(_)
+            | ActivationOrigin::SelectedCost {
+                target: Some(_), ..
+            } => 1,
+            ActivationOrigin::PermanentTargets(t)
+            | ActivationOrigin::SelectedCostWithTargets { targets: t, .. } => t.len(),
+            ActivationOrigin::SlotTargets { slot_targets, .. } => {
+                slot_targets.iter().map(Vec::len).sum()
             }
-        }
+            ActivationOrigin::Modal(modes)
+            | ActivationOrigin::ModalWithCostObjects { modes, .. } => modes
+                .iter()
+                .map(|m| m.targets.len().max(usize::from(m.target.is_some())))
+                .sum(),
+            _ => 0,
+        };
+        let extra_activation_costs_owned = self.activation_extra_costs(
+            actor,
+            &evaluated,
+            current,
+            selected,
+            target_count,
+            std::mem::take(&mut terms.extra_costs),
+        )?;
         let extra_activation_costs: &[crate::activated::ExtraActivationCost] =
             extra_activation_costs_owned.as_slice();
-        let table_x_symbols = current
-            .printed_text
-            .activation_tables
-            .x_mana_symbols
-            .get(&ability)
-            .copied()
-            .unwrap_or(0);
-        let source_cost_uses_x = selected.source_cost.generic_x_symbols().is_some()
-            || table_x_symbols > 0
-            || matches!(
-                selected.source_cost,
-                SourceCost::Counter {
-                    delta: CounterCostDelta::RemoveX,
-                    ..
-                } | SourceCost::PayLife {
-                    amount: LifeCostAmount::ChosenX,
-                    ..
-                } | SourceCost::GraveyardPayLife {
-                    amount: LifeCostAmount::ChosenX,
-                }
-            );
+        let table_x_symbols = terms.x_mana_symbols;
+        let source_cost_uses_x = selected.source_cost.uses_chosen_x() || table_x_symbols > 0;
         let extra_uses_x = extra_activation_costs
             .iter()
             .any(crate::activated::ExtraActivationCost::uses_chosen_x);
@@ -885,22 +1555,14 @@ impl EffectWindow {
         let cost_moves_library = extra_activation_costs
             .iter()
             .any(crate::activated::ExtraActivationCost::moves_library_cards)
-            || (granting_effect.is_none()
-                && current
-                    .printed_text
-                    .activation_tables
-                    .put_zone_costs
-                    .get(&ability)
-                    .is_some_and(|costs| {
-                        costs.iter().any(|pzc| {
-                            matches!(
-                                pzc.to_dest,
-                                crate::object_identity::ObjectDestination::LibraryTop
-                                    | crate::object_identity::ObjectDestination::LibraryBottom
-                                    | crate::object_identity::ObjectDestination::LibraryFromTop(_)
-                            )
-                        })
-                    }));
+            || terms.details.put_zone_costs.iter().any(|pzc| {
+                matches!(
+                    pzc.to_dest,
+                    crate::object_identity::ObjectDestination::LibraryTop
+                        | crate::object_identity::ObjectDestination::LibraryBottom
+                        | crate::object_identity::ObjectDestination::LibraryFromTop(_)
+                )
+            });
         let is_mana_ability = if granting_effect.is_none() {
             current.is_printed_activated_mana_ability(selected)
         } else {
@@ -1389,15 +2051,6 @@ impl EffectWindow {
                 return Err(EffectError::InsufficientLoyalty);
             }
         }
-        let exhausted_id = (
-            source,
-            self.characteristics
-                .copied_definition(source)
-                .map(|(_, stamp)| stamp)
-                .max(evaluated.get(source).and_then(|v| v.text_box_timestamp)),
-            ability,
-            terms.origin.clone(),
-        );
         // Lock the Equipment's mana value and the announced damage shares
         // before any costs are paid. Do not read the host's mana value.
         let unattach_division = extra_activation_costs.iter().any(|cost| {
@@ -1452,17 +2105,13 @@ impl EffectWindow {
             let amount = self
                 .permanent_mana_value(*equipment)
                 .ok_or(EffectError::InvalidCastResource)?;
-            let n = amount.to_usize().ok_or(EffectError::InvalidCastResource)?;
             if targets.len() == 1 && shares.is_empty() {
-                shares.push(u16::try_from(n).map_err(|_| EffectError::InvalidCastResource)?);
+                shares.push(amount.clone());
             }
-            if targets.len() != shares.len()
-                || shares.contains(&0)
-                || shares.iter().map(|&s| usize::from(s)).sum::<usize>() != n
-            {
+            if !amount.is_divided_between(targets.len(), &shares) {
                 return Err(EffectError::InvalidCastResource);
             }
-            for (i, &share) in shares.iter().enumerate() {
+            for (i, share) in shares.iter().cloned().enumerate() {
                 activation_shares.insert(
                     TargetId(u32::try_from(i).map_err(|_| EffectError::IllegalTarget)?),
                     share,
@@ -1695,6 +2344,12 @@ impl EffectWindow {
                                         permanent.controller == Some(actor)
                                     }
                                     crate::program::PlayerRelation::Opponent => {
+                                        permanent.controller.is_some_and(|ctrl| {
+                                            self.opponents_of(ctrl)
+                                                .is_ok_and(|opps| opps.contains(&actor))
+                                        })
+                                    }
+                                    crate::program::PlayerRelation::OtherPlayer => {
                                         permanent.controller.is_some_and(|ctrl| ctrl != actor)
                                     }
                                 },
@@ -1849,7 +2504,12 @@ impl EffectWindow {
                     return Err(EffectError::ActivationConditionNotMet);
                 }
             } else if restriction.as_ref().is_some_and(|r| r.is_only_opponents()) {
-                if card.zone() != ObjectZone::Battlefield || card.controller() == Some(actor) {
+                if card.zone() != ObjectZone::Battlefield
+                    || !card.controller().is_some_and(|controller| {
+                        self.opponents_of(controller)
+                            .is_ok_and(|opponents| opponents.contains(&actor))
+                    })
+                {
                     return Err(EffectError::ActivationConditionNotMet);
                 }
             } else if matches!(card.zone(), ObjectZone::Hand(_))
@@ -2323,48 +2983,16 @@ impl EffectWindow {
                         bound_target = bound_target.with_chosen_x(x_u32);
                     }
                     if !(min..=max).contains(&targets.len())
+                        || targets.iter().copied().collect::<BTreeSet<_>>().len() != targets.len()
                         || targets.iter().any(|target| {
-                            (matches!(
-                                selected.body.target,
-                                BodyTarget::Object {
-                                    zone: crate::program::TargetZone::Battlefield,
-                                    filter,
-                                }
-                                | BodyTarget::SpellOrPermanent {
-                                    permanent: filter,
-                                    ..
-                                } if filter.excludes_ability_source()
-                            ) && *target == TargetRef::Object(source))
-                                || Self::protected_target(
-                                    *target,
-                                    &protection::ProtectionSource::from(current)
-                                        .with_ability_controller(actor),
-                                    &evaluated,
-                                )
-                                || {
-                                    let source_ctx = TargetSourceContext {
-                                        id: Some(source),
-                                        names: Some(&current.current_names),
-                                        related_player: None,
-                                    };
-                                    if bound_target == selected.body.target {
-                                        !self.legal_body_target_in_with_source(
-                                            &selected.body,
-                                            *target,
-                                            actor,
-                                            source_ctx,
-                                            &evaluated,
-                                        )
-                                    } else {
-                                        !self.legal_target_kind_with_source(
-                                            &bound_target,
-                                            *target,
-                                            actor,
-                                            source_ctx,
-                                            &evaluated,
-                                        )
-                                    }
-                                }
+                            !self.legal_activation_object(
+                                actor,
+                                current,
+                                &selected.body,
+                                &bound_target,
+                                *target,
+                                &evaluated,
+                            )
                         })
                     {
                         return Err(EffectError::IllegalTarget);
@@ -2523,45 +3151,14 @@ impl EffectWindow {
                 &evaluated,
             )?;
         }
-        let quoted = if let Some(symbols) = selected
-            .source_cost
-            .generic_x_symbols()
-            .or_else(|| (table_x_symbols > 0).then_some(table_x_symbols))
-        {
-            let mut cost = selected.mana_cost.clone();
-            cost.generic = cost.generic.plus(
-                &chosen_x
-                    .as_ref()
-                    .ok_or(EffectError::InvalidCastResource)?
-                    .times(&i64::from(symbols).into()),
-            );
-            cost
-        } else if restriction
-            .as_ref()
-            .is_some_and(|r| r.has_legendary_discount())
-        {
-            let mut price = selected.mana_cost.clone();
-            let count = evaluated
-                .objects
-                .values()
-                .filter(|p| {
-                    p.zone == ObjectZone::Battlefield
-                        && p.controller == Some(actor)
-                        && p.current_supertypes
-                            .contains(&crate::program::Supertype::Legendary)
-                        && (p.is_creature() || p.has_type(CardType::Planeswalker))
-                })
-                .count();
-            price.generic = price
-                .generic
-                .minus(&RulesInteger::from_usize(count))
-                .max(0.into());
-            price
-        } else if restriction.as_ref().is_some_and(|r| r.has_power_up()) {
-            self.power_up_mana_cost(source, &selected.mana_cost)
-        } else {
-            selected.mana_cost.clone()
-        };
+        let quoted = self.initial_activation_price(
+            &evaluated,
+            current,
+            selected,
+            &terms,
+            actor,
+            chosen_x.as_ref().unwrap_or(&0.into()),
+        );
         let mut quoted = if let Some((_, _, _, extra, _)) = &modal_activation {
             let mut merged = quoted;
             merged.generic = merged.generic.plus(&extra.generic);
@@ -2616,126 +3213,26 @@ impl EffectWindow {
             Some(TargetRef::Object(id)) => Some(id),
             _ => None,
         };
-        let quoted = if let Some(reduction_expr) = terms.cost_reduction.as_ref() {
-            let ctx = crate::characteristics::WorldEvalCtx {
-                active_player: self.window.active_player(),
-                step: self.current_step,
-                participants: self.window.participants(),
-                life: Some(&self.life),
-                combat: self.combat.as_ref(),
-                cards: self.window.cards(),
-                programs: &self.programs,
-                state: &self.characteristics,
-                objects: &evaluated.objects,
-                source,
-                controller: actor,
-                name_rules: &self.name_rules,
-                trigger_subject: first_target_obj,
-                related_player: None,
-                defending_player: None,
-                mana: Some(&self.mana),
-            };
-            let discount =
-                crate::characteristics::eval_world_value_expr(&ctx, reduction_expr).max(0.into());
-            let mut reduced = quoted;
-            reduced.generic = reduced.generic.minus(&discount).max(0.into());
-            reduced
-        } else {
-            quoted
+        let ctx = crate::characteristics::WorldEvalCtx {
+            active_player: self.window.active_player(),
+            step: self.current_step,
+            participants: self.window.participants(),
+            life: Some(&self.life),
+            combat: self.combat.as_ref(),
+            cards: self.window.cards(),
+            programs: &self.programs,
+            state: &self.characteristics,
+            objects: &evaluated.objects,
+            source,
+            controller: actor,
+            name_rules: &self.name_rules,
+            trigger_subject: first_target_obj,
+            related_player: None,
+            defending_player: None,
+            mana: Some(&self.mana),
         };
-        let quoted = if granting_effect.is_none()
-            && let Some((discount_mana, cond)) = current
-                .printed_text
-                .activation_tables
-                .mana_cost_reductions
-                .get(&selected.id)
-        {
-            let applies = match cond {
-                None => true,
-                Some(rc) => {
-                    let ctx = crate::characteristics::WorldEvalCtx {
-                        active_player: self.window.active_player(),
-                        step: self.current_step,
-                        participants: self.window.participants(),
-                        life: Some(&self.life),
-                        combat: self.combat.as_ref(),
-                        cards: self.window.cards(),
-                        programs: &self.programs,
-                        state: &self.characteristics,
-                        objects: &evaluated.objects,
-                        source,
-                        controller: actor,
-                        name_rules: &self.name_rules,
-                        trigger_subject: None,
-                        related_player: None,
-                        defending_player: None,
-                        mana: Some(&self.mana),
-                    };
-                    let lhs = crate::characteristics::eval_world_value_expr(&ctx, &rc.left);
-                    let rhs = crate::characteristics::eval_world_value_expr(&ctx, &rc.right);
-                    rc.comparison.evaluate(&lhs, &rhs)
-                }
-            };
-            if applies {
-                let mut reduced = quoted;
-                reduced.generic = reduced.generic.minus(&discount_mana.generic).max(0.into());
-                for (color, amt) in &discount_mana.required {
-                    if let Some(cur) = reduced.required.get_mut(color) {
-                        let next = cur.minus(amt).max(0.into());
-                        if next == 0.into() {
-                            reduced.required.remove(color);
-                        } else {
-                            *cur = next;
-                        }
-                    }
-                }
-                reduced
-            } else {
-                quoted
-            }
-        } else {
-            quoted
-        };
-        let quoted = if granting_effect.is_none()
-            && let Some(increase_expr) = current
-                .printed_text
-                .activation_tables
-                .cost_increases
-                .get(&selected.id)
-        {
-            let ctx = crate::characteristics::WorldEvalCtx {
-                active_player: self.window.active_player(),
-                step: self.current_step,
-                participants: self.window.participants(),
-                life: Some(&self.life),
-                combat: self.combat.as_ref(),
-                cards: self.window.cards(),
-                programs: &self.programs,
-                state: &self.characteristics,
-                objects: &evaluated.objects,
-                source,
-                controller: actor,
-                name_rules: &self.name_rules,
-                trigger_subject: None,
-                related_player: None,
-                defending_player: None,
-                mana: Some(&self.mana),
-            };
-            let increase =
-                crate::characteristics::eval_world_value_expr(&ctx, increase_expr).max(0.into());
-            let mut increased = quoted;
-            increased.generic = increased.generic.plus(&increase);
-            increased
-        } else {
-            quoted
-        };
-        let quoted = if granting_effect.is_none()
-            && let Some(reduction) = current
-                .printed_text
-                .activation_tables
-                .target_cost_reductions
-                .get(&selected.id)
-        {
+        let quoted = Self::adjust_activation_price(quoted, &terms, ctx);
+        let quoted = if let Some(reduction) = terms.details.target_discount.as_deref() {
             let mut targeted_objects: BTreeSet<ObjectId> = BTreeSet::new();
             if let Some(TargetRef::Object(id)) = target {
                 targeted_objects.insert(id);
@@ -2810,13 +3307,7 @@ impl EffectWindow {
         } else {
             quoted
         };
-        let quoted = if granting_effect.is_none()
-            && let Some(obj_cost_src) = current
-                .printed_text
-                .activation_tables
-                .pay_object_mana_cost
-                .get(&selected.id)
-        {
+        let quoted = if let Some(obj_cost_src) = terms.details.object_price.as_ref() {
             let ref_obj = match obj_cost_src {
                 crate::activated::ObjectManaCostSource::EnchantedObject => {
                     match current.attached_to {
@@ -3198,6 +3689,7 @@ impl EffectWindow {
                         crate::program::PlayerRelation::Opponent => self
                             .opponents_of(rule_ctrl)
                             .is_ok_and(|ops| ops.contains(&actor)),
+                        crate::program::PlayerRelation::OtherPlayer => actor != rule_ctrl,
                         crate::program::PlayerRelation::AnyParticipant => true,
                     }
                 };
@@ -3336,213 +3828,14 @@ impl EffectWindow {
         if let Some(ref res) = restriction {
             collect_only_spend_mana_types(res, entry_chosen_color, &mut only_spend_mana_types);
         }
-        let ability_spend_kind = if restriction
-            .as_ref()
-            .is_some_and(crate::activated::ActivationRestriction::has_power_up)
-        {
-            Some(crate::mana::AbilitySpendKind::PowerUp)
-        } else if selected.body.instructions.iter().any(|ins| {
-            matches!(
-                ins,
-                Instruction::MutateObject(spec)
-                    if matches!(
-                        spec.op,
-                        crate::toolbox::ObjectMutation::StateMarker(
-                            crate::toolbox::ObjectStateMarkerOp::AdvanceClassLevel(_)
-                        )
-                    )
-            )
-        }) {
-            Some(crate::mana::AbilitySpendKind::GainClassLevel)
-        } else if selected.body.instructions.iter().any(|ins| {
-            matches!(
-                ins,
-                Instruction::MutateObject(spec)
-                    if matches!(
-                        spec.op,
-                        crate::toolbox::ObjectMutation::Attach(
-                            crate::toolbox::AttachOp::ToObject {
-                                ability: Some(crate::attachment::AttachAbility::Equip),
-                                ..
-                            }
-                        )
-                    )
-            )
-        }) {
-            Some(crate::mana::AbilitySpendKind::Equip)
-        } else {
-            None
-        };
+        let ability_spend_kind = Self::ability_spend_kind(selected, restriction.as_ref());
         let has_x_cost = chosen_x.is_some();
-        let spend_mana_any_color: Option<bool> = evaluated
-            .objects
-            .values()
-            .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
-            .filter_map(|permanent| {
-                let perm_ctrl = permanent.controller?;
-                let eval_ref = &evaluated;
-                permanent
-                    .active_battlefield_rules()
-                    .filter_map(move |rule| {
-                        let crate::characteristics::StaticContinuousAbility::Modifier {
-                            rule:
-                                crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
-                                    player,
-                                    filter: None,
-                                    ability_source,
-                                    any_type,
-                                },
-                            ..
-                        } = rule
-                        else {
-                            return None;
-                        };
-                        let ok = match player {
-                            crate::program::PlayerRelation::Controller => perm_ctrl == actor,
-                            crate::program::PlayerRelation::Opponent => perm_ctrl != actor,
-                            crate::program::PlayerRelation::AnyParticipant => true,
-                        };
-                        if !ok {
-                            return None;
-                        }
-                        if let Some(src_filter) = ability_source
-                            && (current.zone != ObjectZone::Battlefield
-                                || !self.matches_object_filter(
-                                    **src_filter,
-                                    current,
-                                    perm_ctrl,
-                                    Some(permanent.object),
-                                    &BTreeSet::new(),
-                                    eval_ref,
-                                ))
-                        {
-                            return None;
-                        }
-                        Some(*any_type)
-                    })
-                    .reduce(|a, b| a || b)
-            })
-            .chain(evaluated.emblem_rules.iter().filter_map(|(seat, rule)| {
-                let crate::characteristics::StaticContinuousAbility::Modifier {
-                    rule:
-                        crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
-                            player,
-                            filter: None,
-                            ability_source,
-                            any_type,
-                        },
-                    ..
-                } = rule
-                else {
-                    return None;
-                };
-                let ok = match player {
-                    crate::program::PlayerRelation::Controller => *seat == actor,
-                    crate::program::PlayerRelation::Opponent => *seat != actor,
-                    crate::program::PlayerRelation::AnyParticipant => true,
-                };
-                if !ok {
-                    return None;
-                }
-                if let Some(src_filter) = ability_source
-                    && (current.zone != ObjectZone::Battlefield
-                        || !self.matches_object_filter(
-                            **src_filter,
-                            current,
-                            *seat,
-                            None,
-                            &BTreeSet::new(),
-                            &evaluated,
-                        ))
-                {
-                    return None;
-                }
-                Some(*any_type)
-            }))
-            .chain(self.temporary_rules.iter().filter_map(|active| {
-                let rule = self.active_temporary_static(active, &evaluated)?;
-                let crate::characteristics::StaticContinuousAbility::Modifier {
-                    rule:
-                        crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
-                            player,
-                            filter: None,
-                            ability_source,
-                            any_type,
-                        },
-                    ..
-                } = rule
-                else {
-                    return None;
-                };
-                let ok = match player {
-                    crate::program::PlayerRelation::Controller => active.controller == actor,
-                    crate::program::PlayerRelation::Opponent => active.controller != actor,
-                    crate::program::PlayerRelation::AnyParticipant => true,
-                };
-                if !ok {
-                    return None;
-                }
-                if let Some(src_filter) = ability_source
-                    && (current.zone != ObjectZone::Battlefield
-                        || !self.matches_object_filter(
-                            **src_filter,
-                            current,
-                            active.controller,
-                            active.source_object,
-                            &BTreeSet::new(),
-                            &evaluated,
-                        ))
-                {
-                    return None;
-                }
-                Some(*any_type)
-            }))
-            .reduce(|a, b| a || b);
-        let spend_conversions: Vec<_> = evaluated
-            .objects
-            .values()
-            .filter(|p| p.zone == ObjectZone::Battlefield && p.controller == Some(actor))
-            .flat_map(|p| {
-                let perm_id = p.object;
-                p.active_battlefield_rules()
-                    .filter_map(move |rule| match rule {
-                        crate::characteristics::StaticContinuousAbility::ManaSpendConversion {
-                            from,
-                            to,
-                            self_activations_only,
-                            ..
-                        } if !self_activations_only || perm_id == source => {
-                            Some((from.clone(), to.clone()))
-                        }
-                        _ => None,
-                    })
-            })
-            .collect();
+        let spend_policy =
+            self.collect_activation_mana_spend_policy(&evaluated, actor, source, current);
         let pay = |cost: &ManaCost| {
-            let mut effective_cost = cost.clone();
-            if let Some(any_type) = spend_mana_any_color {
-                let flexible: Vec<_> = effective_cost
-                    .required
-                    .keys()
-                    .copied()
-                    .filter(|kind| any_type || *kind != ManaType::Colourless)
-                    .collect();
-                for kind in flexible {
-                    if let Some(amount) = effective_cost.required.remove(&kind) {
-                        effective_cost.generic = effective_cost.generic.plus(&amount);
-                    }
-                }
-            }
-            if !spend_conversions.is_empty() {
-                crate::mana::apply_mana_spend_conversions(
-                    &mut effective_cost,
-                    &spend_conversions,
-                    payment.as_ref(),
-                    |kind| self.unrestricted_mana(actor, kind),
-                );
-            }
-            let spend = self.prepare_restricted_mana_payment(
-                &effective_cost,
+            let spend = self.prepare_restricted_mana_payment_with_policy(
+                cost,
+                &spend_policy,
                 payment.as_ref(),
                 actor,
                 restricted,
@@ -3651,8 +3944,15 @@ impl EffectWindow {
                         let sub_life = crate::mana::apply_pay_life_instead_of_mana(
                             &mut mana,
                             &pay_life_subs,
+                            &spend_policy,
                             payment.as_ref(),
-                            |kind| self.unrestricted_mana(actor, kind),
+                            |kind| {
+                                let restricted_amt = restricted
+                                    .iter()
+                                    .filter(|r| r.mana_type == kind)
+                                    .fold(RulesInteger::from(0), |acc, r| acc.plus(&r.amount));
+                                self.unrestricted_mana(actor, kind).plus(&restricted_amt)
+                            },
                         );
                         if sub_life.is_positive() {
                             life = life.plus(&sub_life);
@@ -3679,8 +3979,15 @@ impl EffectWindow {
                         let sub_life = crate::mana::apply_pay_life_instead_of_mana(
                             &mut mana,
                             &pay_life_subs,
+                            &spend_policy,
                             payment.as_ref(),
-                            |kind| self.unrestricted_mana(actor, kind),
+                            |kind| {
+                                let restricted_amt = restricted
+                                    .iter()
+                                    .filter(|r| r.mana_type == kind)
+                                    .fold(RulesInteger::from(0), |acc, r| acc.plus(&r.amount));
+                                self.unrestricted_mana(actor, kind).plus(&restricted_amt)
+                            },
                         );
                         if sub_life.is_positive() {
                             life = life.plus(&sub_life);
@@ -3701,8 +4008,15 @@ impl EffectWindow {
             let sub_life = crate::mana::apply_pay_life_instead_of_mana(
                 &mut reduced,
                 &pay_life_subs,
+                &spend_policy,
                 payment.as_ref(),
-                |kind| self.unrestricted_mana(actor, kind),
+                |kind| {
+                    let restricted_amt = restricted
+                        .iter()
+                        .filter(|r| r.mana_type == kind)
+                        .fold(RulesInteger::from(0), |acc, r| acc.plus(&r.amount));
+                    self.unrestricted_mana(actor, kind).plus(&restricted_amt)
+                },
             );
             if sub_life.is_positive() {
                 if evaluated.life_and_creature_costs_prohibited()
@@ -3920,20 +4234,7 @@ impl EffectWindow {
         next.revision = revision;
         next.window = announced;
         if card.face_down().is_none() {
-            let wording = match granting_effect {
-                Some(key) => current
-                    .inherited_activation_terms
-                    .get(&key)
-                    .and_then(|t| t.oracle_text.clone()),
-                None => current
-                    .printed_text
-                    .activation_tables
-                    .oracle_text
-                    .get(&crate::characteristics::PrintedAbilityKind::Activated(
-                        ability,
-                    ))
-                    .cloned(),
-            };
+            let wording = terms.oracle_text.clone();
             next.window.record_oracle_text(entry, wording);
         }
         if restriction
@@ -3980,7 +4281,7 @@ impl EffectWindow {
             let count = next
                 .characteristics
                 .power_up_activations
-                .entry(exhausted_id)
+                .entry(exhausted_id.clone())
                 .or_insert(0);
             *count = count.saturating_add(1);
         }
@@ -3988,11 +4289,7 @@ impl EffectWindow {
             next.characteristics
                 .record_exhaust_activated_this_turn(actor);
         }
-        if let Some(spec) = current
-            .printed_text
-            .activation_tables
-            .modes
-            .get(&selected.id)
+        if let Some(spec) = modal_spec
             && let ActivationOrigin::Modal(chosen_modes)
             | ActivationOrigin::ModalWithCostObjects {
                 modes: chosen_modes,
@@ -4003,7 +4300,7 @@ impl EffectWindow {
                 crate::program::ModalUniqueness::OncePerTurn => {
                     let set = next
                         .chosen_activated_modal_modes_turn
-                        .entry((source, selected.id))
+                        .entry(exhausted_id)
                         .or_default();
                     for choice in chosen_modes {
                         set.insert(choice.mode);
@@ -4012,7 +4309,7 @@ impl EffectWindow {
                 crate::program::ModalUniqueness::OncePerGame => {
                     let set = next
                         .chosen_activated_modal_modes_ever
-                        .entry((source, selected.id))
+                        .entry(exhausted_id)
                         .or_default();
                     for choice in chosen_modes {
                         set.insert(choice.mode);
@@ -4303,6 +4600,7 @@ impl EffectWindow {
                 chosen_x.as_ref(),
                 turn,
                 &reserved_unrestricted,
+                &spend_policy,
                 &mut append,
             )?;
             if let Some(extra_removed) = extra_paid_counters
@@ -4326,13 +4624,7 @@ impl EffectWindow {
             }
             cost_before = next.rules_snapshot(None)?;
         }
-        let put_zone_costs: &[crate::activated::PutZoneActivationCost] = current
-            .printed_text
-            .activation_tables
-            .put_zone_costs
-            .get(&selected.id)
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
+        let put_zone_costs = terms.details.put_zone_costs.as_slice();
         if !put_zone_costs.is_empty() {
             let mut sel_cursor: &[ObjectId] = match &origin {
                 ActivationOrigin::SelectedCost { objects, .. }
@@ -5123,8 +5415,14 @@ impl EffectWindow {
                     &mut append,
                 )?;
             }
-            next.window
-                .pay_announced_source_cost(entry, actor, source, step_cost, madness)?
+            next.window.pay_announced_source_cost_with_permission(
+                entry,
+                actor,
+                source,
+                step_cost,
+                madness,
+                restriction.as_ref(),
+            )?
         };
         next.window = window;
         if selected.source_cost.sacrifices_source()
@@ -5522,12 +5820,7 @@ impl EffectWindow {
         card: &GameObject,
         evaluated: &crate::characteristics::EvaluatedCharacteristics,
         turn: Option<&TurnScheduler>,
-        exhausted_id: &(
-            ObjectId,
-            Option<crate::characteristics::CharacteristicTimestamp>,
-            ActivatedAbilityId,
-            crate::characteristics::ActivationOriginPath,
-        ),
+        exhausted_id: &ActivationInstance,
     ) -> Result<(), EffectError> {
         self.check_activation_restriction_with_x(
             restriction,
@@ -5553,12 +5846,7 @@ impl EffectWindow {
         _card: &GameObject,
         evaluated: &crate::characteristics::EvaluatedCharacteristics,
         turn: Option<&TurnScheduler>,
-        exhausted_id: &(
-            ObjectId,
-            Option<crate::characteristics::CharacteristicTimestamp>,
-            ActivatedAbilityId,
-            crate::characteristics::ActivationOriginPath,
-        ),
+        exhausted_id: &ActivationInstance,
         chosen_x: Option<&RulesInteger>,
         defer_x_nonzero: bool,
         origin_target: Option<TargetRef>,
@@ -5642,7 +5930,10 @@ impl EffectWindow {
                                         ..
                                     } if match player {
                                         crate::program::PlayerRelation::Controller => rule_ctrl == actor,
-                                        crate::program::PlayerRelation::Opponent => rule_ctrl != actor,
+                                        crate::program::PlayerRelation::Opponent => self
+                                            .opponents_of(rule_ctrl)
+                                            .is_ok_and(|ops| ops.contains(&actor)),
+                                        crate::program::PlayerRelation::OtherPlayer => rule_ctrl != actor,
                                         crate::program::PlayerRelation::AnyParticipant => true,
                                     }
                                 )
@@ -5937,6 +6228,7 @@ impl EffectWindow {
             crate::program::PlayerRelation::Opponent => self
                 .opponents_of(rule_ctrl)
                 .is_ok_and(|ops| ops.contains(&actor)),
+            crate::program::PlayerRelation::OtherPlayer => actor != rule_ctrl,
             crate::program::PlayerRelation::AnyParticipant => true,
         }
     }

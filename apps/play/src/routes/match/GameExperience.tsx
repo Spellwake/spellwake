@@ -39,6 +39,7 @@ import { MatchStack, useStackReading } from "./stack";
 import { confirmedLines } from "../../match/combat-lines";
 import { CombatLines } from "./combat";
 import { MatchTable } from "./MatchTable";
+import { useKingdomFace } from "./kingdoms-card";
 import type { TableRoom } from "./RequiredRoom";
 
 /** Camera focus and card inspection belong to the table, independent of who owns priority. */
@@ -75,7 +76,11 @@ function readSavedTableView(
   return fallback;
 }
 
-export function useGameView(snapshot: PlayerSnapshot, beforePile?: () => void) {
+export function useGameView(
+  snapshot: PlayerSnapshot,
+  { spectating, beforePile }: { spectating: boolean; beforePile?: () => void },
+) {
+  const kingdomFace = useKingdomFace(snapshot, spectating);
   const [entryView] = useState<TableView>(() => readSavedTableView(snapshot));
   const [view, setView] = useState<TableView>(entryView);
   useEffect(() => {
@@ -118,6 +123,7 @@ export function useGameView(snapshot: PlayerSnapshot, beforePile?: () => void) {
   const openZoneCards = (title: string, objects: readonly PlayerObject[]) =>
     openPile(groupPile(title, objects));
   return {
+    kingdomFace,
     entryView,
     view,
     setView,
@@ -163,6 +169,7 @@ type PlayBindings = {
     | "marks"
     | "castOffers"
     | "attackers"
+    | "eligibleAttackers"
     | "canActivate"
     | "isPlayable"
     | "presentingHand"
@@ -181,7 +188,6 @@ type PlayBindings = {
     | "onCard"
     | "onActivatePermanent"
     | "onCardPlay"
-    | "kingdomFace"
     | "onRollPlanarDie"
     | "onHoldingChange"
     | "onCancelTargeting"
@@ -290,10 +296,12 @@ export function GameExperience({
     ? snapshot.visibleObjects.find((object) => object.handle === stackFace) ?? null
     : inspected;
   const concealed = inspectObject?.identity.kind === "concealed" ? inspectObject : null;
-  const appearance = concealed && seatAppearances?.get(concealed.ownerSeatId);
-  const reminder = faceDownScryfallUrl(concealed?.faceDown);
+  const faceDownBack = Boolean(concealed || inspectObject?.faceDown);
+  const appearance = inspectObject && seatAppearances?.get(inspectObject.ownerSeatId);
+  const reminder = faceDownScryfallUrl(inspectObject?.faceDown);
   const reverse = usePaintedSleeveDataUrl(appearance ? resolveDeckSleeve(appearance) : null,
-    !!concealed && !reminder, 512);
+    faceDownBack && !reminder, 512);
+  const publicFaceDownUrl = faceDownBack ? (reminder ?? reverse ?? MAGIC_CARD_BACK_URL) : undefined;
   const stackCard = useMemo(() => {
     if (!stackEntry) return undefined;
     const objects = new Map(snapshot.visibleObjects.map((object) => [object.handle, object]));
@@ -387,6 +395,7 @@ export function GameExperience({
         trayHeight={trayHeight}
       >
         <MatchTable
+          kingdomFace={view.kingdomFace}
           snapshot={tableSnapshot}
           spectating={!!spectating}
           view={tableView}
@@ -411,10 +420,12 @@ export function GameExperience({
           fastMode={preferences.spikeFastMode}
           feedbackSnapshot={snapshot}
           effectsVolume={(preferences.master * preferences.effects) / 10000}
+          audible={ready}
           roomRequest={request}
           onRoomFailure={room.onFailure}
           onReadyChange={setReady}
           onLoadProgress={onProgress}
+          inspectingHandle={inspection?.handle}
           onCardInspect={handleCardInspect}
           onInspectRole={rect => view.setInspection({ role: true, rect })}
           onPile={(zone, seatId, back) => openPile({ zone, seatId, back })}
@@ -449,13 +460,14 @@ export function GameExperience({
         object={inspectObject}
         seatNames={seatNames}
         stackCard={stackCard}
-        roleCard={inspection?.role ? play?.table.kingdomFace : undefined}
+        roleCard={inspection?.role ? view.kingdomFace : undefined}
         onBattlefield={!!inspected && resolveObjectZoneType(snapshot, inspected) === "battlefield"}
         sourceRect={inspection?.rect}
         prints={prints}
         fromPile={Boolean(pileView)}
-        artUrl={concealed ? reminder ?? reverse ?? MAGIC_CARD_BACK_URL
+        artUrl={concealed ? publicFaceDownUrl
           : inspectObject ? effectiveFaceOf(inspectObject) : undefined}
+        faceDownBackUrl={inspectObject?.faceDown ? publicFaceDownUrl : undefined}
         reconstructedDescriptor={
           inspected ? reconstructed.activeDescriptors.get(inspected.handle) : undefined
         }

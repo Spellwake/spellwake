@@ -911,6 +911,11 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                             rewrite_amount(limit);
                         }
                     }
+                    crate::toolbox::PromptDomain::CardName { filter, .. } => {
+                        if let Some(value) = filter.as_mut().and_then(|f| f.mana_value.as_mut()) {
+                            rewrite_amount(value);
+                        }
+                    }
                     crate::toolbox::PromptDomain::Number { min, max } => {
                         rewrite_amount(min);
                         rewrite_amount(max);
@@ -930,7 +935,6 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                     | crate::toolbox::PromptDomain::Options { .. }
                     | crate::toolbox::PromptDomain::Color { .. }
                     | crate::toolbox::PromptDomain::CardType { .. }
-                    | crate::toolbox::PromptDomain::CardName { .. }
                     | crate::toolbox::PromptDomain::Artist
                     | crate::toolbox::PromptDomain::ArtistExcluding(_)
                     | crate::toolbox::PromptDomain::Letter { .. }

@@ -3,6 +3,9 @@ use super::*;
 use std::collections::BTreeSet;
 /// Public rules limits bound a message, not the native engine's arithmetic.
 pub const MAX_PLAYER_ITEMS: usize = 1000;
+pub(super) fn valid_prompt_name(name: &str) -> bool {
+    !name.trim().is_empty() && display_text(name, 1024)
+}
 pub(super) fn unique<T: Ord>(items: impl Iterator<Item = T>) -> bool {
     let mut seen = BTreeSet::new();
     items.into_iter().all(|x| seen.insert(x))
@@ -136,6 +139,10 @@ pub enum PlayerManaRestriction {
     SpellWithMinManaValueOrX,
     CreatureSpellWithMinManaValueOrX,
     CreatureOrEnchantmentSpell,
+    NthSpellInTurn,
+    UnCosts,
+    SpellWithWatermark,
+    SpellSharingWatermarkWithSource,
     Predicate,
 }
 /// Public wire color rule inside a generalized [`PlayerSpellManaClause`].
@@ -209,16 +216,26 @@ pub struct PlayerSpellManaClause {
 }
 impl PlayerSpellManaClause {
     pub(super) fn valid(&self) -> bool {
-        !matches!(
-            self.color_rule,
-            Some(
-                PlayerSpellColorRule::ExactColor {
-                    color: ManaColor::Colourless
-                } | PlayerSpellColorRule::MonocoloredOf {
-                    color: ManaColor::Colourless
-                }
+        let valid_label = |label: &Option<String>| {
+            label
+                .as_deref()
+                .is_none_or(|v| !v.is_empty() && v.chars().count() <= 32 && v.len() <= 32)
+        };
+        valid_label(&self.supertype)
+            && valid_label(&self.artifact_subtype)
+            && valid_label(&self.enchantment_subtype)
+            && valid_label(&self.spell_subtype)
+            && valid_label(&self.planeswalker_subtype)
+            && !matches!(
+                self.color_rule,
+                Some(
+                    PlayerSpellColorRule::ExactColor {
+                        color: ManaColor::Colourless
+                    } | PlayerSpellColorRule::MonocoloredOf {
+                        color: ManaColor::Colourless
+                    }
+                )
             )
-        )
     }
 }
 /// Public wire color filter inside a [`PlayerProtectionClause`].
@@ -777,6 +794,8 @@ pub enum PlayerManaSpecialAction {
     UnlockDoor,
     CumulativeUpkeep,
     TemporaryInstantAction,
+    PayMorphCost,
+    TurnManifestedFaceUp,
 }
 /// Public wire generalized spending predicate for floating restricted mana.
 #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -847,18 +866,103 @@ impl PlayerManaPredicate {
                 .is_none_or(|rider| rider.valid_for_projection(vocabulary, roster))
     }
 }
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PlayerRestrictedManaSpend {
-    pub color: ManaColor,
+pub struct PlayerManaLimit {
     pub restriction: PlayerManaRestriction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spell_number: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_watermark: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub creature_type: Option<super::views::PlayerCreatureTypeLabel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_mana_value: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub predicate: Option<PlayerManaPredicate>,
+}
+impl PlayerManaLimit {
+    pub(super) fn valid(&self) -> bool {
+        (self.spell_number.is_some() == (self.restriction == PlayerManaRestriction::NthSpellInTurn))
+            && self.spell_number != Some(0)
+            && self.source_watermark.as_ref().is_none_or(|mark| {
+                self.restriction == PlayerManaRestriction::SpellSharingWatermarkWithSource
+                    && !mark.is_empty()
+                    && mark.len() <= 128
+                    && mark.trim() == mark
+                    && !mark.chars().any(char::is_control)
+            })
+            && (self.creature_type.is_none()
+                || matches!(
+                    self.restriction,
+                    PlayerManaRestriction::CreatureSpellOfType
+                        | PlayerManaRestriction::CreatureSpellOfTypeUncounterable
+                        | PlayerManaRestriction::CreatureSpellOrAbilityOfType
+                ))
+            && (self.min_mana_value.is_none()
+                || matches!(
+                    self.restriction,
+                    PlayerManaRestriction::SpellWithMinManaValue
+                        | PlayerManaRestriction::CreatureSpellWithMinManaValue
+                        | PlayerManaRestriction::SpellWithMinManaValueOrX
+                        | PlayerManaRestriction::CreatureSpellWithMinManaValueOrX
+                ))
+            && (self.predicate.is_some() == (self.restriction == PlayerManaRestriction::Predicate))
+            && self
+                .predicate
+                .as_ref()
+                .is_none_or(PlayerManaPredicate::valid)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerRestrictedManaSpend {
+    pub color: ManaColor,
+    pub restriction: PlayerManaRestriction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spell_number: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_watermark: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creature_type: Option<super::views::PlayerCreatureTypeLabel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_mana_value: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predicate: Option<PlayerManaPredicate>,
+    /// A permission can further constrain the same unit. The shape is nonrecursive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub additional_restriction: Option<Box<PlayerManaLimit>>,
     pub amount: RulesCount,
+}
+impl PlayerRestrictedManaSpend {
+    pub(crate) fn primary_limit(&self) -> PlayerManaLimit {
+        PlayerManaLimit {
+            restriction: self.restriction,
+            spell_number: self.spell_number,
+            source_watermark: self.source_watermark.clone(),
+            creature_type: self.creature_type.clone(),
+            min_mana_value: self.min_mana_value,
+            predicate: self.predicate.clone(),
+        }
+    }
+
+    pub(super) fn valid_limits(&self) -> bool {
+        self.primary_limit().valid()
+            && self
+                .additional_restriction
+                .as_deref()
+                .is_none_or(PlayerManaLimit::valid)
+    }
+
+    pub(crate) fn disallows_generic(&self) -> bool {
+        self.predicate.as_ref().is_some_and(|p| p.disallow_generic)
+            || self
+                .additional_restriction
+                .as_deref()
+                .and_then(|limit| limit.predicate.as_ref())
+                .is_some_and(|p| p.disallow_generic)
+    }
 }
 /// Empty allocation represents an explicit zero payment; source checks actual cost.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -900,34 +1004,17 @@ impl PlayerPayment {
                 (
                     x.color,
                     x.restriction,
+                    x.spell_number,
+                    &x.source_watermark,
                     &x.creature_type,
                     x.min_mana_value,
                     &x.predicate,
+                    &x.additional_restriction,
                 )
             }))
             && self.restricted_mana.iter().all(|item| {
                 item.amount.as_rules_integer().is_positive()
-                    && (item.creature_type.is_none()
-                        || matches!(
-                            item.restriction,
-                            PlayerManaRestriction::CreatureSpellOfType
-                                | PlayerManaRestriction::CreatureSpellOfTypeUncounterable
-                                | PlayerManaRestriction::CreatureSpellOrAbilityOfType
-                        ))
-                    && (item.min_mana_value.is_none()
-                        || matches!(
-                            item.restriction,
-                            PlayerManaRestriction::SpellWithMinManaValue
-                                | PlayerManaRestriction::CreatureSpellWithMinManaValue
-                                | PlayerManaRestriction::SpellWithMinManaValueOrX
-                                | PlayerManaRestriction::CreatureSpellWithMinManaValueOrX
-                        ))
-                    && (item.predicate.is_some()
-                        == (item.restriction == PlayerManaRestriction::Predicate))
-                    && item
-                        .predicate
-                        .as_ref()
-                        .is_none_or(PlayerManaPredicate::valid)
+                    && item.valid_limits()
                     && self
                         .spend
                         .iter()
@@ -1044,7 +1131,8 @@ pub enum PlayerChoice {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         slot_targets: Vec<Vec<PlayerTarget>>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        target_division: Vec<u16>,
+        #[serde(with = "super::division::shares")]
+        target_division: Vec<RulesInteger>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         adventure: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1076,7 +1164,8 @@ pub enum PlayerChoice {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         slot_targets: Vec<Vec<PlayerTarget>>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        target_division: Vec<u16>,
+        #[serde(with = "super::division::shares")]
+        target_division: Vec<RulesInteger>,
         #[serde(default)]
         chosen_x: Option<RulesCount>,
         #[serde(default, deserialize_with = "crate::provider_json::objects")]
@@ -1098,7 +1187,8 @@ pub enum PlayerChoice {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         slot_targets: Vec<Vec<PlayerTarget>>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        target_division: Vec<u16>,
+        #[serde(with = "super::division::shares")]
+        target_division: Vec<RulesInteger>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         adventure: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1118,7 +1208,8 @@ pub enum PlayerChoice {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         slot_targets: Vec<Vec<PlayerTarget>>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        target_division: Vec<u16>,
+        #[serde(with = "super::division::shares")]
+        target_division: Vec<RulesInteger>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         adventure: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1138,7 +1229,8 @@ pub enum PlayerChoice {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         slot_targets: Vec<Vec<PlayerTarget>>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        target_division: Vec<u16>,
+        #[serde(with = "super::division::shares")]
+        target_division: Vec<RulesInteger>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         adventure: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1204,7 +1296,8 @@ pub enum PlayerChoice {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         slot_targets: Vec<Vec<PlayerTarget>>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        target_division: Vec<u16>,
+        #[serde(with = "super::division::shares")]
+        target_division: Vec<RulesInteger>,
     },
     Target {
         #[serde(deserialize_with = "crate::provider_json::object")]
@@ -1215,6 +1308,8 @@ pub enum PlayerChoice {
         keep: PlayerHandle,
     },
     PayAttackCost {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        selected_objects: Vec<PlayerHandle>,
         life_symbols: RulesCount,
         #[serde(deserialize_with = "crate::provider_json::object")]
         payment: PlayerPayment,
@@ -1394,8 +1489,9 @@ pub(super) fn counter_quantities(counters: &[PlayerCounterQuantity]) -> bool {
             .all(|entry| entry.count > 0 && entry.kind.is_valid())
 }
 
-fn valid_slot_targets(slots: &[Vec<PlayerTarget>], division: &[u16]) -> bool {
+fn valid_slot_targets(slots: &[Vec<PlayerTarget>], division: &[RulesInteger]) -> bool {
     list(division)
+        && division.iter().all(|share| *share >= RulesInteger::from(0))
         && list(slots)
         && slots
             .iter()
@@ -1491,6 +1587,7 @@ impl PlayerChoice {
                 permanent_targets,
                 fixed_targets,
                 slot_targets,
+                target_division,
                 ..
             } => {
                 list(hybrid_choices)
@@ -1499,10 +1596,7 @@ impl PlayerChoice {
                     && list(permanent_targets)
                     && permanent_targets.iter().all(PlayerTarget::valid)
                     && unique(permanent_targets.iter())
-                    && list(slot_targets)
-                    && slot_targets.iter().all(|slot| {
-                        list(slot) && slot.iter().all(PlayerTarget::valid) && unique(slot.iter())
-                    })
+                    && valid_slot_targets(slot_targets, target_division)
                     && valid_cast_payment(target, payment, resources, additional)
                     && list(modes)
                     && modes.iter().all(PlayerCastMode::valid)
@@ -1555,15 +1649,12 @@ impl PlayerChoice {
             Self::TargetList {
                 targets,
                 slot_targets,
-                ..
+                target_division,
             } => {
                 list(targets)
                     && unique(targets.iter())
                     && targets.iter().all(PlayerTarget::valid)
-                    && list(slot_targets)
-                    && slot_targets.iter().all(|slot| {
-                        list(slot) && slot.iter().all(PlayerTarget::valid) && unique(slot.iter())
-                    })
+                    && valid_slot_targets(slot_targets, target_division)
             }
             Self::Target { target } => target.valid(),
             Self::Objects { objects } | Self::Ordering { ordered: objects } => {
@@ -1600,8 +1691,13 @@ impl PlayerChoice {
                 object,
                 battlefield,
             } => object.is_some() || !battlefield,
-            Self::PayAttackCost { payment, .. } => {
-                payment.valid()
+            Self::PayAttackCost {
+                payment,
+                selected_objects,
+                ..
+            } => {
+                list(selected_objects)
+                    && payment.valid()
                     && payment.restricted_mana.is_empty()
                     && payment.exile_cast_type.is_none()
                     && payment.graveyard_permission.is_none()
@@ -1630,6 +1726,7 @@ impl PlayerChoice {
                     && unique(assignments.iter().map(|x| (&x.source, &x.target)))
                     && assignments.iter().all(|x| x.target.valid())
             }
+            Self::RedeclareReversingMana { activations } => list(activations),
             _ => true,
         }
     }
@@ -1898,7 +1995,8 @@ pub enum PlayerAction {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         slot_targets: Vec<Vec<PlayerTarget>>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        target_division: Vec<u16>,
+        #[serde(with = "super::division::shares")]
+        target_division: Vec<RulesInteger>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         chosen_x: Option<RulesCount>,
         #[serde(
@@ -2055,6 +2153,18 @@ pub enum PlayerAction {
         source: PlayerHandle,
         ability: PlayerHandle,
         objects: Vec<PlayerHandle>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::provider_json::optional_object"
+        )]
+        payment: Option<PlayerPayment>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::provider_json::optional_object"
+        )]
+        bundle: Option<PlayerPayment>,
     },
     ActivateManaForPlayer {
         source: PlayerHandle,
@@ -2160,7 +2270,7 @@ fn valid_cast_payment(
                 PlayerCastResource::Convoke {
                     color: Some(ManaColor::Colourless),
                     ..
-                }
+                } | PlayerCastResource::RemoveCounterForReduction { count: 0, .. }
             )
         })
         && target.as_ref().is_none_or(PlayerTarget::valid)
@@ -2183,8 +2293,17 @@ impl PlayerAction {
             Self::ActivateManaForPlayer {
                 recipient_seat_id, ..
             } => !recipient_seat_id.is_nil(),
-            Self::ActivateManaWithCostObjects { objects, .. } => {
-                list(objects) && unique(objects.iter())
+            Self::ActivateManaWithCostObjects {
+                objects,
+                payment,
+                bundle,
+                ..
+            } => {
+                !objects.is_empty()
+                    && list(objects)
+                    && unique(objects.iter())
+                    && payment.as_ref().is_none_or(PlayerPayment::valid)
+                    && bundle.as_ref().is_none_or(PlayerPayment::valid)
             }
             Self::ActivateWithCostObjects {
                 objects,
@@ -2213,6 +2332,7 @@ impl PlayerAction {
                 fixed_targets,
                 permanent_targets,
                 slot_targets,
+                target_division,
                 modes,
                 gift_recipient_seat_id,
                 intent,
@@ -2227,19 +2347,25 @@ impl PlayerAction {
                     && fixed_targets.iter().all(PlayerTarget::valid)
                     && list(permanent_targets)
                     && permanent_targets.iter().all(PlayerTarget::valid)
-                    && list(slot_targets)
-                    && slot_targets.iter().all(|slot| {
-                        list(slot) && slot.iter().all(PlayerTarget::valid) && unique(slot.iter())
-                    })
+                    && valid_slot_targets(slot_targets, target_division)
                     && intent.as_ref().is_none_or(PlayerCastIntent::valid)
                     && gift_recipient_seat_id.is_none_or(|id| !id.is_nil())
                     && valid_cast_payment(target, payment, resources, additional)
                     && list(modes)
                     && modes.iter().all(PlayerCastMode::valid)
             }
+            Self::CastFaceDown {
+                appearance,
+                payment,
+                ..
+            } => {
+                matches!(
+                    appearance,
+                    PlayerFaceDownKind::Morph | PlayerFaceDownKind::Disguise
+                ) && payment.as_ref().is_none_or(PlayerPayment::valid)
+            }
             Self::Foretell { payment, .. }
             | Self::Suspend { payment, .. }
-            | Self::CastFaceDown { payment, .. }
             | Self::Plot { payment, .. }
             | Self::CastUntargeted { payment, .. }
             | Self::Ninjutsu { payment, .. }
@@ -2273,7 +2399,8 @@ impl PlayerAction {
                     && payment.as_ref().is_none_or(PlayerPayment::valid)
             }
             Self::ActivateModalAbility { modes, payment, .. } => {
-                list(modes)
+                !modes.is_empty()
+                    && list(modes)
                     && modes.iter().all(PlayerCastMode::valid)
                     && payment.as_ref().is_none_or(PlayerPayment::valid)
             }
@@ -2381,13 +2508,12 @@ impl PlayerPromptReply {
             }
             Self::Options { options } => list(options),
             Self::Number { .. } => true,
-            Self::CardName { name } => !name.trim().is_empty() && name.len() <= 256,
+            Self::CardName { name } => valid_prompt_name(name),
             Self::Partition { piles } => {
                 (2..=16).contains(&piles.len()) && piles.iter().all(|p| list(p) && unique(p.iter()))
             }
             Self::Distribution { allocations } => {
-                let handles: Vec<_> = allocations.iter().map(|(h, _)| h).collect();
-                handles.len() <= 256 && unique(handles.iter().copied())
+                list(allocations) && unique(allocations.iter().map(|(h, _)| h))
             }
             Self::Text { value } => {
                 !value.trim().is_empty() && value.len() <= 1024 && !value.contains('\0')

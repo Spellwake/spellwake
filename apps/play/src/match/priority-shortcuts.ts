@@ -130,6 +130,7 @@ export function resetYieldsOnNewTurn(
 
 export interface AutoPassContext {
   readonly hasPriority: boolean;
+  readonly priorityIndex?: number | undefined;
   /** Only an explicit negative from this priority window permits implicit passing. */
   readonly hasPriorityAction?: boolean | undefined;
   readonly stackTopSourceKey: string | null;
@@ -150,6 +151,10 @@ export function shouldAutoPassPriority(
   context: AutoPassContext,
 ): boolean {
   if (!context.hasPriority) return false;
+  // Team members share one revision. Let the first remaining holder pass
+  // automatically, then evaluate the next holder on the updated snapshot.
+  // This ordering never limits a player's manual actions.
+  if (context.priorityIndex !== undefined && context.priorityIndex > 0) return false;
   if (context.mandatoryChoicePending || context.blockersRequired) return false;
   if (state.fullControl || state.holdFullControlOnce) return false;
 

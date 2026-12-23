@@ -137,7 +137,16 @@ impl Mock {
         wait: Timeout,
     ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        Self::on_listener(listener, steps, observer, wait)
+    }
+    pub(crate) fn on_listener(
+        listener: TcpListener,
+        steps: Vec<Step>,
+        observer: impl Fn(&str) + Send + 'static,
+        wait: Timeout,
+    ) -> Self {
         let base = format!("http://{}/", listener.local_addr().unwrap());
+        crate::private_storage::reset_mock_bucket_policy(&base);
         listener.set_nonblocking(true).unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let captured = seen.clone();

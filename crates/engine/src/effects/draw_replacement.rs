@@ -599,10 +599,10 @@ impl EffectWindow {
                     player: rep.affected_player,
                     origin: work.origin,
                 };
-                while pc < rep.body.instructions.len()
-                    && steps < 256
-                    && self.won_by_effect.is_none()
-                {
+                while pc < rep.body.instructions.len() && self.won_by_effect.is_none() {
+                    if steps >= Self::INLINE_REPLACEMENT_STEP_LIMIT {
+                        return Err(EffectError::ReplacementWorkExceeded);
+                    }
                     match &rep.body.instructions[pc] {
                         crate::program::Instruction::Jump { destination } => {
                             steps += 1;

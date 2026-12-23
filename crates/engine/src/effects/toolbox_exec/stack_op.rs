@@ -8,6 +8,15 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+struct ImmediateFace {
+    program: Program,
+    split_half: Option<crate::program::SplitHalf>,
+    adventure: bool,
+    // Indices in the prompt are dense. CastMode and mode costs use the printed indices.
+    printed_modes: Vec<u8>,
+    mode_limit: usize,
+}
+
 impl EffectWindow {
     #[inline(never)]
     fn execute_delay_exile_spell(
@@ -1589,7 +1598,7 @@ impl EffectWindow {
                                 } else if let Some(lki_body) =
                                     captured_copy_src.as_ref().and_then(|src| src.body())
                                 {
-                                    !Self::protected_target(cand_ref, &source, &evaluated)
+                                    !self.protected_target_in_window(cand_ref, &source, &evaluated)
                                         && self.legal_body_target_in_with_source(
                                             lki_body,
                                             cand_ref,
@@ -1729,68 +1738,18 @@ impl EffectWindow {
         &self,
         actor: SeatId,
         cost: &crate::mana::ManaCost,
+        spell: Option<ObjectId>,
     ) -> Option<Option<crate::mana::ManaPayment>> {
         if cost.generic == 0.into() && cost.required.values().all(|amt| *amt == 0.into()) {
             return Some(None);
         }
-        let mut available: BTreeMap<crate::mana::ManaType, RulesInteger> = BTreeMap::new();
-        for mt in crate::mana::ManaType::ALL {
-            let amt = self.mana(actor, mt);
-            if amt.is_positive() {
-                available.insert(mt, amt);
-            }
-        }
-        let mut spend_map: BTreeMap<crate::mana::ManaType, RulesInteger> = BTreeMap::new();
-        for (&mt, req) in &cost.required {
-            if !req.is_positive() {
-                continue;
-            }
-            let avail = available.get_mut(&mt)?;
-            if *avail < *req {
-                return None;
-            }
-            *avail = avail.minus(req);
-            let slot = spend_map.entry(mt).or_insert_with(|| 0.into());
-            *slot = slot.plus(req);
-        }
-        let mut generic_left = cost.generic.clone();
-        if generic_left.is_positive() {
-            // Spend colorless first, then WUBRG deterministically.
-            let order = [
-                crate::mana::ManaType::Colourless,
-                crate::mana::ManaType::White,
-                crate::mana::ManaType::Blue,
-                crate::mana::ManaType::Black,
-                crate::mana::ManaType::Red,
-                crate::mana::ManaType::Green,
-            ];
-            for mt in order {
-                if !generic_left.is_positive() {
-                    break;
-                }
-                if let Some(avail) = available.get_mut(&mt)
-                    && avail.is_positive()
-                {
-                    let take = if *avail < generic_left {
-                        avail.clone()
-                    } else {
-                        generic_left.clone()
-                    };
-                    *avail = avail.minus(&take);
-                    generic_left = generic_left.minus(&take);
-                    let slot = spend_map.entry(mt).or_insert_with(|| 0.into());
-                    *slot = slot.plus(&take);
-                }
-            }
-            if generic_left.is_positive() {
-                return None;
-            }
-        }
-        let spend = spend_map
-            .into_iter()
-            .filter(|(_, amt)| amt.is_positive())
-            .map(|(mana_type, amount)| crate::mana::ManaSpend { mana_type, amount })
-            .collect();
+        let policy = spell.map_or_else(
+            || self.general_mana_spend_policy(actor),
+            |id| self.cast_mana_spend_policy(actor, id),
+        );
+        let spend = self
+            .auto_pay_mana_with_policy(cost, &policy, actor, &BTreeMap::new())
+            .ok()?;
         Some(Some(crate::mana::ManaPayment {
             from_lots: BTreeMap::new(),
             spend,
@@ -1994,6 +1953,9 @@ impl EffectWindow {
                             crate::characteristics::ControllerSelector::Opponents => self
                                 .opponents_of(p_ctrl)
                                 .is_ok_and(|opps| opps.contains(&caster)),
+                            crate::characteristics::ControllerSelector::NotSourceController => {
+                                p_ctrl != caster
+                            }
                             _ => false,
                         };
                         if applies && matches_spell_filter(matching, perm, p_ctrl) {
@@ -2045,7 +2007,7 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
         required_mv: Option<&RulesInteger>,
         extra_filter: Option<crate::program::ObjectFilter>,
-    ) -> Result<Option<(Program, Option<crate::program::SplitHalf>, bool)>, EffectError> {
+    ) -> Result<Option<ImmediateFace>, EffectError> {
         let Some(card) = self.window.cards().get(card_id) else {
             return Ok(None);
         };
@@ -2162,7 +2124,13 @@ impl EffectWindow {
                         .unwrap_or(0),
                 ));
                 if used < self.land_play_allowance(caster)? {
-                    return Ok(Some((program.clone(), None, false)));
+                    return Ok(Some(ImmediateFace {
+                        program: program.clone(),
+                        split_half: None,
+                        adventure: false,
+                        printed_modes: Vec::new(),
+                        mode_limit: 0,
+                    }));
                 }
                 continue;
             }
@@ -2181,57 +2149,35 @@ impl EffectWindow {
                     }
                 }
             }
-            let mut price = if spec.without_paying_mana_cost {
-                crate::mana::ManaCost::free()
-            } else if spec.pay_suspend_cost {
-                let Some(suspend_cost) = program
+            if spec.pay_suspend_cost
+                && !spec.without_paying_mana_cost
+                && program
                     .exile_action
                     .as_ref()
                     .and_then(crate::program::ExileAction::suspend_mana_cost)
-                else {
-                    continue;
-                };
-                suspend_cost.clone()
-            } else {
-                program
-                    .printed_mana_cost()
-                    .cloned()
-                    .unwrap_or_else(crate::mana::ManaCost::free)
-            };
-            if let Some(extra) = &spec.extra_mana_cost {
-                price.generic = price.generic.plus(&extra.generic);
-                for (&color, amount) in &extra.required {
-                    let slot = price.required.entry(color).or_insert_with(|| 0.into());
-                    *slot = slot.plus(amount);
-                }
+                    .is_none()
+            {
+                continue;
             }
-            if let Some(red) = &spec.cost_reduction {
-                price.generic = price.generic.minus(&red.generic).max(0.into());
-                for (&color, amount) in &red.required {
-                    if let Some(slot) = price.required.get_mut(&color) {
-                        *slot = slot.minus(amount).max(0.into());
-                        if !slot.is_positive() {
-                            price.required.remove(&color);
-                        }
-                    }
-                }
-            }
-            if !spec.without_paying_mana_cost || spec.extra_mana_cost.is_some() {
-                self.apply_static_immediate_cast_cost_modifiers(
+            let affordable = |indices: &[u8]| -> Result<_, EffectError> {
+                let (price, _) = self.immediate_price(
                     card_id,
                     caster,
                     program,
-                    spec.copy_card,
+                    spec,
                     evaluated,
-                    &mut price,
-                );
-            }
-            if self.allocate_mana_from_pool(caster, &price).is_none()
-                && (!spec.land_mana_abilities_only
-                    || self
-                        .plan_land_mana_for_cost(caster, &price, evaluated)
-                        .is_none())
-            {
+                    indices,
+                    indices.len(),
+                )?;
+                Ok(self
+                    .allocate_mana_from_pool(caster, &price, Some(card_id))
+                    .is_some()
+                    || (spec.land_mana_abilities_only
+                        && self
+                            .plan_land_mana_for_cost(caster, &price, Some(card_id), evaluated)
+                            .is_some()))
+            };
+            if !affordable(&[])? {
                 continue;
             }
             // CR 601.3 / 101.2: Exclude faces prohibited by static, temporary, zone,
@@ -2309,55 +2255,380 @@ impl EffectWindow {
                 ) => continue,
                 Err(error) => return Err(error),
             }
-            // Check target availability for targeted spells.
+            let mut printed_modes = Vec::new();
+            let mut mode_limit = 0;
+            // The primary body is only the first printed mode. A missing target
+            // for it must not suppress a different legal choice.
             if let crate::program::ProgramKind::Spell(spell) = &program.kind {
-                if let crate::program::BodyTarget::MultiTarget(ms) = &spell.body.target {
-                    let Some(view) = evaluated.get(card_id) else {
-                        continue;
-                    };
-                    let prot = protection::ProtectionSource::from(view).with_controller(caster);
-                    let src_ctx = TargetSourceContext {
-                        id: Some(card_id),
-                        names: Some(&view.current_names),
-                        related_player: None,
-                    };
-                    let empty_kicker_counts = BTreeMap::new();
-                    if self
-                        .multi_target_slot_domains(
-                            ms,
-                            caster,
-                            src_ctx,
-                            &prot,
-                            None,
-                            0,
-                            &empty_kicker_counts,
-                            evaluated,
-                            None,
-                        )?
-                        .is_none()
-                    {
+                let modes = spell.modes.as_ref();
+                let required = modes.map_or(1, |m| {
+                    if m.allow_repeat && m.minimum != 0 {
+                        1
+                    } else {
+                        usize::from(m.minimum)
+                    }
+                });
+                for (idx, body) in std::iter::once(&spell.body)
+                    .chain(modes.into_iter().flat_map(|m| &m.additional))
+                    .enumerate()
+                {
+                    let mode = u8::try_from(idx).map_err(|_| EffectError::InvalidCastResource)?;
+                    if modes.is_some_and(|m| !m.mode_costs.is_empty()) && !affordable(&[mode])? {
                         continue;
                     }
-                } else if spell.body.target != crate::program::BodyTarget::None {
-                    let snap = self.rules_snapshot(None)?;
-                    let app = snap.view().appearance(card_id);
-                    let domain = self.trigger_target_domain(&spell.body, caster, app.as_ref())?;
-                    let min_targets = spell
-                        .body
-                        .permanent_target_bounds()
-                        .or_else(|| spell.body.graveyard_target_bounds())
-                        .map(|(min, _)| min)
-                        .unwrap_or(1);
-                    if domain.len() < min_targets {
+                    if let crate::program::BodyTarget::MultiTarget(ms) = &body.target {
+                        let prot =
+                            protection::ProtectionSource::from(base_view).with_controller(caster);
+                        let src_ctx = TargetSourceContext {
+                            id: Some(card_id),
+                            names: Some(&base_view.current_names),
+                            related_player: None,
+                        };
+                        if self
+                            .multi_target_slot_domains(
+                                ms,
+                                caster,
+                                src_ctx,
+                                &prot,
+                                None,
+                                0,
+                                &BTreeMap::new(),
+                                evaluated,
+                                None,
+                            )?
+                            .is_none()
+                        {
+                            continue;
+                        }
+                    } else if body.target != crate::program::BodyTarget::None {
+                        let snap = self.rules_snapshot(None)?;
+                        let app = snap.view().appearance(card_id);
+                        let domain = self.trigger_target_domain(body, caster, app.as_ref())?;
+                        if domain.len()
+                            < body
+                                .permanent_target_bounds()
+                                .or_else(|| body.graveyard_target_bounds())
+                                .map_or(1, |(min, _)| min)
+                        {
+                            continue;
+                        }
+                    }
+                    printed_modes.push(mode);
+                }
+                if printed_modes.len() < required {
+                    continue;
+                }
+                if let Some(modes) = modes {
+                    mode_limit = usize::from(modes.maximum)
+                        .saturating_add(usize::from(spec.bonus_max_modes))
+                        .min(usize::from(u8::MAX));
+                    if !modes.allow_repeat || printed_modes.is_empty() {
+                        mode_limit = mode_limit.min(printed_modes.len());
+                    }
+                    if let Some((count, candidates)) =
+                        self.immediate_escalation(modes, card_id, caster, evaluated)
+                    {
+                        mode_limit = mode_limit.min(1 + candidates.len() / count);
+                    }
+                    // Even free modes must pay the escalating price. For
+                    // mixed mode prices the exact selection is checked again.
+                    if modes.escalate_mana.is_some() {
+                        let (mut low, mut high) = (mode_limit.min(1), mode_limit);
+                        while low < high {
+                            let mid = low + (high - low).div_ceil(2);
+                            let (price, _) = self.immediate_price(
+                                card_id,
+                                caster,
+                                program,
+                                spec,
+                                evaluated,
+                                &[],
+                                mid,
+                            )?;
+                            if self
+                                .allocate_mana_from_pool(caster, &price, Some(card_id))
+                                .is_some()
+                                || (spec.land_mana_abilities_only
+                                    && self
+                                        .plan_land_mana_for_cost(
+                                            caster,
+                                            &price,
+                                            Some(card_id),
+                                            evaluated,
+                                        )
+                                        .is_some())
+                            {
+                                low = mid;
+                            } else {
+                                high = mid - 1;
+                            }
+                        }
+                        mode_limit = low;
+                    }
+                    if mode_limit < usize::from(modes.minimum) {
                         continue;
                     }
                 }
             }
-            return Ok(Some((program.clone(), split_half, is_adventure)));
+            return Ok(Some(ImmediateFace {
+                program: program.clone(),
+                split_half,
+                adventure: is_adventure,
+                printed_modes,
+                mode_limit,
+            }));
         }
         Ok(None)
     }
 
+    fn next_immediate_slot(
+        &self,
+        ms: &crate::program::MultiTargetSpec,
+        caster: SeatId,
+        state: &mut PendingImmediateCastState,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Result<Option<crate::toolbox::ResolvedPromptDomain>, EffectError> {
+        let view = evaluated
+            .get(state.card_id)
+            .ok_or(EffectError::InconsistentProgram)?;
+        let prot = protection::ProtectionSource::from(view).with_controller(caster);
+        let src_ctx = TargetSourceContext {
+            id: Some(state.card_id),
+            names: Some(&view.current_names),
+            related_player: None,
+        };
+        let slots = self
+            .multi_target_slot_domains(
+                ms,
+                caster,
+                src_ctx,
+                &prot,
+                None,
+                0,
+                &BTreeMap::new(),
+                evaluated,
+                None,
+            )?
+            .ok_or(EffectError::IllegalTarget)?;
+        let mut earlier: BTreeMap<u8, Vec<(Option<crate::TargetId>, TargetRef)>> = BTreeMap::new();
+        for (index, mut slot) in slots.into_iter().enumerate() {
+            if let Some(chosen) = state.slot_targets.get(index) {
+                earlier
+                    .entry(slot.slot_index)
+                    .or_default()
+                    .extend(chosen.iter().map(|&target| (None, target)));
+                continue;
+            }
+            slot.targets.retain(|&target| {
+                slot.relations.iter().all(|&relation| {
+                    let bound = earlier
+                        .get(&relation.referenced_slot())
+                        .map_or(&[][..], Vec::as_slice);
+                    self.target_satisfies_relation(relation, target, bound, evaluated, None)
+                })
+            });
+            if slot.targets.len() < slot.minimum {
+                return Err(EffectError::IllegalTarget);
+            }
+            slot.maximum = slot.maximum.min(slot.targets.len());
+            if slot.maximum > 0 {
+                return Ok(Some(crate::toolbox::ResolvedPromptDomain::Targets {
+                    candidates: slot.targets,
+                    min: slot.minimum,
+                    max: slot.maximum,
+                }));
+            }
+            state.slot_targets.push(Vec::new());
+        }
+        Ok(None)
+    }
+
+    /// Escalate repeats the same object cost for each mode after the first.
+    /// Offer a single distinct-object choice for the entire payment, then
+    /// let the ordinary extra-cost executor validate each repetition.
+    fn immediate_escalation(
+        &self,
+        modes: &crate::program::SpellModes,
+        card_id: ObjectId,
+        caster: SeatId,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Option<(usize, Vec<ObjectId>)> {
+        use crate::activated::ExtraActivationCost as Cost;
+        let mut selected = modes
+            .escalate_extra_costs
+            .iter()
+            .filter(|cost| cost.uses_selected_objects());
+        let cost = selected.next()?;
+        if selected.next().is_some() {
+            return Some((1, Vec::new()));
+        }
+        let (filter, count) = match cost {
+            Cost::DiscardCards {
+                filter,
+                count: Some(n),
+                whole_hand: false,
+                random: false,
+                distinct_names: false,
+            }
+            | Cost::TapPermanent {
+                filter,
+                count: Some(n),
+                min_total_power: None,
+                ..
+            }
+            | Cost::SacrificePermanent {
+                filter,
+                count: Some(n),
+                count_expr: None,
+                distinct_names: false,
+            } => (*filter, usize::from(n.get())),
+            _ => return Some((1, Vec::new())),
+        };
+        let excluded = BTreeSet::new();
+        let candidates = self
+            .window
+            .cards()
+            .iter()
+            .filter_map(|obj| {
+                let id = obj.id();
+                let view = evaluated.get(id)?;
+                let eligible = match cost {
+                    Cost::DiscardCards { .. } => {
+                        obj.zone() == ObjectZone::Hand(caster)
+                            && obj.card_id().is_some()
+                            && id != card_id
+                    }
+                    Cost::TapPermanent { exclude_source, .. } => {
+                        view.zone == ObjectZone::Battlefield
+                            && view.controller == Some(caster)
+                            && (!exclude_source || id != card_id)
+                            && obj.tapped() == Some(false)
+                            && !view.cant_become_tapped_except_attacking
+                    }
+                    Cost::SacrificePermanent { .. } => {
+                        view.zone == ObjectZone::Battlefield
+                            && view.controller == Some(caster)
+                            && !evaluated.sacrifice_prohibited(id)
+                            && !self.cost_sacrifice_prohibited(evaluated, id)
+                    }
+                    _ => false,
+                };
+                (eligible
+                    && self.matches_object_filter(
+                        filter,
+                        view,
+                        caster,
+                        Some(card_id),
+                        &excluded,
+                        evaluated,
+                    ))
+                .then_some(id)
+            })
+            .collect();
+        Some((count, candidates))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn immediate_price(
+        &self,
+        card_id: ObjectId,
+        caster: SeatId,
+        program: &Program,
+        spec: &crate::toolbox::ImmediateCastSpec,
+        evaluated: &EvaluatedCharacteristics,
+        announced: &[u8],
+        mode_count: usize,
+    ) -> Result<(ManaCost, bool), EffectError> {
+        let mut price = if spec.without_paying_mana_cost {
+            crate::mana::ManaCost::free()
+        } else if spec.pay_suspend_cost {
+            program
+                .exile_action
+                .as_ref()
+                .and_then(crate::program::ExileAction::suspend_mana_cost)
+                .ok_or(EffectError::InvalidCastResource)?
+                .clone()
+        } else {
+            program
+                .printed_mana_cost()
+                .cloned()
+                .unwrap_or_else(crate::mana::ManaCost::free)
+        };
+        if let Some(extra) = &spec.extra_mana_cost {
+            price.generic = price.generic.plus(&extra.generic);
+            for (&color, amount) in &extra.required {
+                let slot = price.required.entry(color).or_insert_with(|| 0.into());
+                *slot = slot.plus(amount);
+            }
+        }
+        // CR 118.9d: waiving the printed cost does not waive mode costs
+        // or escalation. Charge each occurrence, including repeated modes.
+        let mut modal_cost = false;
+        if let crate::program::ProgramKind::Spell(spell) = &program.kind
+            && let Some(modes) = &spell.modes
+        {
+            let mut add = |cost: &ManaCost| {
+                modal_cost = true;
+                price.generic = price.generic.plus(&cost.generic);
+                for (&color, amount) in &cost.required {
+                    let slot = price.required.entry(color).or_insert_with(|| 0.into());
+                    *slot = slot.plus(amount);
+                }
+            };
+            for &mode in announced {
+                if !modes.mode_costs.is_empty() {
+                    add(modes
+                        .mode_costs
+                        .get(usize::from(mode))
+                        .ok_or(EffectError::InvalidCastResource)?);
+                }
+            }
+            if let Some(cost) = &modes.escalate_mana {
+                for _ in 1..mode_count {
+                    add(cost);
+                }
+            }
+        }
+        if let Some(red) = &spec.cost_reduction {
+            price.generic = price.generic.minus(&red.generic).max(0.into());
+            for (&color, amount) in &red.required {
+                if let Some(slot) = price.required.get_mut(&color) {
+                    *slot = slot.minus(amount).max(0.into());
+                    if !slot.is_positive() {
+                        price.required.remove(&color);
+                    }
+                }
+            }
+        }
+        if !spec.without_paying_mana_cost || spec.extra_mana_cost.is_some() || modal_cost {
+            self.apply_static_immediate_cast_cost_modifiers(
+                card_id,
+                caster,
+                program,
+                spec.copy_card,
+                evaluated,
+                &mut price,
+            );
+        }
+        Ok((price, modal_cost))
+    }
+
+    fn immediate_mode_body(
+        spell: &crate::program::SpellDefinition,
+        mode: u8,
+    ) -> Result<&ExecutableBody, EffectError> {
+        if mode == 0 {
+            Ok(&spell.body)
+        } else {
+            spell
+                .modes
+                .as_ref()
+                .and_then(|m| m.additional.get(usize::from(mode - 1)))
+                .ok_or(EffectError::InvalidCastResource)
+        }
+    }
+
+    #[inline(never)]
     fn execute_immediate_cast(
         &mut self,
         ctx: &mut RuleStepContext<'_>,
@@ -2456,10 +2727,7 @@ impl EffectWindow {
             )
         });
         let mut eligible = Vec::new();
-        let mut eligible_faces: BTreeMap<
-            ObjectId,
-            (Program, Option<crate::program::SplitHalf>, bool),
-        > = BTreeMap::new();
+        let mut eligible_faces = BTreeMap::new();
         for id in raw_candidates {
             if !eligible.contains(&id)
                 && let Some(face) = self.immediate_cast_playable_face(
@@ -2512,7 +2780,24 @@ impl EffectWindow {
                 crate::toolbox::PromptChoiceReply::Options(idxs)
                     if saved.chosen_modes.is_none() =>
                 {
-                    saved.chosen_modes = Some(idxs);
+                    let face = eligible_faces
+                        .get(&saved.card_id)
+                        .ok_or(EffectError::NotCastableSpell)?;
+                    let selected = idxs
+                        .into_iter()
+                        .map(|idx| {
+                            face.printed_modes
+                                .get(usize::from(idx))
+                                .copied()
+                                .ok_or(EffectError::InvalidCastResource)
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    saved.chosen_modes = Some(selected);
+                }
+                crate::toolbox::PromptChoiceReply::Objects(ids)
+                    if saved.chosen_modes.is_some() && saved.escalation.is_none() =>
+                {
+                    saved.escalation = Some(ids);
                 }
                 crate::toolbox::PromptChoiceReply::Targets(chosen) => {
                     if let Some(ref idxs) = saved.chosen_modes {
@@ -2520,15 +2805,34 @@ impl EffectWindow {
                             .get(saved.resolved_modes.len())
                             .copied()
                             .ok_or(EffectError::WrongDecisionKind)?;
-                        saved.resolved_modes.push(crate::mana::CastMode {
-                            mode: raw_idx,
-                            target: chosen.first().copied(),
-                            targets: Vec::new(),
-                        });
+                        let Some(ImmediateFace { program, .. }) =
+                            eligible_faces.get(&saved.card_id)
+                        else {
+                            return Err(EffectError::NotCastableSpell);
+                        };
+                        let crate::program::ProgramKind::Spell(spell) = &program.kind else {
+                            return Err(EffectError::InvalidCastResource);
+                        };
+                        let body = Self::immediate_mode_body(spell, raw_idx)?;
+                        if body.target.is_multi_target() {
+                            saved.slot_targets.push(chosen);
+                        } else {
+                            let bounded = body.permanent_target_bounds().is_some()
+                                || body.graveyard_target_bounds().is_some();
+                            saved.resolved_modes.push(crate::mana::CastMode {
+                                mode: raw_idx,
+                                target: if bounded {
+                                    None
+                                } else {
+                                    chosen.first().copied()
+                                },
+                                targets: if bounded { chosen } else { Vec::new() },
+                            });
+                        }
                     } else {
                         let face_prog = eligible_faces
                             .get(&saved.card_id)
-                            .map(|(p, _, _)| p)
+                            .map(|face| &face.program)
                             .or_else(|| {
                                 self.window
                                     .cards()
@@ -2603,7 +2907,7 @@ impl EffectWindow {
                     1
                 };
                 let offer = match eligible.as_slice() {
-                    [id] if !eligible_faces[id].0.has_type(CardType::Land) => Some(*id),
+                    [id] if !eligible_faces[id].program.has_type(CardType::Land) => Some(*id),
                     _ => None,
                 };
                 let frame = crate::toolbox::PromptChoiceFrame {
@@ -2654,12 +2958,14 @@ impl EffectWindow {
 
             let (split_half, adventure) = eligible_faces
                 .get(&card_id)
-                .map(|(_, sh, adv)| (*sh, *adv))
+                .map(|face| (face.split_half, face.adventure))
                 .unwrap_or((None, false));
             PendingImmediateCastState {
                 card_id,
                 chosen_modes: None,
+                escalation: None,
                 resolved_modes: Vec::new(),
+                mode_slots: BTreeMap::new(),
                 single_target: None,
                 permanent_targets: None,
                 slot_targets: Vec::new(),
@@ -2668,7 +2974,13 @@ impl EffectWindow {
             }
         };
         let card_id = cast_state.card_id;
-        let (face_program, split_half, is_adventure) = eligible_faces
+        let ImmediateFace {
+            program: face_program,
+            split_half,
+            adventure: is_adventure,
+            printed_modes,
+            mode_limit,
+        } = eligible_faces
             .remove(&card_id)
             .ok_or(EffectError::NotCastableSpell)?;
 
@@ -2741,117 +3053,37 @@ impl EffectWindow {
 
         // Spell cast (CR 608.2g)
         let program = face_program;
-        let mut price = if spec.without_paying_mana_cost {
-            crate::mana::ManaCost::free()
-        } else {
-            program
-                .printed_mana_cost()
-                .cloned()
-                .unwrap_or_else(crate::mana::ManaCost::free)
-        };
-        if let Some(extra) = &spec.extra_mana_cost {
-            price.generic = price.generic.plus(&extra.generic);
-            for (&color, amount) in &extra.required {
-                let slot = price.required.entry(color).or_insert_with(|| 0.into());
-                *slot = slot.plus(amount);
-            }
+        let announced = cast_state.chosen_modes.as_deref().unwrap_or_default();
+        let (price, modal_cost) = self.immediate_price(
+            card_id,
+            caster,
+            &program,
+            spec,
+            &evaluated,
+            announced,
+            announced.len(),
+        )?;
+        // Reject an unaffordable combination on the mode reply. Do not leave
+        // the player on a later target prompt with no payable completion.
+        if modal_cost
+            && self
+                .allocate_mana_from_pool(caster, &price, Some(card_id))
+                .is_none()
+            && (!spec.land_mana_abilities_only
+                || self
+                    .plan_land_mana_for_cost(caster, &price, Some(card_id), &evaluated)
+                    .is_none())
+        {
+            return Err(EffectError::InsufficientMana);
         }
-        if let Some(red) = &spec.cost_reduction {
-            price.generic = price.generic.minus(&red.generic).max(0.into());
-            for (&color, amount) in &red.required {
-                if let Some(slot) = price.required.get_mut(&color) {
-                    *slot = slot.minus(amount).max(0.into());
-                    if !slot.is_positive() {
-                        price.required.remove(&color);
-                    }
-                }
-            }
-        }
-        if !spec.without_paying_mana_cost || spec.extra_mana_cost.is_some() {
-            self.apply_static_immediate_cast_cost_modifiers(
-                card_id,
-                caster,
-                &program,
-                spec.copy_card,
-                &evaluated,
-                &mut price,
-            );
-        }
-        let mana_payment = match self.allocate_mana_from_pool(caster, &price) {
-            Some(payment) => payment,
-            None if spec.land_mana_abilities_only => {
-                let Some(plan) = self.plan_land_mana_for_cost(caster, &price, &evaluated) else {
-                    if let Some(cursor) = self.resolution_cursor_mut() {
-                        cursor.results.last_action_succeeded = false;
-                        cursor.results.last_action_count = Some(0.into());
-                        if let Some(slot) = spec.bind_succeeded {
-                            cursor
-                                .env
-                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
-                        }
-                        if let Some(slot) = spec.bind_cast_as_spell {
-                            cursor
-                                .env
-                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
-                        }
-                    }
-                    self.advance_instruction()?;
-                    return Ok(StepOutcome::Continue);
-                };
-                self.activate_planned_land_mana(entry.id(), index, caster, &plan, ctx.append)?;
-                let Some(payment) = self.allocate_mana_from_pool(caster, &price) else {
-                    if let Some(cursor) = self.resolution_cursor_mut() {
-                        cursor.results.last_action_succeeded = false;
-                        cursor.results.last_action_count = Some(0.into());
-                        if let Some(slot) = spec.bind_succeeded {
-                            cursor
-                                .env
-                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
-                        }
-                        if let Some(slot) = spec.bind_cast_as_spell {
-                            cursor
-                                .env
-                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
-                        }
-                    }
-                    self.advance_instruction()?;
-                    return Ok(StepOutcome::Continue);
-                };
-                payment
-            }
-            None => {
-                if let Some(cursor) = self.resolution_cursor_mut() {
-                    cursor.results.last_action_succeeded = false;
-                    cursor.results.last_action_count = Some(0.into());
-                    if let Some(slot) = spec.bind_succeeded {
-                        cursor
-                            .env
-                            .bind(slot, crate::toolbox::ExecValue::Bool(false));
-                    }
-                    if let Some(slot) = spec.bind_cast_as_spell {
-                        cursor
-                            .env
-                            .bind(slot, crate::toolbox::ExecValue::Bool(false));
-                    }
-                }
-                self.advance_instruction()?;
-                return Ok(StepOutcome::Continue);
-            }
-        };
         if let crate::program::ProgramKind::Spell(spell) = &program.kind {
             if let Some(modal) = &spell.modes {
-                let total_modes = 1usize.saturating_add(modal.additional.len());
-                let boosted_max =
-                    usize::from(modal.maximum).saturating_add(usize::from(spec.bonus_max_modes));
-                let capped_max = if modal.allow_repeat {
-                    boosted_max
-                } else {
-                    boosted_max.min(total_modes)
-                };
-                let min_modes = usize::from(modal.minimum).min(capped_max);
+                let capped_max = mode_limit;
+                let min_modes = usize::from(modal.minimum);
                 if cast_state.chosen_modes.is_none() {
-                    let labels = (1..=total_modes)
-                        .map(|n| format!("Mode {n}"))
+                    let labels = printed_modes
+                        .iter()
+                        .map(|n| format!("Mode {}", usize::from(*n) + 1))
                         .collect::<Vec<_>>();
                     let frame = crate::toolbox::PromptChoiceFrame {
                         revision: self.revision,
@@ -2877,16 +3109,48 @@ impl EffectWindow {
                 let idxs = cast_state.chosen_modes.clone().unwrap_or_default();
                 while cast_state.resolved_modes.len() < idxs.len() {
                     let raw_idx = idxs[cast_state.resolved_modes.len()];
-                    let mode_body = if raw_idx == 0 {
-                        Some(&spell.body)
-                    } else {
-                        modal.additional.get(usize::from(raw_idx - 1))
-                    };
-                    if let Some(body) = mode_body
-                        && body.target != crate::program::BodyTarget::None
-                        && !body.target.is_multi_target()
-                    {
+                    let body = Self::immediate_mode_body(spell, raw_idx)?;
+                    if let crate::program::BodyTarget::MultiTarget(ms) = &body.target {
+                        if let Some(domain) =
+                            self.next_immediate_slot(ms, caster, &mut cast_state, &evaluated)?
+                        {
+                            let frame = crate::toolbox::PromptChoiceFrame {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: caster,
+                                category: crate::toolbox::ChoiceCategory::Generic,
+                                domain,
+                            };
+                            if let Some(cursor) = self.resolution_cursor_mut() {
+                                cursor.results.pending_immediate_cast = Some(cast_state);
+                                cursor.pending_prompt_frame = Some(frame.clone());
+                            }
+                            return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+                        }
+                        // A skipped slot is a choice too. Keep the actual partition
+                        // for composition alongside the ordinary flat announcement.
+                        let slots = std::mem::take(&mut cast_state.slot_targets);
+                        let targets = slots.iter().flatten().copied().collect();
+                        cast_state
+                            .mode_slots
+                            .insert(cast_state.resolved_modes.len(), slots);
+                        cast_state.resolved_modes.push(crate::mana::CastMode {
+                            mode: raw_idx,
+                            target: None,
+                            targets,
+                        });
+                        continue;
+                    }
+                    if body.target != crate::program::BodyTarget::None {
                         let domain = self.trigger_target_domain(body, caster, app.as_ref())?;
+                        let (min, max) = body
+                            .permanent_target_bounds()
+                            .or_else(|| body.graveyard_target_bounds())
+                            .unwrap_or((1, 1));
+                        if domain.len() < min {
+                            return Err(EffectError::IllegalTarget);
+                        }
                         if !domain.is_empty() {
                             let frame = crate::toolbox::PromptChoiceFrame {
                                 revision: self.revision,
@@ -2896,8 +3160,8 @@ impl EffectWindow {
                                 category: crate::toolbox::ChoiceCategory::Generic,
                                 domain: crate::toolbox::ResolvedPromptDomain::Targets {
                                     candidates: domain,
-                                    min: 1,
-                                    max: 1,
+                                    min,
+                                    max,
                                 },
                             };
                             if let Some(cursor) = self.resolution_cursor_mut() {
@@ -2913,52 +3177,51 @@ impl EffectWindow {
                         targets: Vec::new(),
                     });
                 }
-            } else if let crate::program::BodyTarget::MultiTarget(ms) = &spell.body.target {
-                if let Some(view) = evaluated.get(card_id) {
-                    let prot = protection::ProtectionSource::from(view).with_controller(caster);
-                    let src_ctx = TargetSourceContext {
-                        id: Some(card_id),
-                        names: Some(&view.current_names),
-                        related_player: None,
-                    };
-                    let empty_kicker_counts = BTreeMap::new();
-                    if let Some(slots) = self.multi_target_slot_domains(
-                        ms,
-                        caster,
-                        src_ctx,
-                        &prot,
-                        None,
-                        0,
-                        &empty_kicker_counts,
-                        &evaluated,
-                        None,
-                    )? {
-                        while cast_state.slot_targets.len() < slots.len() {
-                            let slot = &slots[cast_state.slot_targets.len()];
-                            if slot.maximum > 0 && !slot.targets.is_empty() {
-                                let frame = crate::toolbox::PromptChoiceFrame {
-                                    revision: self.revision,
-                                    entry: entry.id(),
-                                    instruction: index,
-                                    chooser: caster,
-                                    category: crate::toolbox::ChoiceCategory::Generic,
-                                    domain: crate::toolbox::ResolvedPromptDomain::Targets {
-                                        candidates: slot.targets.clone(),
-                                        min: slot.minimum,
-                                        max: slot.maximum,
-                                    },
-                                };
-                                if let Some(cursor) = self.resolution_cursor_mut() {
-                                    cursor.results.pending_immediate_cast = Some(cast_state);
-                                    cursor.pending_prompt_frame = Some(frame.clone());
-                                }
-                                return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(
-                                    frame,
-                                )));
-                            }
-                            cast_state.slot_targets.push(Vec::new());
-                        }
+                if idxs.len() > 1
+                    && cast_state.escalation.is_none()
+                    && let Some((count, candidates)) =
+                        self.immediate_escalation(modal, card_id, caster, &evaluated)
+                {
+                    let needed = count * (idxs.len() - 1);
+                    if needed > candidates.len() {
+                        return Err(EffectError::InvalidCastResource);
                     }
+                    let frame = crate::toolbox::PromptChoiceFrame {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: caster,
+                        category: crate::toolbox::ChoiceCategory::Generic,
+                        domain: crate::toolbox::ResolvedPromptDomain::Objects {
+                            candidates,
+                            min: needed,
+                            max: needed,
+                            hidden: false,
+                        },
+                    };
+                    if let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.pending_immediate_cast = Some(cast_state);
+                        cursor.pending_prompt_frame = Some(frame.clone());
+                    }
+                    return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+                }
+            } else if let crate::program::BodyTarget::MultiTarget(ms) = &spell.body.target {
+                if let Some(domain) =
+                    self.next_immediate_slot(ms, caster, &mut cast_state, &evaluated)?
+                {
+                    let frame = crate::toolbox::PromptChoiceFrame {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: caster,
+                        category: crate::toolbox::ChoiceCategory::Generic,
+                        domain,
+                    };
+                    if let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.pending_immediate_cast = Some(cast_state);
+                        cursor.pending_prompt_frame = Some(frame.clone());
+                    }
+                    return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
                 }
             } else if let Some((min_t, max_t)) = spell
                 .body
@@ -3016,11 +3279,85 @@ impl EffectWindow {
                 }
             }
         }
+        let mana_payment = match self.allocate_mana_from_pool(caster, &price, Some(card_id)) {
+            Some(payment) => payment,
+            None if spec.land_mana_abilities_only => {
+                let Some(plan) =
+                    self.plan_land_mana_for_cost(caster, &price, Some(card_id), &evaluated)
+                else {
+                    if modal_cost {
+                        return Err(EffectError::InsufficientMana);
+                    }
+                    if let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.last_action_succeeded = false;
+                        cursor.results.last_action_count = Some(0.into());
+                        if let Some(slot) = spec.bind_succeeded {
+                            cursor
+                                .env
+                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        }
+                        if let Some(slot) = spec.bind_cast_as_spell {
+                            cursor
+                                .env
+                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        }
+                    }
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                };
+                self.activate_planned_land_mana(entry.id(), index, caster, &plan, ctx.append)?;
+                let Some(payment) = self.allocate_mana_from_pool(caster, &price, Some(card_id))
+                else {
+                    if let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.last_action_succeeded = false;
+                        cursor.results.last_action_count = Some(0.into());
+                        if let Some(slot) = spec.bind_succeeded {
+                            cursor
+                                .env
+                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        }
+                        if let Some(slot) = spec.bind_cast_as_spell {
+                            cursor
+                                .env
+                                .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        }
+                    }
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                };
+                payment
+            }
+            None if modal_cost => return Err(EffectError::InsufficientMana),
+            None => {
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = false;
+                    cursor.results.last_action_count = Some(0.into());
+                    if let Some(slot) = spec.bind_succeeded {
+                        cursor
+                            .env
+                            .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                    }
+                    if let Some(slot) = spec.bind_cast_as_spell {
+                        cursor
+                            .env
+                            .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                    }
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+        };
+        let extra_objects = cast_state.escalation.unwrap_or_default();
         let chosen_target = cast_state.single_target;
         let chosen_permanent_targets = cast_state.permanent_targets.unwrap_or_default();
         let payment = crate::mana::CastingPayment {
             mana: mana_payment,
             modes: cast_state.resolved_modes,
+            objects: extra_objects
+                .iter()
+                .copied()
+                .map(crate::mana::CastResource::ExtraCost)
+                .collect(),
             permanent_targets: chosen_permanent_targets.clone(),
             slot_targets: cast_state.slot_targets,
             split_half,
@@ -3034,26 +3371,63 @@ impl EffectWindow {
                 .as_ref()
                 .map(|p| p.spend.clone())
                 .unwrap_or_default();
-            if !spend.is_empty() {
-                let record = crate::mana::ManaPaymentRecord {
-                    from_lots: BTreeMap::new(),
-                    source: entry.id(),
-                    payer: caster,
-                    cost: ManaCost::free(),
-                    spend: spend.clone(),
-                    restricted_mana: Vec::new(),
-                };
-                self.debit_mana_at_cut(&record, true, None, ctx.append)?;
-            }
             let before = self.rules_snapshot(None)?;
             let (mut next_window, copy_id) =
                 self.window
                     .push_card_spell_copy(self.window.revision(), entry.id(), caster)?;
             let mut target_choices = Vec::new();
             let traits = CopiableSpellTraits::from_program(&program);
-            let payload = match &program.kind {
+            let mut payload = match &program.kind {
+                crate::program::ProgramKind::Spell(spell) if spell.modes.is_some() => {
+                    let source = evaluated
+                        .get(card_id)
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let (body, modes, targets, multi) = self.select_modes_with_kicker(
+                        spell,
+                        &payment.modes,
+                        false,
+                        0,
+                        &BTreeMap::new(),
+                        payment.chosen_x.as_ref(),
+                        &payment.target_division,
+                        &evaluated,
+                        source,
+                        caster,
+                        spec.bonus_max_modes,
+                        Some(&cast_state.mode_slots),
+                    )?;
+                    let clauses: Vec<_> = modes
+                        .iter()
+                        .flat_map(modes::SelectedMode::clauses)
+                        .cloned()
+                        .collect();
+                    if !clauses.is_empty() {
+                        next_window.bind_targets(copy_id, clauses, targets.clone())?;
+                    }
+                    target_choices = targets;
+                    StackPayload::from_modal_body(body, traits.clone(), modes, multi)
+                }
                 crate::program::ProgramKind::Spell(spell) => {
-                    if !chosen_permanent_targets.is_empty() {
+                    let mut payload =
+                        StackPayload::from_body(spell.body.clone(), Some(traits.clone()));
+                    if let crate::program::BodyTarget::MultiTarget(ms) = &spell.body.target {
+                        let source = evaluated
+                            .get(card_id)
+                            .ok_or(EffectError::InconsistentProgram)?;
+                        let (clauses, choices, _) = self.bind_spell_slots(
+                            ms,
+                            &payment,
+                            caster,
+                            card_id,
+                            source,
+                            0,
+                            &BTreeMap::new(),
+                            &evaluated,
+                            &mut payload,
+                        )?;
+                        next_window.bind_targets(copy_id, clauses, choices.clone())?;
+                        target_choices = choices;
+                    } else if !chosen_permanent_targets.is_empty() {
                         let clause_id = crate::targets::TargetClauseId(0);
                         let (min_t, max_t) = spell
                             .body
@@ -3101,12 +3475,6 @@ impl EffectWindow {
                             target: target_ref,
                         });
                     }
-                    let mut payload =
-                        StackPayload::from_body(spell.body.clone(), Some(traits.clone()));
-                    if let StackPayload::Instructions(p) = &mut payload {
-                        p.copied_mana_value = Some(program.mana_value());
-                        p.copied_source = before.view().appearance(card_id).map(Box::new);
-                    }
                     payload
                 }
                 crate::program::ProgramKind::Permanent(_) => {
@@ -3119,6 +3487,10 @@ impl EffectWindow {
                     StackPayload::Permanent
                 }
             };
+            if let StackPayload::Instructions(p) = &mut payload {
+                p.copied_mana_value = Some(program.mana_value());
+                p.copied_source = before.view().appearance(card_id).map(Box::new);
+            }
             let (from_graveyard, from_exile, from_hand, from_library) =
                 match self.window.cards().get(card_id) {
                     Some(obj) => match obj.zone() {
@@ -3143,6 +3515,40 @@ impl EffectWindow {
             let copy_mv = program.mana_value();
             self.window = next_window;
             self.payloads.insert(copy_id, payload);
+            // Debit only after the copy exists. Both the cast summary and
+            // mana provenance are keyed by the newly cast stack entry.
+            if !spend.is_empty() {
+                let record = crate::mana::ManaPaymentRecord {
+                    from_lots: BTreeMap::new(),
+                    source: copy_id,
+                    payer: caster,
+                    cost: price,
+                    spend: spend.clone(),
+                    restricted_mana: Vec::new(),
+                };
+                self.debit_mana_at_cut(&record, true, None, ctx.append)?;
+            }
+            if let crate::program::ProgramKind::Spell(spell) = &program.kind
+                && let Some(modes) = &spell.modes
+            {
+                let costs = Self::escalate_extra_costs_for_modes(modes, payment.modes.len());
+                if !costs.is_empty() {
+                    let escalate_policy = self.general_mana_spend_policy(caster);
+                    self.pay_extra_costs_at_cut(
+                        caster,
+                        None,
+                        copy_id,
+                        EventCause::CastLifePayment { entry: copy_id },
+                        &costs,
+                        &extra_objects,
+                        None,
+                        None,
+                        &BTreeMap::new(),
+                        &escalate_policy,
+                        ctx.append,
+                    )?;
+                }
+            }
             self.emit_from(
                 EventCause::Instruction {
                     entry: entry.id(),
@@ -3211,6 +3617,7 @@ impl EffectWindow {
             pay_suspend_cost: spec.pay_suspend_cost,
             exile_if_would_go_to_graveyard: spec.exile_if_would_go_to_graveyard,
             bonus_max_modes: spec.bonus_max_modes,
+            mode_slots: cast_state.mode_slots,
         };
         let (cast_state, _, journal) = if spec.face_down_creature {
             let mut announced = self.clone();
@@ -3292,11 +3699,22 @@ impl EffectWindow {
         &self,
         caster: SeatId,
         price: &crate::mana::ManaCost,
+        spell: Option<ObjectId>,
         evaluated: &EvaluatedCharacteristics,
     ) -> Option<Vec<(ObjectId, crate::mana::ManaType, RulesInteger)>> {
+        let policy = spell.map_or_else(
+            || self.general_mana_spend_policy(caster),
+            |id| self.cast_mana_spend_policy(caster, id),
+        );
+        if self
+            .auto_pay_mana_with_policy(price, &policy, caster, &BTreeMap::new())
+            .is_ok()
+        {
+            return Some(Vec::new());
+        }
         let mut pool: BTreeMap<crate::mana::ManaType, RulesInteger> = BTreeMap::new();
         for mt in crate::mana::ManaType::ALL {
-            let amt = self.mana(caster, mt);
+            let amt = self.unrestricted_mana(caster, mt);
             if amt.is_positive() {
                 pool.insert(mt, amt);
             }
@@ -3306,17 +3724,32 @@ impl EffectWindow {
             if !req.is_positive() {
                 continue;
             }
-            let from_pool = pool.get(&mt).cloned().unwrap_or_else(|| 0.into());
-            if from_pool >= *req {
-                let rem = from_pool.minus(req);
-                if rem.is_positive() {
-                    pool.insert(mt, rem);
-                } else {
-                    pool.remove(&mt);
+            let mut rem = req.clone();
+            // Prefer exact-color pool mana first when legal under policy, then converted payers.
+            let mut payers: Vec<crate::mana::ManaType> = crate::mana::ManaType::ALL
+                .into_iter()
+                .filter(|&p| policy.can_pay_pip(p, mt))
+                .collect();
+            payers.sort_by_key(|&p| usize::from(p != mt));
+            for payer in payers {
+                if !rem.is_positive() {
+                    break;
                 }
-            } else {
-                pool.remove(&mt);
-                need_req.insert(mt, req.minus(&from_pool));
+                let from_pool = pool.get(&payer).cloned().unwrap_or_else(|| 0.into());
+                if !from_pool.is_positive() {
+                    continue;
+                }
+                let take = from_pool.clone().min(rem.clone());
+                rem = rem.minus(&take);
+                let left = from_pool.minus(&take);
+                if left.is_positive() {
+                    pool.insert(payer, left);
+                } else {
+                    pool.remove(&payer);
+                }
+            }
+            if rem.is_positive() {
+                need_req.insert(mt, rem);
             }
         }
         let pool_total: RulesInteger = pool
@@ -3418,7 +3851,7 @@ impl EffectWindow {
         let mut used = BTreeSet::new();
         let mut plan: Vec<(ObjectId, crate::mana::ManaType, RulesInteger)> = Vec::new();
 
-        // 1. Satisfy required colors first.
+        // 1. Satisfy required colors first (honoring active ManaSpendPolicy).
         let req_colors: Vec<crate::mana::ManaType> = need_req.keys().copied().collect();
         for mt in req_colors {
             while let Some(rem) = need_req.get(&mt).cloned() {
@@ -3431,12 +3864,13 @@ impl EffectWindow {
                         return None;
                     }
                     opts.iter()
-                        .find(|(t, _)| *t == mt)
-                        .map(|(_, amt)| (*id, amt.clone()))
+                        .find(|(t, _)| *t == mt && policy.can_pay_pip(*t, mt))
+                        .or_else(|| opts.iter().find(|(t, _)| policy.can_pay_pip(*t, mt)))
+                        .map(|(t, amt)| (*id, *t, amt.clone()))
                 });
-                let (land_id, amt) = picked?;
+                let (land_id, produced_mt, amt) = picked?;
                 used.insert(land_id);
-                plan.push((land_id, mt, amt.clone()));
+                plan.push((land_id, produced_mt, amt.clone()));
                 if amt >= rem {
                     let overflow = amt.minus(&rem);
                     need_req.remove(&mt);
@@ -3562,7 +3996,7 @@ impl EffectWindow {
         };
 
         // Check mana affordability and legal target availability before prompting.
-        let Some(mana_payment) = self.allocate_mana_from_pool(caster, &price) else {
+        let Some(mana_payment) = self.allocate_mana_from_pool(caster, &price, None) else {
             if let Some(cursor) = self.resolution_cursor_mut() {
                 cursor.results.last_action_succeeded = false;
                 cursor.results.last_action_count = Some(0.into());

@@ -221,6 +221,7 @@ impl Registry {
                         bindings.insert(
                             id,
                             BoundProgram {
+                                is_template: card.is_token_or_emblem(),
                                 key,
                                 scope,
                                 instruction: std::sync::Arc::new(*program),
@@ -417,6 +418,7 @@ impl Registry {
                     bindings.insert(
                         id,
                         BoundProgram {
+                            is_template: card.is_token_or_emblem(),
                             key,
                             scope,
                             instruction: std::sync::Arc::new(program),

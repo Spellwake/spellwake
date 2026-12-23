@@ -282,7 +282,10 @@ impl EffectWindow {
             .unwrap_or(0);
         let matches_ctrl = |rel: crate::program::PlayerRelation, ctrl: SeatId| match rel {
             crate::program::PlayerRelation::Controller => ctrl == actor,
-            crate::program::PlayerRelation::Opponent => ctrl != actor,
+            crate::program::PlayerRelation::Opponent => self
+                .opponents_of(ctrl)
+                .is_ok_and(|opps| opps.contains(&actor)),
+            crate::program::PlayerRelation::OtherPlayer => ctrl != actor,
             crate::program::PlayerRelation::AnyParticipant => true,
         };
         let mut apply_mod = |modifier: &crate::characteristics::SpellCostModifier, ctrl: SeatId| {
@@ -661,8 +664,18 @@ impl EffectWindow {
                 crate::mana::ManaSpecialAction::Foretell,
             )?
         } else {
+            let spend_policy = self.general_mana_spend_policy(actor);
+            let mut effective_price = price.clone();
+            if !spend_policy.is_default() {
+                crate::mana::apply_mana_spend_policy(
+                    &mut effective_price,
+                    &spend_policy,
+                    payment,
+                    |kind| self.unrestricted_mana(actor, kind),
+                )?;
+            }
             (
-                self.prepare_mana_payment(price, payment, actor)?,
+                self.prepare_mana_payment(&effective_price, payment, actor)?,
                 Vec::new(),
             )
         };

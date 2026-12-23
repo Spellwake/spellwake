@@ -45,7 +45,7 @@ impl ManaType {
 /// An object selected to pay a printed casting cost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CastResource {
-    /// Reveal a physical colorless creature card from the caster’s hand.
+    /// Reveal a physical colorless creature card from the casterâ€™s hand.
     RevealColorlessCreature(crate::object_identity::ObjectId),
     /// Exile a card of the required color from hand as part of an alternative price.
     ExileHandForAlternative(ObjectId),
@@ -55,7 +55,7 @@ pub enum CastResource {
     TapForFlashback(crate::object_identity::ObjectId),
     /// A creature tapped for the spell's printed additional cost.
     TapCreatureForSpell(crate::object_identity::ObjectId),
-    /// Return a tapped controlled creature to its owner’s hand for web-slinging.
+    /// Return a tapped controlled creature to its ownerâ€™s hand for web-slinging.
     WebSlinging(crate::object_identity::ObjectId),
     /// Tap a controlled creature for one generic mana or a mana of its color.
     Convoke {
@@ -194,14 +194,14 @@ pub struct CastingPayment {
     /// Per-slot target choices for a `BodyTarget::MultiTarget` spell, in expanded clause order.
     pub slot_targets: Vec<Vec<crate::targets::TargetRef>>,
     /// Positive shares in the order of the selected targets for a divided effect.
-    pub target_division: Vec<u16>,
+    pub target_division: Vec<RulesInteger>,
     /// Source whose graveyard-cast permission is used when several are available.
     pub graveyard_permission: Option<crate::object_identity::ObjectId>,
     /// Which unused nonland type this cast consumes from its granting effect.
     pub exile_cast_type: Option<crate::program::CardType>,
     /// Battlefield source supplying the chosen alternative price.
     pub alternative_cost_source: Option<crate::object_identity::ObjectId>,
-    /// Select this spell’s printed conditional alternative mana cost.
+    /// Select this spellâ€™s printed conditional alternative mana cost.
     pub use_alternative: bool,
     /// Choose the granted mana-cost flashback price when a printed one also exists.
     pub use_granted_flashback: bool,
@@ -335,37 +335,47 @@ impl ManaCost {
         Some(life)
     }
 
-    /// Count each distinct payment once when an ability asks for a chosen card's mana cost.
-    pub(crate) fn hybrid_prices(&self, symbols: &[HybridSymbol]) -> Vec<(Self, RulesInteger)> {
-        let mut prices = std::collections::BTreeSet::from([(
-            RulesInteger::from(0),
-            self.generic.clone(),
-            self.required.clone(),
-        )]);
+    /// A canonical side selection for each distinct price, including life.
+    /// The base cost already includes the first color of each symbol.
+    /// Equivalent partial payments have exactly the same remaining choices,
+    /// so preserve the first witness without expanding its permutations.
+    pub fn hybrid_announcements(
+        &self,
+        symbols: &[HybridSymbol],
+    ) -> Vec<(Self, RulesInteger, Vec<HybridSide>)> {
+        let mut prices = vec![(self.clone(), RulesInteger::from(0), Vec::new())];
         for symbol in symbols {
-            let sides: &[HybridSide] = match symbol.alternative {
-                HybridAlternative::ManaOrTwoLife(_) => &[HybridSide::Second, HybridSide::Third],
-                _ => &[HybridSide::Second],
-            };
-            let alternatives = prices
-                .iter()
-                .flat_map(|(life, generic, required)| {
-                    sides.iter().filter_map(|&side| {
-                        let mut cost = Self {
-                            generic: generic.clone(),
-                            required: required.clone(),
-                        };
-                        let additional_life =
-                            cost.choose_hybrid(std::slice::from_ref(symbol), &[side])?;
-                        Some((life.plus(&additional_life), cost.generic, cost.required))
-                    })
-                })
-                .collect::<Vec<_>>();
-            prices.extend(alternatives);
+            let mut seen = std::collections::BTreeSet::new();
+            let mut next = Vec::new();
+            for (partial, life, prefix) in prices {
+                for side in [HybridSide::First, HybridSide::Second, HybridSide::Third] {
+                    let mut price = partial.clone();
+                    let Some(added) = price.choose_hybrid(std::slice::from_ref(symbol), &[side])
+                    else {
+                        continue;
+                    };
+                    let total = life.plus(&added);
+                    if seen.insert((total.clone(), price.generic.clone(), price.required.clone())) {
+                        let mut sides = prefix.clone();
+                        sides.push(side);
+                        next.push((price, total, sides));
+                    }
+                }
+            }
+            prices = next;
         }
         prices
+    }
+
+    /// Preserve the established ordering of printed-cost choices.
+    pub(crate) fn hybrid_prices(&self, symbols: &[HybridSymbol]) -> Vec<(Self, RulesInteger)> {
+        let mut prices = self.hybrid_announcements(symbols);
+        prices.sort_by(|(a, life_a, _), (b, life_b, _)| {
+            (life_a, &a.generic, &a.required).cmp(&(life_b, &b.generic, &b.required))
+        });
+        prices
             .into_iter()
-            .map(|(life, generic, required)| (Self { generic, required }, life))
+            .map(|(price, life, _)| (price, life))
             .collect()
     }
 
@@ -876,17 +886,21 @@ pub enum ManaSpecialAction {
     UnlockDoor,
     CumulativeUpkeep,
     TemporaryInstantAction,
+    PayMorphCost,
+    TurnManifestedFaceUp,
 }
 
 impl ManaSpecialAction {
     /// Every special action variant recognized by mana spending rules.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Foretell,
         Self::TurnFaceUp,
         Self::TurnCreatureFaceUp,
         Self::UnlockDoor,
         Self::CumulativeUpkeep,
         Self::TemporaryInstantAction,
+        Self::PayMorphCost,
+        Self::TurnManifestedFaceUp,
     ];
 }
 
@@ -1272,8 +1286,13 @@ pub enum ManaRestriction {
     SpellWithWatermark,
     /// Spend this mana only to cast a spell that shares a watermark with the mana's source (e.g. Secret Base).
     SpellSharingWatermarkWithSource,
+    /// Resolved using the public watermark when the mana is produced.
+    SpellWithMatchingWatermark(String),
     /// Generalized predicate-based spending restriction.
     Predicate(ManaSpendPredicate),
+    /// The source and a permission each limit the same unit. This is a
+    /// runtime lot, never an authored rule. Both members are simple rules.
+    Intersection(Box<Self>, Box<Self>),
 }
 impl ManaRestriction {
     pub(crate) fn valid_authored(&self, vocabulary: &CreatureTypeVocabulary) -> bool {
@@ -1285,6 +1304,8 @@ impl ManaRestriction {
             | Self::CreatureSpellOfTypeUncounterable(_) => false,
             Self::ColorlessEldraziSpellOrAbility => vocabulary.resolve_label("Eldrazi").is_some(),
             Self::Predicate(pred) => pred.valid_authored(vocabulary),
+            Self::Intersection(..) | Self::SpellWithMatchingWatermark(_) => false,
+            Self::NthSpellInTurn(number) => *number > 0,
             _ => true,
         }
     }
@@ -1295,6 +1316,9 @@ impl ManaRestriction {
         match self {
             Self::CreatureSpellOfTypeUncounterable(_) => true,
             Self::Predicate(pred) => pred.makes_spell_uncounterable,
+            Self::Intersection(source, grant) => {
+                source.makes_spell_uncounterable() || grant.makes_spell_uncounterable()
+            }
             _ => false,
         }
     }
@@ -1302,13 +1326,29 @@ impl ManaRestriction {
     /// Whether this mana cannot be used to pay generic mana costs (for example, Jegantha).
     #[must_use]
     pub fn disallows_generic(&self) -> bool {
-        matches!(self, Self::Predicate(pred) if pred.disallow_generic)
+        match self {
+            Self::Intersection(source, grant) => {
+                source.disallows_generic() || grant.disallows_generic()
+            }
+            Self::Predicate(pred) => pred.disallow_generic,
+            _ => false,
+        }
+    }
+
+    pub(crate) fn permits_spend(&self, allows: &impl Fn(&Self) -> bool) -> bool {
+        match self {
+            Self::Intersection(source, grant) => allows(source) && allows(grant),
+            rule => allows(rule),
+        }
     }
 
     /// Whether this restriction permits spending the mana on a special action or upkeep payment.
     #[must_use]
     pub fn permits_special_action(&self, action: ManaSpecialAction) -> bool {
         match self {
+            Self::Intersection(source, grant) => {
+                source.permits_special_action(action) && grant.permits_special_action(action)
+            }
             Self::NotNonartifactSpell | Self::NotSpellFromHand => true,
             Self::InstantOrSorceryOrForetell => action == ManaSpecialAction::Foretell,
             Self::Predicate(pred) => {
@@ -1784,7 +1824,7 @@ pub enum ManaOutput {
         amount: RulesInteger,
         colors: BTreeSet<ManaType>,
     },
-    /// Choose one color from `colors` and add `half_amount` exact half-units of it (e.g. `3` = `1½` mana for `City of Ass`).
+    /// Choose one color from `colors` and add `half_amount` exact half-units of it (e.g. `3` = `1Â½` mana for `City of Ass`).
     ChooseColorHalf {
         half_amount: RulesInteger,
         colors: BTreeSet<ManaType>,
@@ -1809,6 +1849,43 @@ pub enum ManaOutput {
     SpecialColor(SpecialColorYield),
     /// Dynamic amount or conditional-bundle mana production.
     Dynamic(DynamicManaYield),
+}
+
+/// The legal spend interval for one colour and its ordered payment sources.
+/// Prefixes of the restricted list fund amounts above the unrestricted pool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManaInputBand {
+    pub mana_type: ManaType,
+    pub minimum: RulesInteger,
+    pub maximum: RulesInteger,
+    pub unrestricted: RulesInteger,
+    pub restricted: Vec<RestrictedManaSpend>,
+}
+
+/// A compact domain for mana produced as one bundle. Choosing zero units
+/// uses an empty map, never a zero-sized row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManaBundleDomain {
+    pub colors: BTreeSet<ManaType>,
+    pub minimum: RulesInteger,
+    pub maximum: RulesInteger,
+    pub distinct: bool,
+}
+
+impl ManaBundleDomain {
+    pub fn accepts(&self, values: &BTreeMap<ManaType, RulesInteger>) -> bool {
+        let mut total = RulesInteger::from(0);
+        for (kind, amount) in values {
+            if !self.colors.contains(kind)
+                || !amount.is_positive()
+                || (self.distinct && *amount != 1.into())
+            {
+                return false;
+            }
+            total = total.plus(amount);
+        }
+        total >= self.minimum && total <= self.maximum
+    }
 }
 
 impl ManaOutput {
@@ -2224,37 +2301,159 @@ pub enum ManaPaymentError {
     PaymentRequired,
 }
 
-/// Rewrite colored requirements in `cost` according to active `ManaSpendConversion` rules
-/// (e.g. Sunglasses of Urza: spend white as red; Quicksilver Elemental: spend blue as any color;
-/// Celestial Dawn: spend white as any color).
-pub(crate) fn apply_mana_spend_conversions(
-    cost: &mut ManaCost,
-    conversions: &[(
-        BTreeSet<crate::characteristics::Color>,
-        BTreeSet<crate::characteristics::Color>,
-    )],
-    selected: Option<&ManaPayment>,
-    available: impl Fn(ManaType) -> RulesInteger,
-) {
-    if conversions.is_empty() || cost.required.is_empty() {
-        return;
+/// One active `ManaSpendConversion` static rule applicable to a mana payment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManaSpendConversionRule {
+    pub from: BTreeSet<crate::characteristics::Color>,
+    pub to: BTreeSet<crate::characteristics::Color>,
+    pub colorless_only: bool,
+}
+
+/// Complete engine-evaluated mana spend policy for a spell cast or ability activation.
+///
+/// Combines `SpendManaAsAnyColor` (`any_color`: `Some(false)` = any color, `Some(true)` = any
+/// type including `{C}`) and `ManaSpendConversion` rules (including `colorless_only: true`,
+/// which under CR 101.2 takes precedence over any permissive "may spend as" effect).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ManaSpendPolicy {
+    pub any_color: Option<bool>,
+    pub conversions: Vec<ManaSpendConversionRule>,
+}
+
+impl ManaSpendPolicy {
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        self.any_color.is_none() && self.conversions.is_empty()
     }
-    let color_to_mana = |c: crate::characteristics::Color| match c {
+
+    #[must_use]
+    pub fn colorless_only_mana(&self) -> BTreeSet<ManaType> {
+        self.conversions
+            .iter()
+            .filter(|rule| rule.colorless_only)
+            .flat_map(|rule| rule.from.iter().copied().map(color_to_mana_type))
+            .collect()
+    }
+
+    /// True iff one unit of `mana` may legally satisfy one required `pip` under this policy.
+    /// Enforces CR 101.2: `colorless_only` mana can never pay any colored pip, even when
+    /// `SpendManaAsAnyColor` (`any_color` / `any_type`) is also active.
+    #[must_use]
+    pub fn can_pay_pip(&self, mana: ManaType, pip: ManaType) -> bool {
+        let colorless_only = self.colorless_only_mana();
+        if pip == ManaType::Colourless {
+            return mana == ManaType::Colourless
+                || self.any_color == Some(true)
+                || colorless_only.contains(&mana);
+        }
+        if colorless_only.contains(&mana) {
+            return false;
+        }
+        if mana == pip {
+            return true;
+        }
+        if self.any_color.is_some() {
+            return true;
+        }
+        let Some(from_color) = mana_type_to_color(mana) else {
+            return false;
+        };
+        let Some(pip_color) = mana_type_to_color(pip) else {
+            return false;
+        };
+        self.conversions.iter().any(|rule| {
+            !rule.colorless_only
+                && rule.from.contains(&from_color)
+                && (rule.to.is_empty() || rule.to.contains(&pip_color))
+        })
+    }
+
+    /// Ordered list of `ManaType`s that may pay one required `pip`, preferring `pip` itself
+    /// first whenever allowed.
+    #[must_use]
+    pub fn allowed_payers(&self, pip: ManaType) -> Vec<ManaType> {
+        let mut out = Vec::with_capacity(ManaType::ALL.len());
+        if self.can_pay_pip(pip, pip) {
+            out.push(pip);
+        }
+        for m in ManaType::ALL {
+            if m != pip && self.can_pay_pip(m, pip) {
+                out.push(m);
+            }
+        }
+        out
+    }
+}
+
+fn color_to_mana_type(c: crate::characteristics::Color) -> ManaType {
+    match c {
         crate::characteristics::Color::White => ManaType::White,
         crate::characteristics::Color::Blue => ManaType::Blue,
         crate::characteristics::Color::Black => ManaType::Black,
         crate::characteristics::Color::Red => ManaType::Red,
         crate::characteristics::Color::Green => ManaType::Green,
-    };
-    let mana_to_color = |m: ManaType| match m {
+    }
+}
+
+fn mana_type_to_color(m: ManaType) -> Option<crate::characteristics::Color> {
+    match m {
         ManaType::White => Some(crate::characteristics::Color::White),
         ManaType::Blue => Some(crate::characteristics::Color::Blue),
         ManaType::Black => Some(crate::characteristics::Color::Black),
         ManaType::Red => Some(crate::characteristics::Color::Red),
         ManaType::Green => Some(crate::characteristics::Color::Green),
         ManaType::Colourless => None,
-    };
-    let supply = |m: ManaType| -> RulesInteger {
+    }
+}
+
+/// Rewrite colored and colorless requirements in `cost` according to `policy`
+/// Apply active mana-spend policies (`SpendManaAsAnyColor` + `ManaSpendConversion`,
+/// including CR 101.2 `colorless_only` precedence) to `cost` using exact integer max-flow
+/// over the 6 mana types. Reversible identity pre-flow preserves natural color matching
+/// while guaranteeing completeness for non-transitive conversions (e.g. `W->R`, `R->G`).
+pub(crate) fn apply_mana_spend_policy(
+    cost: &mut ManaCost,
+    policy: &ManaSpendPolicy,
+    selected: Option<&ManaPayment>,
+    available: impl Fn(ManaType) -> RulesInteger,
+) -> Result<(), crate::effects::EffectError> {
+    let no_pin: [RulesInteger; 6] = std::array::from_fn(|_| 0.into());
+    apply_mana_spend_policy_with_pinning(cost, policy, selected, available, &no_pin)
+}
+
+/// Same as `apply_mana_spend_policy`, with optional per-color `pinned_for_pips` lower bounds
+/// (e.g., `disallows_generic()` restricted lots such as Jegantha that MUST be assigned to
+/// required pips rather than generic mana).
+pub(crate) fn apply_mana_spend_policy_with_pinning(
+    cost: &mut ManaCost,
+    policy: &ManaSpendPolicy,
+    selected: Option<&ManaPayment>,
+    available: impl Fn(ManaType) -> RulesInteger,
+    pinned_for_pips: &[RulesInteger; 6],
+) -> Result<(), crate::effects::EffectError> {
+    if policy.is_default() || cost.required.is_empty() {
+        return Ok(());
+    }
+    let has_pinning = pinned_for_pips.iter().any(RulesInteger::is_positive);
+    if selected.is_none()
+        && !has_pinning
+        && let Some(any_type) = policy.any_color
+        && policy.colorless_only_mana().is_empty()
+    {
+        let flexible: Vec<ManaType> = cost
+            .required
+            .keys()
+            .copied()
+            .filter(|kind| any_type || *kind != ManaType::Colourless)
+            .collect();
+        for kind in flexible {
+            if let Some(amount) = cost.required.remove(&kind) {
+                cost.generic = cost.generic.plus(&amount);
+            }
+        }
+        return Ok(());
+    }
+    let supply_of = |m: ManaType| -> RulesInteger {
         if let Some(pay) = selected {
             pay.spend
                 .iter()
@@ -2264,76 +2463,535 @@ pub(crate) fn apply_mana_spend_conversions(
             available(m)
         }
     };
-    let mut surplus: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
-    for m in ManaType::ALL {
-        let req = cost.required.get(&m).cloned().unwrap_or_else(|| 0.into());
-        let have = supply(m);
-        if have > req {
-            surplus.insert(m, have.minus(&req));
+
+    let supply: [RulesInteger; 6] = std::array::from_fn(|i| supply_of(ManaType::ALL[i]));
+    let demand: [RulesInteger; 6] = std::array::from_fn(|i| {
+        cost.required
+            .get(&ManaType::ALL[i])
+            .cloned()
+            .unwrap_or_else(|| 0.into())
+    });
+
+    let total_demand = demand
+        .iter()
+        .fold(RulesInteger::from(0), |acc, d| acc.plus(d));
+    if !total_demand.is_positive() {
+        return Ok(());
+    }
+
+    let Some(assigned_from) = solve_mana_spend_flow(policy, &supply, &demand, pinned_for_pips)
+    else {
+        return Err(if selected.is_some() {
+            crate::effects::EffectError::InvalidManaPayment(ManaPaymentError::MissingRequired)
+        } else {
+            crate::effects::EffectError::InsufficientMana
+        });
+    };
+
+    // Consistent ambiguity detection when `selected.is_none()` and `cost.generic == 0`:
+    // if surplus mana exists in the pool and a distinct legal pip assignment is possible
+    // (e.g., `{W:1, U:1}` paying `{R}` under `W->R` + `U->R`, or `{W:1, C:1}` paying `{R}`
+    // under Celestial Dawn + Chromatic Orrery), require explicit payment selection just like
+    // `prepare_payment` does for ambiguous generic costs.
+    if selected.is_none() && !cost.generic.is_positive() {
+        let total_supply = supply
+            .iter()
+            .fold(RulesInteger::from(0), |acc, s| acc.plus(s));
+        if total_supply > total_demand {
+            let one = RulesInteger::from(1);
+            for (i, used) in assigned_from.iter().enumerate() {
+                if !used.is_positive() || used <= &pinned_for_pips[i] {
+                    continue;
+                }
+                let mut alt_supply = supply.clone();
+                alt_supply[i] = used.minus(&one);
+                if solve_mana_spend_flow(policy, &alt_supply, &demand, pinned_for_pips).is_some() {
+                    return Err(crate::effects::EffectError::ManaPaymentRequired);
+                }
+            }
         }
     }
-    let req_types: Vec<ManaType> = cost.required.keys().copied().collect();
-    for req_m in req_types {
-        let Some(req_color) = mana_to_color(req_m) else {
-            continue;
-        };
-        let req_amt = cost
-            .required
-            .get(&req_m)
-            .cloned()
-            .unwrap_or_else(|| 0.into());
-        let have = supply(req_m);
-        if have >= req_amt {
-            continue;
+
+    cost.required.clear();
+    for (i, amount) in assigned_from.iter().enumerate() {
+        if amount.is_positive() {
+            cost.required.insert(ManaType::ALL[i], amount.clone());
         }
-        let mut shortfall = req_amt.minus(&have);
-        for (from_set, to_set) in conversions {
-            if !shortfall.is_positive() {
-                break;
+    }
+    Ok(())
+}
+
+/// Apply `ManaSpendPolicy` for witness / input-domain synthesis with exact two-phase
+/// Edmonds-Karp handling of `disallows_generic()` restricted lots (e.g. Jegantha).
+///
+/// Phase A routes maximum flow from `no_generic_avail` into `demand` (proving whether at least
+/// `need_no_generic = max(cost.total() - total_generic_capable, 0)` units can cover required
+/// pips without any color-order bias), and Phase B expands supply to `total_avail` while
+/// preserving Phase A's flow monotonicity out of `SRC`.
+pub(crate) fn apply_mana_spend_policy_with_no_generic(
+    cost: &mut ManaCost,
+    policy: &ManaSpendPolicy,
+    total_avail: &[RulesInteger; 6],
+    no_generic_avail: &[RulesInteger; 6],
+    allow_ambiguous: bool,
+) -> Result<(), crate::effects::EffectError> {
+    if policy.is_default() || cost.required.is_empty() {
+        return Ok(());
+    }
+    let has_no_generic = no_generic_avail.iter().any(RulesInteger::is_positive);
+    if !has_no_generic
+        && let Some(any_type) = policy.any_color
+        && policy.colorless_only_mana().is_empty()
+    {
+        let flexible: Vec<ManaType> = cost
+            .required
+            .keys()
+            .copied()
+            .filter(|kind| any_type || *kind != ManaType::Colourless)
+            .collect();
+        for kind in flexible {
+            if let Some(amount) = cost.required.remove(&kind) {
+                cost.generic = cost.generic.plus(&amount);
             }
-            if !to_set.is_empty() && !to_set.contains(&req_color) {
-                continue;
+        }
+        return Ok(());
+    }
+
+    let demand: [RulesInteger; 6] = std::array::from_fn(|i| {
+        cost.required
+            .get(&ManaType::ALL[i])
+            .cloned()
+            .unwrap_or_else(|| 0.into())
+    });
+    let total_demand = demand
+        .iter()
+        .fold(RulesInteger::from(0), |acc, d| acc.plus(d));
+    if !total_demand.is_positive() {
+        return Ok(());
+    }
+
+    let total_generic_capable = (0..6).fold(RulesInteger::from(0), |acc, i| {
+        acc.plus(&total_avail[i].minus(&no_generic_avail[i]).max(0.into()))
+    });
+    let min_no_generic = if has_no_generic {
+        cost.total()
+            .minus(&total_generic_capable)
+            .max(0.into())
+            .min(total_demand.clone())
+    } else {
+        RulesInteger::from(0)
+    };
+
+    let Some(assigned_from) = solve_mana_spend_flow_no_generic(
+        policy,
+        total_avail,
+        no_generic_avail,
+        &demand,
+        &min_no_generic,
+    ) else {
+        return Err(crate::effects::EffectError::InsufficientMana);
+    };
+
+    if !allow_ambiguous && !cost.generic.is_positive() {
+        let total_supply = total_avail
+            .iter()
+            .fold(RulesInteger::from(0), |acc, s| acc.plus(s));
+        if total_supply > total_demand {
+            let one = RulesInteger::from(1);
+            for (i, used) in assigned_from.iter().enumerate() {
+                if !used.is_positive() {
+                    continue;
+                }
+                let cap_i = used.minus(&one);
+                let mut alt_total = total_avail.clone();
+                let mut alt_no_gen = no_generic_avail.clone();
+                alt_total[i] = cap_i.clone();
+                if alt_no_gen[i] > cap_i {
+                    alt_no_gen[i] = cap_i;
+                }
+                if solve_mana_spend_flow_no_generic(
+                    policy,
+                    &alt_total,
+                    &alt_no_gen,
+                    &demand,
+                    &min_no_generic,
+                )
+                .is_some()
+                {
+                    return Err(crate::effects::EffectError::ManaPaymentRequired);
+                }
             }
-            for &from_color in from_set {
-                if !shortfall.is_positive() {
+        }
+    }
+
+    cost.required.clear();
+    for (i, amount) in assigned_from.iter().enumerate() {
+        if amount.is_positive() {
+            cost.required.insert(ManaType::ALL[i], amount.clone());
+        }
+    }
+    Ok(())
+}
+
+/// Exact two-phase 14-node Edmonds-Karp solver ensuring at least `min_no_generic` units of
+/// `no_generic_avail` are matched into `demand` pips without any fixed color-order bias.
+fn solve_mana_spend_flow_no_generic(
+    policy: &ManaSpendPolicy,
+    total_avail: &[RulesInteger; 6],
+    no_generic_avail: &[RulesInteger; 6],
+    demand: &[RulesInteger; 6],
+    min_no_generic: &RulesInteger,
+) -> Option<[RulesInteger; 6]> {
+    const N: usize = 14;
+    const SRC: usize = 0;
+    const SINK: usize = 13;
+
+    let total_demand = demand
+        .iter()
+        .fold(RulesInteger::from(0), |acc, d| acc.plus(d));
+    if *min_no_generic > total_demand {
+        return None;
+    }
+
+    let run_ek = |cap: &[[RulesInteger; N]; N],
+                  flow: &mut [[RulesInteger; N]; N],
+                  pushed: &mut RulesInteger| {
+        loop {
+            let mut parent: [Option<usize>; N] = [None; N];
+            let mut queue = std::collections::VecDeque::new();
+            parent[SRC] = Some(SRC);
+            queue.push_back(SRC);
+            while let Some(u) = queue.pop_front() {
+                if u == SINK {
                     break;
                 }
-                let from_m = color_to_mana(from_color);
-                if from_m == req_m {
-                    continue;
-                }
-                let avail_from = surplus.get(&from_m).cloned().unwrap_or_else(|| 0.into());
-                if !avail_from.is_positive() {
-                    continue;
-                }
-                let take = if avail_from < shortfall {
-                    avail_from
-                } else {
-                    shortfall.clone()
-                };
-                if let Some(rem) = surplus.get_mut(&from_m) {
-                    *rem = rem.minus(&take);
-                }
-                if let Some(entry) = cost.required.get_mut(&req_m) {
-                    *entry = entry.minus(&take);
-                    if !entry.is_positive() {
-                        cost.required.remove(&req_m);
+                for v in 0..N {
+                    if parent[v].is_none() && cap[u][v] > flow[u][v] {
+                        parent[v] = Some(u);
+                        queue.push_back(v);
                     }
                 }
-                let dst = cost.required.entry(from_m).or_insert_with(|| 0.into());
-                *dst = dst.plus(&take);
-                shortfall = shortfall.minus(&take);
+            }
+            if parent[SINK].is_none() {
+                break;
+            }
+            let mut bottleneck: Option<RulesInteger> = None;
+            let mut v = SINK;
+            while v != SRC {
+                let u = parent[v].unwrap();
+                let res = cap[u][v].minus(&flow[u][v]);
+                bottleneck = Some(match bottleneck {
+                    None => res,
+                    Some(cur) if res < cur => res,
+                    Some(cur) => cur,
+                });
+                v = u;
+            }
+            let aug = bottleneck.unwrap();
+            let mut v = SINK;
+            while v != SRC {
+                let u = parent[v].unwrap();
+                flow[u][v] = flow[u][v].plus(&aug);
+                flow[v][u] = flow[v][u].minus(&aug);
+                v = u;
+            }
+            *pushed = pushed.plus(&aug);
+        }
+    };
+
+    let mut cap: [[RulesInteger; N]; N] =
+        std::array::from_fn(|_| std::array::from_fn(|_| 0.into()));
+    let mut flow: [[RulesInteger; N]; N] =
+        std::array::from_fn(|_| std::array::from_fn(|_| 0.into()));
+    for i in 0..6 {
+        cap[7 + i][SINK] = demand[i].clone();
+        for j in 0..6 {
+            if policy.can_pay_pip(ManaType::ALL[i], ManaType::ALL[j]) {
+                let edge_cap = if total_avail[i] < demand[j] {
+                    total_avail[i].clone()
+                } else {
+                    demand[j].clone()
+                };
+                cap[1 + i][7 + j] = edge_cap;
             }
         }
     }
+
+    let mut pushed = RulesInteger::from(0);
+    if min_no_generic.is_positive() {
+        // Phase A: route max-flow from `no_generic_avail` only (with reversible identity
+        // pre-flow so native colors are preferred when possible).
+        for i in 0..6 {
+            let ng = no_generic_avail[i].clone().min(total_avail[i].clone());
+            cap[SRC][1 + i] = ng.clone();
+            let m = ManaType::ALL[i];
+            if policy.can_pay_pip(m, m) && ng.is_positive() && demand[i].is_positive() {
+                let take = ng.min(demand[i].clone());
+                let neg = RulesInteger::from(0).minus(&take);
+                flow[SRC][1 + i] = take.clone();
+                flow[1 + i][SRC] = neg.clone();
+                flow[1 + i][7 + i] = take.clone();
+                flow[7 + i][1 + i] = neg.clone();
+                flow[7 + i][SINK] = take.clone();
+                flow[SINK][7 + i] = neg;
+                pushed = pushed.plus(&take);
+            }
+        }
+        if pushed < total_demand {
+            run_ek(&cap, &mut flow, &mut pushed);
+        }
+        if pushed < *min_no_generic {
+            return None;
+        }
+        // Phase B: expand `cap[SRC][1+i]` to `total_avail[i]` and continue augmenting.
+        // Because BFS from `SRC` never revisits `SRC`, `flow[SRC][1+i]` never decreases.
+        cap[SRC][1..7].clone_from_slice(total_avail);
+        if pushed < total_demand {
+            run_ek(&cap, &mut flow, &mut pushed);
+        }
+    } else {
+        cap[SRC][1..7].clone_from_slice(total_avail);
+        for i in 0..6 {
+            let m = ManaType::ALL[i];
+            if policy.can_pay_pip(m, m) && total_avail[i].is_positive() && demand[i].is_positive() {
+                let take = total_avail[i].clone().min(demand[i].clone());
+                let neg = RulesInteger::from(0).minus(&take);
+                flow[SRC][1 + i] = take.clone();
+                flow[1 + i][SRC] = neg.clone();
+                flow[1 + i][7 + i] = take.clone();
+                flow[7 + i][1 + i] = neg.clone();
+                flow[7 + i][SINK] = take.clone();
+                flow[SINK][7 + i] = neg;
+                pushed = pushed.plus(&take);
+            }
+        }
+        if pushed < total_demand {
+            run_ek(&cap, &mut flow, &mut pushed);
+        }
+    }
+
+    if pushed < total_demand {
+        return None;
+    }
+    Some(std::array::from_fn(|i| flow[SRC][1 + i].clone()))
+}
+
+/// Exact maximum number of required pips in `demand` coverable by `supply` under `policy`.
+fn max_pip_flow(
+    policy: &ManaSpendPolicy,
+    supply: &[RulesInteger; 6],
+    demand: &[RulesInteger; 6],
+) -> RulesInteger {
+    const N: usize = 14;
+    const SRC: usize = 0;
+    const SINK: usize = 13;
+
+    let mut cap: [[RulesInteger; N]; N] =
+        std::array::from_fn(|_| std::array::from_fn(|_| 0.into()));
+    let mut flow: [[RulesInteger; N]; N] =
+        std::array::from_fn(|_| std::array::from_fn(|_| 0.into()));
+    cap[SRC][1..7].clone_from_slice(supply);
+    for i in 0..6 {
+        cap[7 + i][SINK] = demand[i].clone();
+        for j in 0..6 {
+            if policy.can_pay_pip(ManaType::ALL[i], ManaType::ALL[j]) {
+                cap[1 + i][7 + j] = supply[i].clone().min(demand[j].clone());
+            }
+        }
+    }
+    let mut pushed = RulesInteger::from(0);
+    loop {
+        let mut parent: [Option<usize>; N] = [None; N];
+        let mut queue = std::collections::VecDeque::new();
+        parent[SRC] = Some(SRC);
+        queue.push_back(SRC);
+        while let Some(u) = queue.pop_front() {
+            if u == SINK {
+                break;
+            }
+            for v in 0..N {
+                if parent[v].is_none() && cap[u][v] > flow[u][v] {
+                    parent[v] = Some(u);
+                    queue.push_back(v);
+                }
+            }
+        }
+        if parent[SINK].is_none() {
+            break;
+        }
+        let mut bottleneck: Option<RulesInteger> = None;
+        let mut v = SINK;
+        while v != SRC {
+            let u = parent[v].unwrap();
+            let res = cap[u][v].minus(&flow[u][v]);
+            bottleneck = Some(match bottleneck {
+                None => res,
+                Some(cur) if res < cur => res,
+                Some(cur) => cur,
+            });
+            v = u;
+        }
+        let aug = bottleneck.unwrap();
+        let mut v = SINK;
+        while v != SRC {
+            let u = parent[v].unwrap();
+            flow[u][v] = flow[u][v].plus(&aug);
+            flow[v][u] = flow[v][u].minus(&aug);
+            v = u;
+        }
+        pushed = pushed.plus(&aug);
+    }
+    pushed
+}
+
+/// Exact 14-node Edmonds-Karp solver for `ManaSpendPolicy` with reversible identity pre-flow
+/// and optional per-color `pinned_for_pips` lower bounds (`flow[SRC][1+i] >= pinned[i]`).
+fn solve_mana_spend_flow(
+    policy: &ManaSpendPolicy,
+    supply: &[RulesInteger; 6],
+    demand: &[RulesInteger; 6],
+    pinned_for_pips: &[RulesInteger; 6],
+) -> Option<[RulesInteger; 6]> {
+    const N: usize = 14;
+    const SRC: usize = 0;
+    const SINK: usize = 13;
+
+    let total_demand = demand
+        .iter()
+        .fold(RulesInteger::from(0), |acc, d| acc.plus(d));
+    let total_pinned = pinned_for_pips
+        .iter()
+        .fold(RulesInteger::from(0), |acc, p| acc.plus(p));
+    if total_pinned > total_demand {
+        return None;
+    }
+    for i in 0..6 {
+        if pinned_for_pips[i] > supply[i] {
+            return None;
+        }
+    }
+
+    let run_ek = |cap: &[[RulesInteger; N]; N],
+                  flow: &mut [[RulesInteger; N]; N],
+                  pushed: &mut RulesInteger| {
+        loop {
+            let mut parent: [Option<usize>; N] = [None; N];
+            let mut queue = std::collections::VecDeque::new();
+            parent[SRC] = Some(SRC);
+            queue.push_back(SRC);
+            while let Some(u) = queue.pop_front() {
+                if u == SINK {
+                    break;
+                }
+                for v in 0..N {
+                    if parent[v].is_none() && cap[u][v] > flow[u][v] {
+                        parent[v] = Some(u);
+                        queue.push_back(v);
+                    }
+                }
+            }
+            if parent[SINK].is_none() {
+                break;
+            }
+            let mut bottleneck: Option<RulesInteger> = None;
+            let mut v = SINK;
+            while v != SRC {
+                let u = parent[v].unwrap();
+                let res = cap[u][v].minus(&flow[u][v]);
+                bottleneck = Some(match bottleneck {
+                    None => res,
+                    Some(cur) if res < cur => res,
+                    Some(cur) => cur,
+                });
+                v = u;
+            }
+            let aug = bottleneck.unwrap();
+            let mut v = SINK;
+            while v != SRC {
+                let u = parent[v].unwrap();
+                flow[u][v] = flow[u][v].plus(&aug);
+                flow[v][u] = flow[v][u].minus(&aug);
+                v = u;
+            }
+            *pushed = pushed.plus(&aug);
+        }
+    };
+
+    let mut cap: [[RulesInteger; N]; N] =
+        std::array::from_fn(|_| std::array::from_fn(|_| 0.into()));
+    let mut flow: [[RulesInteger; N]; N] =
+        std::array::from_fn(|_| std::array::from_fn(|_| 0.into()));
+    for i in 0..6 {
+        cap[7 + i][SINK] = demand[i].clone();
+        for j in 0..6 {
+            if policy.can_pay_pip(ManaType::ALL[i], ManaType::ALL[j]) {
+                let edge_cap = if supply[i] < demand[j] {
+                    supply[i].clone()
+                } else {
+                    demand[j].clone()
+                };
+                cap[1 + i][7 + j] = edge_cap;
+            }
+        }
+    }
+
+    let mut pushed = RulesInteger::from(0);
+    if total_pinned.is_positive() {
+        // Phase 1: route every `pinned_for_pips` lot into demand pips first, then lock the
+        // backward capacity `cap[1+i][SRC] = -pinned[i]` so Phase 2 can never reduce
+        // `flow[SRC][1+i]` below `pinned[i]`.
+        cap[SRC][1..7].clone_from_slice(pinned_for_pips);
+        run_ek(&cap, &mut flow, &mut pushed);
+        if pushed < total_pinned {
+            return None;
+        }
+        for i in 0..6 {
+            cap[SRC][1 + i] = supply[i].clone();
+            cap[1 + i][SRC] = RulesInteger::from(0).minus(&pinned_for_pips[i]);
+        }
+    } else {
+        cap[SRC][1..7].clone_from_slice(supply);
+        // Reversible identity pre-flow: prefer natural `m -> m` matches while keeping
+        // full reverse residual edges so Edmonds-Karp can undo them for non-transitive chains.
+        for i in 0..6 {
+            let m = ManaType::ALL[i];
+            if policy.can_pay_pip(m, m) && supply[i].is_positive() && demand[i].is_positive() {
+                let take = if supply[i] < demand[i] {
+                    supply[i].clone()
+                } else {
+                    demand[i].clone()
+                };
+                let neg = RulesInteger::from(0).minus(&take);
+                flow[SRC][1 + i] = take.clone();
+                flow[1 + i][SRC] = neg.clone();
+                flow[1 + i][7 + i] = take.clone();
+                flow[7 + i][1 + i] = neg.clone();
+                flow[7 + i][SINK] = take.clone();
+                flow[SINK][7 + i] = neg;
+                pushed = pushed.plus(&take);
+            }
+        }
+    }
+
+    if pushed < total_demand {
+        run_ek(&cap, &mut flow, &mut pushed);
+    }
+    if pushed < total_demand {
+        return None;
+    }
+
+    Some(std::array::from_fn(|i| flow[SRC][1 + i].clone()))
 }
 
 /// Apply static "for each {M} in a cost, you may pay N life rather than pay that mana"
 /// substitutions (e.g. K'rrik, Son of Yawgmoth) to any required pips of `M` not supplied by
-/// `selected` (or by `available` when auto-paying). Returns the total life to pay.
+/// `selected` (or by `available` when auto-paying), respecting `policy` so paying with
+/// converted mana (e.g. `{W}` under Celestial Dawn) never triggers unwanted life payment or
+/// `WrongTotal`. Returns the total life to pay.
 pub(crate) fn apply_pay_life_instead_of_mana(
     cost: &mut ManaCost,
     substitutions: &BTreeMap<ManaType, u16>,
+    policy: &ManaSpendPolicy,
     selected: Option<&ManaPayment>,
     available: impl Fn(ManaType) -> RulesInteger,
 ) -> RulesInteger {
@@ -2351,17 +3009,30 @@ pub(crate) fn apply_pay_life_instead_of_mana(
             available(m)
         }
     };
-    // When auto-paying (no explicit `ManaPayment`), compute any total mana deficit across
-    // the entire cost (including generic mana) so a player holding `{B}` can spend `{B}`
-    // on `{1}` and pay 2 life for `{B}` in a `{1}{B}` cost under CR 118.9 / K'rrik.
-    let mut auto_deficit = if selected.is_none() {
-        let total_avail = ManaType::ALL
-            .into_iter()
-            .fold(RulesInteger::from(0), |acc, m| acc.plus(&available(m)));
-        cost.total().minus(&total_avail).max(0.into())
-    } else {
-        RulesInteger::from(0)
-    };
+    let total_supplied = ManaType::ALL
+        .into_iter()
+        .fold(RulesInteger::from(0), |acc, m| acc.plus(&supply(m)));
+    let mut total_deficit = cost.total().minus(&total_supplied).max(0.into());
+    let supply_arr: [RulesInteger; 6] = std::array::from_fn(|i| supply(ManaType::ALL[i]));
+    let no_pin: [RulesInteger; 6] = std::array::from_fn(|_| 0.into());
+    // When `selected` is explicitly provided and already covers the full cost under `policy`,
+    // the caster is paying with mana (including converted mana) rather than life.
+    if selected.is_some() {
+        let demand_arr: [RulesInteger; 6] = std::array::from_fn(|i| {
+            cost.required
+                .get(&ManaType::ALL[i])
+                .cloned()
+                .unwrap_or_else(|| 0.into())
+        });
+        if !total_deficit.is_positive()
+            && solve_mana_spend_flow(policy, &supply_arr, &demand_arr, &no_pin).is_some()
+        {
+            return total_life;
+        }
+    }
+    // Under a non-default policy, compute how many pips of `target` are genuinely coverable
+    // simultaneously with all other required pips via exact max-flow (`F(all) - F(without)`),
+    // preventing double-counting shared convertible mana (e.g. Celestial Dawn `{W}` on `{W}{B}`).
     for (&mana_type, &life_per_pip) in substitutions {
         if life_per_pip == 0 {
             continue;
@@ -2372,20 +3043,39 @@ pub(crate) fn apply_pay_life_instead_of_mana(
         if !req_amt.is_positive() {
             continue;
         }
-        let have = supply(mana_type);
-        let direct_shortfall = req_amt.minus(&have).max(0.into());
-        let after_direct = req_amt.minus(&direct_shortfall);
-        if selected.is_none() && direct_shortfall.is_positive() {
-            auto_deficit = auto_deficit.minus(&direct_shortfall).max(0.into());
+        let have = if policy.is_default() {
+            supply(mana_type)
+        } else {
+            let demand_all: [RulesInteger; 6] = std::array::from_fn(|i| {
+                cost.required
+                    .get(&ManaType::ALL[i])
+                    .cloned()
+                    .unwrap_or_else(|| 0.into())
+            });
+            let mut demand_without = demand_all.clone();
+            let idx = ManaType::ALL.iter().position(|&m| m == mana_type).unwrap();
+            demand_without[idx] = 0.into();
+            max_pip_flow(policy, &supply_arr, &demand_all).minus(&max_pip_flow(
+                policy,
+                &supply_arr,
+                &demand_without,
+            ))
+        };
+        let mut direct_shortfall = req_amt.minus(&have).max(0.into());
+        if selected.is_some() {
+            direct_shortfall = direct_shortfall.min(total_deficit.clone());
         }
-        let extra_for_generic =
-            if selected.is_none() && auto_deficit.is_positive() && after_direct.is_positive() {
-                let take = after_direct.clone().min(auto_deficit.clone());
-                auto_deficit = auto_deficit.minus(&take);
-                take
-            } else {
-                RulesInteger::from(0)
-            };
+        let after_direct = req_amt.minus(&direct_shortfall);
+        if direct_shortfall.is_positive() {
+            total_deficit = total_deficit.minus(&direct_shortfall).max(0.into());
+        }
+        let extra_for_generic = if total_deficit.is_positive() && after_direct.is_positive() {
+            let take = after_direct.clone().min(total_deficit.clone());
+            total_deficit = total_deficit.minus(&take);
+            take
+        } else {
+            RulesInteger::from(0)
+        };
         let total_sub = direct_shortfall.plus(&extra_for_generic);
         if total_sub.is_positive() {
             let remaining = req_amt.minus(&total_sub);
@@ -2404,12 +3094,12 @@ pub(crate) fn apply_pay_life_instead_of_mana(
 /// Apply static optional pay-life-for-colored-mana discounts (e.g. Defiler cycle: "As an
 /// additional cost to cast [color] permanent spells, you may pay 2 life. Those spells cost
 /// `{C}` less to cast if you paid life this way. This effect reduces only the amount of
-/// [color] mana you pay."). Each entry in `discounts[color]` is an independent optional
-/// discount (sorted ascending by life cost) that can reduce at most one required pip of
-/// `color`. Returns the total life to pay.
+/// [color] mana you pay."), respecting `policy` so converted mana payments never fail with
+/// `WrongTotal`. Returns the total life to pay.
 pub(crate) fn apply_optional_pay_life_color_discounts(
     cost: &mut ManaCost,
     discounts: &BTreeMap<ManaType, Vec<u16>>,
+    policy: &ManaSpendPolicy,
     selected: Option<&ManaPayment>,
     available: impl Fn(ManaType) -> RulesInteger,
 ) -> RulesInteger {
@@ -2427,16 +3117,25 @@ pub(crate) fn apply_optional_pay_life_color_discounts(
             available(m)
         }
     };
-    let total_supplied = if let Some(pay) = selected {
-        pay.spend
-            .iter()
-            .fold(RulesInteger::from(0), |acc, s| acc.plus(&s.amount))
-    } else {
-        ManaType::ALL
-            .into_iter()
-            .fold(RulesInteger::from(0), |acc, m| acc.plus(&available(m)))
-    };
+    let total_supplied = ManaType::ALL
+        .into_iter()
+        .fold(RulesInteger::from(0), |acc, m| acc.plus(&supply(m)));
     let mut total_deficit = cost.total().minus(&total_supplied).max(0.into());
+    let supply_arr: [RulesInteger; 6] = std::array::from_fn(|i| supply(ManaType::ALL[i]));
+    if selected.is_some() {
+        let demand_arr: [RulesInteger; 6] = std::array::from_fn(|i| {
+            cost.required
+                .get(&ManaType::ALL[i])
+                .cloned()
+                .unwrap_or_else(|| 0.into())
+        });
+        let no_pin: [RulesInteger; 6] = std::array::from_fn(|_| 0.into());
+        if !total_deficit.is_positive()
+            && solve_mana_spend_flow(policy, &supply_arr, &demand_arr, &no_pin).is_some()
+        {
+            return total_life;
+        }
+    }
     for (&mana_type, life_costs) in discounts {
         if life_costs.is_empty() {
             continue;
@@ -2448,8 +3147,28 @@ pub(crate) fn apply_optional_pay_life_color_discounts(
             continue;
         }
         let max_sub = RulesInteger::from_usize(life_costs.len());
-        let have = supply(mana_type);
-        let direct_shortfall = req_amt.minus(&have).max(0.into()).min(max_sub.clone());
+        let have = if policy.is_default() {
+            supply(mana_type)
+        } else {
+            let demand_all: [RulesInteger; 6] = std::array::from_fn(|i| {
+                cost.required
+                    .get(&ManaType::ALL[i])
+                    .cloned()
+                    .unwrap_or_else(|| 0.into())
+            });
+            let mut demand_without = demand_all.clone();
+            let idx = ManaType::ALL.iter().position(|&m| m == mana_type).unwrap();
+            demand_without[idx] = 0.into();
+            max_pip_flow(policy, &supply_arr, &demand_all).minus(&max_pip_flow(
+                policy,
+                &supply_arr,
+                &demand_without,
+            ))
+        };
+        let mut direct_shortfall = req_amt.minus(&have).max(0.into()).min(max_sub.clone());
+        if selected.is_some() {
+            direct_shortfall = direct_shortfall.min(total_deficit.clone());
+        }
         let after_direct = req_amt.minus(&direct_shortfall);
         let remaining_cap = max_sub.minus(&direct_shortfall);
         if direct_shortfall.is_positive() {

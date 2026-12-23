@@ -7,6 +7,10 @@ publish = false
 # Own lockfile/target while the native engine's qualification work is in flight.
 [workspace]
 
+[features]
+# An isolated, loopback-only stack for browser integration tests.
+isolated-browser-tests = []
+
 [dependencies]
 axum = "0.8"
 base64 = "=0.22.1"

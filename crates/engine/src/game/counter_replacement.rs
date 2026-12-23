@@ -1,6 +1,6 @@
 //! Resume the exact native action whose tentative cut needs a counter order.
 use super::*;
-use crate::effects::CounterReplacementChoice;
+use crate::effects::ReplacementAnswer;
 
 /// The accepted executor stays at the pre-action cut until all placement choices
 /// have been provided. Deterministic entropy and normal action validation are
@@ -9,10 +9,27 @@ use crate::effects::CounterReplacementChoice;
 pub(super) struct SuspendedCounterPlacement {
     input: GameInput,
     previous_decision: Option<Box<DecisionState>>,
-    choices: Vec<(CounterReplacementChoice, usize)>,
+    choices: Vec<ReplacementAnswer>,
+    limits: Option<crate::effects::PromptObjectLimits>,
 }
 
 impl GameState {
+    /// Frozen selection limits for a replacement, entry or resolving-stack decision.
+    /// # Errors
+    /// Returns an error if a bound expression cannot be evaluated.
+    pub fn prompt_object_limits(
+        &self,
+        frame: &crate::toolbox::PromptChoiceFrame,
+    ) -> Result<Option<crate::effects::PromptObjectLimits>, EffectError> {
+        if let Some(work) = &self.counter_replacement {
+            return Ok(match self.pending.as_deref().map(|p| &p.frame) {
+                Some(RuleFrame::PromptChoice(active)) if active == frame => work.limits.clone(),
+                _ => None,
+            });
+        }
+        self.execution.prompt_object_limits(frame)
+    }
+
     pub(super) fn advance_with_counter_replacement(
         &self,
         input: GameInput,
@@ -38,9 +55,6 @@ impl GameState {
                 .pending
                 .as_ref()
                 .ok_or(GameError::UnexpectedKernelPhase)?;
-            let RuleFrame::CounterReplacement(frame) = &pending.frame else {
-                return Err(GameError::UnexpectedKernelPhase);
-            };
             let GameCommand::Reply { decision, choice } = input.command else {
                 return Err(GameError::DecisionRequired);
             };
@@ -50,14 +64,44 @@ impl GameState {
             if input.actor != pending.chooser {
                 return Err(GameError::WrongChooser);
             }
-            let DecisionReply::ApplyCounterDoublersFirst(number) = choice else {
-                return Err(EffectError::WrongDecisionKind.into());
+            let answer = match (&pending.frame, choice) {
+                (
+                    RuleFrame::CounterReplacement(frame),
+                    DecisionReply::ApplyCounterDoublersFirst(number),
+                ) => {
+                    if number > frame.doublers() {
+                        return Err(EffectError::IllegalTarget.into());
+                    }
+                    ReplacementAnswer::Counters(frame.clone(), number)
+                }
+                (RuleFrame::PromptChoice(frame), DecisionReply::PromptChoice(reply)) => {
+                    crate::toolbox::choice::validate_prompt_reply(frame, &reply)?;
+                    ReplacementAnswer::Prompt(
+                        Box::new((frame.clone(), suspended.limits.clone())),
+                        reply,
+                    )
+                }
+                (RuleFrame::LibraryTop(frame), DecisionReply::LibraryTop(reply)) => {
+                    use crate::effects::LibraryTopReply;
+                    let selected = match reply {
+                        LibraryTopReply::Search { selected }
+                            if !frame.is_bounded_batch_search() =>
+                        {
+                            selected.into_iter().collect()
+                        }
+                        LibraryTopReply::SearchWithEntryChoices { selected, choices }
+                            if choices.is_empty() =>
+                        {
+                            selected
+                        }
+                        _ => return Err(EffectError::WrongDecisionKind.into()),
+                    };
+                    ReplacementAnswer::Search(Box::new(frame.clone()), selected)
+                }
+                _ => return Err(EffectError::WrongDecisionKind.into()),
             };
-            if number > frame.doublers() {
-                return Err(EffectError::IllegalTarget.into());
-            }
             work = suspended.clone();
-            work.choices.push((frame.clone(), number));
+            work.choices.push(answer);
             let mut replay = self.clone();
             replay.pending = work.previous_decision.clone();
             replay.counter_replacement = None;
@@ -72,6 +116,7 @@ impl GameState {
                 input: input.clone(),
                 previous_decision: self.pending.clone(),
                 choices: Vec::new(),
+                limits: None,
             });
             self.advance_inner(input)
         };
@@ -80,14 +125,34 @@ impl GameState {
                 candidate.next.execution.finish_counter_replacements()?;
                 Ok(candidate)
             }
-            Err(GameError::Effect(EffectError::CounterReplacementRequired(choice))) => {
+            Err(GameError::Effect(
+                error @ (EffectError::CounterReplacementRequired(_)
+                | EffectError::ReplacementPromptRequired(_)
+                | EffectError::ReplacementSearchRequired(_)),
+            )) => {
+                let frame = match error {
+                    EffectError::CounterReplacementRequired(choice) => {
+                        work.limits = None;
+                        RuleFrame::CounterReplacement(choice)
+                    }
+                    EffectError::ReplacementPromptRequired(choice) => {
+                        let (frame, limits) = *choice;
+                        work.limits = limits;
+                        RuleFrame::PromptChoice(frame)
+                    }
+                    EffectError::ReplacementSearchRequired(frame) => {
+                        work.limits = None;
+                        RuleFrame::LibraryTop(*frame)
+                    }
+                    _ => unreachable!(),
+                };
                 let mut next = self.clone();
                 next.basis.revision = self
                     .basis
                     .revision
                     .checked_add(1)
                     .ok_or(GameError::RevisionExhausted)?;
-                next.bind_decision(RuleFrame::CounterReplacement(choice))?;
+                next.bind_decision(frame)?;
                 next.counter_replacement = Some(work);
                 Ok(NativeCandidate {
                     base: CandidateBase::Advance(self.basis.clone()),

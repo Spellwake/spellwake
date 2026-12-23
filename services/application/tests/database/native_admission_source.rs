@@ -6,6 +6,60 @@ use super::{
 use serde_json::{Value, json};
 use tokio_postgres::{Client, error::SqlState};
 use uuid::Uuid;
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn dynamic_printing_rules_are_bound_by_external_printing_and_finish() -> TestResult {
+    let c = connection().await?;
+    let f = super::admission_integrity::fixture(&c, "collection", true, 0).await?;
+    c.batch_execute("BEGIN; CREATE TEMP TABLE selected_printing_fixture(release_id uuid, revision_id uuid, printing_id uuid) ON COMMIT DROP").await?;
+    c.execute(
+        "INSERT INTO selected_printing_fixture VALUES ($1, $2, $3)",
+        &[&f.release, &f.revision, &f.printing],
+    )
+    .await?;
+    c.batch_execute(include_str!("selected_printing_rules.sql"))
+        .await?;
+    c.batch_execute("ROLLBACK").await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn omitted_printing_rules_preserve_the_committed_concurrent_correction() -> TestResult {
+    let c = connection().await?;
+    let f = super::admission_integrity::fixture(&c, "collection", true, 0).await?;
+    c.execute("UPDATE app.card_set SET code=left(md5(id::text),12) WHERE id=(SELECT set_id FROM app.printing WHERE id=$1)", &[&f.printing]).await?;
+    let old_writer: Value = c.query_one(
+        "SELECT jsonb_build_object('externalPrintingRef',p.external_printing_ref,'finish',p.finish,'oracleRef',d.oracle_ref,'setCode',s.code,'imageRef',p.image_ref,'rarity',p.rarity) FROM app.printing p JOIN app.card_definition d ON d.id=p.definition_id JOIN app.card_set s ON s.id=p.set_id WHERE p.id=$1",
+        &[&f.printing],
+    ).await?.get(0);
+    let updated = json!({"borderColor":"silver","isAcorn":false,"watermarks":["guild"]});
+    let mut correction = old_writer.clone();
+    correction["printingRules"] = updated.clone();
+    let waiting = connection().await?;
+    let pid = waiting
+        .query_one("SELECT pg_backend_pid()", &[])
+        .await?
+        .get(0);
+    const UPSERT: &str =
+        "SELECT app.upsert_dynamic_catalogue_cards('[]',jsonb_build_array($1::jsonb))";
+    c.batch_execute("BEGIN").await?;
+    c.query_one(UPSERT, &[&correction]).await?;
+    let queued = tokio::spawn(async move { waiting.query_one(UPSERT, &[&old_writer]).await });
+    super::wait_for_database_lock(&c, pid).await?;
+    c.batch_execute("COMMIT").await?;
+    queued.await??;
+    let committed: Option<Value> = c
+        .query_one(
+            "SELECT printing_rules FROM app.printing WHERE id=$1",
+            &[&f.printing],
+        )
+        .await?
+        .get(0);
+    assert_eq!(committed, Some(updated));
+    Ok(())
+}
+
 async fn read(c: &Client, game: Uuid) -> Result<Value, tokio_postgres::Error> {
     Ok(
         c.query_one("SELECT app.read_native_admission_source($1)", &[&game])

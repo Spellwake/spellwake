@@ -9369,6 +9369,7 @@ fn selector(value: &PermanentSelector) -> Value {
             ControllerSelector::SourcePair => "SourcePair",
             ControllerSelector::SourceController => "SourceController",
             ControllerSelector::Opponents => "Opponents",
+            ControllerSelector::NotSourceController => "NotSourceController",
             ControllerSelector::EnchantedPlayer => "EnchantedPlayer",
             ControllerSelector::OwnerIsSourceController => "OwnerIsSourceController",
             ControllerSelector::OwnerIsOpponent => "OwnerIsOpponent",
@@ -9689,9 +9690,10 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 CastPermissionRule::AllSpellsAndAbilitiesCannotBeCountered => {
                     json!({"tag":"AllSpellsAndAbilitiesCannotBeCountered","id":id.0})
                 }
-                CastPermissionRule::LookAtFaceDown { players } => json!({
+                CastPermissionRule::LookAtFaceDown { players, selector } => json!({
                     "kind": "LookAtFaceDown",
                     "players": format!("{players:?}"),
+                    "selector": format!("{selector:?}"),
                 }),
                 CastPermissionRule::GrantSpellAbility {
                     any_player,
@@ -10115,6 +10117,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 }
                 StaticDrawRule::DrawDuringOpponentsDrawStep => {
                     json!({"tag":"DrawDuringOpponentsDrawStep","id":id.0})
+                }
+                StaticDrawRule::DrawDuringOtherPlayersDrawStep => {
+                    json!({"tag":"DrawDuringOtherPlayersDrawStep","id":id.0})
                 }
                 StaticDrawRule::DrawFromBottom => {
                     json!({"tag":"DrawFromBottom","id":id.0})
@@ -10815,9 +10820,10 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
             id,
             from,
             to,
+            colorless_only,
             self_activations_only,
         } => {
-            return json!({"tag":"ManaSpendConversion","id":id.0,"from":format!("{from:?}"),"to":format!("{to:?}"),"self_activations_only":self_activations_only});
+            return json!({"tag":"ManaSpendConversion","id":id.0,"from":format!("{from:?}"),"to":format!("{to:?}"),"colorless_only":colorless_only,"self_activations_only":self_activations_only});
         }
         StaticContinuousAbility::IgnorableStatic {
             id,
@@ -11714,10 +11720,8 @@ pub fn body(value: &ExecutableBody) -> Value {
                 TargetZone::BattlefieldOrAnyGraveyard => {
                     json!({"tag":"BattlefieldOrAnyGraveyard","filter":permanent_group_wire(filter)})
                 }
-                TargetZone::OwnGraveyardOrExile {
-                    owned_flashback_only,
-                } => {
-                    json!({"tag":"OwnGraveyardOrExile","filter":permanent_group_wire(filter),"owned_flashback_only":owned_flashback_only})
+                TargetZone::OwnGraveyardOrExile => {
+                    json!({"tag":"OwnGraveyardOrExile","filter":permanent_group_wire(filter)})
                 }
                 TargetZone::Ante => {
                     json!({"tag":"Ante","filter":permanent_group_wire(filter)})

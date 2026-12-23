@@ -266,6 +266,8 @@ pub(crate) struct StepSwapEntry {
 /// `CharacteristicState` and `GameState` stack frames compact.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ExtendedCharacteristicState {
+    pub(crate) physical_printings:
+        Option<std::sync::Arc<BTreeMap<CardId, crate::program::PhysicalPrinting>>>,
     /// Text/word/character/set/keyword chosen for a source object (`Nocturno`, `Meddling Kids`, `Vorthos`, `Inspirational Antelope`).
     pub(crate) entry_chosen_text: BTreeMap<ObjectId, String>,
     /// Tabletop Honor System: permanents physically touched by a rolled die (`Ol' Buzzbark`).
@@ -2430,8 +2432,10 @@ impl CharacteristicState {
             return Some((kind.definition(), None));
         }
 
-        if physical.zone() == ObjectZone::Battlefield
-            && let Some((program, timestamp)) = self.copied_definition(physical.id())
+        if matches!(
+            physical.zone(),
+            ObjectZone::Battlefield | ObjectZone::Hand(_) | ObjectZone::Stack
+        ) && let Some((program, timestamp)) = self.copied_definition(physical.id())
         {
             return Some((program, Some(timestamp)));
         }
@@ -2518,9 +2522,11 @@ impl CharacteristicState {
             return Some((kind.definition(), None));
         }
 
-        if physical.zone() == ObjectZone::Battlefield
-            && let Some((program, timestamp)) =
-                self.copied_definition_in_world(physical.id(), cards, programs)
+        if matches!(
+            physical.zone(),
+            ObjectZone::Battlefield | ObjectZone::Hand(_) | ObjectZone::Stack
+        ) && let Some((program, timestamp)) =
+            self.copied_definition_in_world(physical.id(), cards, programs)
         {
             return Some((program, Some(timestamp)));
         }
@@ -2669,8 +2675,28 @@ impl CharacteristicState {
             .max_by_key(|(_, timestamp)| *timestamp)
     }
 
+    /// Copy effects that change a card's characteristics in hand follow it
+    /// onto the stack when cast, but no further zone change.
+    pub(crate) fn transfer_hand_copy_to_stack(&mut self, from: ObjectId, to: ObjectId) {
+        for effect in self.resolved.values_mut() {
+            if matches!(effect.parts.0.as_slice(), [ResolvedPart::Copy(_)])
+                && effect.affected.remove(&from)
+            {
+                effect.affected.insert(to);
+            }
+        }
+        for names in [
+            &mut self.named_card_copy_overrides,
+            &mut self.eot_named_card_copy_overrides,
+        ] {
+            if let Some(name) = names.remove(&from) {
+                names.insert(to, name);
+            }
+        }
+    }
+
     /// Last independent layer-1 snapshot and its creating timestamp. The caller
-    /// supplies a live battlefield incarnation; no donor reference is retained.
+    /// supplies a live incarnation; no donor reference is retained.
     pub(crate) fn copied_definition(
         &self,
         object: ObjectId,
@@ -4383,7 +4409,12 @@ impl CharacteristicState {
         self.fade.retain(|id, _| live.contains(id));
         self.age.retain(|id, _| live.contains(id));
         self.renowned.retain(|id| live.contains(id));
+        self.named_card_copy_overrides
+            .retain(|id, _| cards.get(*id).is_some());
+        self.eot_named_card_copy_overrides
+            .retain(|id, _| cards.get(*id).is_some());
         self.resolved.retain(|_, effect| {
+            let is_copy = matches!(effect.parts.0.as_slice(), [ResolvedPart::Copy(_)]);
             let allows_graveyard = effect.parts.0.iter().any(|part| {
                 matches!(
                     part,
@@ -4424,6 +4455,10 @@ impl CharacteristicState {
             if !allows_graveyard {
                 effect.affected.retain(|object| {
                     live.contains(object)
+                        || (is_copy
+                            && cards.get(*object).is_some_and(|c| {
+                                matches!(c.zone(), ObjectZone::Hand(_) | ObjectZone::Stack)
+                            }))
                         || (allows_stack
                             && cards
                                 .get(*object)
@@ -4656,7 +4691,7 @@ impl CharacteristicState {
     pub(crate) fn opponent_searched_library_this_turn(&self, controller: SeatId) -> bool {
         self.searched_library_this_turn
             .iter()
-            .any(|&seat| seat != controller)
+            .any(|&seat| !crate::variants::are_teammates(&self.seat_teams, controller, seat))
     }
 
     #[allow(dead_code)]
@@ -4952,7 +4987,6 @@ impl CharacteristicState {
         self.last_vote_counts_by_player = counts;
     }
 
-    #[allow(dead_code)]
     pub(crate) fn record_coin_flip_results(&mut self, results: Vec<bool>) {
         self.last_coin_flip_results = results;
     }
@@ -5295,7 +5329,6 @@ impl CharacteristicState {
         })
     }
 
-    #[allow(dead_code)]
     pub(crate) fn record_devoured_count(&mut self, object: ObjectId, count: u32) {
         self.devoured_counts.insert(object, count);
     }

@@ -341,20 +341,29 @@ impl EntryCopyPool {
             | crate::program::EntryCopyZone::OpponentExile => &self.all_exile,
         };
         let excluded = BTreeSet::new();
+        let is_opponent = |a: SeatId, b: SeatId| {
+            self.world
+                .as_ref()
+                .map_or(a != b, |w| w.state.is_opponent_of(&w.participants, a, b))
+        };
         let matches_clause = |clause: crate::program::ObjectClause,
                               snap: &ObjectCharacteristics| {
             let ctrl_ok = match clause.controller {
                 crate::program::ControllerFilter::Any => true,
                 crate::program::ControllerFilter::You => snap.controller == Some(controller),
-                crate::program::ControllerFilter::Opponent
-                | crate::program::ControllerFilter::NotYou => {
+                crate::program::ControllerFilter::Opponent => {
+                    snap.controller.is_some_and(|s| is_opponent(controller, s))
+                }
+                crate::program::ControllerFilter::NotYou => {
                     snap.controller.is_some_and(|s| s != controller)
                 }
                 crate::program::ControllerFilter::OwnerYou => snap.owner == controller,
-                crate::program::ControllerFilter::OwnerOpponent => snap.owner != controller,
+                crate::program::ControllerFilter::OwnerOpponent => {
+                    is_opponent(controller, snap.owner)
+                }
                 crate::program::ControllerFilter::Player(s) => snap.controller == Some(s),
                 crate::program::ControllerFilter::OpponentOf(Some(s)) => {
-                    snap.controller.is_some_and(|c| c != s)
+                    snap.controller.is_some_and(|c| is_opponent(s, c))
                 }
                 crate::program::ControllerFilter::RelatedPlayer
                 | crate::program::ControllerFilter::OpponentOf(None)
@@ -372,8 +381,12 @@ impl EntryCopyPool {
                 | crate::program::ControllerFilter::PlayerToLeftOfLoopPlayer
                 | crate::program::ControllerFilter::PlayerToRightOfLoopPlayer
                 | crate::program::ControllerFilter::NextPlayerInDirection(_)
-                | crate::program::ControllerFilter::YourTeam
                 | crate::program::ControllerFilter::TargetPlayersTeam => false,
+                crate::program::ControllerFilter::YourTeam => snap.controller.is_some_and(|s| {
+                    self.world.as_ref().map_or(s == controller, |w| {
+                        crate::variants::are_teammates(&w.state.seat_teams, controller, s)
+                    })
+                }),
             };
             if !ctrl_ok {
                 return false;
@@ -400,14 +413,15 @@ impl EntryCopyPool {
                     return false;
                 }
                 if zone == crate::program::EntryCopyZone::OpponentGraveyard
-                    && !matches!(snap.zone, ObjectZone::Graveyard(owner) if owner != controller)
+                    && !matches!(snap.zone, ObjectZone::Graveyard(owner) if is_opponent(controller, owner))
                 {
                     return false;
                 }
                 if zone == crate::program::EntryCopyZone::OwnExile && snap.owner != controller {
                     return false;
                 }
-                if zone == crate::program::EntryCopyZone::OpponentExile && snap.owner == controller
+                if zone == crate::program::EntryCopyZone::OpponentExile
+                    && !is_opponent(controller, snap.owner)
                 {
                     return false;
                 }

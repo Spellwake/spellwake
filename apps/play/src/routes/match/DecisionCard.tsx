@@ -288,6 +288,7 @@ function Amount({
   onStep,
   children,
   value,
+  setAmount,
   color,
 }: {
   label: string;
@@ -297,6 +298,7 @@ function Amount({
   onStep: (delta: -1 | 1) => void;
   children?: ReactNode;
   value?: string | number;
+  setAmount?: ((text: string) => void) | undefined;
   color?: string | undefined;
 }) {
   const mana = color && manaFor(color);
@@ -315,6 +317,7 @@ function Amount({
         <QuantityControl
           label={label}
           value={value}
+          {...(setAmount ? { edit: { draft: String(value), onChange: setAmount } } : {})}
           treatment="joined"
           disabled={disabled}
           canDecrease={less}
@@ -345,6 +348,7 @@ function Amount({
 export function Stepper({
   label,
   value,
+  setAmount,
   most,
   least = 0,
   canAdd,
@@ -353,8 +357,9 @@ export function Stepper({
   color,
 }: {
   label: string;
-  value: number;
-  most: number;
+  value: number | string;
+  setAmount?: (text: string) => void;
+  most: number | string;
   least?: number;
   canAdd: boolean;
   disabled: boolean;
@@ -366,8 +371,9 @@ export function Stepper({
       label={label}
       color={color}
       disabled={disabled}
-      less={value > least}
-      more={canAdd && value < most}
+      setAmount={setAmount}
+      less={BigInt(value) > BigInt(least)}
+      more={canAdd && BigInt(value) < BigInt(most)}
       onStep={onStep}
       value={value}
     />

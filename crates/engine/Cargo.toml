@@ -5,12 +5,12 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+sha2 = "0.10"
 spellwake-contracts.workspace = true
 
 [dev-dependencies]
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"
 
 [lints]
 workspace = true

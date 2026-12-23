@@ -605,6 +605,8 @@ impl EffectWindow {
             spec.destination,
             ZoneDest::Graveyard {
                 semantics: GraveyardSemantics::Discard | GraveyardSemantics::DiscardCost
+            } | ZoneDest::CollectGraveyard {
+                semantics: GraveyardSemantics::Discard
             }
         ) && !candidates.is_empty()
         {
@@ -623,6 +625,8 @@ impl EffectWindow {
         if matches!(
             spec.destination,
             ZoneDest::Graveyard {
+                semantics: GraveyardSemantics::Sacrifice
+            } | ZoneDest::CollectGraveyard {
                 semantics: GraveyardSemantics::Sacrifice
             }
         ) && !candidates.is_empty()
@@ -667,7 +671,17 @@ impl EffectWindow {
             });
         }
 
-        let required_exact_min = if spec.require_exact_min {
+        // A mandatory sacrifice does as much as possible (CR 609.3), but
+        // "if you can't" still tests the original, unclamped requirement.
+        // Only costs marked require_exact_min skip the partial move itself.
+        let check_sacrifice_count = spec.bind_succeeded.is_some()
+            && matches!(
+                spec.destination,
+                ZoneDest::Graveyard {
+                    semantics: GraveyardSemantics::Sacrifice
+                }
+            );
+        let required_for_success = if spec.require_exact_min || check_sacrifice_count {
             match &spec.selection {
                 ZoneSelection::Prompt { min, .. } => {
                     let req = self
@@ -825,24 +839,26 @@ impl EffectWindow {
                         .next()
                         .unwrap_or(controller);
                     // CR 701.19 / 614.1a: Apply library-search replacements (Opposition Agent,
-                    // Aven Mindcensor) to `ZoneOp` searches over `QueryZone::Library`.
-                    let is_library_search = (*category == ChoiceCategory::Search || *hidden)
-                        && match &spec.source {
+                    // Aven Mindcensor) to `ZoneOp` searches over `QueryZone::Library` (including
+                    // multi-zone `Union` searches like Doomsday).
+                    fn query_searches_library(q: &crate::toolbox::ObjectQuery) -> bool {
+                        match q {
                             crate::toolbox::ObjectQuery::ZoneScan {
                                 zone: crate::toolbox::QueryZone::Library(_),
                                 slice: crate::toolbox::QuerySlice::All,
                                 ..
                             } => true,
-                            crate::toolbox::ObjectQuery::Filtered { source, .. } => matches!(
-                                source.as_ref(),
-                                crate::toolbox::ObjectQuery::ZoneScan {
-                                    zone: crate::toolbox::QueryZone::Library(_),
-                                    slice: crate::toolbox::QuerySlice::All,
-                                    ..
-                                }
-                            ),
+                            crate::toolbox::ObjectQuery::Filtered { source, .. } => {
+                                query_searches_library(source)
+                            }
+                            crate::toolbox::ObjectQuery::Union(parts) => {
+                                parts.iter().any(query_searches_library)
+                            }
                             _ => false,
-                        };
+                        }
+                    }
+                    let is_library_search = (*category == ChoiceCategory::Search || *hidden)
+                        && query_searches_library(&spec.source);
                     let actor = if is_library_search {
                         let search_eval = self.evaluated_characteristics()?;
                         if let Some(limit) =
@@ -952,7 +968,9 @@ impl EffectWindow {
                             && raw_min > 0
                             && raw_min == raw_max
                             && candidates.len() < raw_min)
-                        || (candidates.is_empty() && clamped_min == 0)
+                        // A dynamic count can be zero even with eligible objects.
+                        // Preserve the unchosen remainder without issuing a choice.
+                        || clamped_max == 0
                     {
                         Vec::new()
                     } else if clamped_min == clamped_max
@@ -1139,7 +1157,7 @@ impl EffectWindow {
                 &spec.destination
             };
         match active_dest {
-            ZoneDest::None => {
+            ZoneDest::None | ZoneDest::CollectGraveyard { .. } => {
                 moved_pre_ids = selected.clone();
                 moved_ids = selected;
             }
@@ -1976,7 +1994,10 @@ impl EffectWindow {
                                             Some(crate::program::PlayerRelation::Controller) => {
                                                 card_obj.owner() == active.controller
                                             }
-                                            Some(crate::program::PlayerRelation::Opponent) => {
+                                            Some(crate::program::PlayerRelation::Opponent) => self
+                                                .opponents_of(active.controller)
+                                                .is_ok_and(|opps| opps.contains(&card_obj.owner())),
+                                            Some(crate::program::PlayerRelation::OtherPlayer) => {
                                                 card_obj.owner() != active.controller
                                             }
                                             Some(
@@ -3887,7 +3908,7 @@ impl EffectWindow {
                 None
             };
         let moved_total = moved_ids.len() + moved_copies;
-        let succeeded = required_exact_min.map_or(moved_total > 0, |req| moved_total >= req);
+        let succeeded = required_for_success.map_or(moved_total > 0, |req| moved_total >= req);
         if let Some(cur) = self.resolution_cursor_mut() {
             if let Some(slot) = spec.bind_moved {
                 if spec.append_bindings {

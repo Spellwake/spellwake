@@ -1,10 +1,10 @@
+import { recoverRead } from "../data/recover-read";
 import { useMemo, useState } from "react";
 import { rawMatchSeats, useViewerSeats, viewerName } from "./use-seat-presentation";
 import { useQuery } from "@tanstack/react-query";
 import {
   matchDetailSchema,
   type PlayerSnapshot,
-  type PlayerVisibleEvent,
 } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { useInventoryGap } from "../collection/connected-inventory";
@@ -16,16 +16,17 @@ import { visiblePrint } from "./match-prints";
 import { useMatchPrints } from "./use-match-prints";
 import { gameRows } from "./match-series";
 import {
-  historyQuery,
+  readReplayTimeline,
   nextTurn,
   previousTurn,
+  readReplayFrame,
   replayRequest,
-  timeline,
+  replayFrameKey,
+  mayKeepReplayFrame,
 } from "./replay";
 import type { ReplaySource } from "./replay-sources";
 
-/** The most history pages read for one game: ten thousand events. */
-const MOST_PAGES = 100;
+const emptyTimeline = { steps: [], turnStarts: [] };
 const items = (data: Record<string, unknown>): unknown[] =>
   Array.isArray(data["items"]) ? data["items"] : [];
 
@@ -52,6 +53,7 @@ export function useConnectedReplay(
   const read = !!owner && !!services;
 
   const match = useQuery({
+    ...recoverRead,
     queryKey: ["replay-match", owner?.accountId, matchId],
     enabled: read,
     staleTime: Infinity,
@@ -88,33 +90,19 @@ export function useConnectedReplay(
   const ownSeat = match.data?.detail.ownSeatId ?? null;
 
   const history = useQuery({
-    queryKey: ["replay-history", owner?.accountId, game?.id],
-    enabled: read && !!game?.contextId,
+    queryKey: ["replay-history", owner?.accountId, game?.id, game?.contextId, ownSeat],
+    enabled: read && !!game?.contextId && !!ownSeat,
     staleTime: Infinity,
-    retry: false,
+    ...recoverRead,
     queryFn: async ({ signal }) => {
-      if (!owner || !services || !game?.contextId) return [];
+      if (!owner || !services || !game?.contextId || !ownSeat) return emptyTimeline;
       const bearer = await ownerBearer(services, owner);
-      const events: PlayerVisibleEvent[] = [];
-      let cursor = null;
-      for (let page = 0; page < MOST_PAGES; page += 1) {
-        const query = historyQuery({
-          gameId: game.id,
-          contextId: game.contextId,
-          cursor,
-        });
-        if (!query) break;
-        const result = await services.api.gameHistory(bearer, query, signal);
-        if (result.status !== "success")
-          throw new Error("History unavailable.");
-        events.push(...result.data.events);
-        if (!result.data.hasMore) break;
-        cursor = result.data.scannedThrough;
-      }
-      return events;
+      return readReplayTimeline(services.api, bearer, {
+        gameId: game.id, contextId: game.contextId, viewerSeatId: ownSeat,
+      }, signal);
     },
   });
-  const line = useMemo(() => timeline(history.data ?? []), [history.data]);
+  const line = history.data ?? emptyTimeline;
 
   const [step, setStep] = useState(0);
   const completed = match.data?.detail.match.state === "completed" &&
@@ -122,9 +110,10 @@ export function useConnectedReplay(
   const [everyHand, setEveryHand] = useState(true);
   const [everyHandOffered, setEveryHandOffered] = useState(true);
   // Reset before rendering a cached game, including when navigating via browser history.
-  const [currentGame, setCurrentGame] = useState(game?.id);
-  if (game?.id !== currentGame) {
-    setCurrentGame(game?.id);
+  const scope = JSON.stringify([owner?.accountId, game?.id, game?.contextId, ownSeat, completed]);
+  const [currentGame, setCurrentGame] = useState(scope);
+  if (scope !== currentGame) {
+    setCurrentGame(scope);
     setStep(0);
     setEveryHand(true);
     setEveryHandOffered(true);
@@ -133,24 +122,15 @@ export function useConnectedReplay(
   const full = canReveal && everyHand;
   const sequence = line.steps[step] ?? null;
 
+  const frameKey = replayFrameKey(owner?.accountId, game?.id, game?.contextId, ownSeat, sequence, full);
   const frame = useQuery<PlayerSnapshot | null>({
-    queryKey: [
-      "replay-frame",
-      owner?.accountId,
-      game?.id,
-      sequence,
-      full,
-    ],
+    queryKey: frameKey,
     enabled: read && !!game?.contextId && !!ownSeat && sequence !== null,
     staleTime: Infinity,
-    retry: false,
+    ...recoverRead,
     // The table stays on screen while the next step is read.
-    placeholderData: (previous, query) => {
-      const key = query?.queryKey;
-      // Keep the last frame within one game. Never carry a revealed hand into a hidden view.
-      return key && key[1] === owner?.accountId && key[2] === game?.id &&
-        (key[4] === false || full) && sequence !== null ? previous : undefined;
-    },
+    placeholderData: (previous, query) =>
+      mayKeepReplayFrame(query?.queryKey, frameKey) ? previous : undefined,
     queryFn: async ({ signal }) => {
       if (!owner || !services || !game?.contextId || !ownSeat || !sequence)
         return null;
@@ -162,21 +142,13 @@ export function useConnectedReplay(
         everyHand: full,
       });
       if (!request) return null;
-      const result = await services.api.gameReplay(
+      return readReplayFrame(
+        services.api,
         await ownerBearer(services, owner),
         request,
         signal,
+        () => setEveryHandOffered(false),
       );
-      if (result.status === "success") return result.data.snapshot;
-      // The participant view has a separate request, visibility check and cache.
-      // A transient full-view error must not strand a player before the first frame.
-      if (full && !signal.aborted) {
-        if (result.status === "fail" && "mode" in result.data)
-          setEveryHandOffered(false);
-        else if (result.status === "error")
-          setEveryHand(false);
-      }
-      throw new Error("Step unavailable.");
     },
   });
 

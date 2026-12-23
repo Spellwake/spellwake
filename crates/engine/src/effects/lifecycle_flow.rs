@@ -6,6 +6,99 @@ use crate::{
     turn::{Step, TurnStage},
 };
 
+/// Preserve the full rules count without allocating one entry per extra step.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(super) struct AdditionalSteps(std::collections::VecDeque<StepRun>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct StepRun {
+    next: Step,
+    beginning: bool,
+    remaining: RulesInteger,
+}
+
+impl AdditionalSteps {
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub(super) fn clear(&mut self) {
+        self.0.clear()
+    }
+    pub(super) fn push_front(&mut self, step: Step) {
+        self.0.push_front(StepRun {
+            next: step,
+            beginning: false,
+            remaining: 1.into(),
+        });
+    }
+    pub(super) fn push_repeated(&mut self, step: Step, beginning: bool, count: RulesInteger) {
+        if !count.is_positive() {
+            return;
+        }
+        self.0.push_back(StepRun {
+            next: if beginning { Step::Untap } else { step },
+            beginning,
+            remaining: if beginning {
+                count.times(&3.into())
+            } else {
+                count
+            },
+        });
+    }
+    // The auxiliary count is a machine-sized diagnostic only. Scheduling uses
+    // the arbitrary-precision value above.
+    pub(super) fn display_count(&self) -> usize {
+        self.0.iter().fold(0usize, |n, r| {
+            n.saturating_add(r.remaining.to_usize().unwrap_or(usize::MAX))
+        })
+    }
+    fn pop_front(&mut self) -> Option<Step> {
+        let run = self.0.front_mut()?;
+        let next = run.next;
+        run.remaining = run.remaining.minus(&1.into());
+        if !run.remaining.is_positive() {
+            self.0.pop_front();
+        } else if run.beginning {
+            run.next = match next {
+                Step::Untap => Step::Upkeep,
+                Step::Upkeep => Step::Draw,
+                Step::Draw => Step::Untap,
+                _ => unreachable!(),
+            };
+        }
+        Some(next)
+    }
+}
+
+#[test]
+fn additional_steps_preserve_large_counts_beginnings_and_preemption() {
+    let mut steps = AdditionalSteps::default();
+    steps.push_repeated(Step::Draw, false, 0.into());
+    assert!(steps.is_empty());
+    steps.push_repeated(Step::Draw, false, 65.into());
+    steps.push_repeated(Step::Untap, true, 257.into());
+    steps.push_front(Step::PrecombatMain);
+    assert_eq!(steps.display_count(), 65 + 257 * 3 + 1);
+    assert_eq!(steps.pop_front(), Some(Step::PrecombatMain));
+    for _ in 0..65 {
+        assert_eq!(steps.pop_front(), Some(Step::Draw));
+    }
+    for _ in 0..257 {
+        for expected in [Step::Untap, Step::Upkeep, Step::Draw] {
+            assert_eq!(steps.pop_front(), Some(expected));
+        }
+    }
+    assert!(steps.is_empty());
+    let huge = RulesInteger::from_usize(usize::MAX).plus(&1.into());
+    steps.push_repeated(Step::Upkeep, false, huge);
+    assert_eq!(steps.0.len(), 1);
+    assert_eq!(steps.pop_front(), Some(Step::Upkeep));
+    assert_eq!(
+        steps.0.front().unwrap().remaining,
+        RulesInteger::from_usize(usize::MAX)
+    );
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum ManaConversionContinuation {
     StepTransition {
@@ -49,6 +142,7 @@ impl EffectWindow {
             crate::program::PlayerRelation::Opponent => {
                 self.opponents_of(rule_ctrl)?.contains(&candidate)
             }
+            crate::program::PlayerRelation::OtherPlayer => candidate != rule_ctrl,
             crate::program::PlayerRelation::AnyParticipant => true,
         })
     }
@@ -68,7 +162,10 @@ impl EffectWindow {
                 crate::program::PlayerRelation::AnyParticipant => {
                     self.window.participants().to_vec()
                 }
-                crate::program::PlayerRelation::Opponent => self
+                crate::program::PlayerRelation::Opponent => {
+                    self.opponents_of(ctrl).unwrap_or_default()
+                }
+                crate::program::PlayerRelation::OtherPlayer => self
                     .window
                     .participants()
                     .iter()
@@ -1467,7 +1564,9 @@ impl EffectWindow {
                 for (idx, &p) in participants.iter().enumerate() {
                     if let Some(left) = (1..len).find_map(|off| {
                         let cand = participants[(idx + off) % len];
-                        (cand != p).then_some(cand)
+                        next.characteristics
+                            .is_opponent_of(&participants, p, cand)
+                            .then_some(cand)
                     }) {
                         next.characteristics
                             .turn_start_left_opponent
@@ -1475,7 +1574,9 @@ impl EffectWindow {
                     }
                     if let Some(right) = (1..len).find_map(|off| {
                         let cand = participants[(idx + len - off) % len];
-                        (cand != p).then_some(cand)
+                        next.characteristics
+                            .is_opponent_of(&participants, p, cand)
+                            .then_some(cand)
                     }) {
                         next.characteristics
                             .turn_start_right_opponent
@@ -2421,6 +2522,7 @@ impl EffectWindow {
                     crate::program::PlayerRelation::Opponent => next
                         .characteristics
                         .is_opponent_of(next.window.participants(), src_ctrl, seat),
+                    crate::program::PlayerRelation::OtherPlayer => src_ctrl != seat,
                     crate::program::PlayerRelation::AnyParticipant => true,
                 };
                 if !player_ok {
@@ -2482,6 +2584,7 @@ impl EffectWindow {
                         crate::program::PlayerRelation::Opponent => next
                             .characteristics
                             .is_opponent_of(next.window.participants(), src_ctrl, seat),
+                        crate::program::PlayerRelation::OtherPlayer => src_ctrl != seat,
                         crate::program::PlayerRelation::AnyParticipant => true,
                     };
                     if !player_ok {

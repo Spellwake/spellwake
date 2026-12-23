@@ -2,6 +2,11 @@
 use super::*;
 use crate::{amount::Amount, match_history::Outcome};
 mod delta;
+
+// A full-disclosure cut may rotate every handle. In addition to removing all
+// old objects and inserting all new ones, the projector emits at most one
+// change per seat and zone, plus turn, stack, decisions and terminal result.
+const MAX_FULL_CHANGES: usize = 2 * MAX_PLAYER_ITEMS + 6 + (4 * 6 + 6) + 4;
 /// Normalized terminal result supplied by the authoritative result adapter.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -95,6 +100,13 @@ impl PlayerVisibleEvent {
     pub fn validate(&self, f: &PlayerEventFacts<'_>) -> Result<(), InvalidPlayerWire> {
         f.before.validate(&f.before_projection)?;
         f.after.validate(&f.after_projection)?;
+        let changes_limit = if f.before_projection.authorized_full_disclosure
+            && f.after_projection.authorized_full_disclosure
+        {
+            MAX_FULL_CHANGES
+        } else {
+            MAX_PLAYER_ITEMS
+        };
         if self.basis != f.after.basis
             || self.viewer_seat_id != f.after.viewer_seat_id
             || self.viewer_seat_id != f.before.viewer_seat_id
@@ -106,7 +118,7 @@ impl PlayerVisibleEvent {
             || f.before.basis.compare_revision_in_epoch(&self.basis)
                 == Some(std::cmp::Ordering::Greater)
             || self.changes.is_empty()
-            || self.changes.len() > MAX_PLAYER_ITEMS
+            || self.changes.len() > changes_limit
         {
             return Err(InvalidPlayerWire);
         }

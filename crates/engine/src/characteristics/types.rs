@@ -1884,6 +1884,9 @@ pub enum ControllerSelector {
     Any,
     SourceController,
     Opponents,
+    /// Permanents controlled by any player other than the source's controller,
+    /// including teammates in shared-team formats ("you don't control").
+    NotSourceController,
     EnchantedPlayer,
     /// Permanents owned by the source's controller (for example, Backgrounds).
     OwnerIsSourceController,
@@ -5021,6 +5024,35 @@ impl ObjectCharacteristics {
         is_creature: bool,
         controller: Option<SeatId>,
     ) -> bool {
+        self.protected_from_source_with_teams(
+            colors,
+            card_types,
+            subtypes,
+            supertypes,
+            mana_value,
+            is_creature,
+            controller,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn protected_from_source_with_teams(
+        &self,
+        colors: &BTreeSet<Color>,
+        card_types: &BTreeSet<CardType>,
+        subtypes: &BTreeSet<CreatureTypeId>,
+        supertypes: &BTreeSet<Supertype>,
+        mana_value: Option<&RulesInteger>,
+        is_creature: bool,
+        controller: Option<SeatId>,
+        seat_teams: Option<&BTreeMap<SeatId, crate::variants::TeamId>>,
+    ) -> bool {
+        let is_opp = |owner: SeatId, ctrl: SeatId| {
+            seat_teams.map_or(owner != ctrl, |teams| {
+                !crate::variants::are_teammates(teams, owner, ctrl)
+            })
+        };
         if self.protected_from_colors(colors) || self.protected_from_subtypes(subtypes, is_creature)
         {
             return true;
@@ -5047,13 +5079,13 @@ impl ObjectCharacteristics {
             KeywordAbility::ProtectionFrom(ProtectionFromQuality::LegendaryCreatures) => {
                 is_creature && supertypes.contains(&Supertype::Legendary)
             }
-            KeywordAbility::ProtectionFrom(ProtectionFromQuality::Opponents) => {
-                controller.is_some_and(|ctrl| self.controller.is_some_and(|owner| owner != ctrl))
-            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::Opponents) => controller
+                .is_some_and(|ctrl| self.controller.is_some_and(|owner| is_opp(owner, ctrl))),
             KeywordAbility::ProtectionFrom(ProtectionFromQuality::OpponentCreatures) => {
                 is_creature
-                    && controller
-                        .is_some_and(|ctrl| self.controller.is_some_and(|owner| owner != ctrl))
+                    && controller.is_some_and(|ctrl| {
+                        self.controller.is_some_and(|owner| is_opp(owner, ctrl))
+                    })
             }
             _ => false,
         })
@@ -5405,7 +5437,7 @@ impl EvaluatedCharacteristics {
             })
             .collect()
     }
-    pub(crate) fn grants_improvise(&self, actor: SeatId) -> bool {
+    pub fn grants_improvise(&self, actor: SeatId) -> bool {
         self.controlled_rules(actor, |a| {
             matches!(
                 a,

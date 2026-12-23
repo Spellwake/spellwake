@@ -30,6 +30,15 @@ fn verified_buckets() -> &'static Mutex<HashMap<(String, String), Instant>> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// A new loopback fixture can reuse a port while the previous verdict is fresh.
+#[cfg(test)]
+pub(crate) fn reset_mock_bucket_policy(origin: &str) {
+    verified_buckets()
+        .lock()
+        .unwrap()
+        .retain(|(cached, _), _| cached != origin);
+}
+
 /// Private accepted source ticket. Each domain validates identity, namespace and state.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

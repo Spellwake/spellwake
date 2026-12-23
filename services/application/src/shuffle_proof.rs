@@ -15,7 +15,7 @@ use std::{error::Error, fmt};
 use uuid::Uuid;
 
 /// Domain prefix for deterministic SHA-256 counter-mode `EntropyTape` derivation.
-pub const ENTROPY_TAPE_KDF_DOMAIN: &str = "spellwake-entropy-v1:tape:";
+pub use spellwake_engine::shuffle::ENTROPY_TAPE_KDF_DOMAIN;
 /// Domain prefix for deterministic committed Game 1 opening d20 play/draw rolls.
 pub const ENTROPY_OPENING_D20_DOMAIN: &str = "spellwake-entropy-v1:opening-d20:";
 
@@ -109,19 +109,12 @@ pub fn derive_entropy_words(game_id: Uuid, master_seed: &[u8; 32], count: usize)
     let game_str = game_id.hyphenated().to_string();
     let mut block_index = 0u32;
     while words.len() < count {
-        let mut hasher = Sha256::new();
-        hasher.update(ENTROPY_TAPE_KDF_DOMAIN.as_bytes());
-        hasher.update(game_str.as_bytes());
-        hasher.update(master_seed);
-        hasher.update(block_index.to_be_bytes());
-        let digest = hasher.finalize();
-        let (chunks, _) = digest.as_chunks::<8>();
-        for &chunk in chunks {
-            if words.len() == count {
-                break;
-            }
-            words.push(u64::from_le_bytes(chunk));
-        }
+        let block = spellwake_engine::shuffle::entropy_block(
+            game_str.as_bytes(),
+            master_seed,
+            &block_index.to_be_bytes(),
+        );
+        words.extend(block.into_iter().take(count - words.len()));
         block_index = block_index
             .checked_add(1)
             .expect("entropy block index overflow");
@@ -405,6 +398,22 @@ fn hex_lower(bytes: &[u8]) -> String {
         out.push(HEX[(byte & 0x0f) as usize] as char);
     }
     out
+}
+
+#[test]
+fn proof_word_order_matches_the_original_v1_format() {
+    assert_eq!(
+        derive_entropy_words(Uuid::from_u128(5), &[37; 32], 7),
+        vec![
+            7634720739327679826,
+            6415597462996185154,
+            1382568770197486133,
+            4693401414646534466,
+            13426141910628153179,
+            6210148134516234507,
+            6350707913690767744
+        ]
+    );
 }
 
 #[cfg(test)]

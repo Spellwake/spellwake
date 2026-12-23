@@ -1,3 +1,4 @@
+import { grip } from "../cards/card-interaction.css";
 import { schemePrint, planarPrint, visiblePrint, type MatchPrints } from "../../match/match-prints";
 import { CardInspectOverlay, type HistoryCard } from "./CardInspectOverlay";
 import { MatchCardFace } from "./MatchCardFace";
@@ -351,7 +352,7 @@ function OpenPile({
         <>
           <div
             ref={stage}
-            className={s.fanStage}
+            className={`${s.fanStage} ${grip}`}
             role="listbox"
             aria-labelledby={id}
             aria-orientation="horizontal"

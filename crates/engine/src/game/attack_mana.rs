@@ -112,9 +112,17 @@ fn balances(window: &EffectWindow) -> Amounts {
 
 fn protected(occurrence: &RulesOccurrence) -> bool {
     match occurrence {
-        RulesOccurrence::LibraryCardRevealed { .. } | RulesOccurrence::Shuffled(_) => true,
+        RulesOccurrence::LibraryCardRevealed { .. }
+        | RulesOccurrence::Shuffled(_)
+        | RulesOccurrence::HandCardRevealed { .. }
+        | RulesOccurrence::MiracleRevealed { .. }
+        | RulesOccurrence::FaceDownRevealed { .. }
+        | RulesOccurrence::CoinFlipped { .. }
+        | RulesOccurrence::DieRolled { .. }
+        | RulesOccurrence::PlanarDieRolled { .. } => true,
         RulesOccurrence::ZoneChange(movement) => {
             matches!(movement.after.object.zone(), ObjectZone::Library(_))
+                || matches!(movement.before.object.zone(), ObjectZone::Hand(_))
                 || (matches!(movement.before.object.zone(), ObjectZone::Library(_))
                     && movement.after.object.zone() != ObjectZone::Stack)
         }
@@ -267,7 +275,19 @@ impl AttackManaHistory {
             }
             producers.retain(|_, count| count.is_positive());
         }
-        if !candidate.shuffle_journal().is_empty() {
+        // Random choices can consume words without emitting a die/coin event.
+        // A selective reversal must never replay a different operation on
+        // those words, even if it independently produced the same mana.
+        let position = |state: &GameState| state.entropy().map_or(0, EntropyTape::position);
+        if !candidate.shuffle_journal().is_empty()
+            || !candidate.state().execution.inline_search_reveals.is_empty()
+            || !candidate
+                .state()
+                .execution
+                .inline_search_shuffles
+                .is_empty()
+            || position(before) != position(candidate.state())
+        {
             activation.choice.reversible = false;
         }
         Ok(())
@@ -434,6 +454,10 @@ impl GameState {
                         command,
                     })?
                     .into_state();
+                // Each replayed command was a separately accepted input.
+                if let Some(entropy) = state.random.as_mut() {
+                    entropy.finish_input();
+                }
             }
             state.execution.finish_retained_mana()?;
         }
