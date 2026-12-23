@@ -575,6 +575,7 @@ INPUT:\n{}",
         schema,
         effort_override: Some(ReasoningEffort::Medium),
         model_override: Some(sanitizer_model.to_owned()),
+        images: Vec::new(),
     }
 }
 

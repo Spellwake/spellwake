@@ -32,9 +32,9 @@ pub enum NativeControllerViewOutcome {
     Stale,
 }
 
-/// Outcome of a strictly read-only AI worker dry-run probe against `NativeGameRuntime`.
+/// Outcome of a strictly read-only AI dry-run probe against `NativeGameRuntime`.
 pub enum NativeProbeOutcome {
-    Results(Vec<crate::ai_runtime::worker_provider::AiWorkerProbeResult>),
+    Results(Vec<crate::ai_runtime::probe::AiProbeResult>),
     NotFound,
     StaleBasis,
 }
@@ -56,7 +56,7 @@ pub enum NativeScreenshotViewOutcome {
 pub fn probe_candidates_on_scope(
     scope: &NativeScope<'_>,
     candidates: &[PlayerAction],
-) -> Result<Vec<crate::ai_runtime::worker_provider::AiWorkerProbeResult>, NativeBridgeError> {
+) -> Result<Vec<crate::ai_runtime::probe::AiProbeResult>, NativeBridgeError> {
     candidates
         .iter()
         .enumerate()
@@ -69,12 +69,12 @@ pub fn probe_candidates_on_scope(
             };
             Ok(match scope.propose(&command) {
                 Err(error) if error.probe_unavailable() => return Err(error),
-                Ok(_prepared) => crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                Ok(_prepared) => crate::ai_runtime::probe::AiProbeResult {
                     index,
                     legal: true,
                     reason: None,
                 },
-                Err(error) => crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                Err(error) => crate::ai_runtime::probe::AiProbeResult {
                     index,
                     legal: false,
                     reason: Some(probe_rejection_reason(&error)),
@@ -688,7 +688,7 @@ impl NativeGameRuntime {
     pub fn probe_candidates(
         &self,
         repository: &NativeSourceRepository,
-        request: &crate::ai_runtime::worker_provider::AiWorkerProbeRequest,
+        request: &crate::ai_runtime::probe::AiProbeRequest,
     ) -> Result<NativeProbeOutcome, NativeSourceError> {
         request.validate().map_err(|_| invalid())?;
         let Some(recovered) = repository.recover_cached(
@@ -739,14 +739,14 @@ impl NativeGameRuntime {
     }
 
     /// Strictly read-only dry-run probe accepting raw JSON candidates with either compact
-    /// Dynamic Worker handles (`"h1"`, `"b1"`, `"opp"`, `"cast-batch"`) or native `n1.*`
+    /// handles (`"h1"`, `"b1"`, `"opp"`, `"cast-batch"`) or native `n1.*`
     /// handles. Translates compact handles via the exact same `HandleCodec` as `compact_state`.
     /// # Errors
     /// Returns `NativeSourceError` if authoritative source recovery or artifact loading fails.
     pub fn probe_candidates_json(
         &self,
         repository: &NativeSourceRepository,
-        request: &crate::ai_runtime::worker_provider::AiWorkerRawProbeRequest,
+        request: &crate::ai_runtime::probe::AiRawProbeRequest,
     ) -> Result<NativeProbeOutcome, NativeSourceError> {
         request.validate().map_err(|_| invalid())?;
         let Some(recovered) = repository.recover_cached(
@@ -816,28 +816,24 @@ impl NativeGameRuntime {
                                 action,
                             };
                             if command.validate().is_err() {
-                                return Ok(
-                                    crate::ai_runtime::worker_provider::AiWorkerProbeResult {
-                                        index,
-                                        legal: false,
-                                        reason: Some("invalid candidate action".to_owned()),
-                                    },
-                                );
+                                return Ok(crate::ai_runtime::probe::AiProbeResult {
+                                    index,
+                                    legal: false,
+                                    reason: Some("invalid candidate action".to_owned()),
+                                });
                             }
                             match scope.propose(&command) {
                                 Err(error) if error.probe_unavailable() => return Err(error),
-                                Ok(_) => crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                                Ok(_) => crate::ai_runtime::probe::AiProbeResult {
                                     index,
                                     legal: true,
                                     reason: None,
                                 },
-                                Err(error) => {
-                                    crate::ai_runtime::worker_provider::AiWorkerProbeResult {
-                                        index,
-                                        legal: false,
-                                        reason: Some(probe_rejection_reason(&error)),
-                                    }
-                                }
+                                Err(error) => crate::ai_runtime::probe::AiProbeResult {
+                                    index,
+                                    legal: false,
+                                    reason: Some(probe_rejection_reason(&error)),
+                                },
                             }
                         }
                         Ok(crate::ai_runtime::compact::ProbeCandidatePlan::CastBatch {
@@ -845,14 +841,14 @@ impl NativeGameRuntime {
                             cast,
                         }) => {
                             let legal = !scope.probe_cast_candidates(&taps, &[cast])?.is_empty();
-                            crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                            crate::ai_runtime::probe::AiProbeResult {
                                 index,
                                 legal,
                                 reason: (!legal)
                                     .then(|| "cast-batch rejected by rules engine".to_owned()),
                             }
                         }
-                        Err(err) => crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                        Err(err) => crate::ai_runtime::probe::AiProbeResult {
                             index,
                             legal: false,
                             reason: Some(err.to_string()),

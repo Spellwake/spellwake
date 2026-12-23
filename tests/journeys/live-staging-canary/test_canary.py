@@ -18,7 +18,6 @@ PROD_CANARY_ENV = {
     "SPELLWAKE_SUPABASE_URL": "https://auth.spellwake.example",
     "SPELLWAKE_SUPABASE_SECRET_KEY": "sb_secret_canary_test_token",
     "WEB_RELEASE_URL": "https://app.spellwake.example",
-    "SPELLWAKE_CANARY_AI_WORKER_URL": "https://worker.spellwake.example",
 }
 
 STAGING_PLAYER_ENV = {
@@ -71,7 +70,7 @@ class CanaryUnitTests(unittest.TestCase):
         for cap in (35, 50, 75, 120, 250):
             self.assertTrue(canary.contains_leaked_basic_cap(dict(archmage, tierName=f"Free ({cap})")))
 
-    def test_prod_hosted_canary_passes_all_7_non_captcha_probes(self) -> None:
+    def test_prod_hosted_canary_passes_all_6_non_captcha_probes(self) -> None:
         def fake_http(method: str, url: str, headers: dict[str, str], body: bytes | None, timeout: float):
             if url == "https://api.spellwake.example/health":
                 return 200, json.dumps({"status": "success", "data": {"service": "spellwake-application", "gameplayEnabled": True}})
@@ -86,14 +85,12 @@ class CanaryUnitTests(unittest.TestCase):
                 return 200, json.dumps([{"key": "standard", "name": "Standard"}, {"key": "commander", "name": "Commander"}])
             if url == "https://app.spellwake.example/":
                 return 200, "<!doctype html><html><head><title>Spellwake</title></head></html>"
-            if url == "https://worker.spellwake.example/health":
-                return 200, json.dumps({"ok": True, "protocolVersion": "ai-worker-v2"})
             return 404, "{}"
 
         code, lines = canary.run_canary(PROD_CANARY_ENV, http_request=fake_http)
         self.assertEqual(code, 0, lines)
         passes = [line for line in lines if line.startswith("JOURNEY_PASS:")]
-        self.assertEqual(len(passes), 7)
+        self.assertEqual(len(passes), 6)
 
     def test_optional_player_session_canary_passes_and_redacts_secrets_on_error(self) -> None:
         def fake_http(method: str, url: str, headers: dict[str, str], body: bytes | None, timeout: float):
@@ -150,7 +147,7 @@ class CanaryUnitTests(unittest.TestCase):
                 return 200, json.dumps([{"key": "standard", "name": "Standard"}, {"key": "commander", "name": "Commander"}])
             if url.endswith("/"):
                 return 200, "<!doctype html><html></html>"
-            return 200, json.dumps({"ok": True, "protocolVersion": "ai-worker-v2"})
+            return 404, "{}"
 
         code, lines = canary.run_canary(PROD_CANARY_ENV, http_request=fake_http)
         self.assertEqual(code, 1)

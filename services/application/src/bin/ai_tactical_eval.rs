@@ -1,14 +1,13 @@
 //! Layer-1 Frozen Decision-State Tactical Evaluation Suite for Spellwake AI.
 //!
-//! Benchmarks any model / effort / provider (Cloudflare Dynamic Worker Code Mode,
-//! persistent ChatGPT Codex session, direct OpenAI Responses API, direct Gemini API,
+//! Benchmarks any model / effort / provider (hybrid dual-OAuth, persistent ChatGPT
+//! Codex app-server, Antigravity CLI, direct OpenAI Responses API, direct Gemini API,
 //! or `--scripted` smoke mode) across the exact same frozen MTG decision states and
 //! the exact production `compact_v1` prompt, schema, handle codec, and auto-tapper.
 //!
 //! Measures move quality (optimal / acceptable / blunder / illegal), 1st-try legality,
 //! p50/p95 latency, uncached input tokens, and reasoning/output tokens so candidate
-//! models (`gemini-4-neon:high`, `gpt-6.3-astra:xhigh`, `gpt-6.2-sol:medium`,
-//! `gpt-6.1-terra:medium`, `gpt-6-luna:medium`, etc.) can be compared apples-to-apples
+//! models (`gpt-6-luna:low`, `gemini-helium:medium`, etc.) can be compared apples-to-apples
 //! in minutes. Also includes `--eval-triage` for Jev fail-open gate recall/precision
 //! evaluation, plus `--export-prompts` / `--grade-replies` for external session models.
 
@@ -4606,7 +4605,7 @@ fn main() -> Result<(), String> {
         let cli = std::env::var("SPELLWAKE_AI_CODEX_CLI")
             .map(PathBuf::from)
             .map_err(|_| {
-                "Configure SPELLWAKE_AI_PROVIDER / SPELLWAKE_AI_WORKER_URL or SPELLWAKE_AI_CODEX_CLI (or pass --scripted)"
+                "Configure SPELLWAKE_AI_PROVIDER or SPELLWAKE_AI_CODEX_CLI (or pass --scripted)"
                     .to_owned()
             })?;
         let app_srv = CodexAppServerProvider::new(CodexAppServerConfig {
@@ -4649,6 +4648,7 @@ fn main() -> Result<(), String> {
                     cache_key: format!("jev-eval:{}:{}", spec, case.id),
                     effort_override: Some(effort_override.unwrap_or(ReasoningEffort::Low)),
                     model_override: model_override.clone(),
+                    images: Vec::new(),
                 };
                 let (predicted_wake, complexity, note, latency_ms, usage, raw_reply) =
                     match provider.decide(&req) {
@@ -4742,6 +4742,7 @@ fn main() -> Result<(), String> {
                 cache_key: format!("tactical-eval:{}:{}", spec, case.id),
                 effort_override,
                 model_override: model_override.clone(),
+                images: Vec::new(),
             };
 
             let (grade, note, latency_ms, usage, raw_reply) = match provider.decide(&req) {

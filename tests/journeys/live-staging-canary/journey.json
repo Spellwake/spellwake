@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "slug": "live-staging-canary",
   "label": "Journey 6: Live Hosted Canary",
-  "summary": "Live hosted canary probing Application API /health, fail-closed unauthenticated 401 gates, Supabase Auth & Admin control plane, live Postgres app.format catalog, hosted web frontend, Cloudflare AI Worker /health, and optional non-CAPTCHA player session/AI-quota probes. Reports honest unknown when hosted secrets are absent.",
+  "summary": "Live hosted canary probing Application API /health, fail-closed unauthenticated 401 gates, Supabase Auth & Admin control plane, live Postgres app.format catalog, hosted web frontend, and optional non-CAPTCHA player session/AI-quota probes. Reports honest unknown when hosted secrets are absent.",
   "liveOnly": true,
   "hostedCredentials": [
     "SPELLWAKE_CANARY_API_URL",
@@ -12,7 +12,7 @@
   "steps": [
     {
       "kind": "python",
-      "label": "Live hosted canary probe (API, fail-closed auth, Supabase, Web, AI Worker)",
+      "label": "Live hosted canary probe (API, fail-closed auth, Supabase, Web)",
       "args": [
         "{PYTHON}",
         "tests/journeys/live-staging-canary/canary.py"

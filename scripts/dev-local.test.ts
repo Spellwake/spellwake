@@ -80,17 +80,17 @@ describe("dev-local CLI, dotenv, and Supabase key resolution", () => {
     const parsed = parseDotEnv(`
       # Comment line
       SPELLWAKE_AI_ENABLED=true
-      SPELLWAKE_AI_PROVIDER="chatgpt"
-      SPELLWAKE_AI_NORMAL_MODEL='gpt-6.1-terra'
+      SPELLWAKE_AI_PROVIDER="hybrid"
+      SPELLWAKE_AI_NORMAL_MODEL='gpt-6-luna'
       INVALID LINE
       =missing_key
-      SPELLWAKE_AI_WORKER_URL=https://example.workers.dev
+      SPELLWAKE_AI_ADVANCED_MODEL=gemini-helium
     `);
     expect(parsed).toEqual({
       SPELLWAKE_AI_ENABLED: "true",
-      SPELLWAKE_AI_PROVIDER: "chatgpt",
-      SPELLWAKE_AI_NORMAL_MODEL: "gpt-6.1-terra",
-      SPELLWAKE_AI_WORKER_URL: "https://example.workers.dev",
+      SPELLWAKE_AI_PROVIDER: "hybrid",
+      SPELLWAKE_AI_NORMAL_MODEL: "gpt-6-luna",
+      SPELLWAKE_AI_ADVANCED_MODEL: "gemini-helium",
     });
   });
 
@@ -216,7 +216,7 @@ describe("dev-local API environment assembly", () => {
       dotEnv: {
         SPELLWAKE_AI_ENABLED: "true",
         SPELLWAKE_AI_PROVIDER: "chatgpt",
-        SPELLWAKE_AI_NORMAL_MODEL: "gpt-6.1-terra",
+        SPELLWAKE_AI_NORMAL_MODEL: "gpt-6-luna",
       },
       supabaseKeys: SAMPLE_KEYS,
       nativeAssets: {

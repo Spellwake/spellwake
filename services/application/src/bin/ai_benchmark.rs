@@ -1251,6 +1251,7 @@ fn run_game(
                 cache_key: cache_key.clone(),
                 effort_override: attempt_effort,
                 model_override: seat_cfgs[seat_idx].model_override.clone(),
+                images: Vec::new(),
             }) {
                 Ok(r) => r,
                 Err(err) => {
@@ -1683,10 +1684,7 @@ fn run_benchmark_main() -> Result<(), String> {
     } else {
         let cli = std::env::var("SPELLWAKE_AI_CODEX_CLI")
             .map(PathBuf::from)
-            .map_err(|_| {
-                "Configure SPELLWAKE_AI_PROVIDER / SPELLWAKE_AI_WORKER_URL or SPELLWAKE_AI_CODEX_CLI"
-                    .to_owned()
-            })?;
+            .map_err(|_| "Configure SPELLWAKE_AI_PROVIDER or SPELLWAKE_AI_CODEX_CLI".to_owned())?;
         let app_srv = CodexAppServerProvider::new(CodexAppServerConfig {
             cli_path: cli,
             codex_home: None,

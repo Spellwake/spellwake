@@ -16,7 +16,7 @@ use super::{
     compact::COMPACT_ACTION_GUIDE,
     provider::{
         AiDecisionProvider, AiModelRequest, AiModelResponse, AiProviderError, AiTierCatalog,
-        AiUsage,
+        AiUsage, TempScreenshotFile,
     },
     quota::AiTier,
 };
@@ -106,6 +106,7 @@ impl CodexAppServerConfig {
 pub struct CodexAppServerProvider {
     cli_path: PathBuf,
     fixed_cwd: PathBuf,
+    screenshot_dir: PathBuf,
     codex_home: Option<PathBuf>,
     catalog: AiTierCatalog,
     sessions: Vec<Mutex<Option<AppServerSession>>>,
@@ -124,6 +125,9 @@ impl CodexAppServerProvider {
         let fixed_cwd = std::env::temp_dir().join("spellwake-codex-appserver-cwd");
         fs::create_dir_all(&fixed_cwd)
             .map_err(|_| AiProviderError::Configuration("failed to create Codex working dir"))?;
+        let screenshot_dir = std::env::temp_dir().join("spellwake-codex-appserver-shots");
+        fs::create_dir_all(&screenshot_dir)
+            .map_err(|_| AiProviderError::Configuration("failed to create Codex screenshot dir"))?;
 
         let codex_home = prepare_codex_home(config.codex_home, config.seed_auth_json.as_deref())?;
         let slot_count = config.concurrency.clamp(1, 4);
@@ -132,6 +136,7 @@ impl CodexAppServerProvider {
         Ok(Self {
             cli_path: config.cli_path,
             fixed_cwd,
+            screenshot_dir,
             codex_home,
             catalog: config.catalog,
             sessions,
@@ -189,6 +194,14 @@ impl AiDecisionProvider for CodexAppServerProvider {
         }
 
         let turn_input = strip_static_guide(&request.prompt);
+        let mut temp_images = Vec::with_capacity(request.images.len());
+        let mut image_entries: Vec<(PathBuf, String)> = Vec::with_capacity(request.images.len());
+        for image in &request.images {
+            let temp = TempScreenshotFile::create(&self.screenshot_dir, "board", image)?;
+            image_entries.push((temp.path().to_path_buf(), image.caption.clone()));
+            temp_images.push(temp);
+        }
+        let input_items = build_turn_input_items(turn_input, &image_entries);
         let seat_key = (request.game_id, request.seat_id, request.tier);
 
         let result = {
@@ -200,12 +213,13 @@ impl AiDecisionProvider for CodexAppServerProvider {
                 seat_key,
                 model,
                 effort.as_str(),
-                turn_input,
+                input_items,
                 &request.schema,
                 &self.fixed_cwd,
                 deadline,
             )
         };
+        drop(temp_images);
 
         match result {
             Ok((raw_json, usage)) => Ok(AiModelResponse {
@@ -494,7 +508,7 @@ impl AppServerSession {
         seat_key: (Uuid, Uuid, AiTier),
         model: &str,
         effort: &str,
-        turn_input: &str,
+        input_items: Value,
         schema: &Value,
         cwd: &Path,
         deadline: Instant,
@@ -508,7 +522,7 @@ impl AppServerSession {
                 "effort": effort,
                 "approvalPolicy": "never",
                 "outputSchema": schema,
-                "input": [{ "type": "text", "text": turn_input }],
+                "input": input_items,
             }),
             deadline,
         )?;
@@ -743,9 +757,44 @@ fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), AiProviderError> 
     }
 }
 
+/// Build Codex `turn/start` `input` array with the text prompt and optional
+/// `localImage` player-perspective screenshot items.
+fn build_turn_input_items(turn_input: &str, images: &[(PathBuf, String)]) -> Value {
+    let mut items = vec![json!({ "type": "text", "text": turn_input })];
+    for (path, caption) in images {
+        if !caption.is_empty() {
+            items.push(json!({
+                "type": "text",
+                "text": format!("Attached player-perspective screenshot: {caption}"),
+            }));
+        }
+        items.push(json!({
+            "type": "localImage",
+            "path": path.to_string_lossy(),
+        }));
+    }
+    Value::Array(items)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builds_multimodal_turn_input_with_local_images() {
+        let plain = build_turn_input_items("STATE:{}", &[]);
+        assert_eq!(plain.as_array().unwrap().len(), 1);
+        assert_eq!(plain[0]["type"], "text");
+
+        let with_img = build_turn_input_items(
+            "STATE:{}",
+            &[(PathBuf::from("/tmp/board.png"), "Turn 4 combat".to_owned())],
+        );
+        let arr = with_img.as_array().unwrap();
+        assert_eq!(arr.len(), 3);
+        assert_eq!(arr[2]["type"], "localImage");
+        assert_eq!(arr[2]["path"], "/tmp/board.png");
+    }
 
     #[test]
     fn validates_raw_and_base64_chatgpt_auth_seed() {
