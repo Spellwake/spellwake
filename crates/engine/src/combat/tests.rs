@@ -355,6 +355,300 @@ fn unrestricted_opponents_follow_canonical_apnap_order_with_irregular_seat_ids()
 }
 
 #[test]
+fn mandatory_blocks_respect_solitary_and_team_blockers() {
+    let cards = cards();
+    let target = object(&cards, 1);
+    let other = object(&cards, 2);
+    let guard = object(&cards, 11);
+    let partner = object(&cards, 12);
+    let demand = BlockersDecision::new(
+        0,
+        B,
+        vec![target, other],
+        BTreeMap::from([(guard, vec![target]), (partner, vec![other])]),
+        BTreeMap::new(),
+    )
+    .with_block_requirements(
+        &BTreeMap::from([(guard, 1)]),
+        &BTreeMap::new(),
+        BTreeSet::new(),
+    );
+    // A companion can block a different attacker, even for no score of its own.
+    // A paid or solitary companion cannot make the same requirement compulsory.
+    for (paid, solitary, required) in [
+        (false, false, true),
+        (true, false, false),
+        (false, true, false),
+    ] {
+        let frame = demand.clone().with_free_block_score(
+            |b, _| b != partner || !paid,
+            |b| b == guard,
+            |b| b == partner && solitary,
+            false,
+            &BTreeSet::new(),
+        );
+        assert_eq!(frame.has_satisfiable_block_requirements(), required);
+        assert_eq!(frame.validate(&[]).is_ok(), !required);
+    }
+    // The other seat may have already blocked or may still supply a free
+    // companion. It cannot join a blocker on an already capped attacker.
+    let team = demand.with_blocker_limits([(target, 1)].into());
+    for (staged, support, required) in [
+        (true, None, true),
+        (false, Some((target, false)), false),
+        (false, Some((other, false)), true),
+        (false, Some((other, true)), false),
+    ] {
+        let mut model = team.clone();
+        if let Some((attacker, needs_two)) = support {
+            model.restricted_targets.insert(partner, vec![attacker]);
+            if needs_two {
+                model.block_minimums.insert(attacker, 2);
+            }
+        }
+        let frame = model.with_free_block_score(
+            |b, _| b == guard || support.is_some(),
+            |b| b == guard,
+            |_| false,
+            staged,
+            &[partner].into(),
+        );
+        assert_eq!(frame.has_satisfiable_block_requirements(), required);
+    }
+    for staged in [false, true] {
+        let frame = team.clone().with_free_block_score(
+            |_, _| true,
+            |_| false,
+            |b| b == guard,
+            staged,
+            &BTreeSet::new(),
+        );
+        assert_eq!(frame.has_satisfiable_block_requirements(), !staged);
+    }
+}
+
+#[test]
+fn mandatory_blocks_keep_exact_team_completions_and_local_ids() {
+    let cards = cards();
+    let demanded = object(&cards, 1);
+    let optional = object(&cards, 2);
+    let first = object(&cards, 11);
+    let second = object(&cards, 12);
+    let later = object(&cards, 21);
+    let full = BlockersDecision::new(
+        0,
+        B,
+        vec![demanded, optional],
+        BTreeMap::from([
+            (first, vec![demanded, optional]),
+            (second, vec![optional]),
+            (later, vec![demanded]),
+        ]),
+        BTreeMap::from([(demanded, 2)]),
+    )
+    .with_block_requirements(&BTreeMap::new(), &BTreeMap::new(), [demanded].into());
+    let frame = full.clone().with_free_block_score(
+        |_, _| true,
+        |_| false,
+        |_| false,
+        false,
+        &[later].into(),
+    );
+    assert_eq!(frame.eligible_blockers(), &[first, second]);
+    assert!(frame.legal_attackers(later).is_empty());
+    assert!(frame.restricted_blockers().all(|(id, _)| id != later));
+    assert!(frame.has_satisfiable_block_requirements());
+    assert!(frame.validate(&[]).is_err());
+    let block = |blocker, attacker| BlockDeclaration { blocker, attacker };
+    assert!(frame.validate(&[block(first, demanded)]).is_ok());
+    assert!(frame.validate(&[block(first, optional)]).is_err());
+    assert!(frame.validate(&[block(second, optional)]).is_err());
+    assert!(frame.validate(&[block(later, demanded)]).is_err());
+    let optional_frame = full.with_free_block_score(
+        |id, _| id != later,
+        |_| false,
+        |_| false,
+        false,
+        &[later].into(),
+    );
+    assert!(!optional_frame.has_satisfiable_block_requirements());
+    assert!(optional_frame.validate(&[]).is_ok());
+    assert!(optional_frame.validate(&[block(first, demanded)]).is_ok());
+
+    // Fulfilling a separate, free requirement does not preclude volunteering
+    // a split menace block. Its paid helper cannot replace the required block.
+    let mixed = BlockersDecision::new(
+        0,
+        B,
+        vec![demanded, optional],
+        BTreeMap::from([
+            (first, vec![demanded]),
+            (second, vec![optional]),
+            (later, vec![demanded, optional]),
+        ]),
+        BTreeMap::from([(optional, 2)]),
+    )
+    .with_block_requirements(&BTreeMap::new(), &BTreeMap::new(), [demanded].into())
+    .with_free_block_score(
+        |b, _| b != later,
+        |_| false,
+        |_| false,
+        false,
+        &[later].into(),
+    );
+    assert!(mixed.validate(&[]).is_err());
+    assert!(mixed.validate(&[block(second, optional)]).is_err());
+    assert!(
+        mixed
+            .validate(&[block(first, demanded), block(second, optional)])
+            .is_ok()
+    );
+}
+
+#[test]
+fn mandatory_blocks_preserve_counts_between_minimum_and_cap() {
+    let cards = cards();
+    let target = object(&cards, 1);
+    let ids = [11, 12, 21].map(|id| object(&cards, id));
+    for minimum in [1, 2] {
+        let frame = BlockersDecision::new(
+            0,
+            B,
+            vec![target],
+            ids.into_iter().map(|b| (b, vec![target])).collect(),
+            [(target, minimum)].into(),
+        )
+        .with_blocker_limits([(target, 2)].into())
+        .with_block_requirements(
+            &ids.into_iter().map(|id| (id, 1)).collect(),
+            &BTreeMap::new(),
+            BTreeSet::new(),
+        );
+        let offered = frame.clone().with_free_block_score(
+            |_, _| true,
+            |_| false,
+            |_| false,
+            false,
+            &BTreeSet::new(),
+        );
+        assert_eq!(offered.staged_plan().len(), 2);
+        offered.validate(offered.staged_plan()).unwrap();
+        // All three creatures are obligated. Any pair meets the highest
+        // attainable score without breaking the attacker's restriction.
+        for mask in 0..8 {
+            let rows = ids
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| mask & (1 << i) != 0)
+                .map(|(_, &blocker)| BlockDeclaration {
+                    blocker,
+                    attacker: target,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                frame.validate(&rows).is_ok(),
+                rows.len() == 2,
+                "{minimum} / {mask}"
+            );
+        }
+    }
+}
+
+#[test]
+fn staged_block_limits_count_distinct_creatures_and_require_the_right_attacker() {
+    let cards = cards();
+    let [staged, other, first, second] = [1, 2, 11, 12].map(|i| object(&cards, i));
+    let frame = BlockersDecision::new(
+        0,
+        B,
+        vec![staged, other],
+        BTreeMap::from([(first, vec![staged, other]), (second, vec![staged, other])]),
+        BTreeMap::new(),
+    )
+    .with_max_blockers(Some(1))
+    .with_staged_minimums([staged].into())
+    .with_additional_blockers([(first, 1)].into());
+    assert_eq!(frame.remaining_block_limit(), Some(1));
+    assert!(!frame.single_blocker());
+    assert_eq!(frame.staged_attackers().collect::<Vec<_>>(), [staged]);
+    let row = |blocker, attacker| BlockDeclaration { blocker, attacker };
+    assert!(frame.validate(&[row(first, other)]).is_err());
+    assert!(
+        frame
+            .validate(&[row(first, staged), row(second, other)])
+            .is_err()
+    );
+    assert!(
+        frame
+            .validate(&[row(first, staged), row(first, other)])
+            .is_ok()
+    );
+    assert!(frame.validate(&[row(second, staged)]).is_ok());
+}
+
+#[test]
+fn mandatory_blocks_score_only_attainable_assignments() {
+    let cards = cards();
+    let target = object(&cards, 1);
+    let first = object(&cards, 11);
+    let second = object(&cards, 12);
+    let make = |minimums| {
+        BlockersDecision::new(
+            0,
+            B,
+            vec![target],
+            BTreeMap::from([(first, vec![target]), (second, vec![target])]),
+            minimums,
+        )
+    };
+    let required = |decision: BlockersDecision| {
+        decision.with_block_requirements(
+            &BTreeMap::from([(first, 1), (second, 1)]),
+            &BTreeMap::new(),
+            BTreeSet::new(),
+        )
+    };
+    let plain = make(BTreeMap::new());
+    let cases = [
+        (required(plain.clone()), [false, false, false, true]),
+        (
+            required(plain.clone().with_blocker_limits([(target, 1)].into())),
+            [false, true, true, false],
+        ),
+        (
+            required(plain.with_max_blockers(Some(1))),
+            [false, true, true, false],
+        ),
+        (
+            required(make(BTreeMap::from([(target, 2)])).with_blocker_limits([(target, 1)].into())),
+            [true, false, false, false],
+        ),
+        (
+            required(make(BTreeMap::from([(target, 2)])).with_single_blocker(true)),
+            [true, false, false, false],
+        ),
+    ];
+    for (decision, outcomes) in cases {
+        assert_eq!(
+            decision.mandatory_blockers().count(),
+            if outcomes[3] { 2 } else { 0 }
+        );
+        for (mask, legal) in outcomes.into_iter().enumerate() {
+            let rows = [first, second]
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| mask & (1 << i) != 0)
+                .map(|(_, blocker)| BlockDeclaration {
+                    blocker,
+                    attacker: target,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(decision.validate(&rows).is_ok(), legal, "subset {mask}");
+        }
+    }
+}
+
+#[test]
 fn must_be_blocked_scores_once_per_attacker() {
     let cards = cards();
     let left = object(&cards, 1);

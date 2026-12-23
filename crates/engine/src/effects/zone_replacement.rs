@@ -2869,6 +2869,9 @@ impl EffectWindow {
                             Some(crate::program::PlayerRelation::Opponent) => {
                                 opponents.contains(&candidate.before.owner())
                             }
+                            Some(crate::program::PlayerRelation::OtherPlayer) => {
+                                candidate.before.owner() != source_ctrl
+                            }
                             Some(crate::program::PlayerRelation::AnyParticipant) => true,
                         };
                         if !owner_ok {

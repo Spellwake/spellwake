@@ -2,6 +2,35 @@
 use super::*;
 use crate::attachment::{AttachmentKind, EnchantRestriction};
 impl EffectWindow {
+    /// Compare the copiable host's actual mana symbols. Equal mana value, payment
+    /// reductions and additional activation or casting costs are irrelevant here.
+    pub(super) fn name_prompt_vocabulary(
+        &self,
+        source: Option<ObjectId>,
+        filter: Option<&crate::toolbox::choice::CardNameFilter>,
+        resolve: impl FnOnce(&crate::program::ValueExpr) -> Result<RulesInteger, EffectError>,
+    ) -> Result<Option<Arc<crate::toolbox::choice::CardNameVocabulary>>, EffectError> {
+        let host = source
+            .filter(|_| filter.is_some_and(|f| f.same_cost_as_host))
+            .and_then(|id| self.attached_to(id))
+            .and_then(|target| match target {
+                TargetRef::Object(id) => self.copiable_program(id),
+                _ => None,
+            });
+        crate::toolbox::choice::CardNameVocabulary::for_prompt(
+            &self.card_name_vocabulary,
+            filter,
+            |name| {
+                let Some(host) = host else { return false };
+                let key = name.trim().to_ascii_lowercase();
+                self.conjure_catalog
+                    .get(&key)
+                    .is_some_and(|candidate| candidate.same_printed_mana_cost(host))
+            },
+            resolve,
+        )
+    }
+
     /// Current host of this exact Aura or Equipment incarnation.
     pub fn attached_to(&self, attachment: ObjectId) -> Option<TargetRef> {
         self.characteristics.attachments.get(&attachment).copied()
@@ -809,7 +838,7 @@ impl EffectWindow {
         if attachment.has_type(CardType::Battle)
             || blocked_other_aura
             || (!exempt_from_protection
-                && Self::protected_from_attachment(
+                && self.protected_from_attachment(
                     host,
                     &super::protection::ProtectionSource::from(attachment),
                     evaluated,

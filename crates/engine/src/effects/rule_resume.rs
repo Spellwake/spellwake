@@ -720,6 +720,7 @@ impl EffectWindow {
                         spell: bound.spell,
                         life_cost: prepared.life_payment.clone().unwrap_or_else(|| 0.into()),
                         mana_cost: prepared.unpaid_mana.clone(),
+                        mana_spend_policy: prepared.mana_spend_policy.clone(),
                     };
                     next.deferred_mana_cast = Some(deferred);
                     next.pending_work = Some(PendingWork::CastRecovery(Box::new(frame.clone())));

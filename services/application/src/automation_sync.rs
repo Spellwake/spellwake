@@ -312,6 +312,58 @@ pub struct DynamicCatalogueBatch {
     pub blockers: Vec<(String, String, bool, Option<String>)>,
 }
 
+pub(crate) fn printing_rules(raw: &Value) -> crate::native_game::preparation_source::PrintingRules {
+    let label = |value: &Value| {
+        value
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control))
+            .map(str::to_ascii_lowercase)
+    };
+    let mark = label(&raw["watermark"]);
+    let watermarks = match raw.get("card_faces").and_then(Value::as_array) {
+        Some(faces) if !faces.is_empty() => faces
+            .iter()
+            .map(|face| label(&face["watermark"]).or_else(|| mark.clone()))
+            .collect(),
+        _ => vec![mark],
+    };
+    crate::native_game::preparation_source::PrintingRules {
+        border_color: label(&raw["border_color"]),
+        is_acorn: raw
+            .get("security_stamp")
+            .and_then(Value::as_str)
+            .is_some_and(|s| s.eq_ignore_ascii_case("acorn")),
+        watermarks,
+    }
+}
+// The private writer deduplicates each batch by trimmed external ID and finish.
+// A successful HTTP response alone cannot prove that the printing rows joined,
+// or that the deployed function understood the new physical characteristics.
+fn verify_printing_receipt(chunk: &[Value], receipt: &Value) -> Result<(), String> {
+    if receipt["printingRulesVersion"].as_u64() != Some(1) {
+        return Err("catalog_printing_rules_version_mismatch".to_owned());
+    }
+    let mut keys = BTreeSet::new();
+    for row in chunk {
+        let external = row["externalPrintingRef"]
+            .as_str()
+            .map(|s| s.trim_matches(' '))
+            .filter(|s| !s.is_empty())
+            .ok_or("catalog_printing_invalid_reference")?;
+        let finish = row["finish"]
+            .as_str()
+            .map(|s| s.trim_matches(' '))
+            .filter(|s| !s.is_empty())
+            .unwrap_or("nonfoil");
+        keys.insert((external, finish));
+    }
+    if receipt["printingsUpserted"].as_u64() != u64::try_from(keys.len()).ok() {
+        return Err("catalog_printing_count_mismatch".to_owned());
+    }
+    Ok(())
+}
+
 fn json_str_array(value: Option<&Value>) -> Vec<String> {
     value
         .and_then(Value::as_array)
@@ -865,6 +917,7 @@ impl ScryfallStreamEvaluator {
         let language = sanitize_language(raw.get("lang").and_then(Value::as_str));
         let promo_types = json_str_array(raw.get("promo_types"));
         let border_color = raw.get("border_color").and_then(Value::as_str);
+        let rules = printing_rules(raw);
         let frame_effects = json_str_array(raw.get("frame_effects"));
         let square_corners = self.policy.is_square_corner_set(set_code);
         let flavor_name = extract_flavor_name(raw);
@@ -905,6 +958,7 @@ impl ScryfallStreamEvaluator {
                 "isUniversesBeyond": is_ub,
                 "promoTypes": promo_types,
                 "borderColor": border_color,
+                "printingRules": rules,
                 "layout": layout,
                 "squareCorners": square_corners,
                 "backImageRef": back_image_ref,
@@ -935,12 +989,13 @@ impl ScryfallStreamEvaluator {
         }
         if should_flush_printings && !self.pending_printings.is_empty() {
             for chunk in self.pending_printings.chunks(CATALOG_PRINTING_CHUNK_SIZE) {
-                let _: Value = rpc_with_retry(
+                let receipt: Value = rpc_with_retry(
                     backend,
                     "upsert_dynamic_catalogue_cards",
                     &json!({ "p_definitions": [], "p_printings": chunk }),
                     "rpc_upsert_dynamic_catalogue_printings_failed",
                 )?;
+                verify_printing_receipt(chunk, &receipt)?;
             }
             self.pending_printings.clear();
         }
@@ -1258,7 +1313,7 @@ pub fn sync_scryfall_catalog_with_lease(
 fn scryfall_sync_fingerprint(bulk_updated: &str, vocabulary: &CreatureTypeVocabulary) -> String {
     let crucible_marker = crate::crucible_format::active_legality_fingerprint_at(Utc::now());
     format!(
-        "scryfall:{bulk_updated}|compiler:{SUPPORT_COMPILER_REVISION}|legality:{DYNAMIC_LEGALITY_SCHEMA_VERSION}|crucible:{crucible_marker}|rules:{}|vocab:{}",
+        "scryfall:{bulk_updated}|compiler:{SUPPORT_COMPILER_REVISION}|legality:{DYNAMIC_LEGALITY_SCHEMA_VERSION}|printing:v1|crucible:{crucible_marker}|rules:{}|vocab:{}",
         vocabulary.rules_revision(),
         vocabulary.id()
     )
@@ -2867,6 +2922,8 @@ mod tests {
         .unwrap();
         let before = scryfall_sync_fingerprint("bulk", &old);
         let after = scryfall_sync_fingerprint("bulk", &next);
+        let before_printing_rules = after.replace("|printing:v1", "");
+        assert!(!can_skip(&before_printing_rules, &after, &next).unwrap());
         assert!(!can_skip(&before, &after, &next).unwrap());
         assert!(!can_skip("scryfall:bulk|compiler:old", &after, &next).unwrap());
         assert!(can_skip(&format!("{after}|supported:1"), &after, &next).unwrap());
@@ -3967,6 +4024,71 @@ mod tests {
             .expect("Tatyova legalities recorded");
         assert_eq!(tatyova[PAUPERCOMMANDER_SLOT], b'R');
         assert_eq!(tatyova[oldschool_slot], b'N');
+    }
+
+    #[test]
+    fn dynamic_printing_receipt_requires_version_and_exact_unique_keys() {
+        let chunk = [
+            json!({"externalPrintingRef":" same ", "finish":" foil "}),
+            json!({"externalPrintingRef":"same", "finish":"foil"}),
+            json!({"externalPrintingRef":"same", "finish":" "}),
+            json!({"externalPrintingRef":"same"}),
+            json!({"externalPrintingRef":"reprint", "finish":"nonfoil"}),
+        ];
+        let accepted = json!({"printingRulesVersion":1,"printingsUpserted":3});
+        verify_printing_receipt(&chunk, &accepted).unwrap();
+        for stale in [
+            json!({"printingsUpserted":3}),
+            json!({"printingRulesVersion":2,"printingsUpserted":3}),
+            json!({"printingRulesVersion":1,"printingsUpserted":2}),
+            json!({"printingRulesVersion":1,"printingsUpserted":4}),
+            json!({"printingRulesVersion":1,"printingsUpserted":"3"}),
+            json!({"printingRulesVersion":1}),
+        ] {
+            assert!(verify_printing_receipt(&chunk, &stale).is_err());
+        }
+        assert!(verify_printing_receipt(&[json!({"externalPrintingRef":" "})], &accepted).is_err());
+    }
+
+    #[test]
+    fn dynamic_sync_keeps_each_physical_printing_of_a_repeated_oracle() {
+        let vocabulary = load_custom_card_vocabulary_from_env().expect("embedded vocab must load");
+        let common = json!({
+            "oracle_id":"b2c6aa39-2d2a-459c-a555-fb48ba993373", "name":"Island",
+            "layout":"normal", "games":["paper"], "type_line":"Basic Land — Island",
+            "colors":[], "color_identity":["U"], "rarity":"common",
+            "legalities":{"commander":"legal"}, "set_type":"expansion"
+        });
+        let cards = [
+            json!({"id":"0291245a-d0c6-48d3-af72-f2ad8e47f9cf","set":"prwk","border_color":"black","watermark":"izzet","finishes":["foil"]}),
+            json!({"id":"069b4d6c-7542-4a42-8822-031f02131033","set":"2ed","border_color":"white","finishes":["nonfoil"]}),
+            json!({"id":"000f1f50-08e5-4d83-8159-98f06a0e2279","set":"eld","border_color":"black","finishes":["foil","nonfoil"]}),
+        ].map(|mut card| {
+            card.as_object_mut().unwrap().extend(common.as_object().unwrap().clone());
+            card
+        });
+        let batch = std::thread::Builder::new()
+            .stack_size(SYNC_COMPILER_STACK_BYTES)
+            .spawn(move || evaluate_and_prepare_scryfall_cards(&cards, &vocabulary))
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(batch.definitions.len(), 1);
+        assert_eq!(batch.printings.len(), 4);
+        assert_eq!(
+            batch.printings[0]["printingRules"]["watermarks"],
+            json!(["izzet"])
+        );
+        assert_eq!(batch.printings[1]["printingRules"]["borderColor"], "white");
+        assert_eq!(
+            batch.printings[1]["printingRules"]["watermarks"],
+            json!([null])
+        );
+        assert_eq!(
+            batch.printings[2]["printingRules"],
+            batch.printings[3]["printingRules"]
+        );
+        assert_ne!(batch.printings[2]["finish"], batch.printings[3]["finish"]);
     }
 
     #[test]

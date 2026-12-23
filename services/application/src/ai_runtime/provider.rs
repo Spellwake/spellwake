@@ -91,7 +91,7 @@ impl AiTierCatalog {
     #[must_use]
     pub fn for_provider(kind: AiProviderKind) -> Self {
         match kind {
-            AiProviderKind::Hybrid | AiProviderKind::CloudflareWorker => Self::default(),
+            AiProviderKind::Hybrid => Self::default(),
             AiProviderKind::Gemini | AiProviderKind::Antigravity => Self {
                 normal: AiTierModelConfig {
                     model: "gemini-helium".to_owned(),
@@ -147,10 +147,6 @@ impl AiTierCatalog {
             .ok()
             .and_then(|v| AiProviderKind::parse(&v));
 
-        let worker_url_set = std::env::var("SPELLWAKE_AI_WORKER_URL")
-            .ok()
-            .is_some_and(|v| !v.trim().is_empty());
-
         let mut catalog = if normal_override.is_some()
             || advanced_override.is_some()
             || explicit_kind == Some(AiProviderKind::Hybrid)
@@ -160,8 +156,6 @@ impl AiTierCatalog {
             Self::for_hybrid_providers(normal_kind, advanced_kind)
         } else if let Some(kind) = explicit_kind {
             Self::for_provider(kind)
-        } else if worker_url_set {
-            Self::for_provider(AiProviderKind::CloudflareWorker)
         } else {
             Self::for_provider(AiProviderKind::ChatGpt)
         };
@@ -207,14 +201,172 @@ pub struct AiUsage {
     pub reasoning_tokens: u64,
 }
 
+/// Player-perspective PNG image attachment passed alongside a compact AI prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiModelImage {
+    pub mime_type: String,
+    pub bytes: Vec<u8>,
+    pub caption: String,
+}
+
+impl AiModelImage {
+    /// Wrap a pure-Rust player-perspective [`super::screenshot::RenderedScreenshot`]
+    /// as a multimodal attachment.
+    #[must_use]
+    pub fn from_screenshot(shot: super::screenshot::RenderedScreenshot) -> Self {
+        Self {
+            mime_type: "image/png".to_owned(),
+            bytes: shot.png_bytes,
+            caption: shot.caption,
+        }
+    }
+
+    /// Encode raw image bytes into standard base64 for inline multimodal payloads.
+    #[must_use]
+    pub fn to_base64(&self) -> String {
+        base64::engine::general_purpose::STANDARD.encode(&self.bytes)
+    }
+}
+
+/// Policy controlling when pure-Rust player-perspective PNG screenshots are
+/// rendered and attached to AI model requests (`SPELLWAKE_AI_SCREENSHOTS`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AiScreenshotMode {
+    /// Never attach screenshots.
+    Off,
+    /// Attach screenshots only on Limited / Sideboard decisions (`draft`, `deckbuild`, `sideboard`).
+    Limited,
+    /// Default: attach on all Limited / Sideboard decisions, Standard & Critical
+    /// gameplay boundaries (combat, stack, targeting, complex boards), and retries.
+    #[default]
+    Auto,
+    /// Attach screenshots on every gameplay and Limited / Sideboard turn.
+    Always,
+}
+
+impl AiScreenshotMode {
+    /// Parse a `SPELLWAKE_AI_SCREENSHOTS` value.
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "0" | "false" | "off" | "no" | "none" => Some(Self::Off),
+            "limited" | "draft" => Some(Self::Limited),
+            "auto" | "tactical" | "smart" => Some(Self::Auto),
+            "1" | "true" | "on" | "yes" | "always" | "all" => Some(Self::Always),
+            _ => None,
+        }
+    }
+
+    /// Load screenshot attachment policy from `SPELLWAKE_AI_SCREENSHOTS` (defaults to `Auto`).
+    #[must_use]
+    pub fn from_env() -> Self {
+        std::env::var("SPELLWAKE_AI_SCREENSHOTS")
+            .ok()
+            .and_then(|v| Self::parse(&v))
+            .unwrap_or_default()
+    }
+
+    /// Whether a live gameplay boundary should include a player-perspective board PNG.
+    #[must_use]
+    pub const fn should_attach_gameplay(
+        self,
+        complexity: super::triage::DecisionComplexity,
+        attempt: usize,
+    ) -> bool {
+        match self {
+            Self::Off | Self::Limited => false,
+            Self::Always => true,
+            Self::Auto => {
+                attempt > 0
+                    || matches!(
+                        complexity,
+                        super::triage::DecisionComplexity::Standard
+                            | super::triage::DecisionComplexity::Critical
+                    )
+            }
+        }
+    }
+
+    /// Whether Limited/Draft/Sideboard requests should include a visual layout PNG.
+    #[must_use]
+    pub const fn should_attach_limited(self) -> bool {
+        !matches!(self, Self::Off)
+    }
+}
+
+/// RAII temporary screenshot PNG file guard ensuring strict permissions and
+/// unconditional cleanup when the provider turn finishes or errors.
+pub(crate) struct TempScreenshotFile {
+    path: PathBuf,
+}
+
+impl TempScreenshotFile {
+    pub(crate) fn create(
+        dir: &Path,
+        prefix: &str,
+        image: &AiModelImage,
+    ) -> Result<Self, AiProviderError> {
+        fs::create_dir_all(dir).map_err(|_| {
+            AiProviderError::Transport("failed to create screenshot temp dir".into())
+        })?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+        }
+        let ext = match image.mime_type.as_str() {
+            "image/jpeg" => "jpg",
+            "image/webp" => "webp",
+            _ => "png",
+        };
+        let filename = format!("{prefix}-{}.{ext}", Uuid::new_v4().simple());
+        let path = dir.join(filename);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+                .map_err(|_| {
+                    AiProviderError::Transport("failed to create temp screenshot file".into())
+                })?;
+            file.write_all(&image.bytes).map_err(|_| {
+                AiProviderError::Transport("failed to write temp screenshot file".into())
+            })?;
+        }
+        #[cfg(not(unix))]
+        {
+            fs::write(&path, &image.bytes).map_err(|_| {
+                AiProviderError::Transport("failed to write temp screenshot file".into())
+            })?;
+        }
+        Ok(Self { path })
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(crate) fn file_name(&self) -> Option<&str> {
+        self.path.file_name().and_then(std::ffi::OsStr::to_str)
+    }
+}
+
+impl Drop for TempScreenshotFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
 /// Input to one AI model decision call.
 #[derive(Debug, Clone)]
 pub struct AiModelRequest {
     pub tier: AiTier,
     pub game_id: Uuid,
     pub seat_id: Uuid,
-    /// Authoritative game basis for in-game priority / required-decision boundaries
-    /// (enables live read-only `spellwake.probe()` and `spellwake.screenshot()` without `StaleBasis`).
+    /// Authoritative game basis for in-game priority / required-decision boundaries.
     pub basis: Option<crate::player_wire::PlayerBasis>,
     pub prompt: String,
     pub schema: Value,
@@ -223,6 +375,8 @@ pub struct AiModelRequest {
     pub effort_override: Option<ReasoningEffort>,
     /// Optional per-request model override (used by Jev triage gating and multi-model benchmarks).
     pub model_override: Option<String>,
+    /// Optional player-perspective visual screenshot attachments (board, draft, deckbuild, sideboard).
+    pub images: Vec<AiModelImage>,
 }
 
 /// Output from one AI model decision call.
@@ -326,6 +480,7 @@ impl AiDecisionProvider for OpenAiResponsesProvider {
             .unwrap_or(&tier_cfg.model);
         let effort = request.effort_override.unwrap_or(tier_cfg.effort);
         let started = Instant::now();
+        let content = build_openai_input_content(&request.prompt, &request.images);
         let body = json!({
             "model": model,
             "reasoning": { "effort": effort.as_str() },
@@ -333,7 +488,7 @@ impl AiDecisionProvider for OpenAiResponsesProvider {
             "input": [
                 {
                     "role": "user",
-                    "content": [{ "type": "input_text", "text": request.prompt }]
+                    "content": content
                 }
             ],
             "text": {
@@ -387,8 +542,8 @@ impl AiDecisionProvider for OpenAiResponsesProvider {
     }
 }
 
-/// Direct Google Gemini API provider supporting Gemini models (`gemini-4-neon`, etc.)
-/// with structured JSON output and configurable thinking level.
+/// Direct Google Gemini API provider supporting Gemini models (`gemini-helium`, etc.)
+/// with structured JSON output, multimodal image input, and configurable thinking level.
 pub struct GeminiResponsesProvider {
     client: reqwest::blocking::Client,
     base_url: String,
@@ -456,11 +611,12 @@ impl AiDecisionProvider for GeminiResponsesProvider {
             None => ("", request.prompt.clone()),
         };
 
+        let parts = build_gemini_user_parts(&user_text, &request.images);
         let mut body = json!({
             "contents": [
                 {
                     "role": "user",
-                    "parts": [{ "text": user_text }]
+                    "parts": parts
                 }
             ],
             "generationConfig": {
@@ -666,8 +822,13 @@ impl AiDecisionProvider for CodexCliProvider {
         fs::write(&schema_path, schema_bytes)
             .map_err(|_| AiProviderError::Transport("failed to write schema".to_owned()))?;
 
-        let mut child = Command::new(&self.cli_path)
-            .current_dir(&self.fixed_cwd)
+        let mut temp_images = Vec::with_capacity(request.images.len());
+        for image in &request.images {
+            temp_images.push(TempScreenshotFile::create(&call_dir, "shot", image)?);
+        }
+
+        let mut cmd = Command::new(&self.cli_path);
+        cmd.current_dir(&self.fixed_cwd)
             .arg("exec")
             .arg("--skip-git-repo-check")
             .arg("--json")
@@ -678,7 +839,11 @@ impl AiDecisionProvider for CodexCliProvider {
             .arg("--output-schema")
             .arg(&schema_path)
             .arg("-o")
-            .arg(&out_path)
+            .arg(&out_path);
+        for temp in &temp_images {
+            cmd.arg("--image").arg(temp.path());
+        }
+        let mut child = cmd
             .arg("-")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -811,9 +976,9 @@ struct AgyConversationState {
     cumulative_usage: AiUsage,
 }
 
-/// Antigravity CLI (`agy`) session provider for zero-API-credit Gemini/Claude models
-/// (e.g. `gemini-helium`, `gemini-4-neon`, `claude-sonnet-5-5`) using the logged-in
-/// Antigravity CLI OAuth session with stdin prompt delivery and per-cache-key conversation reuse.
+/// Antigravity CLI (`agy`) session provider for Google AI Ultra OAuth models
+/// (default `gemini-helium:medium`) with stdin prompt delivery, optional workspace
+/// screenshot inspection, and per-cache-key conversation reuse.
 pub struct AntigravityCliProvider {
     cli_path: PathBuf,
     fixed_cwd: PathBuf,
@@ -1099,6 +1264,16 @@ impl AiDecisionProvider for AntigravityCliProvider {
                 .cloned()
         });
 
+        let mut temp_images = Vec::with_capacity(request.images.len());
+        let mut image_refs = Vec::with_capacity(request.images.len());
+        for image in &request.images {
+            let temp = TempScreenshotFile::create(&self.fixed_cwd, "spellwake-shot", image)?;
+            if let Some(name) = temp.file_name() {
+                image_refs.push((name.to_owned(), image.caption.clone()));
+            }
+            temp_images.push(temp);
+        }
+
         let timeout_secs = tier_cfg.timeout.as_secs().clamp(15, 90);
         let mut cmd = Command::new(&self.cli_path);
         cmd.current_dir(&self.fixed_cwd)
@@ -1111,6 +1286,9 @@ impl AiDecisionProvider for AntigravityCliProvider {
             .arg(format!("{timeout_secs}s"))
             .arg("--output-format")
             .arg("json");
+        if !image_refs.is_empty() {
+            cmd.arg("--mode").arg("auto");
+        }
         if let Some(conv) = &existing_conv {
             cmd.arg("--conversation").arg(&conv.id);
         }
@@ -1159,9 +1337,7 @@ impl AiDecisionProvider for AntigravityCliProvider {
         } else {
             request.prompt.as_str()
         };
-        let prompt_payload = format!(
-            "{prompt_body}\n\nIMPORTANT: Do NOT use any tools or read any files. Output ONLY a single valid minified JSON object matching the requested schema, with no markdown fences and no surrounding prose.\n"
-        );
+        let prompt_payload = build_agy_prompt_payload(prompt_body, &image_refs);
         if let Some(mut stdin) = child.stdin.take() {
             let _ = stdin.write_all(prompt_payload.as_bytes());
         }
@@ -1169,6 +1345,7 @@ impl AiDecisionProvider for AntigravityCliProvider {
         let output = child
             .wait_with_output()
             .map_err(|e| AiProviderError::Transport(format!("agy wait failed: {e}")))?;
+        drop(temp_images);
 
         if !output.status.success() {
             if let Ok(mut map) = self.conversations.lock() {
@@ -1241,6 +1418,63 @@ impl AiDecisionProvider for AntigravityCliProvider {
     }
 }
 
+/// Build OpenAI Responses API `input[0].content` blocks with optional inline PNG data URLs.
+fn build_openai_input_content(prompt: &str, images: &[AiModelImage]) -> Vec<Value> {
+    let mut blocks = vec![json!({ "type": "input_text", "text": prompt })];
+    for image in images {
+        if !image.caption.is_empty() {
+            blocks.push(json!({
+                "type": "input_text",
+                "text": format!("Attached player-perspective screenshot: {}", image.caption),
+            }));
+        }
+        blocks.push(json!({
+            "type": "input_image",
+            "image_url": format!("data:{};base64,{}", image.mime_type, image.to_base64()),
+        }));
+    }
+    blocks
+}
+
+/// Build Gemini `generateContent` user `parts` with optional inline base64 PNG blocks.
+fn build_gemini_user_parts(user_text: &str, images: &[AiModelImage]) -> Vec<Value> {
+    let mut parts = vec![json!({ "text": user_text })];
+    for image in images {
+        if !image.caption.is_empty() {
+            parts.push(json!({
+                "text": format!("Attached player-perspective screenshot: {}", image.caption),
+            }));
+        }
+        parts.push(json!({
+            "inlineData": {
+                "mimeType": image.mime_type,
+                "data": image.to_base64(),
+            }
+        }));
+    }
+    parts
+}
+
+/// Format an `agy` stdin prompt with optional read-only workspace screenshot references.
+fn build_agy_prompt_payload(prompt_body: &str, image_refs: &[(String, String)]) -> String {
+    if image_refs.is_empty() {
+        return format!(
+            "{prompt_body}\n\nIMPORTANT: Do NOT use any tools or read any files. Output ONLY a single valid minified JSON object matching the requested schema, with no markdown fences and no surrounding prose.\n"
+        );
+    }
+    let mut lines = String::new();
+    for (filename, caption) in image_refs {
+        if caption.is_empty() {
+            lines.push_str(&format!("- ./{filename}\n"));
+        } else {
+            lines.push_str(&format!("- ./{filename} ({caption})\n"));
+        }
+    }
+    format!(
+        "{prompt_body}\n\nVISUAL SCREENSHOT(S) AVAILABLE IN CURRENT DIRECTORY:\n{lines}You may inspect the screenshot file(s) above using read_file when visual board/curve inspection helps. Do NOT call any other tools or read any other files. Output ONLY a single valid minified JSON object matching the requested schema, with no markdown fences and no surrounding prose.\n"
+    )
+}
+
 /// Supported runtime AI decision provider kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AiProviderKind {
@@ -1250,7 +1484,6 @@ pub enum AiProviderKind {
     Gemini,
     Antigravity,
     Codex,
-    CloudflareWorker,
 }
 
 impl AiProviderKind {
@@ -1263,7 +1496,6 @@ impl AiProviderKind {
             Self::Gemini => "gemini",
             Self::Antigravity => "antigravity",
             Self::Codex => "codex",
-            Self::CloudflareWorker => "cloudflare-worker",
         }
     }
 
@@ -1276,7 +1508,6 @@ impl AiProviderKind {
             "gemini" => Some(Self::Gemini),
             "antigravity" | "agy" => Some(Self::Antigravity),
             "codex" => Some(Self::Codex),
-            "cloudflare-worker" | "worker" => Some(Self::CloudflareWorker),
             _ => None,
         }
     }
@@ -1383,12 +1614,6 @@ fn build_single_provider(
                 super::codex_app_server::CodexAppServerProvider::new(cfg)?,
             ))
         }
-        AiProviderKind::CloudflareWorker => {
-            let cfg = super::worker_provider::WorkerProviderConfig::from_env()?;
-            Ok(std::sync::Arc::new(
-                super::worker_provider::WorkerDecisionProvider::new(cfg)?,
-            ))
-        }
         AiProviderKind::OpenAi => {
             let api_key = std::env::var("SPELLWAKE_AI_OPENAI_API_KEY")
                 .or_else(|_| std::env::var("OPENAI_API_KEY"))
@@ -1467,16 +1692,13 @@ fn build_single_provider(
 /// - `"antigravity"` / `"agy"`: Antigravity CLI session (`gemini-helium:low` Normal /
 ///   `gemini-helium:medium` Advanced)
 /// - `"gemini"`: direct Google Gemini API using `GEMINI_API_KEY`
-/// - `"cloudflare-worker"` / `"worker"` (also auto-selected when `SPELLWAKE_AI_WORKER_URL`
-///   is set and `SPELLWAKE_AI_PROVIDER` is unset): Cloudflare Dynamic Workers HTTP
-///   provider speaking `ai-worker-v2`
 /// - `"codex"`: one-shot `codex exec` CLI adapter
 /// - `"openai"`: direct OpenAI Responses API using `OPENAI_API_KEY`
 ///
 /// Returns `Ok(None)` when `SPELLWAKE_AI_ENABLED` is explicitly false or when
 /// neither `SPELLWAKE_AI_ENABLED`, `SPELLWAKE_AI_PROVIDER`,
-/// `SPELLWAKE_AI_NORMAL_PROVIDER`, `SPELLWAKE_AI_ADVANCED_PROVIDER`, nor
-/// `SPELLWAKE_AI_WORKER_URL` activates the runtime.
+/// `SPELLWAKE_AI_NORMAL_PROVIDER`, nor `SPELLWAKE_AI_ADVANCED_PROVIDER`
+/// activates the runtime.
 /// # Errors
 /// Returns `AiProviderError::Configuration` when enabled with invalid settings.
 pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvider>>, AiProviderError>
@@ -1500,19 +1722,15 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
         .map(|v| v.trim().to_owned())
         .filter(|v| !v.is_empty());
     let has_tier_providers = normal_provider_raw.is_some() || advanced_provider_raw.is_some();
-    let worker_url_set = std::env::var("SPELLWAKE_AI_WORKER_URL")
-        .ok()
-        .is_some_and(|v| !v.trim().is_empty());
     let enabled = matches!(enabled_var.as_deref(), Some("1" | "true" | "yes" | "on"));
-    if explicit.is_none() && !has_tier_providers && !enabled && !worker_url_set {
+    if explicit.is_none() && !has_tier_providers && !enabled {
         return Ok(None);
     }
     let kind = match explicit {
         Some(raw) => AiProviderKind::parse(&raw).ok_or(AiProviderError::Configuration(
-            "SPELLWAKE_AI_PROVIDER must be 'hybrid', 'chatgpt', 'codex', 'openai', 'gemini', 'antigravity', or 'cloudflare-worker'",
+            "SPELLWAKE_AI_PROVIDER must be 'hybrid', 'chatgpt', 'codex', 'openai', 'gemini', or 'antigravity'",
         ))?,
         None if has_tier_providers => AiProviderKind::Hybrid,
-        None if worker_url_set => AiProviderKind::CloudflareWorker,
         None => AiProviderKind::ChatGpt,
     };
     let catalog = AiTierCatalog::from_env();
@@ -1612,7 +1830,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_all_provider_kinds_including_hybrid_and_cloudflare_worker() {
+    fn parses_all_active_provider_kinds_and_rejects_removed_worker_provider() {
         assert_eq!(
             AiProviderKind::parse("hybrid"),
             Some(AiProviderKind::Hybrid)
@@ -1648,18 +1866,8 @@ mod tests {
             Some(AiProviderKind::Antigravity)
         );
         assert_eq!(AiProviderKind::parse("codex"), Some(AiProviderKind::Codex));
-        assert_eq!(
-            AiProviderKind::parse("cloudflare-worker"),
-            Some(AiProviderKind::CloudflareWorker)
-        );
-        assert_eq!(
-            AiProviderKind::parse("worker"),
-            Some(AiProviderKind::CloudflareWorker)
-        );
-        assert_eq!(
-            AiProviderKind::CloudflareWorker.as_str(),
-            "cloudflare-worker"
-        );
+        assert!(AiProviderKind::parse("cloudflare-worker").is_none());
+        assert!(AiProviderKind::parse("worker").is_none());
         assert!(AiProviderKind::parse("unknown").is_none());
     }
 
@@ -1696,6 +1904,7 @@ mod tests {
             cache_key: "k".to_owned(),
             effort_override: None,
             model_override: model_override.map(ToOwned::to_owned),
+            images: Vec::new(),
         };
 
         // Normal tier (gpt-6-luna) -> ChatGPT Pro backend
@@ -1794,5 +2003,70 @@ mod tests {
             .join("antigravity-oauth-token");
         let on_disk = fs::read_to_string(&token_path).expect("seeded token file");
         assert_eq!(on_disk, valid_json);
+    }
+
+    #[test]
+    fn screenshot_mode_and_multimodal_payload_builders_work_cleanly() {
+        use super::super::triage::DecisionComplexity;
+
+        assert_eq!(AiScreenshotMode::parse("off"), Some(AiScreenshotMode::Off));
+        assert_eq!(
+            AiScreenshotMode::parse("limited"),
+            Some(AiScreenshotMode::Limited)
+        );
+        assert_eq!(
+            AiScreenshotMode::parse("auto"),
+            Some(AiScreenshotMode::Auto)
+        );
+        assert_eq!(
+            AiScreenshotMode::parse("always"),
+            Some(AiScreenshotMode::Always)
+        );
+        assert!(!AiScreenshotMode::Auto.should_attach_gameplay(DecisionComplexity::Routine, 0));
+        assert!(AiScreenshotMode::Auto.should_attach_gameplay(DecisionComplexity::Routine, 1));
+        assert!(AiScreenshotMode::Auto.should_attach_gameplay(DecisionComplexity::Standard, 0));
+        assert!(AiScreenshotMode::Auto.should_attach_gameplay(DecisionComplexity::Critical, 0));
+        assert!(AiScreenshotMode::Auto.should_attach_limited());
+        assert!(!AiScreenshotMode::Off.should_attach_limited());
+
+        let img = AiModelImage {
+            mime_type: "image/png".to_owned(),
+            bytes: vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A],
+            caption: "Turn 3 combat board".to_owned(),
+        };
+        let openai_blocks = build_openai_input_content("STATE:{}", std::slice::from_ref(&img));
+        assert_eq!(openai_blocks.len(), 3);
+        assert_eq!(openai_blocks[2]["type"], "input_image");
+        assert!(
+            openai_blocks[2]["image_url"]
+                .as_str()
+                .unwrap()
+                .starts_with("data:image/png;base64,")
+        );
+
+        let gemini_parts = build_gemini_user_parts("STATE:{}", std::slice::from_ref(&img));
+        assert_eq!(gemini_parts.len(), 3);
+        assert_eq!(gemini_parts[2]["inlineData"]["mimeType"], "image/png");
+
+        let agy_no_img = build_agy_prompt_payload("STATE:{}", &[]);
+        assert!(agy_no_img.contains("Do NOT use any tools"));
+        let agy_with_img = build_agy_prompt_payload(
+            "STATE:{}",
+            &[("spellwake-shot-1.png".to_owned(), img.caption.clone())],
+        );
+        assert!(agy_with_img.contains("./spellwake-shot-1.png"));
+        assert!(agy_with_img.contains("read_file"));
+
+        let temp_dir = std::env::temp_dir().join(format!("spellwake-shot-test-{}", Uuid::new_v4()));
+        let _dir_cleanup = TempDirGuard(&temp_dir);
+        let written_path = {
+            let guard = TempScreenshotFile::create(&temp_dir, "shot", &img).expect("create shot");
+            assert!(guard.path().is_file());
+            guard.path().to_path_buf()
+        };
+        assert!(
+            !written_path.exists(),
+            "TempScreenshotFile must unlink on drop"
+        );
     }
 }

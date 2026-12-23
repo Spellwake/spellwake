@@ -545,8 +545,14 @@ impl EffectWindow {
                     let left_bf = before.object.zone() == ObjectZone::Battlefield
                         && after.object.zone() != ObjectZone::Battlefield;
                     let matched = if left_bf {
-                        source_appearance
-                            .is_some_and(|src| filter.matches_appearance(src, controller, before))
+                        source_appearance.is_some_and(|src| {
+                            filter.matches_appearance_with_teams(
+                                src,
+                                controller,
+                                before,
+                                &self.characteristics.seat_teams,
+                            )
+                        })
                     } else if let Some(live) = evaluated.get(after.object.id()) {
                         self.matches_object_filter(
                             filter,
@@ -557,8 +563,14 @@ impl EffectWindow {
                             evaluated,
                         )
                     } else {
-                        source_appearance
-                            .is_some_and(|src| filter.matches_appearance(src, controller, after))
+                        source_appearance.is_some_and(|src| {
+                            filter.matches_appearance_with_teams(
+                                src,
+                                controller,
+                                after,
+                                &self.characteristics.seat_teams,
+                            )
+                        })
                     };
                     if matched {
                         count += 1;
@@ -575,8 +587,14 @@ impl EffectWindow {
                             evaluated,
                         )
                     } else {
-                        source_appearance
-                            .is_some_and(|src| filter.matches_appearance(src, controller, after))
+                        source_appearance.is_some_and(|src| {
+                            filter.matches_appearance_with_teams(
+                                src,
+                                controller,
+                                after,
+                                &self.characteristics.seat_teams,
+                            )
+                        })
                     };
                     if matched {
                         count += 1;
@@ -593,8 +611,14 @@ impl EffectWindow {
                             evaluated,
                         )
                     } else {
-                        source_appearance
-                            .is_some_and(|src| filter.matches_appearance(src, controller, before))
+                        source_appearance.is_some_and(|src| {
+                            filter.matches_appearance_with_teams(
+                                src,
+                                controller,
+                                before,
+                                &self.characteristics.seat_teams,
+                            )
+                        })
                     };
                     if matched {
                         count += 1;
@@ -612,7 +636,12 @@ impl EffectWindow {
                         )
                     } else {
                         source_appearance.is_some_and(|src| {
-                            filter.matches_appearance(src, controller, cast.spell())
+                            filter.matches_appearance_with_teams(
+                                src,
+                                controller,
+                                cast.spell(),
+                                &self.characteristics.seat_teams,
+                            )
                         })
                     };
                     if matched {
@@ -789,15 +818,18 @@ impl EffectWindow {
                             let left_bf = before.object.zone() == ObjectZone::Battlefield
                                 && after.object.zone() != ObjectZone::Battlefield;
                             if left_bf {
-                                if filter.matches_appearance(&binding.source, controller, before)
-                                    && let Some(v) = self.read_appearance_stat(
-                                        before,
-                                        Some(after.object.id()),
-                                        None,
-                                        stat,
-                                        evaluated,
-                                    )
-                                {
+                                if filter.matches_appearance_with_teams(
+                                    &binding.source,
+                                    controller,
+                                    before,
+                                    &self.characteristics.seat_teams,
+                                ) && let Some(v) = self.read_appearance_stat(
+                                    before,
+                                    Some(after.object.id()),
+                                    None,
+                                    stat,
+                                    evaluated,
+                                ) {
                                     out.push(v);
                                 }
                             } else if let Some(live) = evaluated.get(after.object.id()) {
@@ -813,15 +845,18 @@ impl EffectWindow {
                                 {
                                     out.push(v);
                                 }
-                            } else if filter.matches_appearance(&binding.source, controller, after)
-                                && let Some(v) = self.read_appearance_stat(
-                                    after,
-                                    Some(before.object.id()),
-                                    None,
-                                    stat,
-                                    evaluated,
-                                )
-                            {
+                            } else if filter.matches_appearance_with_teams(
+                                &binding.source,
+                                controller,
+                                after,
+                                &self.characteristics.seat_teams,
+                            ) && let Some(v) = self.read_appearance_stat(
+                                after,
+                                Some(before.object.id()),
+                                None,
+                                stat,
+                                evaluated,
+                            ) {
                                 out.push(v);
                             }
                         }
@@ -839,9 +874,13 @@ impl EffectWindow {
                                 {
                                     out.push(v);
                                 }
-                            } else if filter.matches_appearance(&binding.source, controller, after)
-                                && let Some(v) =
-                                    self.read_appearance_stat(after, None, None, stat, evaluated)
+                            } else if filter.matches_appearance_with_teams(
+                                &binding.source,
+                                controller,
+                                after,
+                                &self.characteristics.seat_teams,
+                            ) && let Some(v) =
+                                self.read_appearance_stat(after, None, None, stat, evaluated)
                             {
                                 out.push(v);
                             }
@@ -860,15 +899,18 @@ impl EffectWindow {
                                 {
                                     out.push(v);
                                 }
-                            } else if filter.matches_appearance(&binding.source, controller, before)
-                                && let Some(v) = self.read_appearance_stat(
-                                    before,
-                                    Some(after.object.id()),
-                                    None,
-                                    stat,
-                                    evaluated,
-                                )
-                            {
+                            } else if filter.matches_appearance_with_teams(
+                                &binding.source,
+                                controller,
+                                before,
+                                &self.characteristics.seat_teams,
+                            ) && let Some(v) = self.read_appearance_stat(
+                                before,
+                                Some(after.object.id()),
+                                None,
+                                stat,
+                                evaluated,
+                            ) {
                                 out.push(v);
                             }
                         }
@@ -886,10 +928,11 @@ impl EffectWindow {
                                 {
                                     out.push(v);
                                 }
-                            } else if filter.matches_appearance(
+                            } else if filter.matches_appearance_with_teams(
                                 &binding.source,
                                 controller,
                                 cast.spell(),
+                                &self.characteristics.seat_teams,
                             ) && let Some(v) = self.read_appearance_stat(
                                 cast.spell(),
                                 None,
@@ -5457,7 +5500,7 @@ impl EffectWindow {
                                 .objects
                                 .values()
                                 .filter(|o| {
-                                    matches!(o.zone, ObjectZone::Hand(s) if s != seat)
+                                    matches!(o.zone, ObjectZone::Hand(s) if self.characteristics.is_opponent_of(self.window.participants(), seat, s))
                                         && self.matches_object_filter(
                                             **filter,
                                             o,
@@ -5472,7 +5515,7 @@ impl EffectWindow {
                                 .objects
                                 .values()
                                 .filter(|o| {
-                                    matches!(o.zone, ObjectZone::Graveyard(s) if s != seat)
+                                    matches!(o.zone, ObjectZone::Graveyard(s) if self.characteristics.is_opponent_of(self.window.participants(), seat, s))
                                         && self.matches_object_filter(
                                             **filter,
                                             o,
@@ -6768,10 +6811,11 @@ impl EffectWindow {
                                                         && after.object.zone()
                                                             != ObjectZone::Battlefield;
                                                 if left_bf {
-                                                    if filter.matches_appearance(
+                                                    if filter.matches_appearance_with_teams(
                                                         &binding.source,
                                                         controller,
                                                         before,
+                                                        &self.characteristics.seat_teams,
                                                     ) {
                                                         distinct
                                                             .extend(before.types.iter().copied());
@@ -6791,10 +6835,11 @@ impl EffectWindow {
                                                             live.current_types.iter().copied(),
                                                         );
                                                     }
-                                                } else if filter.matches_appearance(
+                                                } else if filter.matches_appearance_with_teams(
                                                     &binding.source,
                                                     controller,
                                                     after,
+                                                    &self.characteristics.seat_teams,
                                                 ) {
                                                     distinct.extend(after.types.iter().copied());
                                                 }
@@ -6817,10 +6862,11 @@ impl EffectWindow {
                                                             live.current_types.iter().copied(),
                                                         );
                                                     }
-                                                } else if filter.matches_appearance(
+                                                } else if filter.matches_appearance_with_teams(
                                                     &binding.source,
                                                     controller,
                                                     after,
+                                                    &self.characteristics.seat_teams,
                                                 ) {
                                                     distinct.extend(after.types.iter().copied());
                                                 }
@@ -6844,10 +6890,11 @@ impl EffectWindow {
                                                             live.current_types.iter().copied(),
                                                         );
                                                     }
-                                                } else if filter.matches_appearance(
+                                                } else if filter.matches_appearance_with_teams(
                                                     &binding.source,
                                                     controller,
                                                     before,
+                                                    &self.characteristics.seat_teams,
                                                 ) {
                                                     distinct.extend(before.types.iter().copied());
                                                 }
@@ -6868,10 +6915,11 @@ impl EffectWindow {
                                                             live.current_types.iter().copied(),
                                                         );
                                                     }
-                                                } else if filter.matches_appearance(
+                                                } else if filter.matches_appearance_with_teams(
                                                     &binding.source,
                                                     controller,
                                                     cast.spell(),
+                                                    &self.characteristics.seat_teams,
                                                 ) {
                                                     distinct.extend(
                                                         cast.spell().types.iter().copied(),
@@ -8177,6 +8225,9 @@ impl EffectWindow {
                                 amount,
                                 ..
                             }
+                            | crate::occurrence::TriggerRelated::NonObjectDamage {
+                                amount, ..
+                            }
                             | crate::occurrence::TriggerRelated::DamageToOpponent {
                                 amount, ..
                             }
@@ -8361,7 +8412,13 @@ impl EffectWindow {
                             c.results
                                 .players_dealt_damage_this_resolution
                                 .iter()
-                                .any(|&p| p != controller)
+                                .any(|&p| {
+                                    self.characteristics.is_opponent_of(
+                                        self.window.participants(),
+                                        controller,
+                                        p,
+                                    )
+                                })
                         })
                     } else if *player_only {
                         cursor.is_some_and(|c| {
@@ -9559,11 +9616,10 @@ impl EffectWindow {
                         })
                         .unwrap_or_default();
                     let has_unattacked = self
-                        .window
-                        .participants()
-                        .iter()
-                        .copied()
-                        .any(|p| p != seat && !attacked.contains(&p));
+                        .opponents_of(seat)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .any(|p| !attacked.contains(&p));
                     i64::from(has_unattacked).into()
                 }
                 TurnEventMetric::LeastStatTieCount { filter, stat } => {

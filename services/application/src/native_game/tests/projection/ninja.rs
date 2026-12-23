@@ -65,7 +65,9 @@ fn ninjutsu_replays_the_returned_attacker_and_only_reveals_the_current_hand_sour
         ability: scope
             .issue(NativeReference::ActivatedAbility {
                 source,
-                ability: ActivatedAbilityId(1),
+                ability: spellwake_engine::characteristics::ActivatedAbilityKey::Printed(
+                    ActivatedAbilityId(1),
+                ),
             })
             .unwrap(),
         attacker: scope.issue(NativeReference::Object(attacker)).unwrap(),

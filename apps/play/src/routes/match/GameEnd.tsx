@@ -151,9 +151,9 @@ export function GameEndBand({
               Waiting for the next game…
             </p>
           )}
-          {(deciding?.readyFailed || deck?.retryRead) && (
+          {(deciding?.readyFailed || deck?.failure) && (
             <p className={s.reason} role="alert">
-              {deck?.failure ?? "Couldn’t start the next game. Try again."}
+              {deck?.failure ?? "Couldn’t confirm your deck choice."}
             </p>
           )}
           {clock}
@@ -208,13 +208,19 @@ export function GameEndBand({
                 Retry start
               </ActionButton>
             ) : deck && !deck.cards ? (
-              <ActionButton
-                className={progress.next}
-                pending
-                disabled
-              >
-                Reading match deck…
-              </ActionButton>
+              deciding?.ready ? (
+                <ActionButton className={progress.next} pending={busy} onClick={deciding.ready}>
+                  Keep deck
+                </ActionButton>
+              ) : (
+                <ActionButton
+                  className={progress.next}
+                  pending
+                  disabled
+                >
+                  Reading match deck…
+                </ActionButton>
+              )
             ) : deck?.cards?.length ? (
               <ActionButton
                 className={progress.next}

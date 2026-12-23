@@ -5,13 +5,49 @@ use crate::{
     player_wire::DeveloperChange,
 };
 
+fn local_developer_stack(bind: SocketAddr, base: &str, issuer: &str) -> bool {
+    if !bind.ip().is_loopback() {
+        return false;
+    }
+    match (base.trim_end_matches('/'), issuer.trim_end_matches('/')) {
+        ("http://127.0.0.1:55431", "http://127.0.0.1:55431/auth/v1") => true,
+        #[cfg(feature = "isolated-browser-tests")]
+        ("http://127.0.0.1:47481", "http://127.0.0.1:47481/auth/v1") => {
+            bind == SocketAddr::from(([127, 0, 0, 1], 18109))
+        }
+        _ => false,
+    }
+}
+
+#[test]
+fn isolated_browser_stack_requires_a_matching_local_listener_and_issuer() {
+    let local = SocketAddr::from(([127, 0, 0, 1], 18109));
+    let public = SocketAddr::from(([0, 0, 0, 0], 18109));
+    let base = "http://127.0.0.1:47481";
+    let issuer = "http://127.0.0.1:47481/auth/v1";
+    let standard = "http://127.0.0.1:55431";
+    let standard_issuer = "http://127.0.0.1:55431/auth/v1";
+    assert!(local_developer_stack(local, standard, standard_issuer));
+    assert_eq!(
+        local_developer_stack(local, base, issuer),
+        cfg!(feature = "isolated-browser-tests")
+    );
+    assert!(!local_developer_stack(public, standard, standard_issuer));
+    assert!(!local_developer_stack(public, base, issuer));
+    assert!(!local_developer_stack(local, base, standard_issuer));
+    assert!(!local_developer_stack(local, standard, issuer));
+    assert!(!local_developer_stack(
+        SocketAddr::from(([127, 0, 0, 1], 58080)),
+        base,
+        issuer,
+    ));
+}
+
 impl ApiConfig {
     /// Enable adjustments only on the actual loopback listener and the local Supabase stack.
     #[must_use]
     pub fn with_local_developer_tools(mut self, bind: SocketAddr) -> Self {
-        self.developer_tools = bind.ip().is_loopback()
-            && self.base.trim_end_matches('/') == "http://127.0.0.1:55431"
-            && self.issuer.trim_end_matches('/') == "http://127.0.0.1:55431/auth/v1"
+        self.developer_tools = local_developer_stack(bind, &self.base, &self.issuer)
             && self.native_views.is_some()
             && self.native_host_owner.is_some();
         self

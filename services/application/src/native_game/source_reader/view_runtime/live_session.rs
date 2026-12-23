@@ -346,6 +346,64 @@ impl NativeGameRuntime {
         }))
     }
 
+    /// Evaluate a read-only view closure directly against the resident RAM session
+    /// (with full `RestoredNativeView` scope + legal surface) when warm in RAM.
+    pub(crate) fn with_ram_human_view<T>(
+        &self,
+        repository: &NativeSourceRepository,
+        owner: Option<&NativeHostOwner>,
+        actor: &RequestActor,
+        game_id: Uuid,
+        context_id: Uuid,
+        compose: impl FnOnce(
+            &crate::native_game::input_codec::RestoredNativeView<'_>,
+        ) -> Result<T, NativeSourceError>,
+    ) -> Result<Option<T>, NativeSourceError> {
+        if !self.ram_mode {
+            return Ok(None);
+        }
+        let Some(account_id) = actor.account() else {
+            return Ok(None);
+        };
+        let session_arc = match self.get_live_session(game_id) {
+            Some(arc) => arc,
+            None => {
+                let Some(owner) = owner else {
+                    return Ok(None);
+                };
+                match self.get_or_load_live_session(repository, owner, game_id)? {
+                    Some(arc) => arc,
+                    None => return Ok(None),
+                }
+            }
+        };
+        let Ok(mut session) = session_arc.lock() else {
+            return Ok(None);
+        };
+        if session.checkpoint.state().outcome().is_some() {
+            return Ok(None);
+        }
+        let Some(viewer_seat_id) = session.seat_for_account(account_id, context_id) else {
+            return Ok(None);
+        };
+        session.last_activity_at = Instant::now();
+        let cached = session
+            .get_or_build_view(&self.programs, viewer_seat_id)?
+            .clone();
+        let binding = session
+            .checkpoint
+            .binding(viewer_seat_id)
+            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        let view = crate::native_game::input_codec::RestoredNativeView::from_cached(
+            session.checkpoint.state(),
+            binding,
+            cached.reference.clone(),
+            cached,
+        )
+        .map_err(|error| NativeSourceError(Failure::View(error)))?;
+        Ok(Some(compose(&view)?))
+    }
+
     /// Check if `game_id` is currently warm in RAM and return its current revision
     /// without hitting Postgres (for SSE idle reconciliation).
     pub(crate) fn ram_current_revision(&self, game_id: Uuid) -> Option<u64> {

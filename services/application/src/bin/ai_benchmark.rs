@@ -7,15 +7,15 @@ use serde::Serialize;
 use serde_json::json;
 use spellwake_application::{
     ai_runtime::{
-        AiDecisionProvider, AiModelRequest, AiModelResponse, AiProviderError, AiScheduler, AiTier,
-        AiTierCatalog, AntigravityCliProvider, CodexAppServerConfig, CodexAppServerProvider,
-        DecisionComplexity, JevTriageConfig, JevTriageGate, ReasoningEffort, ScheduleDecision,
-        SeatKnowledgeLedger, StaticScriptedProvider, TriageDecision,
+        AiDecisionProvider, AiModelRequest, AiScheduler, AiTier, AiTierCatalog,
+        CodexAppServerConfig, CodexAppServerProvider, DecisionComplexity, JevTriageConfig,
+        JevTriageGate, ReasoningEffort, ScheduleDecision, SeatKnowledgeLedger,
+        StaticScriptedProvider, TriageDecision,
         affordances::{auto_tap_plan_with_affordances, mana_color_name},
         classify_boundary_complexity,
         compact::{
             AiActionPlan, QueuedFollowUp, compact_prompt_with_knowledge,
-            compact_reply_schema_for_boundary, resolve_queued_follow_up,
+            compact_reply_schema_for_snapshot, resolve_queued_follow_up,
         },
         diagnose_rejection,
         driver::seat_must_act,
@@ -537,11 +537,7 @@ struct SeatStats {
     llm_calls: u64,
     delegated_passes: u64,
     fast_passes: u64,
-    triage_calls: u64,
     triage_passes: u64,
-    triage_wakes: u64,
-    triage_latencies_ms: Vec<u64>,
-    triage_input_tokens: u64,
     queued_actions: u64,
     first_try_accepts: u64,
     codec_rejections: u64,
@@ -584,10 +580,6 @@ impl SeatStats {
             (self.first_try_accepts as f64 / attempted as f64) * 100.0
         };
         let uncached_input_tokens = self.input_tokens.saturating_sub(self.cached_input_tokens);
-        let mut triage_sorted = self.triage_latencies_ms.clone();
-        triage_sorted.sort_unstable();
-        let triage_latency_p50_ms = percentile(&triage_sorted, 50);
-        let triage_total_ms: u64 = triage_sorted.iter().sum();
         SeatSummary {
             tier: self.tier.clone(),
             deck: self.deck.clone(),
@@ -596,12 +588,7 @@ impl SeatStats {
             llm_calls: self.llm_calls,
             delegated_passes: self.delegated_passes,
             fast_passes: self.fast_passes,
-            triage_calls: self.triage_calls,
             triage_passes: self.triage_passes,
-            triage_wakes: self.triage_wakes,
-            triage_latency_p50_ms,
-            triage_total_ms,
-            triage_input_tokens: self.triage_input_tokens,
             queued_actions: self.queued_actions,
             first_try_accepts: self.first_try_accepts,
             first_try_pct,
@@ -635,12 +622,7 @@ struct SeatSummary {
     llm_calls: u64,
     delegated_passes: u64,
     fast_passes: u64,
-    triage_calls: u64,
     triage_passes: u64,
-    triage_wakes: u64,
-    triage_latency_p50_ms: u64,
-    triage_total_ms: u64,
-    triage_input_tokens: u64,
     queued_actions: u64,
     first_try_accepts: u64,
     first_try_pct: f64,
@@ -1081,7 +1063,8 @@ fn run_game(
             }
         }
 
-        let affordances = probe_priority_affordances(&scope, &snap);
+        let affordances =
+            probe_priority_affordances(&scope, &snap).map_err(|error| error.to_string())?;
 
         // 3. Deterministic <1 ms fast-pass when holding priority with zero legal non-pass plays.
         if snap.decisions.is_empty() && !affordances.has_non_pass_play() {
@@ -1187,15 +1170,7 @@ fn run_game(
         let complexity_hint: Option<DecisionComplexity> = if let Some(gate) = triage_gate
             && JevTriageGate::is_eligible(&snap, &affordances)
         {
-            let outcome = gate.evaluate_unfiltered(&snap, &affordances);
-            stats[seat_idx].triage_calls += 1;
-            stats[seat_idx].triage_latencies_ms.push(outcome.latency_ms);
-            stats[seat_idx].triage_input_tokens += outcome.input_tokens;
-            let prob_str = outcome
-                .pass_probability
-                .map(|p| format!(" P(pass)={p:.2}"))
-                .unwrap_or_default();
-            match outcome.decision {
+            match gate.evaluate(&snap, &affordances) {
                 TriageDecision::Pass => {
                     let cmd = PlayerCommand {
                         request_id: Uuid::new_v4(),
@@ -1209,34 +1184,17 @@ fn run_game(
                         state = candidate.into_state();
                         seq += 1;
                         stats[seat_idx].triage_passes += 1;
-                        let line = format!(
-                            "[step={steps:04} {turn_str} S{seat_idx}({}) L={}/{}] JEV({}) PASS{prob_str} {}ms",
+                        transcript.push(format!(
+                            "[step={steps:04} {turn_str} S{seat_idx}({}) L={}/{}] JEV_TRIAGE_PASS",
                             tiers[seat_idx].as_str(),
                             final_life[0],
                             final_life[1],
-                            outcome.model,
-                            outcome.latency_ms,
-                        );
-                        eprintln!("{line}");
-                        transcript.push(line);
+                        ));
                         continue;
                     }
                     None
                 }
-                TriageDecision::Wake(c) => {
-                    stats[seat_idx].triage_wakes += 1;
-                    let line = format!(
-                        "[step={steps:04} {turn_str} S{seat_idx}({}) L={}/{}] JEV({}) WAKE({c:?}){prob_str} {}ms",
-                        tiers[seat_idx].as_str(),
-                        final_life[0],
-                        final_life[1],
-                        outcome.model,
-                        outcome.latency_ms,
-                    );
-                    eprintln!("{line}");
-                    transcript.push(line);
-                    Some(c)
-                }
+                TriageDecision::Wake(c) => Some(c),
             }
         } else {
             None
@@ -1248,7 +1206,7 @@ fn run_game(
                 spellwake_application::ai_runtime::WakeReason::NoGrant
             }
         };
-        let schema = compact_reply_schema_for_boundary(&snap, &affordances);
+        let schema = compact_reply_schema_for_snapshot(&snap);
         let cache_key = format!("bench:{}:{}:{seat_idx}", tiers[seat_idx].as_str(), game_id);
         let own_recent: Vec<String> = recents[seat_idx].iter().cloned().collect();
         let seat_knowledge = knowledge.view_for_seat(actor, &state, &display, Some(&scope), &snap);
@@ -1293,6 +1251,7 @@ fn run_game(
                 cache_key: cache_key.clone(),
                 effort_override: attempt_effort,
                 model_override: seat_cfgs[seat_idx].model_override.clone(),
+                images: Vec::new(),
             }) {
                 Ok(r) => r,
                 Err(err) => {
@@ -1520,72 +1479,6 @@ fn run_game(
     })
 }
 
-struct MultiProviderRouter {
-    codex: Option<Arc<dyn AiDecisionProvider>>,
-    antigravity: Option<Arc<dyn AiDecisionProvider>>,
-    catalog: AiTierCatalog,
-}
-
-impl MultiProviderRouter {
-    fn is_antigravity_model(model: &str) -> bool {
-        let lower = model.trim().to_ascii_lowercase();
-        lower.starts_with("gemini-") || lower.starts_with("claude-")
-    }
-}
-
-impl AiDecisionProvider for MultiProviderRouter {
-    fn decide(&self, request: &AiModelRequest) -> Result<AiModelResponse, AiProviderError> {
-        let target_model = request
-            .model_override
-            .as_deref()
-            .filter(|m| !m.trim().is_empty())
-            .unwrap_or(&self.catalog.for_tier(request.tier).model);
-        if Self::is_antigravity_model(target_model) {
-            if let Some(agy) = &self.antigravity {
-                return agy.decide(request);
-            }
-            return Err(AiProviderError::Configuration(
-                "Antigravity provider not initialized for gemini/claude model",
-            ));
-        }
-        if let Some(codex) = &self.codex {
-            return codex.decide(request);
-        }
-        if let Some(agy) = &self.antigravity {
-            return agy.decide(request);
-        }
-        Err(AiProviderError::Configuration("no AI provider initialized"))
-    }
-}
-
-fn build_codex_provider(catalog: &AiTierCatalog) -> Result<Arc<dyn AiDecisionProvider>, String> {
-    let cli = std::env::var("SPELLWAKE_AI_CODEX_CLI")
-        .map(PathBuf::from)
-        .map_err(|_| "SPELLWAKE_AI_CODEX_CLI required for gpt-* models".to_owned())?;
-    let app_srv = CodexAppServerProvider::new(CodexAppServerConfig {
-        cli_path: cli,
-        codex_home: None,
-        seed_auth_json: None,
-        catalog: catalog.clone(),
-        concurrency: 2,
-    })
-    .map_err(|e| format!("failed to init CodexAppServerProvider: {e}"))?;
-    app_srv
-        .verify_chatgpt_login()
-        .map_err(|e| format!("ChatGPT login verification failed: {e}"))?;
-    Ok(Arc::new(app_srv))
-}
-
-fn build_agy_provider(catalog: &AiTierCatalog) -> Result<Arc<dyn AiDecisionProvider>, String> {
-    let cli = std::env::var("SPELLWAKE_AI_AGY_CLI")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .unwrap_or_else(|| "agy".to_owned());
-    let agy = AntigravityCliProvider::new(PathBuf::from(cli), catalog.clone())
-        .map_err(|e| format!("failed to init AntigravityCliProvider: {e}"))?;
-    Ok(Arc::new(agy))
-}
-
 fn parse_tier(raw: &str) -> Result<AiTier, String> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "normal" => Ok(AiTier::Normal),
@@ -1772,15 +1665,6 @@ fn run_benchmark_main() -> Result<(), String> {
     let d1 = build_deck_by_name(&deck1_name, &supported)?;
     let catalog = AiTierCatalog::from_env();
 
-    let seat_models_need_agy = [&seat0_model, &seat1_model]
-        .iter()
-        .filter_map(|m| m.as_deref())
-        .any(MultiProviderRouter::is_antigravity_model);
-    let seat_models_need_codex = [&seat0_model, &seat1_model]
-        .iter()
-        .filter_map(|m| m.as_deref())
-        .any(|m| !MultiProviderRouter::is_antigravity_model(m));
-
     let provider: Arc<dyn AiDecisionProvider> = if scripted {
         let keep = json!({
             "action": {"kind": "choose", "decision": "d1", "response": {"kind": "option", "option": "opt1"}},
@@ -1793,23 +1677,26 @@ fn run_benchmark_main() -> Result<(), String> {
         })
         .to_string();
         Arc::new(StaticScriptedProvider::new(vec![keep.clone(), keep], pass))
-    } else if seat_models_need_agy && seat_models_need_codex {
-        // Cross-provider head-to-head: route gemini/claude to Antigravity CLI and gpt-* to Codex.
-        let codex = build_codex_provider(&catalog)?;
-        let agy = build_agy_provider(&catalog)?;
-        Arc::new(MultiProviderRouter {
-            codex: Some(codex),
-            antigravity: Some(agy),
-            catalog: catalog.clone(),
-        })
-    } else if seat_models_need_agy {
-        build_agy_provider(&catalog)?
     } else if let Some(env_provider) =
         provider_from_env().map_err(|e| format!("failed to init configured provider: {e}"))?
     {
         env_provider
     } else {
-        build_codex_provider(&catalog)?
+        let cli = std::env::var("SPELLWAKE_AI_CODEX_CLI")
+            .map(PathBuf::from)
+            .map_err(|_| "Configure SPELLWAKE_AI_PROVIDER or SPELLWAKE_AI_CODEX_CLI".to_owned())?;
+        let app_srv = CodexAppServerProvider::new(CodexAppServerConfig {
+            cli_path: cli,
+            codex_home: None,
+            seed_auth_json: None,
+            catalog: catalog.clone(),
+            concurrency: 2,
+        })
+        .map_err(|e| format!("failed to init CodexAppServerProvider: {e}"))?;
+        app_srv
+            .verify_chatgpt_login()
+            .map_err(|e| format!("ChatGPT login verification failed: {e}"))?;
+        Arc::new(app_srv)
     };
 
     let triage_gate = if let Some(model) = triage_model {
@@ -1843,11 +1730,7 @@ fn run_benchmark_main() -> Result<(), String> {
         } else {
             ([&d0, &d1], [&cfg0, &cfg1])
         };
-        let seed = if swap_sides {
-            base_seed + ((g / 2) as u64) * 97
-        } else {
-            base_seed + (g as u64) * 97
-        };
+        let seed = base_seed + (g as u64) * 97;
         let log_path = out_dir.as_ref().map(|d| d.join(format!("game-{g}.log")));
         eprintln!(
             "\n=== Starting Game {g}: {}({}) vs {}({}) seed={seed} ===",

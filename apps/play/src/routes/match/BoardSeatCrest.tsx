@@ -180,6 +180,7 @@ export function BoardSeatCrest({
       <button
         type="button"
         className={s.seatCrest}
+        data-anchor={player && `seat-crest:${player.seatId}`}
         data-size={size}
         data-targetable={canTarget ? "true" : undefined}
         data-targeted={isTargeted ? "true" : undefined}
@@ -195,6 +196,7 @@ export function BoardSeatCrest({
   return (
     <span
       className={s.seatCrest}
+      data-anchor={player && `seat-crest:${player.seatId}`}
       data-size={size}
       data-inert="true"
       data-targetable={canTarget ? "true" : undefined}

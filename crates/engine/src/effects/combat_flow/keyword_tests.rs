@@ -330,3 +330,189 @@ fn block_legality_reads_the_current_layer_six_removal_and_grant() {
         &[object(&pending, 1)]
     );
 }
+
+#[test]
+fn a_grant_to_block_any_number_still_respects_a_smaller_restriction() {
+    use crate::characteristics::BlockingRestriction::{CanBlockAnyNumber, CannotBlockMoreThan};
+    let (state, _) = defender_step(
+        vec![
+            creature(1, A),
+            creature(2, A),
+            creature(3, A),
+            creature(4, B),
+        ],
+        &[1, 2, 3],
+    );
+    let blocker = object(&state, 4);
+    for cap in 0..=3 {
+        let mut current = state.evaluated_characteristics().unwrap();
+        current
+            .objects
+            .get_mut(&blocker)
+            .unwrap()
+            .blocking_restrictions
+            .extend([CanBlockAnyNumber, CannotBlockMoreThan(cap)]);
+        let frame = state.blocking_domain_at(B, &[], &[], &current).unwrap();
+        let row = |id| BlockDeclaration {
+            blocker,
+            attacker: object(&state, id),
+        };
+        assert_eq!(frame.eligible_blockers().contains(&blocker), cap > 0);
+        for n in 0..=3 {
+            assert_eq!(
+                frame
+                    .validate(&(1..=n).map(row).collect::<Vec<_>>())
+                    .is_ok(),
+                n <= u64::from(cap)
+            );
+        }
+    }
+}
+
+#[test]
+fn an_oversized_dynamic_grant_covers_all_real_attackers_until_a_restriction_applies() {
+    use crate::characteristics::{
+        BlockingRestriction, CombatTargetRule, ControllerSelector, PermanentSelector,
+        StaticAbilityId, StaticContinuousAbility,
+    };
+    let mut blocker = creature(4, B);
+    blocker.program.continuous = Some(StaticContinuousAbility::CombatTargetRule {
+        id: StaticAbilityId(1),
+        selector: PermanentSelector {
+            controller: ControllerSelector::SourceItself,
+            ..Default::default()
+        },
+        rule: CombatTargetRule::CanBlockAdditionalExpr(Box::new(
+            crate::program::ValueExpr::Literal(
+                RulesInteger::try_from("18446744073709551616".to_owned()).unwrap(),
+            ),
+        )),
+    });
+    let (state, _) = defender_step(
+        vec![creature(1, A), creature(2, A), creature(3, A), blocker],
+        &[1, 2, 3],
+    );
+    let blocker = object(&state, 4);
+    let rows = [1, 2, 3].map(|n| BlockDeclaration {
+        blocker,
+        attacker: object(&state, n),
+    });
+    let mut current = state.evaluated_characteristics().unwrap();
+    let domain = state.blocking_domain_at(B, &[], &[], &current).unwrap();
+    assert_eq!(domain.maximum_blocks(blocker), 3);
+    domain.validate(&rows).unwrap();
+    current
+        .objects
+        .get_mut(&blocker)
+        .unwrap()
+        .blocking_restrictions
+        .push(BlockingRestriction::CannotBlockMoreThan(2));
+    let capped = state.blocking_domain_at(B, &[], &[], &current).unwrap();
+    assert_eq!(capped.maximum_blocks(blocker), 2);
+    capped.validate(&rows[..2]).unwrap();
+    assert!(capped.validate(&rows).is_err());
+}
+
+#[test]
+fn blocker_exchange_keeps_the_all_defending_creatures_minimum() {
+    use crate::characteristics::{
+        BlockingRestriction, ControllerSelector, PermanentSelector, StaticAbilityId,
+        StaticContinuousAbility, StaticPart, StaticParts,
+    };
+    let restricted = |n, seat, rule| {
+        let mut card = creature(n, seat);
+        card.program.continuous = Some(StaticContinuousAbility::Battlefield {
+            id: StaticAbilityId(1),
+            selector: PermanentSelector {
+                controller: ControllerSelector::SourceItself,
+                ..Default::default()
+            },
+            parts: StaticParts(vec![StaticPart::BlockingRestriction(rule)]),
+        });
+        card
+    };
+    let (mut state, _) = defender_step(
+        vec![
+            restricted(1, A, BlockingRestriction::AllDefendingCreaturesMustBlock),
+            creature(2, A),
+            creature(3, B),
+            restricted(4, B, BlockingRestriction::AdditionalBlock),
+        ],
+        &[1, 2],
+    );
+    let [first, second, one, both] = [1, 2, 3, 4].map(|n| object(&state, n));
+    let selected = [(one, first), (both, first), (both, second)];
+    let frame = state.blocking_domain(B).unwrap();
+    frame
+        .validate(&selected.map(|(blocker, attacker)| BlockDeclaration { blocker, attacker }))
+        .unwrap();
+    let links = selected
+        .into_iter()
+        .map(|(blocker, attacker)| {
+            (
+                Combatant::from_object(state.window.cards().get(blocker).unwrap()).unwrap(),
+                attacker,
+            )
+        })
+        .collect();
+    state
+        .combat
+        .as_mut()
+        .unwrap()
+        .declare_blocks(B, links)
+        .unwrap();
+    assert!(!state.can_exchange_blockers(&[first, second], true).unwrap());
+}
+
+#[test]
+fn exchanging_blockers_across_defenders_requires_shared_team_turns() {
+    use crate::variants::{TableVariant, TeamId};
+    let mate = SeatId(6);
+    for shared in [false, true] {
+        let cards = vec![
+            creature(1, A),
+            creature(2, A),
+            creature(3, B),
+            creature(4, C),
+        ];
+        let order = cards.iter().map(|c| c.card).collect();
+        let mut seed = GameSeed::with_uniform_life(
+            vec![A, mate, B, C],
+            A,
+            cards,
+            order,
+            vec![],
+            30.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            crate::test_support::creature_types::synthetic_vocabulary(),
+            std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names()),
+        );
+        if shared {
+            seed.table_variant = TableVariant::TwoHeadedGiant;
+            seed.seat_teams = [
+                (A, TeamId(0)),
+                (mate, TeamId(0)),
+                (B, TeamId(1)),
+                (C, TeamId(1)),
+            ]
+            .into();
+        }
+        let mut state = EffectWindow::new(seed).unwrap();
+        let [first, second, one, two] = [1, 2, 3, 4].map(|n| object(&state, n));
+        let entry = |id| Combatant::from_object(state.window.cards().get(id).unwrap()).unwrap();
+        let mut combat = CombatState::new(vec![(entry(first), B), (entry(second), C)]).unwrap();
+        combat.declare_blocks(B, vec![(entry(one), first)]).unwrap();
+        combat
+            .declare_blocks(C, vec![(entry(two), second)])
+            .unwrap();
+        state.combat = Some(combat);
+        assert_eq!(
+            state.can_exchange_blockers(&[first, second], true).unwrap(),
+            shared
+        );
+        assert_eq!(
+            state.can_exchange_blockers(&[one, two], false).unwrap(),
+            shared
+        );
+    }
+}

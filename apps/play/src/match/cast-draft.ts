@@ -1,3 +1,6 @@
+import { type DivisionAmount, divisionAmount, divisionAmountSchema } from "@spellwake/application-contracts";
+import { setDivisionShare } from "./target-list";
+import { indispensable } from "./object-cost";
 import {
   playerTargetKey,
   type PlayerCastResource,
@@ -5,7 +8,7 @@ import {
   type PlayerCastCostOption,
   type PlayerTarget,
 } from "@spellwake/application-contracts";
-import { activationTargets, independentGroup, undoActivationTarget } from "./activation-targets";
+import { activationTargets, independentGroup, requiredTargetProgress, undoActivationTarget } from "./activation-targets";
 import type { MatchActionCommand } from "./match-sources";
 
 /**
@@ -40,9 +43,19 @@ export interface CastModeOffer {
 
 /** One printed instruction that takes a target, of a spell with several. */
 export interface CastSlotOffer {
+  minimum?: number | undefined;
+  maximum?: number | undefined;
   group?: number | undefined;
-  division?: { total: number; maximum: number } | undefined;
+  requireEachOf?: readonly (readonly CastTarget[])[] | undefined;
+  division?: {
+    total: DivisionAmount;
+    maximum: number;
+    requireOneOf?: readonly CastTarget[] | undefined;
+  } | undefined;
   tuples?: readonly (readonly CastTarget[])[] | undefined;
+  secondTargetMasks?: readonly (readonly number[])[] | undefined;
+  thirdTargetMasks?: readonly number[] | undefined;
+  distinctSlots?: boolean | undefined;
   /** What is asked for, such as Choose a creature. */
   ask: string;
   /** What this instruction may target. A later one may repeat an earlier choice. */
@@ -53,7 +66,7 @@ export interface CastSlotOffer {
 export interface CastDivision {
   /** What is asked for, such as Divide 3 damage. */
   ask: string;
-  total: number;
+  total: DivisionAmount;
   /** The least each chosen target must receive. */
   minimum: number;
   /** The most targets that may be chosen. */
@@ -77,8 +90,9 @@ export interface CastKickerOffer extends KickerSelection {
 }
 
 /** One affordable X value for an X-cost spell offered by the server. */
-export interface CastXOffer {
+export interface CastXOffer extends Pick<PlayerCastCostOption, "payment" | "taps"> {
   slots?: readonly CastSlotOffer[];
+  targetQuery?: number | undefined;
   targetPlans?: PlayerCastOffer["targetPlans"];
   useSlotTargets?: boolean;
   hybridChoices?: PlayerCastCostOption["hybridChoices"];
@@ -90,7 +104,7 @@ export interface CastXOffer {
 
 /** One verified additional-cost / resource-payment cast variant offered by the server. */
 export interface CastCostOption extends Pick<PlayerCastCostOption,
-  "modeSlots" | "targetPlans" | "intent" | "x" | "additional" | "giftRecipientSeatId" | "face" | "adventure" | "useAlternative" | "hybridChoices" | "candidates" | "payment"> {
+  "modeSlots" | "targetQuery" | "targetPlans" | "intent" | "x" | "additional" | "giftRecipientSeatId" | "face" | "adventure" | "useAlternative" | "hybridChoices" | "candidates" | "payment" | "taps"> {
   id: string;
   label: string;
   cost: string;
@@ -105,17 +119,17 @@ export interface CastCostOption extends Pick<PlayerCastCostOption,
  * another complete price, so a reduction cannot outlive its source. */
 export function modifierChoices(options: readonly CastCostOption[], selected?: string) {
   if (!options.some(o => o.intent?.counterSource) ||
-    options.some(o => o.resources.length || o.additional?.length || o.face || o.useAlternative ||
+    options.some(o => o.resources.length || o.face || o.useAlternative ||
       o.giftRecipientSeatId || o.adventure || o.intent?.assistantSeatId ||
-      !(o.id === "normal" || o.id === "normal-x" || o.intent?.lifeSource || o.intent?.counterSource))) return;
-  const lifeKey = (o: CastCostOption) =>
-    JSON.stringify([o.intent?.lifeSource, ...(o.intent?.extraLifeSources ?? [])]);
+      !(o.id === "normal" || o.id === "normal-x" || o.additional?.length || o.intent?.lifeSource || o.intent?.counterSource))) return;
+  const routeKey = (o: CastCostOption) =>
+    JSON.stringify([o.additional?.map(a => [a.index, a.times]), o.intent?.lifeSource, ...(o.intent?.extraLifeSources ?? [])]);
   const amount = (o: CastCostOption, handle: string) => o.intent?.counterSource === handle
     ? o.intent.counterMana ?? 0 : o.intent?.extraCounterPayments?.find(([h]) => h === handle)?.[1] ?? 0;
   const routes = options.filter(o => !o.intent?.counterSource);
-  if (!routes.length || options.some(o => !routes.some(r => lifeKey(r) === lifeKey(o)))) return;
+  if (!routes.length || options.some(o => !routes.some(r => routeKey(r) === routeKey(o)))) return;
   const active = options.find(o => o.id === selected) ?? routes[0]!;
-  const prices = options.filter(o => lifeKey(o) === lifeKey(active));
+  const prices = options.filter(o => routeKey(o) === routeKey(active));
   const sources = [...new Set(prices.flatMap(o => o.intent?.counterSource
     ? [o.intent.counterSource, ...(o.intent.extraCounterPayments ?? []).map(([h]) => h)] : []))];
   const amounts = sources.map((source, index) => {
@@ -125,12 +139,12 @@ export function modifierChoices(options: readonly CastCostOption[], selected?: s
     return { source, label: sources.length === 1 ? "Extra" : "Extra " + (index + 1),
       value: amount(active, source), less: steps[at - 1], more: steps[at + 1] };
   });
-  const listFirst = routes.length > 2 || routes.some(r => r.intent?.lifeSource && r.label.length > 12);
-  return { active, amounts, routes, listFirst, route: routes.find(o => lifeKey(o) === lifeKey(active))!,
+  const listFirst = routes.length > 2 || routes.some(r => r.additional?.length || (r.intent?.lifeSource && r.label.length > 12));
+  return { active, amounts, routes, listFirst, route: routes.find(o => routeKey(o) === routeKey(active))!,
     changeRoute: (id: string) => {
       const next = routes.find(r => r.id === id);
       if (!next) return;
-      return options.find(o => lifeKey(o) === lifeKey(next) &&
+      return options.find(o => routeKey(o) === routeKey(next) &&
         sources.every(h => amount(o, h) === amount(active, h)) &&
         (!o.intent?.counterSource || sources.includes(o.intent.counterSource))) ?? next;
     } };
@@ -142,12 +156,13 @@ export function quotedModeLabel(options: readonly CastCostOption[], option: Cast
   if (!chosen || chosen.length < 2) return option.label;
   const singles = options.flatMap(o => o.modeSlots?.length === 1 ? [o.modeSlots[0]![0]] : []);
   if (!chosen.every(([id]) => singles.includes(id))) return option.label;
-  if (chosen.length === singles.length)
+  if (chosen.length === singles.length && new Set(chosen.map(([id]) => id)).size === singles.length)
     return chosen.length === 2 ? "Both modes" : "All " + chosen.length + " modes";
   return "Modes " + chosen.map(([id]) => singles.indexOf(id) + 1).join(" + ");
 }
 
-export function paymentSegments(options: readonly CastCostOption[] | undefined) {
+export function paymentSegments(options: readonly CastCostOption[] | undefined, hasMorePrices?: boolean) {
+  if (hasMorePrices) return;
   if (options?.length && options.length <= 3 && options.some(o => o.intent?.lifeSource) &&
       options.every(o => o.id === "normal" || (o.intent?.lifeSource && o.label.length <= 12 && !o.intent.counterSource && !o.intent.extraLifeSources?.length))) {
     return options.map(o => o.intent?.lifeSource
@@ -164,6 +179,8 @@ export function paymentSegments(options: readonly CastCostOption[] | undefined) 
 
 /** One viewer-authorized cast. The absence of an offer never implies permission. */
 export interface CastOffer {
+  hasMorePrices?: true | undefined;
+  targetQuery?: number | undefined;
   targetPlans?: PlayerCastOffer["targetPlans"];
   hybridChoices?: PlayerCastCostOption["hybridChoices"];
   /** The card that may be cast. */
@@ -206,7 +223,7 @@ export interface CastOffer {
 /** One target's part of a divided amount. */
 export interface CastShare {
   target: CastTarget;
-  amount: number;
+  amount: DivisionAmount;
 }
 
 export interface CastDraft {
@@ -217,10 +234,18 @@ export interface CastDraft {
   stage: "choose-x" | "kicker" | "cost-option" | "mode" | "target" | "divide" | "payment";
   /** Chosen X value for an X-cost spell, once selected. */
   chosenX?: number;
+  /** A bare X row may be repriced independently of subsequent cost options. */
+  xQuote?: string;
+  /** An X stepper for one face goes back to the amount, not the route picker. */
+  xSide?: true;
+  /** Server option IDs are positional and may be reused by a later offer. */
+  costQuote?: string;
   /** Chosen kicker payment (`null` = unkicked, `{ index, times }` = kicked). */
   kicker?: KickerSelection | null;
   /** Chosen additional-cost / resource option id, once selected. */
   costOptionId?: string;
+  /** Identical casting route with disjoint prices determined solely by the picks. */
+  targetQuotes?: string;
   selectedResources?: readonly string[];
   /** The chosen modes, in printed order. */
   modes: readonly number[];
@@ -306,12 +331,134 @@ export function kickerChoices(offer: CastOffer) {
   ];
 }
 
+type CastXChoice = CastXOffer | (CastCostOption & { x: number });
+
+const xRoute = (price: CastCostOption) => JSON.stringify([price.face, !!price.adventure]);
+/** Keep the chosen route and payment together. Legal targets and available
+ * candidates can change independently and are checked against the actual picks. */
+export function castCostQuote(price: CastCostOption): string {
+  return JSON.stringify([price.face, !!price.adventure, price.x, price.cost, price.payment,
+    price.taps, price.paySources, price.intent, price.additional, price.resources,
+    price.modeSlots, price.giftRecipientSeatId, !!price.useAlternative, price.hybridChoices]);
+}
+
+export function selectCastPrice(draft: CastDraft, price: CastCostOption): CastDraft {
+  return { ...draft, costOptionId: price.id, costQuote: castCostQuote(price) };
+}
+
+/** An ordinary X offer can have optional prices after X. A single spell side
+ * instead supplies one complete price per X, with no implicit normal cast. */
+export function castXChoices(offer: CastOffer): readonly CastXChoice[] {
+  if (offer.xChoices?.length) return offer.xChoices;
+  const rows = offer.costOptions;
+  const first = rows?.[0];
+  if (!first || !rows || offer.xResources || offer.kickerOptions?.length ||
+      offer.resources?.length || offer.hybridChoices?.length ||
+      !(first.adventure || first.face) || first.adventure && first.face) return [];
+  const route = xRoute(first);
+  if (!rows.every((row): row is CastCostOption & { x: number } =>
+      row.x !== undefined && xRoute(row) === route &&
+      !row.intent && !row.additional?.length && !row.resources.length && !row.candidates?.length &&
+      !row.modeSlots?.length && !row.useAlternative && !row.giftRecipientSeatId &&
+      !row.hybridChoices?.length && !row.payment?.useGrantedFlashback && !row.payment?.alternativeCostSource) ||
+      new Set(rows.map(row => row.x)).size !== rows.length ||
+      new Set(rows.map(row => row.id)).size !== rows.length) return [];
+  return [...rows].sort((a, b) => a.x - b.x);
+}
+
+const xQuote = (price: CastXOffer) => JSON.stringify([
+  price.x, price.cost, price.hybridChoices, price.payment, price.taps, price.paySources,
+]);
+
+export function selectCastX(draft: CastDraft, choice: CastXChoice): CastDraft {
+  const next = { ...draft, chosenX: choice.x };
+  return "id" in choice ? { ...selectCastPrice(next, choice), xSide: true } : { ...next, xQuote: xQuote(choice) };
+}
+
+/** A refresh can reuse the same price ID and amount for a different face
+ * before the UI reconciles an in-flight target or confirmation. */
+function matchesCastPrice(offer: CastOffer, draft: CastDraft): boolean {
+  if (draft.targetQuotes !== undefined &&
+      draft.targetQuotes !== JSON.stringify(targetPrices(offer, draft.chosenX))) return false;
+  if (draft.costOptionId !== undefined) {
+    const price = selectedCostOption(offer, draft);
+    if (!price || draft.costQuote !== castCostQuote(price)) return false;
+  }
+  if (draft.chosenX === undefined) return draft.stage !== "choose-x" && !draft.xSide;
+  const choice = castXChoices(offer).find(row => row.x === draft.chosenX);
+  if (!choice) return false;
+  return "id" in choice
+    ? draft.xSide === true && draft.costOptionId === choice.id
+    : !draft.xSide && draft.xQuote === xQuote(choice);
+}
+
 export function castOptionsAt(offer: CastOffer, x?: number): readonly CastCostOption[] {
   if (x === undefined) return offer.costOptions ?? [];
-  const matched = offer.costOptions?.filter(o => o.x === x);
+  const matched = offer.costOptions?.filter(o => o.x === x) ?? [];
   const row = offer.xChoices?.find(row => row.x === x);
-  if (!matched?.length || !row) return [];
+  if ((!matched.length && !offer.hasMorePrices) || !row) return [];
   return [{ ...row, id: "normal-x", label: "Cast normally", resources: [] }, ...matched];
+}
+
+/** No price decision exists if every legal completion belongs to exactly
+ * one otherwise identical route. Use only proof from the quoted target
+ * domains. Overlapping routes, costs with choices and opaque plans stay explicit. */
+function targetPrices(offer: CastOffer, x?: number) {
+  if (offer.hasMorePrices) return;
+  const rows = castOptionsAt(offer, x);
+  if (rows.length !== 2 || offer.modes || offer.kickerOptions?.length || offer.divide ||
+      rows.some(p => p.resources.length || p.candidates?.length || p.intent || p.additional?.length ||
+        p.face || p.adventure || p.modeSlots || p.useAlternative || p.giftRecipientSeatId ||
+        p.hybridChoices?.length || p.payment?.useGrantedFlashback || p.payment?.alternativeCostSource ||
+        p.targetQuery !== undefined || p.targetPlans?.length || p.slots?.some(s => !!s.division))) return;
+  const a = rows[0]!, b = rows[1]!;
+  if (a.id === b.id || a.cost === b.cost || a.x !== x || b.x !== x) return;
+  if (!a.slots && !b.slots && a.targets?.length && b.targets?.length) {
+    const keys = new Set(a.targets.map(castTargetKey));
+    if (!b.targets.some(t => keys.has(castTargetKey(t)))) return rows;
+  }
+  if (independentGroup(a) && independentGroup(b)) {
+    const excluded = (row: CastCostOption, other: CastCostOption) => {
+      const keys = new Set(other.slots![0]!.targets.map(castTargetKey));
+      const first = row.slots![0]!;
+      return (first.minimum ?? first.maximum ?? row.slots!.length) > 0 &&
+        first.requireEachOf?.some(set => set.every(t => !keys.has(castTargetKey(t))));
+    };
+    if (excluded(a,b) || excluded(b,a)) return rows;
+  }
+  if (a.useSlotTargets && b.useSlotTargets && a.slots?.length === b.slots?.length &&
+      a.slots?.[0]?.tuples?.length && b.slots?.[0]?.tuples?.length) {
+    const key = (tuple: readonly CastTarget[]) => JSON.stringify(tuple.map(castTargetKey));
+    const keys = new Set(a.slots[0].tuples.map(key));
+    if (!b.slots[0].tuples.some(tuple => keys.has(key(tuple)))) return rows;
+  }
+  return undefined;
+}
+
+function startTargetPrices(offer: CastOffer, draft: CastDraft): CastStep | undefined {
+  const prices = targetPrices(offer, draft.chosenX);
+  if (!prices) return;
+  const next: CastDraft = { ...draft, stage: "target", targetQuotes: JSON.stringify(prices) };
+  if (independentGroup(prices[0]!)) return continueGroups(offer, withGroups(next, [[]]));
+  return { kind: "draft", draft: { ...next, targets: Array(prices[0]!.slots?.length ?? 1).fill(null) } };
+}
+
+const unionTargets = (rows: readonly (readonly CastTarget[])[]) =>
+  [...new Map(rows.flat().map(t => [castTargetKey(t), t])).values()];
+
+function pricedGroups(offer: CastOffer, draft: Pick<CastDraft, "chosenX" | "groups">) {
+  return castOptionsAt(offer, draft.chosenX).flatMap(price => {
+    const progress = independentGroup(price)?.(draft.groups?.[0] ?? []);
+    return progress && (progress.ready || progress.targets.length) ? [{price, progress}] : [];
+  });
+}
+
+function pricedSteps(offer: CastOffer, draft: Pick<CastDraft, "chosenX"> & Partial<Pick<CastDraft, "targets">>) {
+  return castOptionsAt(offer, draft.chosenX).flatMap(price => {
+    const steps = castSteps(offer, [], { ...draft, costOptionId: price.id });
+    return steps.every((step, i) => !draft.targets?.[i] || offered(step.targets, draft.targets[i]!))
+      ? [{price, steps}] : [];
+  });
 }
 
 export function selectedCostOption(
@@ -329,6 +476,8 @@ export function selectedCostOption(
     };
   }
   if (!draft?.costOptionId || !offer.costOptions) return undefined;
+  if (draft.chosenX !== undefined && !offer.xChoices?.length)
+    return offer.costOptions.find(opt => opt.id === draft.costOptionId && opt.x === draft.chosenX);
   return castOptionsAt(offer, draft.chosenX).find((opt) => opt.id === draft.costOptionId);
 }
 
@@ -338,7 +487,7 @@ export function castDivision(
   draft?: Pick<CastDraft, "costOptionId" | "chosenX"> | null,
 ): CastDivision | undefined {
   if (!offer) return undefined;
-  const slot = targetRoute(offer, draft ?? undefined).slots?.[0];
+  const slot = targetRoute(offer, draft ?? undefined).slots?.find(s => s.division);
   return slot?.division
     ? { ask: slot.ask, targets: slot.targets, total: slot.division.total, minimum: 1, most: slot.division.maximum }
     : offer.divide;
@@ -365,10 +514,18 @@ function effectiveTargets(
 /** Resolve the effective cost string and pay sources for the current draft variant. */
 export function effectiveCastVariant(
   offer: CastOffer,
-  draft: Pick<CastDraft, "chosenX" | "kicker" | "costOptionId"> | null,
+  draft: CastDraft | null,
 ): { cost: string; paySources: readonly string[] } {
   const costOpt = selectedCostOption(offer, draft);
   if (costOpt) return { cost: costOpt.cost, paySources: costOpt.paySources };
+  if (draft?.targetQuotes) {
+    const groups = draft.groups ? pricedGroups(offer, draft) : undefined;
+    const options = groups ?? pricedSteps(offer, draft);
+    const price = groups?.find(row => row.progress.ready)?.price
+      ?? (options.length === 1 ? options[0]!.price : undefined);
+    if (price) return { cost: price.cost, paySources: price.paySources };
+    return { cost: "", paySources: [] };
+  }
   if (draft?.chosenX !== undefined && offer.xChoices) {
     const match = offer.xChoices.find((choice) => choice.x === draft.chosenX);
     if (match) return { cost: match.cost, paySources: match.paySources };
@@ -384,25 +541,30 @@ function modeOccurrences(offer: CastOffer, modes: readonly number[]) {
   return offer.modes?.flatMap(entry => modes.filter(mode => mode === entry.mode).map(() => entry)) ?? [];
 }
 
-function targetRoute(offer: CastOffer, draft?: Pick<CastDraft, "chosenX" | "costOptionId">) {
+export function targetRoute(offer: CastOffer, draft?: Pick<CastDraft, "chosenX" | "costOptionId">) {
   const variant = selectedCostOption(offer, draft);
   if (variant) return variant;
   const price = offer.xChoices?.find(row => row.x === draft?.chosenX);
   if (!price) return offer;
   // Earlier offers share fixed target slots across all X values. A
   // distribution or variable plan belongs exclusively to its own price.
-  if (!price.slots && !price.targetPlans && offer.slots && !offer.slots[0]?.division)
+  if (!price.slots && !price.targetPlans && offer.slots && !offer.slots.some(s => s.division))
     return { ...price, slots: offer.slots, useSlotTargets: offer.useSlotTargets };
   return price;
 }
 
 /** Both spells and abilities follow only prefixes of complete engine announcements. */
 export function castGroupProgress(offer: CastOffer, draft: CastDraft) {
+  if (draft.targetQuotes && !draft.costOptionId && draft.groups) {
+    const rows = pricedGroups(offer, draft);
+    return { width: 1, last: true, ready: rows.some(r => r.progress.ready),
+      targets: unionTargets(rows.map(r => r.progress.targets)), witness: undefined };
+  }
   const route = targetRoute(offer, draft);
   const independent = independentGroup(route);
   if (independent && draft.groups?.length === 1) return independent(draft.groups[0]!);
   const plans = route.targetPlans;
-  return plans && draft.groups ? activationTargets(plans, draft.groups, true) : undefined;
+  return plans && draft.groups ? activationTargets(plans, draft.groups, route.targetQuery === undefined) : undefined;
 }
 
 function withGroups(draft: CastDraft, groups: CastTarget[][]): CastDraft {
@@ -413,7 +575,10 @@ function withGroups(draft: CastDraft, groups: CastTarget[][]): CastDraft {
 function continueGroups(offer: CastOffer, draft: CastDraft): CastStep {
   const progress = castGroupProgress(offer, draft);
   if (!progress || (!progress.ready && !progress.targets.length)) return IGNORED;
-  if (progress.targets.length) return { kind: "draft", draft };
+  // A page ending at a valid shorter prefix does not prove the group
+  // has no further targets. Keep the ordinary Next / Confirm control.
+  if (progress.targets.length || targetRoute(offer, draft).targetQuery !== undefined)
+    return { kind: "draft", draft };
   return finishCastGroup(offer, draft);
 }
 
@@ -424,20 +589,84 @@ export function finishCastGroup(offer: CastOffer, draft: CastDraft): CastStep {
   return continueGroups(offer, withGroups(draft, [...draft.groups, []]));
 }
 
+export function targetRequirements(slots: readonly CastSlotOffer[] | undefined) {
+  const single = slots?.find(slot => slot.division)?.division?.requireOneOf;
+  return slots?.[0]?.requireEachOf ?? (single ? [single] : []);
+}
+
+function requirementProgress(
+  slots: readonly CastSlotOffer[] | undefined,
+  shares: readonly CastShare[] = [],
+  fixed: readonly (CastTarget | null)[] = [],
+  openShares = 0,
+) {
+  const divided = slots?.find(s => s.division);
+  const rows = targetRequirements(slots);
+  if (!rows.length || !slots) return;
+  const remaining = slots.filter(s => !s.division).slice(fixed.length)
+    .map(slot => ({ targets: slot.targets, count: 1 }));
+  if (openShares && divided) remaining.push({ targets: divided.targets, count: openShares });
+  return requiredTargetProgress(rows, [...shares.map(s => s.target), ...fixed], remaining);
+}
+
+/** Keep bit positions in offer order. A joint triple indexes its final
+ * choices by both preceding positions, a chain only by the last one. */
+export function linkedTargets(slots: readonly CastSlotOffer[], prefix: readonly (CastTarget | null)[]) {
+  const at = (i: number) => {
+    const pick = prefix[i];
+    return pick ? slots[i]!.targets.findIndex(t => castTargetKey(t) === castTargetKey(pick)) : -1;
+  };
+  const last = prefix.length - 1;
+  const index = at(last);
+  const targets = slots[prefix.length]!.targets;
+  const joint = slots[0]!.thirdTargetMasks;
+  if (last === 1 && joint) {
+    const i = at(0);
+    if (i < 0 || index < 0) return [];
+    const offset = (i * slots[1]!.targets.length + index) * Math.ceil(targets.length / 32);
+    return targets.filter((_, k) => (joint[offset + (k >>> 5)]! & (1 << (k & 31))) !== 0);
+  }
+  const row = slots[last]!.secondTargetMasks?.[index];
+  return row ? targets.filter((_, j) => (row[j >>> 5]! & (1 << (j & 31))) !== 0) : [];
+}
+
+/** Use the same exact matching as object costs. Required targets can be
+ * reassigned along an augmenting path without losing their coverage. */
+function distinctContinuation(
+  later: readonly CastSlotOffer[], prefix: readonly (CastTarget | null)[],
+) {
+  const used = new Set(prefix.flatMap(t => t ? [castTargetKey(t)] : []));
+  const reserved = indispensable(later.map(slot => ({ candidates: slot.targets.map(castTargetKey) })), used);
+  return (target: CastTarget) => !!reserved && !used.has(castTargetKey(target)) &&
+    !reserved.has(castTargetKey(target));
+}
+
 /** The targets a draft will be asked for, in printed order. */
 export function castSteps(
   offer: CastOffer,
   modes: readonly number[],
-  draft?: Pick<CastDraft, "chosenX" | "kicker" | "costOptionId"> & Partial<Pick<CastDraft, "targets" | "groups">>,
+  draft?: Pick<CastDraft, "chosenX" | "kicker" | "costOptionId"> & Partial<Pick<CastDraft, "targets" | "groups" | "shares" | "targetQuotes">>,
+  activeIndex?: number,
 ): CastTargetStep[] {
-  if (castDivision(offer, draft)) return [];
+  if (offer.divide) return [];
+  if (draft?.targetQuotes && !draft.costOptionId) {
+    if (!draft.groups) {
+      const rows = pricedSteps(offer, draft);
+      return rows[0]?.steps.map((step, i) => ({ ...step,
+        targets: unionTargets(rows.map(row => row.steps[i]!.targets)) })) ?? [];
+    }
+    const targets = unionTargets(pricedGroups(offer, draft).map(row => row.progress.targets));
+    const steps: CastTargetStep[] = draft.groups.flat().map(t => ({ask: ASK, targets: [t], of: null}));
+    if (targets.length) steps.push({ask: ASK, targets, of: null});
+    return steps;
+  }
   const route = targetRoute(offer, draft);
   const plans = route.targetPlans;
   const independent = independentGroup(route);
   if (draft?.groups && (plans || independent)) {
     const picked: CastTargetStep[] = draft.groups.flatMap(group =>
       group.map(target => ({ ask: ASK, targets: [target], of: null })));
-    const { targets } = independent ? independent(draft.groups[0]!) : activationTargets(plans!, draft.groups, true);
+    const { targets } = independent ? independent(draft.groups[0]!) : activationTargets(plans!, draft.groups, route.targetQuery === undefined);
     if (targets.length) picked.push({ ask: ASK, targets, of: null });
     return picked;
   }
@@ -453,18 +682,38 @@ export function castSteps(
           ]
         : [],
     );
-  const activeSlots = targetRoute(offer, draft).slots;
+  const activeSlots = route.slots?.filter(slot => !slot.division);
   if (activeSlots) {
     const tuples = activeSlots[0]?.tuples;
-    return activeSlots.map((slot, index) => ({
-      ask: slot.ask,
-      targets: tuples?.length ? slot.targets.filter(target => tuples.some(row =>
-        row.length === activeSlots.length && row.every((candidate, j) => {
-          const pick = j === index ? target : draft?.targets?.[j];
-          return j > index || !pick || castTargetKey(pick) === castTargetKey(candidate);
-        }))) : slot.targets,
-      of: { kind: "slot" as const, slot: index },
-    }));
+    return activeSlots.map((slot, index) => {
+      // During a click only the active continuation is needed. Reconciliation
+      // still rechecks every position when a new quote arrives.
+      if (activeIndex !== undefined && activeIndex !== index)
+        return { ask: slot.ask, targets: [], of: { kind: "slot" as const, slot: slot.group ?? index } };
+      const prefix = draft?.targets?.slice(0, index) ?? [];
+      if (index && activeSlots[0]?.secondTargetMasks && prefix.length === index) {
+        return { ask: slot.ask, targets: linkedTargets(activeSlots, prefix),
+          of: { kind: "slot" as const, slot: index } };
+      }
+      // Reserve this position for the candidate and look ahead through all later slots.
+      const distinct = activeSlots[0]?.distinctSlots && prefix.length === index
+        ? distinctContinuation(activeSlots.slice(index + 1), prefix) : undefined;
+      const rule = prefix.length === index && prefix.every(Boolean)
+        ? requirementProgress(route.slots, draft?.shares, [...prefix, null]) : undefined;
+      return {
+        ask: slot.ask,
+        targets: tuples?.length ? slot.targets.filter(target => tuples.some(row =>
+          row.length === activeSlots.length && row.every((candidate, j) => {
+            const pick = j === index ? target : draft?.targets?.[j];
+            return j > index || !pick || castTargetKey(pick) === castTargetKey(candidate);
+          }))) : slot.targets.filter(target =>
+            (!rule || rule.allows(target)) &&
+            (distinct ? distinct(target) : slot.group === undefined || !draft?.targets?.some((pick, i) =>
+              i < index && activeSlots[i]?.group === slot.group && pick &&
+              castTargetKey(pick) === castTargetKey(target)))),
+        of: { kind: "slot" as const, slot: slot.group ?? index },
+      };
+    });
   }
   const targets = effectiveTargets(offer, draft);
   return targets === null
@@ -475,12 +724,25 @@ export function castSteps(
 const offered = (targets: readonly CastTarget[], target: CastTarget) =>
   targets.some((entry) => castTargetKey(entry) === castTargetKey(target));
 
+/** Consecutive fixed picks can belong to one clause. A divided clause
+ * occupies a single slot but supplies one recipient per positive share. */
+export function castSlotGroups(slots: readonly CastSlotOffer[]) {
+  const groups: CastSlotOffer[][] = [];
+  for (const slot of slots) {
+    const prior = groups.at(-1);
+    if (prior && slot.group !== undefined && prior[0]?.group === slot.group) prior.push(slot);
+    else groups.push([slot]);
+  }
+  return groups;
+}
+
 /** What is sent for a finished draft. A null payment leaves paying to the game. */
 export function castAction(
   offer: CastOffer,
   draft: CastDraft,
 ): MatchActionCommand {
   const costOpt = selectedCostOption(offer, draft);
+  const x = costOpt?.x ?? draft.chosenX;
   const hybridChoices = costOpt ? costOpt.hybridChoices
     : draft.chosenX !== undefined ? offer.xChoices?.find(x => x.x === draft.chosenX)?.hybridChoices
     : draft.kicker ? chosenKicker(offer, draft.kicker)?.hybridChoices
@@ -503,7 +765,7 @@ export function castAction(
     ...(costOpt?.giftRecipientSeatId && { giftRecipientSeatId: costOpt.giftRecipientSeatId }),
     ...(costOpt?.useAlternative && { useAlternative: true }),
     ...(hybridChoices?.length && { hybridChoices }),
-    ...(draft.chosenX !== undefined && { chosenX: String(draft.chosenX) }),
+    ...(x !== undefined && { chosenX: String(x) }),
     ...(draft.kicker && {
       additional: [
         { index: draft.kicker.index, times: String(draft.kicker.times) },
@@ -539,29 +801,21 @@ export function castAction(
   }
   const route = targetRoute(offer, draft);
   const activeSlots = route.slots;
-  if (activeSlots?.[0]?.division) {
-    const shares = inOfferedOrder(castDivision(offer, draft)!, draft.shares);
-    const targets = shares.map((s) => s.target);
-    return {
-      ...resources,
-      ...(route.useSlotTargets ? { slotTargets: [targets] } : { permanentTargets: targets }),
-      targetDivision: shares.map((s) => s.amount),
-    };
-  }
   if (activeSlots) {
     const chosen = draft.targets.flatMap((target) => (target ? [target] : []));
-    const useSlots = Boolean(route.useSlotTargets);
-    if (!useSlots) return activeSlots[0]?.group !== undefined
+    const division = castDivision(offer, draft);
+    const shares = division ? inOfferedOrder(division, draft.shares) : [];
+    const recipients = shares.map(s => s.target);
+    const amounts = division ? { targetDivision: shares.map(s => s.amount) } : {};
+    if (!route.useSlotTargets) return division
+      ? { ...resources, ...amounts, permanentTargets: recipients }
+      : activeSlots[0]?.group !== undefined
       ? { ...resources, permanentTargets: chosen }
       : { ...resources, fixedTargets: chosen };
-    const slotTargets: CastTarget[][] = [];
-    for (const [index, target] of chosen.entries()) {
-      const group = activeSlots[index]?.group;
-      if (index && group !== undefined && group === activeSlots[index - 1]?.group)
-        slotTargets[slotTargets.length - 1]!.push(target);
-      else slotTargets.push([target]);
-    }
-    return { ...resources, slotTargets };
+    let position = 0;
+    const slotTargets = castSlotGroups(activeSlots).map(group => group[0]?.division
+      ? recipients : group.map(() => chosen[position++]!));
+    return { ...resources, ...amounts, slotTargets };
   }
   if (offer.divide)
     return {
@@ -604,10 +858,18 @@ const submit = (offer: CastOffer, draft: CastDraft): CastStep => ({
     : {}),
 });
 
-const settle = (offer: CastOffer, draft: CastDraft): CastStep =>
-  offer.payment === "paused"
+function settle(offer: CastOffer, draft: CastDraft): CastStep {
+  if (!matchesCastPrice(offer, draft)) return IGNORED;
+  if (draft.targetQuotes && !draft.costOptionId) {
+    const rows = draft.groups ? pricedGroups(offer, draft).filter(row => row.progress.ready)
+      : pricedSteps(offer, draft).filter(row => row.steps.every((_,i) => draft.targets[i]));
+    if (rows.length !== 1) return IGNORED;
+    draft = selectCastPrice(draft, rows[0]!.price);
+  }
+  return offer.payment === "paused"
     ? { kind: "draft", draft: { ...draft, stage: "payment" } }
     : submit(offer, draft);
+}
 
 /** Go on to the first target, or finish when nothing is targeted. */
 function toTargets(offer: CastOffer, draft: CastDraft): CastStep {
@@ -663,11 +925,11 @@ export function beginCast(
     targets: [],
     shares: [],
   };
-  if (offer.xChoices && offer.xChoices.length > 0) {
-    const defaultX = offer.xChoices[offer.xChoices.length - 1]!.x;
+  const defaultX = castXChoices(offer).at(-1);
+  if (defaultX) {
     return {
       kind: "draft",
-      draft: { ...draft, stage: "choose-x", chosenX: defaultX },
+      draft: selectCastX({ ...draft, stage: "choose-x" }, defaultX),
     };
   }
   if (offer.kickerOptions && offer.kickerOptions.length > 0) {
@@ -676,14 +938,16 @@ export function beginCast(
       draft: { ...draft, stage: "kicker" },
     };
   }
-  if (offer.costOptions && offer.costOptions.length > 0) {
-    const only = offer.costOptions.length === 1 ? offer.costOptions[0] : undefined;
+  if ((offer.costOptions && offer.costOptions.length > 0) || offer.hasMorePrices) {
+    const targets = startTargetPrices(offer, draft);
+    if (targets) return targets;
+    const only = !offer.hasMorePrices && offer.costOptions?.length === 1 ? offer.costOptions[0] : undefined;
     // A lone face is a route, not an extra decision. Never silently spend a
     // resource or accept an alternative cost in order to take that route.
-    if (only && (only.face || only.adventure ||
+    if (only && only.x === undefined && (only.face || only.adventure ||
         (only.hybridChoices?.length && !/life|\/P\}/i.test(only.cost))) && !only.resources.length &&
         !only.intent && !only.additional?.length && !only.candidates?.length && !only.giftRecipientSeatId && !only.useAlternative) {
-      return afterCastOptions(offer, { ...draft, costOptionId: only.id });
+      return afterCastOptions(offer, selectCastPrice(draft, only));
     }
     return {
       kind: "draft",
@@ -702,7 +966,7 @@ export function chooseCastCostOption(
   const offer = offerFor(offers, draft.source);
   if (
     !offer?.costOptions ||
-    draft.stage !== "cost-option" ||
+    draft.stage !== "cost-option" || !matchesCastPrice(offer, draft) ||
     !castOptionsAt(offer, draft.chosenX).some((opt) => opt.id === optionId)
   ) {
     return IGNORED;
@@ -710,10 +974,10 @@ export function chooseCastCostOption(
   const opt = castOptionsAt(offer, draft.chosenX).find(o => o.id === optionId)!;
   if (opt.candidates?.length) {
     if (!opt.resources.length || opt.resources.length > opt.candidates.length) return IGNORED;
-    return { kind: "draft", draft: { ...draft, costOptionId: optionId, selectedResources: [] } };
+    return { kind: "draft", draft: { ...selectCastPrice(draft, opt), selectedResources: [] } };
   }
   const { selectedResources: _previous, ...reset } = draft;
-  return afterCastOptions(offer, { ...reset, costOptionId: optionId });
+  return afterCastOptions(offer, selectCastPrice(reset, opt));
 }
 
 /** Select visible cards explicitly, without ever reusing the server's sample payment. */
@@ -747,14 +1011,11 @@ export function chooseCastX(
   x: number,
 ): CastStep {
   const offer = offerFor(offers, draft.source);
-  if (
-    !offer?.xChoices ||
-    draft.stage !== "choose-x" ||
-    !offer.xChoices.some((choice) => choice.x === x)
-  ) {
-    return IGNORED;
-  }
-  const next: CastDraft = { ...draft, chosenX: x };
+  if (!offer || draft.stage !== "choose-x" || !reconcileCast(offers, draft)) return IGNORED;
+  const choice = castXChoices(offer).find(row => row.x === x);
+  if (!choice) return IGNORED;
+  const next = selectCastX(draft, choice);
+  if ("id" in choice) return afterCastOptions(offer, next);
   if (offer.xResources && x > 0) {
     if (x > offer.xResources.length) return IGNORED;
     return { kind: "draft", draft: { ...next, stage: "cost-option", selectedResources: [] } };
@@ -763,6 +1024,8 @@ export function chooseCastX(
     return { kind: "draft", draft: { ...next, stage: "kicker" } };
   }
   if (castOptionsAt(offer, x).length) {
+    const targets = startTargetPrices(offer, next);
+    if (targets) return targets;
     return { kind: "draft", draft: { ...next, stage: "cost-option" } };
   }
   return afterCastOptions(offer, next);
@@ -867,7 +1130,8 @@ export function currentStep(
 ): CastTargetStep | null {
   if (!draft || draft.stage !== "target") return null;
   const offer = offerFor(offers, draft.source);
-  return offer ? (castSteps(offer, draft.modes, draft)[draft.step] ?? null) : null;
+  if (!offer || !matchesCastPrice(offer, draft)) return null;
+  return castSteps(offer, draft.modes, draft, draft.step)[draft.step] ?? null;
 }
 
 /** The targets the waiting spell may be given now. */
@@ -906,6 +1170,7 @@ export function chooseCastTarget(
 export const canGoBack = (draft: CastDraft | null): boolean =>
   draft?.stage === "target" &&
   ((draft.groups?.length ?? 0) > 1 || draft.step > 0 ||
+    draft.shares.length > 0 ||
     draft.modes.length > 0 ||
     draft.costOptionId !== undefined ||
     draft.kicker !== undefined ||
@@ -924,12 +1189,19 @@ export function backCast(draft: CastDraft): CastStep {
     delete draft.groups;
   }
   if (draft.step > 0) {
-    return { kind: "draft", draft: { ...draft, step: draft.step - 1 } };
+    // An undone pick must no longer constrain which price is reachable.
+    const step = draft.step - 1;
+    const targets = draft.targetQuotes
+      ? draft.targets.map((t, i) => i < step ? t : null) : draft.targets;
+    return { kind: "draft", draft: { ...draft, targets, step } };
+  }
+  if (draft.shares.length) {
+    return { kind: "draft", draft: { ...draft, stage: "divide", targets: [] } };
   }
   if (draft.modes.length > 0) {
     return { kind: "draft", draft: { ...draft, stage: "mode" } };
   }
-  if (draft.costOptionId !== undefined) {
+  if (draft.costOptionId !== undefined && !draft.xSide) {
     return { kind: "draft", draft: { ...draft, stage: "cost-option" } };
   }
   if (draft.kicker !== undefined) {
@@ -950,8 +1222,25 @@ const inOfferedOrder = (
   });
 
 /** How much of the divided amount has been given out. */
-export const sharedOut = (draft: CastDraft): number =>
-  draft.shares.reduce((total, share) => total + share.amount, 0);
+export const sharedOut = (draft: CastDraft): DivisionAmount =>
+  divisionAmount(draft.shares.reduce((total, share) => total + BigInt(share.amount), 0n));
+
+export function setShareAmount(
+  offers: readonly CastOffer[],
+  draft: CastDraft,
+  target: CastTarget,
+  text: string,
+): CastStep {
+  const division = divisionOf(offers, draft);
+  if (!division) return IGNORED;
+  const index = draft.shares.findIndex(s => castTargetKey(s.target) === castTargetKey(target));
+  const values = setDivisionShare(division.total, draft.shares.map(s => s.amount), index, text);
+  if (!values) return IGNORED;
+  return {
+    kind: "draft",
+    draft: { ...draft, shares: draft.shares.map((share, i) => ({ ...share, amount: values[i]! })) },
+  };
+}
 
 /**
  * Who gives up one when nothing is left to hand out: the last chosen target,
@@ -967,7 +1256,7 @@ function donor(
     .find(
       (share) =>
         castTargetKey(share.target) !== castTargetKey(receiver) &&
-        share.amount > division.minimum,
+        BigInt(share.amount) > BigInt(division.minimum),
     );
 }
 
@@ -994,8 +1283,12 @@ export function canAddShare(
   if (!division || !draft || !offered(division.targets, target)) return false;
   if (shareOf(draft, target) || draft.shares.length >= division.most)
     return false;
+  const offer = offerFor(offers, draft.source)!;
+  const rule = requirementProgress(targetRoute(offer, draft).slots, draft.shares, [],
+    division.most - draft.shares.length - 1);
+  if (rule && !rule.allows(target)) return false;
   return (
-    sharedOut(draft) < division.total ||
+    BigInt(sharedOut(draft)) < BigInt(division.total) ||
     donor(division, draft.shares, target) !== undefined
   );
 }
@@ -1023,9 +1316,9 @@ export function toggleShare(
       },
     };
   if (!canAddShare(offers, draft, target)) return IGNORED;
-  const left = division.total - sharedOut(draft);
-  if (left > 0) {
-    const initial = Math.min(left, division.minimum);
+  const left = BigInt(division.total) - BigInt(sharedOut(draft));
+  if (left > 0n) {
+    const initial = left < BigInt(division.minimum) ? Number(left) : division.minimum;
     return {
       kind: "draft",
       draft: {
@@ -1041,7 +1334,7 @@ export function toggleShare(
       ...draft,
       shares: [
         ...draft.shares.map((share) =>
-          share === from ? { ...share, amount: share.amount - 1 } : share,
+          share === from ? { ...share, amount: divisionAmount(BigInt(share.amount) - 1n) } : share,
         ),
         { target, amount: 1 },
       ],
@@ -1057,7 +1350,7 @@ export function canShareMinus(
 ): boolean {
   const division = divisionOf(offers, draft);
   const share = draft ? shareOf(draft, target) : undefined;
-  return Boolean(division && share && share.amount > 0);
+  return Boolean(division && share && BigInt(share.amount) > 0n);
 }
 
 /** Whether a chosen target can take one more. */
@@ -1069,7 +1362,7 @@ export function canSharePlus(
   const division = divisionOf(offers, draft);
   if (!division || !draft || !shareOf(draft, target)) return false;
   return (
-    sharedOut(draft) < division.total ||
+    BigInt(sharedOut(draft)) < BigInt(division.total) ||
     donor(division, draft.shares, target) !== undefined
   );
 }
@@ -1088,7 +1381,7 @@ export function adjustShare(
       : canShareMinus(offers, draft, target);
   if (!division || !allowed) return IGNORED;
   const current = shareOf(draft, target);
-  if (change === -1 && current && current.amount - 1 < division.minimum) {
+  if (change === -1 && current && BigInt(current.amount) - 1n < BigInt(division.minimum)) {
     return {
       kind: "draft",
       draft: {
@@ -1101,7 +1394,7 @@ export function adjustShare(
   }
   // One more comes from what is left before it is taken from another target.
   const from =
-    change === 1 && sharedOut(draft) >= division.total
+    change === 1 && BigInt(sharedOut(draft)) >= BigInt(division.total)
       ? donor(division, draft.shares, target)
       : undefined;
   return {
@@ -1110,9 +1403,9 @@ export function adjustShare(
       ...draft,
       shares: draft.shares.map((share) =>
         castTargetKey(share.target) === castTargetKey(target)
-          ? { ...share, amount: share.amount + change }
+          ? { ...share, amount: divisionAmount(BigInt(share.amount) + BigInt(change)) }
           : share === from
-            ? { ...share, amount: share.amount - 1 }
+            ? { ...share, amount: divisionAmount(BigInt(share.amount) - 1n) }
             : share,
       ),
     },
@@ -1125,24 +1418,29 @@ export function canConfirmShares(
   draft: CastDraft | null,
 ): boolean {
   const division = divisionOf(offers, draft);
+  const offer = draft && offerFor(offers, draft.source);
   return Boolean(
     division &&
     draft &&
+    offer &&
+    requirementProgress(targetRoute(offer, draft).slots, draft.shares)?.ready !== false &&
     draft.shares.length >= 1 &&
     draft.shares.length <= division.most &&
-    draft.shares.every((share) => share.amount >= division.minimum) &&
-    sharedOut(draft) === division.total,
+    new Set(draft.shares.map(s => castTargetKey(s.target))).size === draft.shares.length &&
+    draft.shares.every(share => divisionAmountSchema.safeParse(share.amount).success && BigInt(share.amount) >= BigInt(division.minimum) &&
+      offered(division.targets, share.target)) &&
+    BigInt(sharedOut(draft)) === BigInt(division.total),
   );
 }
 
-/** Confirm a finished division: it is cast unless the game pauses for payment. */
+/** Confirm the division before selecting any other target groups. */
 export function confirmShares(
   offers: readonly CastOffer[],
   draft: CastDraft,
 ): CastStep {
   const offer = offerFor(offers, draft.source);
   return offer && canConfirmShares(offers, draft)
-    ? settle(offer, draft)
+    ? toTargets(offer, draft)
     : IGNORED;
 }
 
@@ -1186,18 +1484,16 @@ export function reconcileCast(
   }
   if (draft.modes.length > modeCount(offer) || draft.modes.some((id, index) =>
     !modeOf(offer, id)?.allowRepeat && draft.modes.indexOf(id) !== index)) return null;
-  if (draft.costOptionId !== undefined && !selectedCostOption(offer, draft)) return null;
-  if (draft.chosenX !== undefined && !offer.xChoices?.some(choice => choice.x === draft.chosenX))
-    return null;
+  if (!matchesCastPrice(offer, draft)) return null;
   if (draft.kicker && !chosenKicker(offer, draft.kicker)) return null;
-  if (draft.stage === "choose-x") return offer.xChoices?.length ? draft : null;
+  if (draft.stage === "choose-x") return draft;
   if (draft.stage === "kicker") return offer.kickerOptions?.length ? draft : null;
   if (offer.xResources && draft.chosenX && !draft.selectedResources) return null;
-  if (draft.stage === "cost-option") return castOptionsAt(offer, draft.chosenX).length || draft.selectedResources ? draft : null;
+  if (draft.stage === "cost-option") return castOptionsAt(offer, draft.chosenX).length || offer.hasMorePrices || draft.selectedResources ? draft : null;
   if (draft.stage === "mode") return offer.modes?.length ? draft : null;
   if ((offer.xChoices?.length && draft.chosenX === undefined) ||
       (offer.kickerOptions?.length && draft.kicker === undefined) ||
-      (castOptionsAt(offer, draft.chosenX).length && draft.costOptionId === undefined))
+      (castOptionsAt(offer, draft.chosenX).length && draft.costOptionId === undefined && !draft.targetQuotes))
     return null;
   const division = castDivision(offer, draft);
   if (Boolean(division) !== (draft.stage === "divide" || hasShares(draft)))
@@ -1205,12 +1501,17 @@ export function reconcileCast(
   if (division) {
     if (
       draft.shares.length > division.most ||
-      sharedOut(draft) > division.total ||
-      draft.shares.some((share) => !offered(division.targets, share.target))
+      new Set(draft.shares.map(s => castTargetKey(s.target))).size !== draft.shares.length ||
+      draft.shares.some(share => !offered(division.targets, share.target) ||
+        !divisionAmountSchema.safeParse(share.amount).success || BigInt(share.amount) < BigInt(division.minimum)) ||
+      BigInt(sharedOut(draft)) > BigInt(division.total)
     )
       return null;
-    if (draft.stage === "payment" && sharedOut(draft) !== division.total) return null;
-    return draft;
+    const remaining = draft.stage === "divide" ? division.most - draft.shares.length : 0;
+    if (requirementProgress(targetRoute(offer, draft).slots, draft.shares, [], remaining)?.ready === false)
+      return null;
+    if (draft.stage === "divide") return draft;
+    if (BigInt(sharedOut(draft)) !== BigInt(division.total)) return null;
   }
   const steps = castSteps(offer, draft.modes, draft);
   if (draft.groups) {
@@ -1236,8 +1537,9 @@ export const costSymbols = (cost: string): string[] =>
 export function mapCastOffers(offers: readonly PlayerCastOffer[], autoTap: boolean): CastOffer[] {
     return offers.map((offer) => ({
       source: offer.source,
+      ...(offer.hasMorePrices ? { hasMorePrices: true as const } : {}),
       hybridChoices: offer.hybridChoices,
-      targetPlans: offer.targetPlans,
+      targetQuery: offer.targetQuery, targetPlans: offer.targetPlans,
       targets: offer.targets ?? null,
       ...(offer.slots?.length ? { slots: offer.slots } : {}),
       ...(offer.useSlotTargets ? { useSlotTargets: true } : {}),
@@ -1276,7 +1578,9 @@ export function mapCastOffers(offers: readonly PlayerCastOffer[], autoTap: boole
         ? {
             xChoices: offer.xChoices.map((choice) => ({
               hybridChoices: choice.hybridChoices,
-              targetPlans: choice.targetPlans,
+              payment: choice.payment,
+              taps: choice.taps,
+              targetQuery: choice.targetQuery, targetPlans: choice.targetPlans,
               ...(choice.slots?.length ? { slots: choice.slots } : {}),
               ...(choice.useSlotTargets ? { useSlotTargets: true } : {}),
               x: choice.x,
@@ -1292,11 +1596,12 @@ export function mapCastOffers(offers: readonly PlayerCastOffer[], autoTap: boole
               id: opt.id,
               modeSlots: opt.modeSlots,
               payment: opt.payment,
+              taps: opt.taps,
               label: opt.label,
               cost: opt.cost,
               face: opt.face,
               adventure: opt.adventure,
-              targetPlans: opt.targetPlans,
+              targetQuery: opt.targetQuery, targetPlans: opt.targetPlans,
               intent: opt.intent,
               additional: opt.additional,
               x: opt.x,

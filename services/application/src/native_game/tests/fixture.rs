@@ -130,6 +130,9 @@ pub fn command(scope: &NativeScope<'_>, action: crate::player_wire::PlayerAction
     }
 }
 pub fn main_state(cards: Vec<SeedCard>) -> GameState {
+    main_candidate(cards).into_state()
+}
+pub fn main_candidate(cards: Vec<SeedCard>) -> spellwake_engine::game::NativeCandidate {
     let seed = seed(cards);
     GameState::initialize_scheduled(
         GameId(90),
@@ -141,7 +144,6 @@ pub fn main_state(cards: Vec<SeedCard>) -> GameState {
         },
     )
     .unwrap()
-    .into_state()
 }
 
 pub fn bridged(

@@ -795,9 +795,10 @@ pub enum CastPermissionRule {
         once_each_turn: bool,
         own_turn_only: bool,
     },
-    /// Players matching `players` may look at face-down permanents or cards (e.g. Lens of Clarity).
+    /// View only matching face-down permanents, evaluated with their current characteristics.
     LookAtFaceDown {
         players: crate::program::PlayerRelation,
+        selector: Box<PermanentSelector>,
     },
     /// Grant a parameterized or non-static keyword ability to matching spells/cards.
     GrantSpellAbility {
@@ -989,6 +990,8 @@ impl ZoneCastPermissionSpec {
 pub enum StaticDamageRecipient {
     Any,
     Opponents,
+    /// Any player other than the controller (includes teammates in team formats).
+    OtherPlayers,
     OpponentOrOpponentPermanent,
     Controller,
     ControllerOrControlledPermanent,
@@ -1034,6 +1037,7 @@ impl StaticDamageRecipient {
             } => filter.has_resolving_player_role(role),
             Self::Any
             | Self::Opponents
+            | Self::OtherPlayers
             | Self::OpponentOrOpponentPermanent
             | Self::Controller
             | Self::ControllerOrControlledPermanent
@@ -2245,6 +2249,8 @@ pub enum StaticDrawRule {
     SkipControllerDrawStep,
     /// Controller draws a card during each opponent's draw step (Teferi, Who Slows the Sunset Emblem).
     DrawDuringOpponentsDrawStep,
+    /// Controller draws a card during each other player's draw step (includes teammates in non-shared-turn team formats).
+    DrawDuringOtherPlayersDrawStep,
     /// Controller draws cards from the bottom of their library instead of the top (River Song).
     DrawFromBottom,
     /// Controller may draw cards from anywhere in their library (Heart of a Duelist).
@@ -3248,12 +3254,15 @@ pub enum StaticContinuousAbility {
     /// abilities as though they didn't have hexproof (e.g. Kaya, Bane of the Dead).
     IgnoreOpponentsPlayerHexproof { id: StaticAbilityId },
     /// Controller may spend mana of `from` colors as though it were mana of `to` colors
-    /// (or any color when `to` is empty). When `self_activations_only` is true, applies
-    /// only to activating this permanent's own abilities (e.g. Quicksilver Elemental).
+    /// (or any color when `to` is empty and `!colorless_only`). When `colorless_only` is true,
+    /// mana of `from` colors may be spent only as though it were colorless mana (e.g. Celestial
+    /// Dawn, False Dawn). When `self_activations_only` is true, applies only to activating this
+    /// permanent's own abilities (e.g. Quicksilver Elemental).
     ManaSpendConversion {
         id: StaticAbilityId,
         from: BTreeSet<super::Color>,
         to: BTreeSet<super::Color>,
+        colorless_only: bool,
         self_activations_only: bool,
     },
     /// Static ability that a qualifying player may pay `cost` as a special action to ignore
@@ -3641,6 +3650,7 @@ impl StaticContinuousAbility {
                         | CastPermissionRule::AllSpellsCannotBeCounteredFiltered(_)
                         | CastPermissionRule::AllSpellsAndAbilitiesCannotBeCountered
                         | CastPermissionRule::LookAtSourceExiledCards
+                        | CastPermissionRule::LookAtFaceDown { .. }
                         | CastPermissionRule::TapFilterForMana { .. }
                         | CastPermissionRule::GraveyardMatching { .. }
                         | CastPermissionRule::GraveyardSelfConditional { .. }
@@ -3690,6 +3700,7 @@ impl StaticContinuousAbility {
                         | StaticDrawRule::PlayersAtMostOne
                         | StaticDrawRule::SkipControllerDrawStep
                         | StaticDrawRule::DrawDuringOpponentsDrawStep
+                        | StaticDrawRule::DrawDuringOtherPlayersDrawStep
                         | StaticDrawRule::DrawFromBottom
                         | StaticDrawRule::DrawFromAnywhereInLibrary
                         | StaticDrawRule::RevealEachCardDrawn { .. }
@@ -4607,8 +4618,10 @@ impl StaticContinuousAbility {
                 | CastPermissionRule::UnlimitedLandPlays { .. }
                 | CastPermissionRule::LookAtSourceExiledCards
                 | CastPermissionRule::TapFilterForMana { .. }
-                | CastPermissionRule::LookAtFaceDown { .. }
                 | CastPermissionRule::OwnerMayCastFromOpponentHand => return Ok(()),
+                CastPermissionRule::LookAtFaceDown { selector, .. } => {
+                    return selector.validate(vocabulary);
+                }
                 CastPermissionRule::CastAsThoughNamedCard {
                     filter, card_name, ..
                 } => {

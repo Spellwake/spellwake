@@ -265,7 +265,10 @@ impl EffectWindow {
                 {
                     let applies = match player {
                         crate::program::PlayerRelation::Controller => card.owner() == seat,
-                        crate::program::PlayerRelation::Opponent => card.owner() != seat,
+                        crate::program::PlayerRelation::Opponent => self
+                            .opponents_of(card.owner())
+                            .is_ok_and(|opps| opps.contains(&seat)),
+                        crate::program::PlayerRelation::OtherPlayer => card.owner() != seat,
                         crate::program::PlayerRelation::AnyParticipant => true,
                     };
                     if applies {
@@ -398,6 +401,89 @@ impl EffectWindow {
         next.window.set_orientation(object, None)?;
         Ok(next.evaluated_characteristics()?.get(object).cloned())
     }
+    /// Base price before choosing X, using the same board as the turn-face-up action.
+    /// Callers must first authorize the controller's private face-up preview.
+    pub fn face_up_mana_cost(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        actor: SeatId,
+        object: ObjectId,
+        rule: &FaceUpAbility,
+    ) -> ManaCost {
+        let morph_delta = if rule.kind() == FaceDownKind::Morph {
+            self.keyword_special_action_cost_modifier(
+                evaluated,
+                actor,
+                crate::characteristics::CastKeywordCostKind::Morph,
+            )
+            .0
+        } else {
+            0
+        };
+        let mut adjusted_price = rule.cost().clone();
+        if morph_delta != 0 {
+            let next_generic = adjusted_price.generic.plus(&morph_delta.into());
+            adjusted_price.generic = if next_generic.is_positive() {
+                next_generic
+            } else {
+                0.into()
+            };
+        }
+        if let Some(reduction_expr) = rule.cost_reduction() {
+            let ctx = crate::characteristics::WorldEvalCtx {
+                active_player: self.window.active_player(),
+                step: self.current_step,
+                participants: self.window.participants(),
+                life: Some(&self.life),
+                combat: self.combat.as_ref(),
+                cards: self.window.cards(),
+                programs: &self.programs,
+                state: &self.characteristics,
+                objects: &evaluated.objects,
+                source: object,
+                controller: actor,
+                name_rules: &self.name_rules,
+                trigger_subject: None,
+                related_player: None,
+                defending_player: None,
+                mana: Some(&self.mana),
+            };
+            let discount =
+                crate::characteristics::eval_world_value_expr(&ctx, reduction_expr).max(0.into());
+            adjusted_price.generic = adjusted_price.generic.minus(&discount).max(0.into());
+        }
+        adjusted_price
+    }
+
+    /// Resolve a sacrifice or exile count on the board used to announce the cost.
+    /// A missing count with no expression requires a separate choice of X.
+    pub fn activation_object_count(
+        &self,
+        actor: SeatId,
+        source: ObjectId,
+        cost: &crate::activated::ExtraActivationCost,
+    ) -> Option<usize> {
+        use crate::activated::ExtraActivationCost;
+        match cost {
+            ExtraActivationCost::SacrificePermanent {
+                count, count_expr, ..
+            }
+            | ExtraActivationCost::ExileObjects {
+                count, count_expr, ..
+            } => {
+                if let Some(expr) = count_expr {
+                    self.resolve_value_expr_with_source(actor, expr, None, Some(source))
+                        .ok()?
+                        .max(0.into())
+                        .to_usize()
+                } else {
+                    count.map(|n| usize::from(n.get()))
+                }
+            }
+            _ => None,
+        }
+    }
+
     /// Mana cost of the actual creature card represented by this manifested or cloaked permanent.
     pub fn manifest_face_up_cost(&self, object: ObjectId) -> Option<&ManaCost> {
         let card = self.window.cards().get(object)?;
@@ -420,7 +506,7 @@ impl EffectWindow {
         actor: SeatId,
         spell: ObjectId,
         kind: FaceDownKind,
-        payment: Option<ManaPayment>,
+        payment: crate::mana::CastingPayment,
         turn: Option<&TurnScheduler>,
     ) -> Result<CastTransition, EffectError> {
         self.next_revision(expected)?;
@@ -446,7 +532,7 @@ impl EffectWindow {
         }
         let mut announced = self.clone();
         announced.window.set_orientation(spell, Some(kind))?;
-        announced.cast_on_turn(expected, actor, spell, None, payment, turn)
+        announced.cast_with_resources(expected, actor, spell, None, payment, turn)
     }
     #[allow(clippy::too_many_arguments)] // Complete turn-face-up special action with optional object cost selections.
     pub(crate) fn turn_face_up_with_objects(
@@ -573,55 +659,12 @@ impl EffectWindow {
             .face_up_abilities
             .get(ability)
             .filter(|_| prospective.abilities.face_up.contains(&ability));
-        let base_price = if ability == prospective.printed_text.face_up_abilities.len() {
-            self.manifest_face_up_cost(object)
+        let mut adjusted_price = if ability == prospective.printed_text.face_up_abilities.len() {
+            self.manifest_face_up_cost(object).cloned()
         } else {
-            rule.map(FaceUpAbility::cost)
+            rule.map(|rule| self.face_up_mana_cost(&evaluated, actor, object, rule))
         }
         .ok_or(EffectError::UnknownActivatedAbility)?;
-        let morph_delta = if rule.is_some_and(|r| r.kind() == crate::face_down::FaceDownKind::Morph)
-        {
-            self.keyword_special_action_cost_modifier(
-                &evaluated,
-                actor,
-                crate::characteristics::CastKeywordCostKind::Morph,
-            )
-            .0
-        } else {
-            0
-        };
-        let mut adjusted_price = base_price.clone();
-        if morph_delta != 0 {
-            let next_generic = adjusted_price.generic.plus(&morph_delta.into());
-            adjusted_price.generic = if next_generic.is_positive() {
-                next_generic
-            } else {
-                0.into()
-            };
-        }
-        if let Some(reduction_expr) = rule.and_then(FaceUpAbility::cost_reduction) {
-            let ctx = crate::characteristics::WorldEvalCtx {
-                active_player: self.window.active_player(),
-                step: self.current_step,
-                participants: self.window.participants(),
-                life: Some(&self.life),
-                combat: self.combat.as_ref(),
-                cards: self.window.cards(),
-                programs: &self.programs,
-                state: &self.characteristics,
-                objects: &evaluated.objects,
-                source: object,
-                controller: actor,
-                name_rules: &self.name_rules,
-                trigger_subject: None,
-                related_player: None,
-                defending_player: None,
-                mana: Some(&self.mana),
-            };
-            let discount =
-                crate::characteristics::eval_world_value_expr(&ctx, reduction_expr).max(0.into());
-            adjusted_price.generic = adjusted_price.generic.minus(&discount).max(0.into());
-        }
         let chosen_x = if let Some(FaceUpAbility::VariableX { x_count, .. }) = rule {
             let x_mult = usize::from((*x_count).max(1));
             if let Some(pay) = payment {
@@ -706,21 +749,29 @@ impl EffectWindow {
         } else {
             None
         };
+        use crate::mana::ManaSpecialAction;
         let face_up_action = if prospective.is_creature() {
-            crate::mana::ManaSpecialAction::TurnCreatureFaceUp
+            ManaSpecialAction::TurnCreatureFaceUp
         } else {
-            crate::mana::ManaSpecialAction::TurnFaceUp
+            ManaSpecialAction::TurnFaceUp
         };
-        let (spend, restricted_spend) = self
-            .prepare_special_action_mana_payment(price, payment, actor, face_up_action)
-            .or_else(|_| {
-                self.prepare_special_action_mana_payment(
-                    price,
-                    payment,
-                    actor,
-                    crate::mana::ManaSpecialAction::TurnFaceUp,
-                )
-            })?;
+        // A manifested card can also have morph. The selected cost, even when
+        // the two prices match, determines which restricted pools can contribute.
+        let mut actions = vec![face_up_action];
+        if rule.is_some_and(|ability| ability.kind() == FaceDownKind::Morph) {
+            actions.push(ManaSpecialAction::PayMorphCost);
+        } else if rule.is_none()
+            && self
+                .window
+                .cards()
+                .get(object)
+                .and_then(GameObject::face_down)
+                == Some(FaceDownKind::Manifest)
+        {
+            actions.push(ManaSpecialAction::TurnManifestedFaceUp);
+        }
+        let (spend, restricted_spend) =
+            self.prepare_special_action_mana_payment_for(price, payment, actor, &actions)?;
         use crate::occurrence::{EventCause, RulesOccurrence};
         let cause = EventCause::TurnFaceUp {
             actor,
@@ -734,6 +785,7 @@ impl EffectWindow {
         let mut append = RulesJournal::default();
         if !extra_costs.is_empty() {
             next.pay_face_up_extra_costs(
+                self,
                 actor,
                 object,
                 &cause,
@@ -896,6 +948,7 @@ impl EffectWindow {
     #[allow(clippy::too_many_arguments)] // Atomic special-action extra-cost payment on a cloned EffectWindow.
     fn pay_face_up_extra_costs(
         &mut self,
+        announced: &Self,
         actor: SeatId,
         source: ObjectId,
         cause: &crate::occurrence::EventCause,
@@ -1044,11 +1097,16 @@ impl EffectWindow {
                 }
                 ExtraActivationCost::SacrificePermanent {
                     filter,
-                    count: Some(nz),
                     distinct_names,
-                    count_expr: None,
+                    ..
                 } => {
-                    let ids = take_unique(&mut cursor, usize::from(nz.get()))?;
+                    let needed = announced
+                        .activation_object_count(actor, source, cost)
+                        .ok_or(EffectError::InvalidCastResource)?;
+                    if needed == 0 {
+                        continue;
+                    }
+                    let ids = take_unique(&mut cursor, needed)?;
                     let evaluated = self.evaluated_characteristics()?;
                     let excluded = BTreeSet::new();
                     for &id in &ids {
@@ -1336,13 +1394,16 @@ impl EffectWindow {
                 ExtraActivationCost::ExileObjects {
                     zone,
                     filter,
-                    count: Some(nz),
-                    exclude_source: _,
-                    count_expr: None,
                     distinct_names,
                     ..
                 } => {
-                    let ids = take_unique(&mut cursor, usize::from(nz.get()))?;
+                    let needed = announced
+                        .activation_object_count(actor, source, cost)
+                        .ok_or(EffectError::InvalidCastResource)?;
+                    if needed == 0 {
+                        continue;
+                    }
+                    let ids = take_unique(&mut cursor, needed)?;
                     let evaluated = self.evaluated_characteristics()?;
                     let excluded = BTreeSet::new();
                     for &id in &ids {

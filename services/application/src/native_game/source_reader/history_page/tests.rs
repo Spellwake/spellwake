@@ -416,6 +416,60 @@ fn refit_repeats_exact_fitting_prefix_and_complete_frames_remain_bounded() {
 }
 
 #[test]
+fn full_replay_does_not_starve_the_first_event_when_deck_handles_rotate() {
+    use crate::player_wire::{MAX_PLAYER_ITEMS, PlayerPublicChange};
+    let ([before, after], vocabulary) =
+        super::super::replay_archive::projection_fixture::six_decks();
+    let (before, after) = (before.restore(), after.restore());
+    let mut facts = PlayerEventFacts {
+        before: before.snapshot(),
+        before_projection: before.facts(&vocabulary).unwrap(),
+        after: after.snapshot(),
+        after_projection: after.facts(&vocabulary).unwrap(),
+        terminal: None,
+    };
+    let event = PlayerVisibleEvent::from_projections(&facts)
+        .unwrap()
+        .unwrap();
+    assert!(event.changes.len() > MAX_PLAYER_ITEMS);
+    assert_eq!(
+        event
+            .changes
+            .iter()
+            .filter(|change| matches!(change, PlayerPublicChange::RemoveObject { .. }))
+            .count(),
+        600
+    );
+    assert_eq!(
+        event
+            .changes
+            .iter()
+            .filter(|change| matches!(change, PlayerPublicChange::UpsertObject { .. }))
+            .count(),
+        600
+    );
+    let full = NativeDisclosure::CompletedParticipant;
+    let live = NativeDisclosure::LiveParticipant;
+    let snapshot = serde_json::to_vec(facts.after).unwrap().len();
+    let replacement = encoded_len(&event).unwrap();
+    assert!(snapshot > 524_288);
+    let page = page_start(full, snapshot).unwrap() + replacement;
+    assert!(snapshot + replacement > page_limit(full));
+    assert!(page <= page_limit(full));
+    assert!(snapshot + page <= crate::player_wire::MAX_COMPLETED_FRAME_BYTES);
+    assert!(page + replacement > page_limit(full));
+    assert!(page_start(full, MAX_COMPLETED_REPLAY_BYTES + 1).is_err());
+    assert!(page_start(live, 160_000).unwrap() + 160_000 > page_limit(live));
+
+    // Identical public records cannot raise a seat-filtered event's bound.
+    facts.before_projection.authorized_full_disclosure = false;
+    facts.after_projection.authorized_full_disclosure = false;
+    facts.before.validate(&facts.before_projection).unwrap();
+    facts.after.validate(&facts.after_projection).unwrap();
+    assert!(event.validate(&facts).is_err());
+}
+
+#[test]
 fn indivisible_reserved_event_refuses_without_invalid_partial_frame_and_serializer_caps_full_envelope()
  {
     let (cuts, vocabulary) = inputs(2, Some(MAX_PLAYER_WIRE_BYTES / 2 - 20_000));
@@ -577,4 +631,54 @@ fn replay_output_mutations_are_checked_against_frozen_original_source_and_issuer
         );
     }
     assert_eq!(mock.finish().len(), 4);
+}
+
+#[test]
+fn paged_history_uses_the_real_tip_without_creating_an_event_across_the_gap() {
+    let (cuts, vocabulary) = inputs(103, None);
+    let steps = vec![
+        scan(&cuts, 102, None, 4),
+        scan(&cuts, 3, None, 4),
+        issuer(&cuts, 3, None, 4, token(0)),
+        resolver(&cuts, 3, token(0)),
+        scan(&cuts, 102, Some(3), 3),
+        scan(&cuts, 6, Some(3), 3),
+        issuer(&cuts, 6, Some(3), 3, token(1)),
+    ];
+    let (records, bytes) = cost(&steps);
+    let mock = Mock::new(steps);
+    let repository = super::super::tests::repository(&mock);
+    let mut budget = NativeRecoveryBudget::new(records, bytes).unwrap();
+    let first_query = query(&cuts, None, 100);
+    let (mut selected, _) = inputs(103, None);
+    selected.drain(4..102);
+    let head = source(&selected, &vocabulary);
+    assert!(cut_event_facts(&head, 4).is_err());
+    let (page1, indexes) = page(&repository, &head, &first_query, None, 0, &mut budget).unwrap();
+    assert!(indexes.is_empty() && page1.events.is_empty() && page1.has_more);
+    assert_eq!(page1.scanned_through.through_event_sequence, 3.into());
+    let (mut selected, _) = inputs(103, None);
+    selected.drain(7..102);
+    selected.drain(..3);
+    let continuation = source(&selected, &vocabulary);
+    let previous = resolve(
+        &repository,
+        &continuation,
+        &page1.scanned_through,
+        &mut budget,
+    );
+    let next_query = query(&cuts, Some(page1.scanned_through), 100);
+    let (page2, indexes) = page(
+        &repository,
+        &continuation,
+        &next_query,
+        Some(&previous),
+        0,
+        &mut budget,
+    )
+    .unwrap();
+    assert!(indexes.is_empty() && page2.events.is_empty() && page2.has_more);
+    assert_eq!(page2.scanned_through.through_event_sequence, 6.into());
+    assert_eq!(budget.remaining(), (0, 0));
+    assert_eq!(mock.finish().len(), 7);
 }

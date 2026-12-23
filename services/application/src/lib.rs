@@ -78,6 +78,7 @@ pub mod profile_art;
 pub mod progression;
 mod provider_json;
 pub mod qualified_intents;
+mod r2_storage;
 pub mod recovery_ports;
 pub mod retirement_resources;
 pub mod room_controls;

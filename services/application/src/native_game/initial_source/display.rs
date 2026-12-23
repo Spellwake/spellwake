@@ -91,6 +91,16 @@ impl NativeDisplaySource for NativeImmutableDisplay<'_> {
                 characteristics: self.description(definition)?,
             });
         }
+        // A conjured card has an engine identity and no original deck slot.
+        // The projector has already authorized this face for the viewer.
+        if object.was_conjured() {
+            return Ok(NativeObjectDisplay {
+                definition_id: None,
+                printing_id: None,
+                custom_card_revision_id: None,
+                characteristics: self.description(definition)?,
+            });
+        }
         let physical = self.provenance.physical_card(object);
         // A physical card lacking its retained source is corruption, not a token.
         // Shared planar and scheme cards belong to the pinned catalogue, outside player decks.
@@ -151,40 +161,10 @@ impl NativeDisplaySource for NativeImmutableDisplay<'_> {
     fn ability(
         &self,
         _: &GameObject,
-        _: &ObjectCharacteristics,
+        current: &ObjectCharacteristics,
         ability: NativeAbilityReference,
     ) -> Result<String, NativeProjectionError> {
-        use spellwake_engine::mana::{ManaAbilityRef, ManaType};
-        // Basic land type abilities are intrinsic. There may be no printed
-        // text at all, and a type can be acquired during play.
-        if let NativeAbilityReference::Mana(reference) = ability {
-            let kind = match reference {
-                ManaAbilityRef::BasicLand(land) => Some(land.mana_type()),
-                ManaAbilityRef::GrantedFixedColor(_, color) => Some(color),
-                ManaAbilityRef::GrantedAnyColor(_) => {
-                    return Ok("{T}: Add one mana of any color.".into());
-                }
-                _ => None,
-            };
-            if let Some(kind) = kind {
-                let symbol = match kind {
-                    ManaType::White => "W",
-                    ManaType::Blue => "U",
-                    ManaType::Black => "B",
-                    ManaType::Red => "R",
-                    ManaType::Green => "G",
-                    ManaType::Colourless => "C",
-                };
-                return Ok(format!("{{T}}: Add {{{symbol}}}."));
-            }
-        }
-        Ok(match ability {
-            NativeAbilityReference::Mana(_) => "Mana ability",
-            NativeAbilityReference::Activated(_) => "Activated ability",
-            NativeAbilityReference::Triggered(_) => "Triggered ability",
-            NativeAbilityReference::Continuous(_) => "Static ability",
-        }
-        .into())
+        Ok(current.effective_ability_label(ability))
     }
     fn stack(
         &self,

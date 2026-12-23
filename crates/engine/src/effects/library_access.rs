@@ -746,6 +746,12 @@ impl EffectWindow {
                     } => match scope {
                         crate::program::PlayerRelation::AnyParticipant => true,
                         crate::program::PlayerRelation::Opponent => {
+                            source.controller.is_some_and(|ctrl| {
+                                self.opponents_of(ctrl)
+                                    .is_ok_and(|opps| opps.contains(&owner))
+                            })
+                        }
+                        crate::program::PlayerRelation::OtherPlayer => {
                             source.controller.is_some_and(|ctrl| ctrl != owner)
                         }
                         crate::program::PlayerRelation::Controller => {
@@ -944,7 +950,7 @@ impl EffectWindow {
                         Some(TargetRef::Player(seat)) if card.zone() == ObjectZone::Hand(seat)
                     ),
                     crate::program::SourceZoneFilter::OpponentHand => {
-                        matches!(card.zone(), ObjectZone::Hand(owner) if owner != actor)
+                        matches!(card.zone(), ObjectZone::Hand(owner) if self.characteristics.is_opponent_of(self.window.participants(), actor, owner))
                     }
                     _ => false,
                 };
@@ -1038,7 +1044,9 @@ impl EffectWindow {
             {
                 let zone_ok = match zone {
                     crate::program::SourceZoneFilter::Exile => true,
-                    crate::program::SourceZoneFilter::OpponentExile => card.owner() != actor,
+                    crate::program::SourceZoneFilter::OpponentExile => self
+                        .characteristics
+                        .is_opponent_of(self.window.participants(), actor, card.owner()),
                     crate::program::SourceZoneFilter::LinkedExile => active
                         .source_object
                         .is_some_and(|src| self.is_linked_exile_of(src, id)),

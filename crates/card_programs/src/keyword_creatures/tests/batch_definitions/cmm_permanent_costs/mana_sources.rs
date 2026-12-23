@@ -2300,6 +2300,7 @@ fn cmm_interplanar_beacon_makes_colorless_or_two_different_walker_restricted_col
     let nonwalker = cast_untargeted(&plain, 3, &[(Colourless, 6)]).into_state();
     assert_eq!(nonwalker.execution().window().entries().len(), 1);
     let activate = |pairs: &[(ManaType, i64)]| GameCommand::ActivateManaWithRestrictedPayment {
+        cost_objects: vec![],
         source: physical(&field, 1).id(),
         ability: ManaAbilityRef::Printed(ManaAbilityId(1)),
         payment: spend(&[(Colourless, 1)]),
@@ -2663,6 +2664,7 @@ fn cmm_selvala_offers_the_strictly_greatest_entrants_controller_a_draw_and_makes
     )
     .into_state();
     let convert = |parts: &[(ManaType, i64)]| GameCommand::ActivateManaWithRestrictedPayment {
+        cost_objects: vec![],
         source: physical(&field, 1).id(),
         ability: ManaAbilityRef::Printed(ManaAbilityId(0)),
         payment: spend(&[(Green, 1)]),

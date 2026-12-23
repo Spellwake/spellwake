@@ -56,15 +56,16 @@ export function combatActions({
     disabled: busy,
     onActivate: onUndo,
   };
+  const disabled = busy || !count || !canDeclare;
   const declare = {
     label: count
       ? `${count} ${noun}${count === 1 ? "" : "s"}`
       : attacking
         ? "Attack"
         : "Block",
-    disabled: busy || !count || !canDeclare,
+    disabled,
     pending: busy,
-    onActivate: onDeclare,
+    onActivate: disabled ? () => {} : onDeclare,
   };
   // Never let a tentative selection turn Back into an empty submission.
   if (attacking) {

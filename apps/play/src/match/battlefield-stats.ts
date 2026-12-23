@@ -11,14 +11,14 @@ export function battlefieldDesignations(card: PlayerObject): string[] {
   return facts;
 }
 
-/** The face-down ordinal identifies a public back, never its private face. */
+/** Public labels must never identify a concealed face. */
 export function inspectionFacts(
   card: PlayerObject,
   onBattlefield: boolean,
   seatNames?: ReadonlyMap<string, string>,
 ): string[] {
   const facts = onBattlefield ? battlefieldDesignations(card) : [];
-  if (card.faceDownOrder) facts.push(`${card.faceDown === "cloak" ? "Cloak" : "Face down"} #${card.faceDownOrder}`);
+  if (card.faceDown || card.exiledFaceDown || card.faceDownOrder) facts.push(card.faceDown === "cloak" ? "Cloak" : "Face down");
   if (card.identity.kind === "concealed") return facts;
   if (!onBattlefield) {
     if (card.freeExileTypes?.length) facts.push("Unused types for a free cast: " + card.freeExileTypes.join(", "));

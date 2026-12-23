@@ -6,7 +6,7 @@ import {
   type RefObject,
 } from "react";
 import type { LiveMatchSceneHandle } from "@spellwake/game-scene";
-import { tablePerspective, type TableView } from "../../match/table-model";
+import type { FixedTableSlot, TableView } from "../../match/table-model";
 import { pulledSeat } from "../../match/table-navigation";
 
 type DragOffset = { originX: number; originY: number; dx: number; dy: number };
@@ -14,7 +14,7 @@ type DragOffset = { originX: number; originY: number; dx: number; dy: number };
 interface GestureOptions {
   view: TableView;
   viewer: string;
-  seats: readonly { seatId: string }[];
+  slots: readonly FixedTableSlot[];
   scene: LiveMatchSceneHandle | null;
   disabled: boolean;
   onChangeView?: ((view: TableView) => void) | undefined;
@@ -45,7 +45,7 @@ export function useTableGestures(
       y: number;
       moved: boolean;
       landing: string | null;
-      slots: ReturnType<typeof tablePerspective>["slots"];
+      slots: readonly FixedTableSlot[];
     } | null = null;
     let suppressClick = false;
     const local = (e: MouseEvent) => {
@@ -80,14 +80,13 @@ export function useTableGestures(
       )
         return;
       const { x, y } = local(e);
-      const ids = latest.current.seats.map((s) => s.seatId);
       pull = {
         id: e.pointerId,
         x,
         y,
         moved: false,
         landing: null,
-        slots: tablePerspective(ids, viewer).slots,
+        slots: latest.current.slots,
       };
     };
     const move = (e: PointerEvent) => {
@@ -159,7 +158,7 @@ export function useTableGestures(
         latest.current.onChangeView({ kind: "overview" });
       if (e.deltaY < 0 && !subject) {
         const { x, y } = local(e);
-        const fallback = latest.current.seats.some(
+        const fallback = latest.current.slots.some(
           (s) => s.seatId === lastSeat.current,
         )
           ? lastSeat.current

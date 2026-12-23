@@ -14,11 +14,13 @@ import {
   damageAssignments,
   reconcileDamage,
   selectSource,
+  setDamageAmount,
   startDamage,
   type DamageDraft,
 } from "../../match/damage-draft";
 import type { ReadyMatch } from "../../match/match-sources";
 import { useAnchors } from "./anchors";
+import { placeDamageControls } from "./damage-placement";
 import type { CardMark, CombatUi } from "./combat";
 import * as page from "./match.css";
 import * as s from "./match-table.css";
@@ -30,7 +32,8 @@ export interface DamagePill {
   anchor: string;
   /** Who or what receives it, for the buttons' names. */
   name: string;
-  amount: number;
+  amount: number | string;
+  setAmount?: (text: string) => void;
   minus: (() => void) | null;
   plus: (() => void) | null;
 }
@@ -38,8 +41,8 @@ export interface DamageSourceView {
   source: string;
   name: string;
   face: string | undefined;
-  total: number;
-  assigned: number;
+  total: string;
+  assigned: string;
   active: boolean;
   select: () => void;
 }
@@ -118,7 +121,11 @@ export function useDamage(
         key: `${active.source}>${targetKey(target)}`,
         anchor: seat ? `seat:${target.seatId}` : `card:${target.handle}`,
         name,
-        amount: amounts[index] ?? 0,
+        amount: String(amounts[index] ?? 0n),
+        ...(active.total.length > 2 && !active.singleRecipientOnly && !sending ? {
+          setAmount: (text: string) =>
+            edit(current => setDamageAmount(current, domain, active.source, index, text)),
+        } : {}),
         minus: !sending && canMinus(draft, active, index) ? press(-1) : null,
         plus: !sending && canPlus(draft, active, index) ? press(1) : null,
       });
@@ -133,8 +140,8 @@ export function useDamage(
     sources: domain.sources.map((entry) => ({
       source: entry.source,
       ...describe(entry.source),
-      total: Number(entry.total) || 0,
-      assigned: assignedOf(draft, entry),
+      total: entry.total,
+      assigned: String(assignedOf(draft, entry)),
       active: entry === active,
       select: () =>
         replace((current) => selectSource(current, domain, entry.source)),
@@ -183,6 +190,7 @@ function DamageControl({ pill }: { pill: DamagePill }): ReactElement {
       treatment="joined"
       label={`Damage to ${pill.name}`}
       value={pill.amount}
+      {...(pill.setAmount ? { edit: { draft: String(pill.amount), onChange: pill.setAmount } } : {})}
       canDecrease={!!pill.minus}
       canIncrease={!!pill.plus}
       onDecrease={() => pill.minus?.()}
@@ -205,76 +213,30 @@ export function DamagePills({
   const root = useRef<HTMLDivElement>(null);
   const anchors = pills.length
     ? [
-        ...pills.map(({ anchor }) => anchor.replace(/^seat:/, "seat-board:")),
+        ...pills.flatMap(({ anchor }) =>
+          anchor.startsWith("seat:") ? [anchor, "seat-crest:" + anchor.slice(5)] : [anchor],
+        ),
         "frame:hud-side",
         "frame:hud-players",
       ]
     : [];
-  const { rects, width, height } = useAnchors(root, anchors, follow);
-  const side = rects.get("frame:hud-side");
-  const ceiling = (rects.get("frame:hud-players")?.bottom ?? 0) + 8;
-  const floor = height - clearBottom - 8;
-  const rail =
-    side && side.width < width * 0.6 && side.top < height * 0.7 ? side : null;
-  const halfWidth = 72;
-  const halfHeight = 24;
-  const placed: { pill: DamagePill; x: number; y: number }[] = [];
-  for (const pill of pills) {
-    const rect = rects.get(pill.anchor.replace(/^seat:/, "seat-board:"));
-    if (!rect || (pill.anchor.startsWith("card:") && rect.width < 72)) break;
-    let x = rect.left + rect.width / 2;
-    let y = prefer === "over" ? rect.top - halfHeight - 8 : rect.top + rect.height / 2;
-    // Above the far player's portrait is the player strip. Keep their
-    // control alongside the portrait, clear of the arrow and life total.
-    if (prefer === "over" && pill.anchor.startsWith("seat:")) {
-      const left = x - Math.max(44, rect.width / 2) - 12 - halfWidth;
-      if (left >= halfWidth + 8) {
-        x = left;
-        y = rect.top + rect.height / 2;
-      } else if (y < ceiling + halfHeight) {
-        y = rect.top + rect.height / 2 + Math.max(48, rect.height / 2) + halfHeight + 8;
-      }
-    }
-    // Stagger adjacent spell controls above their targets before falling
-    // back to a list that can obscure the cards being selected.
-    if (prefer === "over") {
-      while (placed.some(other => Math.abs(x - other.x) < 2 * halfWidth + 8 &&
-          Math.abs(y - other.y) < 2 * halfHeight + 8)) {
-        y -= 2 * halfHeight + 8;
-      }
-    }
-    if (
-      x < halfWidth + 8 ||
-      x > width - halfWidth - 8 ||
-      y < ceiling + halfHeight ||
-      y > floor - halfHeight ||
-      (rail && x + halfWidth > rail.left && y + halfHeight > rail.top) ||
-      placed.some(
-        ({ x: otherX, y: otherY }) =>
-          Math.abs(x - otherX) < 2 * halfWidth + 8 &&
-          Math.abs(y - otherY) < 2 * halfHeight + 8,
-      )
-    )
-      break;
-    placed.push({ pill, x, y });
-  }
+  const measured = useAnchors(root, anchors, follow);
+  const { placed, unplaced, list } = placeDamageControls(
+    pills.map(pill => pill.anchor), measured, clearBottom,
+  );
   return (
     <div ref={root} className={s.pillLayer}>
-      {placed.length === pills.length ? (
-        placed.map(({ pill, x, y }) => (
-          <div key={pill.key} className={s.pill} style={{ left: x, top: y }}>
+      {pills.map(pill => {
+        const point = placed.get(pill.anchor);
+        return point && (
+          <div key={pill.key} className={s.pill} style={{ left: point.x, top: point.y }}>
             <DamageControl pill={pill} />
           </div>
-        ))
-      ) : (
-        <div
-          className={s.damageList}
-          data-spell={prefer === "over" || undefined}
-          style={
-            rail ? { left: rail.left / 2, maxWidth: rail.left - 16 } : undefined
-          }
-        >
-          {pills.map((pill) => (
+        );
+      })}
+      {unplaced.length > 0 && measured.width > 0 && (
+        <div className={s.damageList} data-spell={prefer === "over" || undefined} style={list}>
+          {pills.filter(pill => !placed.has(pill.anchor)).map((pill) => (
             <div key={pill.key} className={fields.quantity}>
               <span>{pill.name}</span>
               <DamageControl pill={pill} />

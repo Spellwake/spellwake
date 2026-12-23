@@ -8,6 +8,17 @@ use tracing_subscriber::{EnvFilter, fmt};
 mod catalog_reload;
 
 fn main() -> Result<(), &'static str> {
+    // Let the local harness verify the selected executable before provisioning
+    // a database. The actual router still checks its listener and issuer.
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new("--check-interaction-lab"))
+    {
+        if cfg!(all(debug_assertions, feature = "isolated-browser-tests")) {
+            println!("interaction-lab-v1");
+            return Ok(());
+        }
+        return Err("requires a debug build with isolated-browser-tests");
+    }
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("spellwake_application=info,application_api=info"));
     fmt()
@@ -28,7 +39,7 @@ fn main() -> Result<(), &'static str> {
         .build_ai_runtime()
         .map_err(|_| "application AI runtime configuration is invalid")?;
     let config = if let Some(ref svc) = ai_runtime {
-        config.with_ai_runtime(std::sync::Arc::clone(svc))
+        config.with_ai_wake(svc.wake_handle())
     } else {
         config
     };

@@ -3982,7 +3982,7 @@ pub(super) fn parse_player_verb_frame(
                 && (excl.any_types.0 & crate::ast::CardTypeMask::LAND.0) != 0
                 && ts.eat_word("name")
             {
-                return choose_char(CharacteristicKind::NonbasicLandCardName);
+                return choose_char(CharacteristicKind::CardNameExceptBasicLand);
             }
             ts.restore(nb_cp);
         }

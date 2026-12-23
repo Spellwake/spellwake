@@ -79,7 +79,7 @@ impl EffectWindow {
                 split: None,
                 hand_graveyard: false,
                 battlefield_batch: false,
-                hand_limit: None,
+                batch_limit: None,
                 shared_land_type: false,
                 forest_and_plains: false,
                 required: false,

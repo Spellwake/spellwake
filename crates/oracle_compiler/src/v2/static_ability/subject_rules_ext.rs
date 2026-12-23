@@ -1351,8 +1351,15 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
         return Ok(RuleRestrictionKind::CantBeChosen);
     }
     if ts.eat_phrase(&["be", "blocked"]) {
-        if ts.eat_phrase(&["by", "more", "than", "one", "creature"]) {
-            return Ok(RuleRestrictionKind::CantBeBlockedByMoreThan(1));
+        if ts.eat_phrase(&["by", "more", "than"]) {
+            let count = ts
+                .next_number(false)
+                .and_then(|n| u8::try_from(n).ok())
+                .ok_or_else(|| ts.err("expected a supported blocker count"))?;
+            if !ts.eat_any_word(&["creature", "creatures"]) {
+                return Err(ts.err("expected creature or creatures"));
+            }
+            return Ok(RuleRestrictionKind::CantBeBlockedByMoreThan(count));
         }
         if ts.eat_phrase(&["except", "by"]) {
             let ncp = ts.checkpoint();
@@ -1360,7 +1367,7 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
                 && ts.eat_phrase(&["or", "more", "creatures"])
             {
                 return Ok(RuleRestrictionKind::CantBeBlockedExceptByCount(
-                    u8::try_from(n).unwrap_or(2),
+                    u8::try_from(n).map_err(|_| ts.err("unsupported blocker count"))?,
                 ));
             }
             ts.restore(ncp);
@@ -1445,4 +1452,30 @@ fn parse_mana_value_rather_than_power(ts: &mut TokenStream<'_>) -> bool {
     }
     ts.restore(cp);
     false
+}
+
+#[test]
+fn blocker_counts_parse_exactly_or_fail_out_of_range() {
+    use crate::v2::{ir::ParseStage, lexer::tokenize};
+    use crate::vocab::Vocabulary;
+    let vocab = Vocabulary::from_creature_members(&["Elf".to_string()]);
+    let parse = |input: &str| {
+        let tokens = tokenize(input)?;
+        let mut stream = TokenStream::new(input, &tokens, &vocab, ParseStage::Static);
+        let rule = parse_cant_rule(&mut stream)?;
+        stream.expect_eof()?;
+        Ok::<_, crate::v2::ir::ParseError>(rule)
+    };
+    for (count, words) in [
+        (1, "one creature"),
+        (2, "two creatures"),
+        (255, "255 creatures"),
+    ] {
+        let input = format!("be blocked by more than {words}");
+        assert!(
+            matches!(parse(&input), Ok(RuleRestrictionKind::CantBeBlockedByMoreThan(n)) if n == count)
+        );
+    }
+    assert!(parse("be blocked by more than 256 creatures").is_err());
+    assert!(parse("be blocked except by 256 or more creatures").is_err());
 }

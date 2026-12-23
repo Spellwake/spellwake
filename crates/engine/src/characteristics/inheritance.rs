@@ -51,7 +51,33 @@ pub struct ActivationTerms {
     pub extra_costs: Vec<crate::activated::ExtraActivationCost>,
     pub hybrid_symbols: Vec<crate::mana::HybridSymbol>,
     pub cost_reduction: Option<crate::program::ValueExpr>,
+    pub x_mana_symbols: u8,
+    pub(crate) details: ActivationDetails,
     pub(crate) origin: ActivationOriginPath,
+}
+
+/// Only the selected definition travels with a grant. Its recipient may
+/// have unrelated printed tables under the very same local ability ID.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub(crate) struct ActivationDetails {
+    pub modes: Option<Box<crate::program::SpellModes>>,
+    pub put_zone_costs: Vec<crate::activated::PutZoneActivationCost>,
+    pub target_discount: Option<Box<crate::program::ActivationTargetCostReduction>>,
+    pub object_price: Option<crate::activated::ObjectManaCostSource>,
+    pub mana_discount: Option<
+        Box<(
+            crate::mana::ManaCost,
+            Option<crate::program::ResolutionCondition>,
+        )>,
+    >,
+    pub increase: Option<Box<crate::program::ValueExpr>>,
+}
+
+impl ActivationTerms {
+    #[must_use]
+    pub fn modes(&self) -> Option<&crate::program::SpellModes> {
+        self.details.modes.as_deref()
+    }
 }
 
 /// Independent abilities captured during a layer-six dependency probe.
@@ -125,7 +151,10 @@ pub(crate) fn inherit_activated_abilities<'a>(
 }
 
 impl ObjectCharacteristics {
-    pub(crate) fn activation_terms(
+    /// Resolve payment and restriction terms for an ability on this object.
+    /// A grant's local ID can also identify an unrelated printed ability.
+    #[must_use]
+    pub fn activation_terms(
         &self,
         id: ActivatedAbilityId,
         grant: Option<EffectInstanceKey>,
@@ -153,53 +182,32 @@ impl ObjectCharacteristics {
                 extra_costs: Vec::new(),
                 hybrid_symbols: Vec::new(),
                 cost_reduction: None,
+                x_mana_symbols: 0,
+                details: Default::default(),
                 origin: ActivationOriginPath::direct(id, grant),
             };
         }
+        let table = &self.printed_text.activation_tables;
         ActivationTerms {
-            oracle_text: self
-                .printed_text
-                .activation_tables
+            x_mana_symbols: table.x_mana_symbols.get(&id).copied().unwrap_or_default(),
+            details: ActivationDetails {
+                modes: table.modes.get(&id).cloned().map(Box::new),
+                put_zone_costs: table.put_zone_costs.get(&id).cloned().unwrap_or_default(),
+                target_discount: table.target_cost_reductions.get(&id).cloned().map(Box::new),
+                object_price: table.pay_object_mana_cost.get(&id).cloned(),
+                mana_discount: table.mana_cost_reductions.get(&id).cloned().map(Box::new),
+                increase: table.cost_increases.get(&id).cloned().map(Box::new),
+            },
+            oracle_text: table
                 .oracle_text
                 .get(&super::PrintedAbilityKind::Activated(id))
                 .cloned(),
-            restriction: self
-                .printed_text
-                .activation_tables
-                .restrictions
-                .get(&id)
-                .cloned(),
-            loyalty: self
-                .printed_text
-                .activation_tables
-                .loyalty_costs
-                .get(&id)
-                .copied(),
-            variable_loyalty: self
-                .printed_text
-                .activation_tables
-                .variable_loyalty_costs
-                .contains(&id),
-            extra_costs: self
-                .printed_text
-                .activation_tables
-                .extra_costs
-                .get(&id)
-                .cloned()
-                .unwrap_or_default(),
-            hybrid_symbols: self
-                .printed_text
-                .activation_tables
-                .hybrid_symbols
-                .get(&id)
-                .cloned()
-                .unwrap_or_default(),
-            cost_reduction: self
-                .printed_text
-                .activation_tables
-                .cost_reductions
-                .get(&id)
-                .cloned(),
+            restriction: table.restrictions.get(&id).cloned(),
+            loyalty: table.loyalty_costs.get(&id).copied(),
+            variable_loyalty: table.variable_loyalty_costs.contains(&id),
+            extra_costs: table.extra_costs.get(&id).cloned().unwrap_or_default(),
+            hybrid_symbols: table.hybrid_symbols.get(&id).cloned().unwrap_or_default(),
+            cost_reduction: table.cost_reductions.get(&id).cloned(),
             origin: ActivationOriginPath::direct(id, None),
         }
     }

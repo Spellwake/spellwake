@@ -1,7 +1,9 @@
-import { resolutionTargets } from "./resolution-cast";
+import { resolutionStages, resolutionTargets } from "./resolution-cast";
 import { targetListView, toggleTargetRow } from "./target-list";
 import { describe, expect, test } from "bun:test";
 import {
+  PLAYER_ITEMS,
+  playerPromptDomainSchema,
   playerChoiceSchema,
   playerDecisionSchema,
   validPlayerChoice,
@@ -13,6 +15,8 @@ import {
 } from "@spellwake/application-contracts";
 import {
   attackCostPayment,
+  combatManaQuote,
+  castFacePayment,
   castFacePrice,
   castFaceReady,
   castFaceReply,
@@ -26,6 +30,8 @@ import {
   initialCastDraft,
   initialLibrarySearchDraft,
   initialPaymentDraft,
+  availablePayment,
+  resolutionPool,
   initialPromptPartitionDraft,
   librarySearchMax,
   librarySearchReady,
@@ -313,6 +319,16 @@ describe("an attack cost", () => {
     });
     expect(accepted(reply)).toBe(true);
   });
+  test("combat and ordinary payments use the same allocation and reject stale spends", () => {
+    const pool = [{ color: "white", amount: 2 }, { color: "blue", amount: 2 }];
+    expect(attackCostPayment(domain, pool, 0, { white: 2, blue: 1 })?.payment.spend)
+      .toEqual([{ color: "white", amount: "2" }, { color: "blue", amount: "1" }]);
+    expect(attackCostPayment(domain, pool, 0, { white: 1, blue: 2 })?.payment.spend)
+      .toEqual([{ color: "white", amount: "1" }, { color: "blue", amount: "2" }]);
+    expect(attackCostPayment(domain, pool, 0, { white: 1, black: 2 })).toBeNull();
+    expect(attackCostPayment(domain, pool, 0, { white: 1.5, blue: 1.5 })).toBeNull();
+    expect(attackCostPayment(domain, pool, 0.5)).toBeNull();
+  });
   test("allows paying one of two Phyrexian symbols with life", () => {
     const reply = attackCostPayment({ ...domain, whitePhyrexian: "2" },
       [{ color: "white", amount: 1 }, { color: "red", amount: 2 }], 1);
@@ -457,6 +473,42 @@ describe("prompt-choice parity", () => {
     );
     expect(parseRulesInteger("-4")).toBe(-4n);
     expect(parseRulesInteger("1.5")).toBeNull();
+  });
+
+  test("a filtered face-name prompt survives wire validation and submission", () => {
+    const domain: Domain<"prompt-choice"> = {
+      kind: "prompt-choice",
+      category: "generic",
+      prompt: {
+        kind: "card-name", nonlandOnly: false, suggestedName: "Dryad",
+        nameFilter: { required: ["Legendary", "Creature"], alternatives: [], excluded: [], manaValue: "2" },
+      },
+    };
+    expect(allowsChoice("prompt-choice", domain, promptCardNameReply("Dryad"))).toBe(true);
+  });
+
+  test("suggested names and replies share the same UTF-8 byte limit", () => {
+    for (const [name, valid] of [
+      ["B".repeat(257), true], ["\u00e9".repeat(512), true],
+      ["\u00e9".repeat(513), false], ["Bad\0Name", false],
+    ] as const) {
+      const domain = { kind: "card-name", nonlandOnly: false, suggestedName: name };
+      expect(playerPromptDomainSchema.safeParse(domain).success).toBe(valid);
+      expect(promptCardNameReady(name)).toBe(valid);
+      expect(playerChoiceSchema.safeParse(promptCardNameReply(name)).success).toBe(valid);
+    }
+  });
+
+  test("every offered distribute recipient can receive a positive allocation", () => {
+    for (const total of [256, 257, PLAYER_ITEMS, PLAYER_ITEMS + 1]) {
+      const candidates = Array.from({ length: total }, (_, i) => "ref" + i);
+      const prompt: PromptSubDomain<"distribute"> = { kind: "distribute", candidates, total };
+      const draft = Object.fromEntries(candidates.map((id) => [id, 1]));
+      const allowed = total <= PLAYER_ITEMS;
+      expect(playerPromptDomainSchema.safeParse(prompt).success).toBe(allowed);
+      expect(promptDistributeReady(prompt, draft)).toBe(true);
+      expect(playerChoiceSchema.safeParse(promptDistributeReply(prompt, draft)).success).toBe(allowed);
+    }
   });
 
   test("card-name prompt passes allows()", () => {
@@ -830,6 +882,133 @@ describe("cast-on-resolution domains", () => {
         castFaceReply(cascade, initialCastDraft(cascade), []),
       ),
     ).toBe(true);
+
+    const impulse: CastFaceDomain = {
+      kind: "impulse-cast",
+      spell: "sp-i",
+      generic: "1",
+      required: [],
+      allowsX: false,
+      targetRequired: false,
+      targets: [],
+    };
+    const impulseReply = castFaceReply(
+      impulse,
+      initialCastDraft(impulse),
+      [
+        { color: "red", amount: 1 },
+        { color: "green", amount: 1 },
+      ],
+      undefined,
+      [],
+      [{ color: "red", amount: 1 }],
+    );
+    expect(impulseReply).toMatchObject({
+      kind: "impulse-cast",
+      payment: { spend: [{ color: "green", amount: "1" }] },
+    });
+
+    const entwineDomain: CastFaceDomain = {
+      kind: "impulse-cast",
+      spell: "sp-entwine",
+      generic: "0",
+      required: [],
+      allowsX: false,
+      targetRequired: false,
+      targets: [],
+      modes: {
+        entwineIndex: 2,
+        entwinePrice: { generic: "2", required: [] },
+        minimum: 1,
+        maximum: 1,
+        allowRepeat: false,
+        modes: [
+          { index: 0, targetRequired: true, targets: [object("t1")] },
+          { index: 1, targetRequired: false, targets: [] },
+        ],
+      },
+    };
+    const plainDraft = {
+      ...initialCastDraft(entwineDomain),
+      modes: [{ mode: 1, targets: [] }],
+    };
+    expect(castFacePrice(entwineDomain, plainDraft)).toBeNull();
+    const partialEntwine = {
+      ...initialCastDraft(entwineDomain),
+      entwine: true,
+      modes: [{ mode: 0, targets: [object("t1")] }],
+    };
+    expect(castFaceReady(entwineDomain, partialEntwine)).toBe(false);
+    const fullEntwine = {
+      ...initialCastDraft(entwineDomain),
+      entwine: true,
+      modes: [
+        { mode: 0, targets: [object("t1")] },
+        { mode: 1, targets: [] },
+      ],
+    };
+    expect(castFaceReady(entwineDomain, fullEntwine)).toBe(true);
+    expect(resolutionStages(entwineDomain, fullEntwine)).toContain("payment");
+    expect(castFacePrice(entwineDomain, fullEntwine)).toEqual({
+      generic: 2,
+      required: [],
+    });
+    expect(
+      castFacePayment(
+        entwineDomain,
+        [{ color: "green", amount: 1 }],
+        false,
+        fullEntwine,
+      ),
+    ).toBeNull();
+    const entwineReply = castFaceReply(entwineDomain, fullEntwine, [
+      { color: "green", amount: 2 },
+    ]);
+    expect(entwineReply).toMatchObject({
+      kind: "impulse-cast",
+      additional: [{ index: 2, times: "1" }],
+      payment: { spend: [{ color: "green", amount: "2" }] },
+      modes: [
+        { mode: 0, target: object("t1") },
+        { mode: 1, target: null },
+      ],
+    });
+    expect(allowsChoice("optional-effect", entwineDomain, entwineReply)).toBe(
+      true,
+    );
+
+    const paidEntwineDomain: CastFaceDomain = {
+      ...entwineDomain,
+      generic: "1",
+      required: [{ color: "white", amount: "1" }],
+      modes: {
+        ...entwineDomain.modes!,
+        entwinePrice: {
+          generic: "1",
+          required: [{ color: "white", amount: "1" }],
+        },
+      },
+    };
+    expect(castFacePrice(paidEntwineDomain, fullEntwine)).toEqual({
+      generic: 2,
+      required: [["white", 2]],
+    });
+    expect(
+      castFacePayment(
+        paidEntwineDomain,
+        [
+          { color: "white", amount: 2 },
+          { color: "green", amount: 2 },
+        ],
+        false,
+        fullEntwine,
+      ),
+    ).toEqual({
+      spend: [
+        { color: "white", amount: "2" },
+        { color: "green", amount: "2" },
+      ],
+    });
   });
 
   test("split-cast and adventure-cast pass allows() for both faces and decline", () => {
@@ -914,6 +1093,24 @@ describe("cast-on-resolution domains", () => {
 });
 
 describe("payment domain", () => {
+  test("a fixed payment uses only unrestricted mana and only shows genuine allocation choices", () => {
+    const price: Domain<"payment"> = {
+      kind: "payment", total: "2", allowDecline: true, minimumSpend: [],
+      maximumSpend: [{ color: "black", amount: "2" }, { color: "colourless", amount: "2" }],
+    };
+    const produced = [{ color: "black" as const, amount: "2" }];
+    const blocked = resolutionPool(produced, [{ color: "black", amount: "2" }]);
+    const unavailable = availablePayment(price, blocked);
+    expect(paymentReady(unavailable.limited, initialPaymentDraft(unavailable.limited))).toBe(false);
+    const funded = availablePayment(price, [...blocked, { color: "colourless", amount: 2 }]);
+    expect(funded.rows).toHaveLength(0);
+    expect(paymentReply(initialPaymentDraft(funded.limited)).payment.spend)
+      .toEqual([{ color: "colourless", amount: "2" }]);
+    const choice = availablePayment(price, [...resolutionPool(produced), { color: "colourless", amount: 1 }]);
+    expect(choice.rows.map(row => row.color)).toEqual(["black", "colourless"]);
+    expect(availablePayment({ ...price, upTo: true }, resolutionPool(produced)).rows).toHaveLength(1);
+  });
+
   test("a missing color is reserved without counting an unmade payment", () => {
     const domain: Domain<"payment"> = {
       kind: "payment", total: "2", allowDecline: true,
@@ -1313,5 +1510,280 @@ describe("phase 4 wire parity: prompt-choice targets and library-top scry/survei
         targetDivision: [3, 0],
       }),
     ).toBe(false);
+  });
+
+  test("build112 castFacePayment and CastRecovery payment rail honor ManaSpendPolicy (anyColor + colorlessOnly)", () => {
+    const dawnPolicy = {
+      conversions: [
+        { from: ["white" as const] },
+        { from: ["blue" as const, "black" as const, "red" as const, "green" as const], colorlessOnly: true },
+      ],
+    };
+
+    // 1. Mid-resolution impulse-cast under SpendManaAsAnyColor pays {U} with {G}.
+    const anyColorFace: Domain<"impulse-cast"> = {
+      kind: "impulse-cast",
+      spell: "sp:opt",
+      generic: "0",
+      required: [{ color: "blue", amount: "1" }],
+      targetRequired: false,
+      targets: [],
+      manaSpend: { anyColor: false },
+    };
+    expect(castFacePayment(anyColorFace, [{ color: "green", amount: 1 }], false)).toEqual({
+      spend: [{ color: "green", amount: "1" }],
+    });
+
+    // 2. Mid-resolution impulse-cast under Celestial Dawn rejects {U} for {U}, picks {W} from mixed {U}+{W}, and uses {R} for {C}.
+    const dawnBlueFace: Domain<"impulse-cast"> = {
+      kind: "impulse-cast",
+      spell: "sp:opt",
+      generic: "0",
+      required: [{ color: "blue", amount: "1" }],
+      targetRequired: false,
+      targets: [],
+      manaSpend: dawnPolicy,
+    };
+    expect(castFacePayment(dawnBlueFace, [{ color: "blue", amount: 1 }], false)).toBeNull();
+    expect(
+      castFacePayment(
+        dawnBlueFace,
+        [
+          { color: "blue", amount: 1 },
+          { color: "white", amount: 1 },
+        ],
+        false,
+      ),
+    ).toEqual({
+      spend: [{ color: "white", amount: "1" }],
+    });
+
+    const dawnColorlessFace: Domain<"impulse-cast"> = {
+      kind: "impulse-cast",
+      spell: "sp:wail",
+      generic: "0",
+      required: [{ color: "colourless", amount: "1" }],
+      targetRequired: false,
+      targets: [],
+      manaSpend: dawnPolicy,
+    };
+    expect(castFacePayment(dawnColorlessFace, [{ color: "red", amount: 1 }], false)).toEqual({
+      spend: [{ color: "red", amount: "1" }],
+    });
+
+    // 3. CastRecovery manual-mana payment rail under Sunglasses of Urza & Celestial Dawn.
+    const sunglassesPayment: Domain<"payment"> = {
+      kind: "payment",
+      minimumSpend: [{ color: "red", amount: "1" }],
+      maximumSpend: [{ color: "white", amount: "1" }],
+      total: "1",
+      allowDecline: true,
+      manaSpend: { conversions: [{ from: ["white"], to: ["red"] }] },
+    };
+    const sunAvail = availablePayment(sunglassesPayment, [{ color: "white", amount: 1 }]);
+    expect(sunAvail.shortColor).toBe(false);
+    const sunDraft = initialPaymentDraft(sunAvail.limited);
+    expect(paymentReady(sunAvail.limited, sunDraft)).toBe(true);
+    expect(paymentReply(sunDraft)).toEqual({
+      kind: "pay",
+      payment: { spend: [{ color: "white", amount: "1" }] },
+    });
+
+    const dawnPayment: Domain<"payment"> = {
+      kind: "payment",
+      minimumSpend: [{ color: "blue", amount: "1" }],
+      maximumSpend: [
+        { color: "blue", amount: "1" },
+        { color: "white", amount: "1" },
+      ],
+      total: "1",
+      allowDecline: true,
+      manaSpend: dawnPolicy,
+    };
+    expect(availablePayment(dawnPayment, [{ color: "blue", amount: 1 }]).shortColor).toBe(true);
+    const dawnMixed = availablePayment(dawnPayment, [
+      { color: "blue", amount: 1 },
+      { color: "white", amount: 1 },
+    ]);
+    expect(dawnMixed.shortColor).toBe(false);
+    const dawnDraft = initialPaymentDraft(dawnMixed.limited);
+    expect(paymentReady(dawnMixed.limited, dawnDraft)).toBe(true);
+    expect(paymentReply(dawnDraft)).toEqual({
+      kind: "pay",
+      payment: { spend: [{ color: "white", amount: "1" }] },
+    });
+    expect(paymentReady(dawnMixed.limited, { blue: 1 })).toBe(false);
+    // Stepping down white and attempting blue leaves payment unready.
+    const stepped = paymentStep(dawnMixed.limited, dawnDraft, "white", -1);
+    expect(paymentReady(dawnMixed.limited, stepped)).toBe(false);
+  });
+
+  test("build113 combatManaQuote forwards manaSpend, castFacePrice honors genericOffset/minimumTotal, and castFacePayment solves non-transitive chains", () => {
+    // 1. Norn's Annex {W/P} under Chromatic Orrery paid with {G}.
+    const annexDomain: Domain<"attack-cost"> = {
+      kind: "attack-cost",
+      generic: "0",
+      whitePhyrexian: "1",
+      manaSpend: { anyColor: false },
+    };
+    const quote = combatManaQuote(annexDomain, [{ color: "green", amount: 1 }], 0)!;
+    expect(quote.manaSpend).toEqual({ anyColor: false });
+    expect(attackCostPayment(annexDomain, [{ color: "green", amount: 1 }], 0)).toEqual({
+      kind: "pay-attack-cost",
+      lifeSymbols: "0",
+      payment: { spend: [{ color: "green", amount: "1" }] },
+    });
+
+    // 2. castFacePrice under Ruby Medallion (-1), Trinisphere (min 3), and both combined on {X}{R}.
+    const medallionFace: Domain<"impulse-cast"> = {
+      kind: "impulse-cast",
+      spell: "sp:xr",
+      allowsX: true,
+      xManaSymbols: 1,
+      generic: "0",
+      genericOffset: "-1",
+      required: [{ color: "red", amount: "1" }],
+      targetRequired: false,
+      targets: [],
+    };
+    expect(castFacePrice(medallionFace, { chosenX: "0", hybridChoices: [], useAlternative: false })).toEqual({
+      generic: 0,
+      required: [["red", 1]],
+    });
+    expect(castFacePrice(medallionFace, { chosenX: "2", hybridChoices: [], useAlternative: false })).toEqual({
+      generic: 1,
+      required: [["red", 1]],
+    });
+
+    const triniMedallionFace: Domain<"impulse-cast"> = {
+      ...medallionFace,
+      generic: "2",
+      genericOffset: "-3",
+      minimumTotal: "3",
+    };
+    expect(castFacePrice(triniMedallionFace, { chosenX: "0", hybridChoices: [], useAlternative: false })).toEqual({
+      generic: 2,
+      required: [["red", 1]],
+    });
+    expect(castFacePrice(triniMedallionFace, { chosenX: "2", hybridChoices: [], useAlternative: false })).toEqual({
+      generic: 2,
+      required: [["red", 1]],
+    });
+    expect(castFacePrice(triniMedallionFace, { chosenX: "4", hybridChoices: [], useAlternative: false })).toEqual({
+      generic: 3,
+      required: [["red", 1]],
+    });
+
+    // 3. Non-transitive chain W->R + R->U paying {R}{U} with {W:1, R:1}.
+    const chainFace: Domain<"impulse-cast"> = {
+      kind: "impulse-cast",
+      spell: "sp:ru",
+      generic: "0",
+      required: [
+        { color: "red", amount: "1" },
+        { color: "blue", amount: "1" },
+      ],
+      targetRequired: false,
+      targets: [],
+      manaSpend: {
+        conversions: [
+          { from: ["white"], to: ["red"] },
+          { from: ["red"], to: ["blue"] },
+        ],
+      },
+    };
+    expect(
+      castFacePayment(
+        chainFace,
+        [
+          { color: "white", amount: 1 },
+          { color: "red", amount: 1 },
+        ],
+        false,
+      ),
+    ).toEqual({
+      spend: [
+        { color: "white", amount: "1" },
+        { color: "red", amount: "1" },
+      ],
+    });
+  });
+
+  test("build114 R8-R7-D1 Street Spasm Overload X honors alternativePrice.genericOffset and minimumTotal under Ruby Medallion and Trinisphere", () => {
+    // Ruby Medallion ({1} less): Overload {X}{X}{R}{R} at X=0 -> generic 0, genericOffset -1.
+    const medallionSpasm: Domain<"impulse-cast"> = {
+      kind: "impulse-cast",
+      spell: "sp:spasm-med",
+      allowsX: true,
+      xManaSymbols: 1,
+      allowsAlternative: true,
+      alternativeTargetless: true,
+      alternativePrice: {
+        xManaSymbols: 2,
+        generic: "0",
+        genericOffset: "-1",
+        required: [{ color: "red", amount: "2" }],
+      },
+      generic: "0",
+      genericOffset: "-1",
+      required: [{ color: "red", amount: "1" }],
+      targetRequired: true,
+      targets: [],
+    };
+    expect(castFacePrice(medallionSpasm, { chosenX: "0", hybridChoices: [], useAlternative: true })).toEqual({
+      generic: 0,
+      required: [["red", 2]],
+    });
+    expect(castFacePrice(medallionSpasm, { chosenX: "1", hybridChoices: [], useAlternative: true })).toEqual({
+      generic: 1,
+      required: [["red", 2]],
+    });
+    expect(castFacePrice(medallionSpasm, { chosenX: "2", hybridChoices: [], useAlternative: true })).toEqual({
+      generic: 3,
+      required: [["red", 2]],
+    });
+
+    // Trinisphere (minimumTotal = 3): Overload {X}{X}{R}{R} at X=0 -> generic 1, genericOffset -1.
+    const triniSpasm: Domain<"impulse-cast"> = {
+      ...medallionSpasm,
+      alternativePrice: {
+        xManaSymbols: 2,
+        generic: "1",
+        genericOffset: "-1",
+        required: [{ color: "red", amount: "2" }],
+      },
+      minimumTotal: "3",
+    };
+    expect(castFacePrice(triniSpasm, { chosenX: "0", hybridChoices: [], useAlternative: true })).toEqual({
+      generic: 1,
+      required: [["red", 2]],
+    });
+    expect(castFacePrice(triniSpasm, { chosenX: "1", hybridChoices: [], useAlternative: true })).toEqual({
+      generic: 2,
+      required: [["red", 2]],
+    });
+
+    // Ruby Medallion + Trinisphere: at X=0 -> generic 1, genericOffset -2; at X=1 -> {1}{R}{R} (3); at X=2 -> {3}{R}{R} (5).
+    const bothSpasm: Domain<"impulse-cast"> = {
+      ...triniSpasm,
+      alternativePrice: {
+        xManaSymbols: 2,
+        generic: "1",
+        genericOffset: "-2",
+        required: [{ color: "red", amount: "2" }],
+      },
+    };
+    expect(castFacePrice(bothSpasm, { chosenX: "0", hybridChoices: [], useAlternative: true })).toEqual({
+      generic: 1,
+      required: [["red", 2]],
+    });
+    expect(castFacePrice(bothSpasm, { chosenX: "1", hybridChoices: [], useAlternative: true })).toEqual({
+      generic: 1,
+      required: [["red", 2]],
+    });
+    expect(castFacePrice(bothSpasm, { chosenX: "2", hybridChoices: [], useAlternative: true })).toEqual({
+      generic: 3,
+      required: [["red", 2]],
+    });
   });
 });

@@ -37,12 +37,12 @@ impl EffectWindow {
         let window = match (&parent, tap) {
             (ManaParent::CombatPayment(_), true) => {
                 next.window
-                    .record_declaration_taps(next.window.revision(), actor, &[source.id()])?
+                    .record_combat_cost_taps(next.window.revision(), actor, &[source.id()])?
                     .0
             }
             (ManaParent::CombatPayment(_), false) => {
                 next.window
-                    .record_declaration_taps(next.window.revision(), actor, &[])?
+                    .record_combat_cost_taps(next.window.revision(), actor, &[])?
                     .0
             }
             (ManaParent::Priority, true) => {
@@ -72,15 +72,6 @@ impl EffectWindow {
                 source.id(),
             )?,
             (ManaParent::Payment(work), false) => next
-                .window
-                .record_resolution_mana_action(next.window.revision(), work.cursor.entry)?,
-            (ManaParent::LibraryTop(work), true) => next.window.record_resolution_tap(
-                next.window.revision(),
-                work.cursor.entry,
-                actor,
-                source.id(),
-            )?,
-            (ManaParent::LibraryTop(work), false) => next
                 .window
                 .record_resolution_mana_action(next.window.revision(), work.cursor.entry)?,
         };
@@ -347,7 +338,8 @@ impl EffectWindow {
                     revision: self.revision,
                     source: work.source.id(),
                     ability: work.ability,
-                    chooser: work.actor,
+                    chooser: work.parent.color_chooser(work.actor),
+                    recipient: work.actor,
                     amount,
                     colors,
                 };
@@ -387,7 +379,6 @@ impl EffectWindow {
                     ManaParent::Payment(parent) => {
                         Some(PendingWork::ResolutionPayment(Box::new(parent)))
                     }
-                    ManaParent::LibraryTop(work) => Some(PendingWork::LibraryTop(work)),
                 };
                 Ok(ManaActivationResult::Complete { production })
             }

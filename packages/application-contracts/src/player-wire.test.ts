@@ -8,6 +8,12 @@ import {
   rulesCountSchema,
   rulesIntegerSchema,
   playerCommandSchema,
+  playerActionSchema,
+  playerManaSpendPolicySchema,
+  canPayManaPip,
+  satisfiesManaSpend,
+  assignRequiredManaSpend,
+  playerChoiceSchema,
   playerDecisionSchema,
   playerDecisionReferences,
   playerPromptDomainSchema,
@@ -132,6 +138,46 @@ function eventFacts(f: z.infer<typeof eventFactsSchema>) {
     terminal: f.terminal,
   };
 }
+test("a face owns its X and a single divided clause can coexist with other target groups", () => {
+  const fixture = artifact.cases.find(item => item.name === "view-partial-mixed-disclosure")!;
+  const facts = context.parse("context" in fixture ? fixture.context : undefined);
+  const raw = parseStrictJson(fixture.wire);
+  if (!raw.success || !facts.throughSequence) throw Error("missing snapshot fixture");
+  const snapshot = playerSnapshotSchema.parse(raw.value);
+  const valid = (offer: object) => validPlayerSnapshot(
+    playerSnapshotSchema.parse({ ...snapshot, castOffers: [{ source: "o-hand", ...offer }] }),
+    { ...facts, throughSequence: facts.throughSequence! },
+  );
+  const right = { id: "right", label: "Right", face: "split-right", x: 2 };
+  expect(valid({ costOptions: [right] })).toBe(true);
+  expect(valid({ costOptions: [{ ...right, face: undefined }] })).toBe(false);
+  const targets = [{ kind: "object", handle: "o-face" }];
+  const split = { ask: "Divide", group: 0, targets, division: { maximum: 1, total: 4 } };
+  const fixed = { ask: "Choose", group: 1, targets };
+  expect(valid({ useSlotTargets: true, slots: [split, fixed] })).toBe(true);
+  expect(valid({ useSlotTargets: true, slots: [fixed, split] })).toBe(true);
+  expect(valid({ slots: [split, fixed] })).toBe(false);
+  expect(valid({ useSlotTargets: true, slots: [split, { ...split, group: 1 }] })).toBe(false);
+  expect(valid({ useSlotTargets: true, slots: [split, { ...fixed, group: 0 }] })).toBe(false);
+});
+
+test("only completed disclosure can carry a whole six-deck handle rotation", () => {
+  const fixture = artifact.cases.find(x => x.name === "replay-full-historical-observation")!;
+  const frame = playerReplayFrameSchema.parse(JSON.parse(fixture.wire));
+  const event = frame.history.events[0]!;
+  const change = event.changes[0]!;
+  // This tests the wire envelope. Context validation still checks each change.
+  event.changes = Array(1200).fill(change);
+  expect(playerReplayFrameSchema.safeParse(frame).success).toBe(true);
+  expect(playerHistoryPageSchema.safeParse(frame.history).success).toBe(false);
+  expect(playerVisibleEventSchema.safeParse(event).success).toBe(false);
+  frame.request.mode = "historical-seat";
+  expect(playerReplayFrameSchema.safeParse(frame).success).toBe(false);
+  frame.request.mode = "completed-full-information";
+  event.changes = Array(2041).fill(change);
+  expect(playerReplayFrameSchema.safeParse(frame).success).toBe(false);
+});
+
 describe("shared original player wire", () => {
   for (const fixture of artifact.cases) {
     test(fixture.name, () => {
@@ -443,6 +489,33 @@ test("current keyword properties admit combined abilities and reject duplicates 
   ).toBe(true);
   expect(keywords.safeParse(["flying", "flying"]).success).toBe(false);
   expect(keywords.safeParse(["unknown-keyword"]).success).toBe(false);
+});
+
+test("a classification prompt names an actual participant independently of the chooser", () => {
+  const viewer = "00000000-0000-4000-8000-000000000001";
+  const opponent = "00000000-0000-4000-8000-000000000002";
+  const offer = playerDecisionSchema.parse({
+    basis: { gameId: viewer, contextId: opponent, epoch: "0", revision: "4" },
+    decision: "classify",
+    respondingSeatIds: [viewer],
+    visibility: "responding-seat",
+    kind: "prompt-choice",
+    deadlineAt: null,
+    domain: {
+      kind: "prompt-choice",
+      category: "generic",
+      prompt: {
+        kind: "options",
+        perPlayerSeatId: opponent,
+        minimum: 1,
+        maximum: 1,
+        allowRepeat: false,
+        options: [{ handle: "friend", label: "Friend" }, { handle: "foe", label: "Foe" }],
+      },
+    },
+  });
+  expect(playerDecisionReferences(offer, new Set(), new Set(), [viewer, opponent])).toBe(true);
+  expect(playerDecisionReferences(offer, new Set(), new Set(), [viewer])).toBe(false);
 });
 
 test("choosing a revealed pile preserves membership, empty piles and one-based replies", () => {
@@ -1232,4 +1305,508 @@ test("the copy preview references only the affected stack entry and public targe
   expect(playerDecisionReferences(decision, objects, new Set(), roster)).toBe(false);
   expect(playerDecisionReferences(decision, new Set(), stack, roster)).toBe(false);
   expect(playerDecisionSchema.safeParse({ ...decision, copyPreview: { ...preview, index: 2 } }).success).toBe(false);
+});
+
+test("build109 wire parity enforces cast-mode mutual exclusion, unique fixedTargets, and library-search restriction groups", () => {
+  const viewer = "00000000-0000-4000-8000-000000000001";
+  const basis = { gameId: viewer, contextId: viewer, epoch: "0", revision: "1" };
+  const targetA = { kind: "object", handle: "obj-a" } as const;
+  // PlayerCastMode rejects both target and targets, and duplicate targets on activate-modal-ability.
+  expect(playerActionSchema.safeParse({
+    kind: "activate-modal-ability",
+    source: "obj-src",
+    ability: "ab-0",
+    modes: [{ mode: 0, target: targetA, targets: [targetA] }],
+    payment: null,
+  }).success).toBe(false);
+  expect(playerActionSchema.safeParse({
+    kind: "activate-modal-ability",
+    source: "obj-src",
+    ability: "ab-0",
+    modes: [{ mode: 0, target: null, targets: [targetA, targetA] }],
+    payment: null,
+  }).success).toBe(false);
+  expect(playerChoiceSchema.safeParse({
+    kind: "impulse-cast",
+    modes: [{ mode: 0, target: targetA, targets: [targetA] }],
+    target: null,
+    payment: null,
+  }).success).toBe(false);
+  // ImpulseCast fixedTargets rejects duplicates inside a clause.
+  expect(playerDecisionSchema.safeParse({
+    basis,
+    decision: "dec-imp",
+    respondingSeatIds: [viewer],
+    visibility: "responding-seat",
+    kind: "impulse-cast",
+    deadlineAt: null,
+    domain: {
+      kind: "impulse-cast",
+      spell: "obj-spell",
+      targetRequired: false,
+      targets: [],
+      generic: "0",
+      required: [],
+      fixedTargets: [[targetA, targetA]],
+    },
+  }).success).toBe(false);
+  // LibrarySearch restriction enforces groups.length === eligible.length and per-row uniqueness.
+  const baseSearch = {
+    basis,
+    decision: "dec-lib",
+    respondingSeatIds: [viewer],
+    visibility: "responding-seat",
+    kind: "library-search",
+    deadlineAt: null,
+    domain: {
+      kind: "library-search",
+      inspected: ["Card A"],
+      eligible: [{ handle: "obj-a", label: "Card A" }],
+    },
+  };
+  expect(playerDecisionSchema.safeParse({
+    ...baseSearch,
+    domain: { ...baseSearch.domain, restriction: { kind: "different-names", groups: [[1], [2]] } },
+  }).success).toBe(false);
+  expect(playerDecisionSchema.safeParse({
+    ...baseSearch,
+    domain: { ...baseSearch.domain, restriction: { kind: "different-names", groups: [[1, 1]] } },
+  }).success).toBe(false);
+  expect(playerDecisionSchema.safeParse({
+    ...baseSearch,
+    domain: { ...baseSearch.domain, restriction: { kind: "different-names", groups: [[1]] } },
+  }).success).toBe(true);
+});
+
+test("build110 wire parity fixes pay-to-ignore-static offers, full counter kinds, prompt/payment/restricted-mana/identity checks", () => {
+  const fixture = artifact.cases.find(item => item.name === "view-partial-mixed-disclosure")!;
+  const facts = context.parse("context" in fixture ? fixture.context : undefined);
+  const raw = parseStrictJson(fixture.wire);
+  if (!raw.success || !facts.throughSequence) throw Error("missing snapshot fixture");
+  const snapshot = playerSnapshotSchema.parse(raw.value);
+  const snapFacts = { ...facts, throughSequence: facts.throughSequence! };
+
+  // 1. pay-to-ignore-static actionOffer (with taps) must validate in validPlayerSnapshot.
+  const manaSource = snapshot.visibleObjects.find(o => o.abilities.some(a => a.kind === "mana"));
+  const manaAbility = manaSource?.abilities.find(a => a.kind === "mana");
+  const payToIgnoreOffer = {
+    action: {
+      kind: "pay-to-ignore-static" as const,
+      source: "o-face",
+      ability: 0,
+      payment: { spend: [{ color: "green" as const, amount: "1" }] },
+    },
+    ...(manaSource && manaAbility ? { taps: [{ source: manaSource.handle, ability: manaAbility.handle }] } : {}),
+  };
+  expect(validPlayerSnapshot(
+    playerSnapshotSchema.parse({ ...snapshot, actionOffers: [payToIgnoreOffer] }),
+    snapFacts,
+  )).toBe(true);
+  expect(validPlayerSnapshot(
+    playerSnapshotSchema.parse({
+      ...snapshot,
+      actionOffers: [{ ...payToIgnoreOffer, action: { ...payToIgnoreOffer.action, source: "o-missing" } }],
+    }),
+    snapFacts,
+  )).toBe(false);
+
+  // 2. Full PlayerCounterKind coverage (all unit variants + pt-delta + custom) and allows matching.
+  const viewer = "00000000-0000-4000-8000-000000000001";
+  const basis = { gameId: viewer, contextId: viewer, epoch: "0", revision: "1" };
+  const counterDecision = playerDecisionSchema.parse({
+    basis,
+    decision: "dec-cnt",
+    respondingSeatIds: [viewer],
+    visibility: "public",
+    kind: "counter-removal",
+    deadlineAt: null,
+    domain: {
+      kind: "counter-removal",
+      permanent: "obj-1",
+      maximum: 4,
+      available: [
+        { kind: "oil", count: 2 },
+        { kind: "finality", count: 1 },
+        { kind: { "pt-delta": { power: 2, toughness: -1 } }, count: 2 },
+        { kind: { custom: "acorn" }, count: 1 },
+      ],
+    },
+  });
+  const counterReply = playerChoiceSchema.parse({
+    kind: "counter-removal",
+    counters: [
+      { kind: "oil", count: 1 },
+      { kind: { "pt-delta": { power: 2, toughness: -1 } }, count: 1 },
+      { kind: { custom: "acorn" }, count: 1 },
+    ],
+  });
+  const counterCmd = playerCommandSchema.parse({
+    requestId: viewer,
+    basis,
+    action: { kind: "choose", decision: "dec-cnt", response: counterReply },
+  });
+  expect(validPlayerChoice(counterDecision, counterCmd, viewer, [viewer])).toBe(true);
+  expect(playerChoiceSchema.safeParse({
+    kind: "counter-removal",
+    counters: [
+      { kind: { custom: "acorn" }, count: 1 },
+      { kind: { custom: "acorn" }, count: 1 },
+    ],
+  }).success).toBe(false);
+  expect(playerChoiceSchema.safeParse({
+    kind: "counter-removal",
+    counters: [{ kind: { custom: "bad\nctrl" }, count: 1 }],
+  }).success).toBe(false);
+
+  // 3. PlayerPromptDomain refinements.
+  expect(playerPromptDomainSchema.safeParse({
+    kind: "objects", candidates: ["a"], minimum: "2", maximum: "1", hidden: false,
+  }).success).toBe(false);
+  expect(playerPromptDomainSchema.safeParse({
+    kind: "players", seats: [viewer], minimum: 2, maximum: 1,
+  }).success).toBe(false);
+  expect(playerPromptDomainSchema.safeParse({
+    kind: "options",
+    options: [{ handle: "opt-1", label: "One" }, { handle: "opt-1", label: "Dup" }],
+    minimum: 1,
+    maximum: 1,
+    allowRepeat: false,
+  }).success).toBe(false);
+  expect(playerPromptDomainSchema.safeParse({
+    kind: "options", options: [{ handle: "opt-1", label: "One" }], minimum: 2, maximum: 1, allowRepeat: false,
+  }).success).toBe(false);
+  expect(playerPromptDomainSchema.safeParse({
+    kind: "number", minimum: "5", maximum: "2",
+  }).success).toBe(false);
+  expect(playerPromptDomainSchema.safeParse({
+    kind: "card-name", nonlandOnly: true, creatureOnly: true,
+  }).success).toBe(false);
+
+  // 4. Payment.payerSeatId validated inside validPlayerDecision.
+  const outsider = "00000000-0000-4000-8000-000000000099";
+  const paymentDecision = playerDecisionSchema.parse({
+    basis,
+    decision: "dec-pay",
+    respondingSeatIds: [viewer],
+    visibility: "public",
+    kind: "resolution-payment",
+    deadlineAt: null,
+    domain: {
+      kind: "payment",
+      payerSeatId: outsider,
+      minimumSpend: [],
+      maximumSpend: [{ color: "green", amount: "1" }],
+      total: "1",
+      allowDecline: true,
+    },
+  });
+  expect(validPlayerDecision(paymentDecision, basis, viewer, [viewer], false)).toBe(false);
+
+  // 5. PlayerObjectIdentity::Known rejects both definitionId and customCardRevisionId.
+  const knownObj = snapshot.visibleObjects.find(o => o.identity.kind === "known")!;
+  expect(playerSnapshotSchema.safeParse({
+    ...snapshot,
+    visibleObjects: snapshot.visibleObjects.map(o => o.handle === knownObj.handle ? {
+      ...o,
+      identity: {
+        ...o.identity,
+        definitionId: viewer,
+        customCardRevisionId: outsider,
+      },
+    } : o),
+  }).success).toBe(false);
+
+  // 6. validProjectedMana validates additionalRestriction creatureType against facts.
+  const restrictedSnap = playerSnapshotSchema.parse({
+    ...snapshot,
+    players: snapshot.players.map((p, idx) => idx === 0 ? {
+      ...p,
+      manaPool: [{ color: "green", amount: "1" }],
+      restrictedMana: [{
+        color: "green",
+        amount: "1",
+        restriction: "creature-spell",
+        additionalRestriction: {
+          restriction: "creature-spell-of-type",
+          creatureType: "UnknownNonexistentType",
+        },
+      }],
+    } : p),
+  });
+  expect(validPlayerSnapshot(restrictedSnap, snapFacts)).toBe(false);
+});
+
+test("build112 wire parity validates PlayerManaSpendPolicy, CR 101.2 colorlessOnly precedence, and Payment with manaSpend", () => {
+  const viewer = "00000000-0000-4000-8000-000000000001";
+  const basis = { gameId: viewer, contextId: viewer, epoch: "0", revision: "1" };
+
+  // Schema rejects empty policy and colorlessOnly with non-empty `to`.
+  expect(playerManaSpendPolicySchema.safeParse({}).success).toBe(false);
+  expect(
+    playerManaSpendPolicySchema.safeParse({
+      conversions: [{ from: ["blue"], to: ["red"], colorlessOnly: true }],
+    }).success,
+  ).toBe(false);
+
+  // Celestial Dawn + Chromatic Orrery (CR 101.2: colorlessOnly beats anyColor!).
+  const dawnPlusOrrery = playerManaSpendPolicySchema.parse({
+    anyColor: true,
+    conversions: [
+      { from: ["white"] },
+      { from: ["blue", "black", "red", "green"], colorlessOnly: true },
+    ],
+  });
+  expect(canPayManaPip("blue", "blue", dawnPlusOrrery)).toBe(false);
+  expect(canPayManaPip("blue", "red", dawnPlusOrrery)).toBe(false);
+  expect(canPayManaPip("blue", "colourless", dawnPlusOrrery)).toBe(true);
+  expect(canPayManaPip("white", "blue", dawnPlusOrrery)).toBe(true);
+  expect(canPayManaPip("white", "colourless", dawnPlusOrrery)).toBe(true);
+
+  expect(
+    satisfiesManaSpend(
+      [{ color: "blue", amount: "1" }],
+      [{ color: "blue", amount: "1" }],
+      dawnPlusOrrery,
+    ),
+  ).toBe(false);
+  expect(
+    satisfiesManaSpend(
+      [{ color: "blue", amount: "1" }],
+      [{ color: "white", amount: "1" }],
+      dawnPlusOrrery,
+    ),
+  ).toBe(true);
+  expect(
+    satisfiesManaSpend(
+      [{ color: "colourless", amount: "1" }],
+      [{ color: "blue", amount: "1" }],
+      dawnPlusOrrery,
+    ),
+  ).toBe(true);
+
+  const assigned = assignRequiredManaSpend(
+    [{ color: "blue", amount: 1 }],
+    new Map([
+      ["blue", 1],
+      ["white", 1],
+    ]),
+    dawnPlusOrrery,
+  );
+  expect(assigned).toEqual(new Map([["white", 1]]));
+
+  // Payment domain with Celestial Dawn manaSpend accepts {W} for {U} and rejects {U} for {U}.
+  const paymentDecision = playerDecisionSchema.parse({
+    basis,
+    decision: "dec-dawn-pay",
+    respondingSeatIds: [viewer],
+    visibility: "public",
+    kind: "cast-recovery",
+    deadlineAt: null,
+    domain: {
+      kind: "payment",
+      minimumSpend: [{ color: "blue", amount: "1" }],
+      maximumSpend: [
+        { color: "white", amount: "1" },
+        { color: "blue", amount: "1" },
+      ],
+      total: "1",
+      allowDecline: true,
+      manaSpend: {
+        conversions: [
+          { from: ["white"] },
+          { from: ["blue", "black", "red", "green"], colorlessOnly: true },
+        ],
+      },
+    },
+  });
+  expect(validPlayerDecision(paymentDecision, basis, viewer, [viewer], false)).toBe(true);
+  const payWithWhite = playerCommandSchema.parse({
+    requestId: viewer,
+    basis,
+    action: {
+      kind: "choose",
+      decision: "dec-dawn-pay",
+      response: {
+        kind: "pay",
+        payment: { spend: [{ color: "white", amount: "1" }] },
+      },
+    },
+  });
+  const payWithBlue = playerCommandSchema.parse({
+    requestId: viewer,
+    basis,
+    action: {
+      kind: "choose",
+      decision: "dec-dawn-pay",
+      response: {
+        kind: "pay",
+        payment: { spend: [{ color: "blue", amount: "1" }] },
+      },
+    },
+  });
+  expect(validPlayerChoice(paymentDecision, payWithWhite, viewer, [viewer])).toBe(true);
+  expect(validPlayerChoice(paymentDecision, payWithBlue, viewer, [viewer])).toBe(false);
+});
+
+test("build113 wire parity covers non-transitive Edmonds-Karp conversions, AttackCost manaSpend, and ImpulseCast genericOffset/minimumTotal", () => {
+  const viewer = "00000000-0000-4000-8000-000000000001";
+  const basis = { gameId: viewer, contextId: viewer, epoch: "0", revision: "1" };
+
+  // 1. Non-transitive chain W->R + R->U: {W:1, R:1} must legally pay {R}{U}.
+  const chainPolicy = playerManaSpendPolicySchema.parse({
+    conversions: [
+      { from: ["white"], to: ["red"] },
+      { from: ["red"], to: ["blue"] },
+    ],
+  });
+  expect(
+    satisfiesManaSpend(
+      [
+        { color: "red", amount: "1" },
+        { color: "blue", amount: "1" },
+      ],
+      [
+        { color: "white", amount: "1" },
+        { color: "red", amount: "1" },
+      ],
+      chainPolicy,
+    ),
+  ).toBe(true);
+  expect(
+    assignRequiredManaSpend(
+      [
+        { color: "red", amount: 1 },
+        { color: "blue", amount: 1 },
+      ],
+      new Map([
+        ["white", 1],
+        ["red", 1],
+      ]),
+      chainPolicy,
+    ),
+  ).toEqual(
+    new Map([
+      ["white", 1],
+      ["red", 1],
+    ]),
+  );
+
+  // 2. AttackCost with manaSpend (Chromatic Orrery) accepts {G} for Norn's Annex {W/P}.
+  const attackCostWithPolicy = playerDecisionSchema.parse({
+    basis,
+    decision: "dec-atk-tax",
+    respondingSeatIds: [viewer],
+    visibility: "public",
+    kind: "declare-attackers",
+    deadlineAt: null,
+    domain: {
+      kind: "attack-cost",
+      generic: "0",
+      whitePhyrexian: "1",
+      manaSpend: { anyColor: false },
+    },
+  });
+  const attackCostNoPolicy = playerDecisionSchema.parse({
+    ...attackCostWithPolicy,
+    domain: {
+      kind: "attack-cost",
+      generic: "0",
+      whitePhyrexian: "1",
+    },
+  });
+  const payAttackWithGreen = playerCommandSchema.parse({
+    requestId: viewer,
+    basis,
+    action: {
+      kind: "choose",
+      decision: "dec-atk-tax",
+      response: {
+        kind: "pay-attack-cost",
+        lifeSymbols: "0",
+        payment: { spend: [{ color: "green", amount: "1" }] },
+      },
+    },
+  });
+  expect(validPlayerChoice(attackCostWithPolicy, payAttackWithGreen, viewer, [viewer])).toBe(true);
+  expect(validPlayerChoice(attackCostNoPolicy, payAttackWithGreen, viewer, [viewer])).toBe(false);
+
+  // 3. ImpulseCast with genericOffset & minimumTotal parses cleanly.
+  const impDecision = playerDecisionSchema.parse({
+    basis,
+    decision: "dec-imp-off",
+    respondingSeatIds: [viewer],
+    visibility: "responding-seat",
+    kind: "optional-effect",
+    deadlineAt: null,
+    domain: {
+      kind: "impulse-cast",
+      spell: "sp-1",
+      allowsX: true,
+      xManaSymbols: 1,
+      generic: "2",
+      genericOffset: "-3",
+      minimumTotal: "3",
+      required: [{ color: "red", amount: "1" }],
+      targetRequired: false,
+      targets: [],
+    },
+  });
+  expect(validPlayerDecision(impDecision, basis, viewer, [viewer], false)).toBe(true);
+
+  // 4. Build 114 (R8-R7-D1): alternativePrice.genericOffset parses cleanly, while entwinePrice rejects it.
+  const altOffDecision = playerDecisionSchema.parse({
+    basis,
+    decision: "dec-imp-alt-off",
+    respondingSeatIds: [viewer],
+    visibility: "responding-seat",
+    kind: "optional-effect",
+    deadlineAt: null,
+    domain: {
+      kind: "impulse-cast",
+      spell: "sp-street-spasm",
+      allowsX: true,
+      xManaSymbols: 1,
+      allowsAlternative: true,
+      alternativeTargetless: true,
+      alternativePrice: {
+        xManaSymbols: 2,
+        generic: "1",
+        genericOffset: "-2",
+        required: [{ color: "red", amount: "2" }],
+      },
+      generic: "2",
+      genericOffset: "-3",
+      minimumTotal: "3",
+      required: [{ color: "red", amount: "1" }],
+      targetRequired: true,
+      targets: [],
+    },
+  });
+  expect(validPlayerDecision(altOffDecision, basis, viewer, [viewer], false)).toBe(true);
+  expect(() =>
+    playerDecisionSchema.parse({
+      basis,
+      decision: "dec-bad-entwine-off",
+      respondingSeatIds: [viewer],
+      visibility: "responding-seat",
+      kind: "optional-effect",
+      deadlineAt: null,
+      domain: {
+        kind: "impulse-cast",
+        spell: "sp-entwine",
+        generic: "1",
+        required: [],
+        targetRequired: false,
+        targets: [],
+        modes: {
+          entwineIndex: 0,
+          entwinePrice: { generic: "2", genericOffset: "-1", required: [] },
+          minimum: 1,
+          maximum: 1,
+          allowRepeat: false,
+          modes: [{ index: 0, targetRequired: false, targets: [] }],
+        },
+      },
+    }),
+  ).toThrow();
 });

@@ -183,6 +183,10 @@ import {
   roomEnrichedDetailSchema,
   openingChoiceResponseSchema,
   playerViewSchema,
+  playerPricePageSchema,
+  type PlayerPricePageRequest,
+  playerTargetPageSchema,
+  type PlayerTargetPageRequest,
   playerChoicePageSchema,
   type PlayerChoiceQuery,
   playerCommandResponseSchema,
@@ -195,6 +199,10 @@ import {
   playerReplayFrameSchema,
   playerReplayRequestSchema,
   playerHistoryQuerySchema,
+  playerManaQuoteSchema,
+  type PlayerManaQuoteRequest,
+  playerCombatProbeSchema,
+  type PlayerCombatProbeRequest,
   deckBracketBadgeSchema,
   matchEntropyRevealSchema,
   collectionEventCalendarResponseSchema,
@@ -234,7 +242,7 @@ const unavailable = {
 } satisfies ApiResponse<never>;
 
 /** Bound decoded response bytes, including when Content-Length is absent or misleading. */
-async function boundedJson(response: Response): Promise<unknown> {
+async function boundedJson(response: Response, limit = 1024 * 1024): Promise<unknown> {
   const reader = response.body?.getReader();
   if (!reader) return null;
   const parts: Uint8Array[] = [];
@@ -244,7 +252,7 @@ async function boundedJson(response: Response): Promise<unknown> {
       const next = await reader.read();
       if (next.done) break;
       size += next.value.byteLength;
-      if (size > 1024 * 1024) {
+      if (size > limit) {
         await reader.cancel();
         return null;
       }
@@ -295,6 +303,7 @@ export class ApplicationApi {
     methodOverride?: "GET" | "POST" | "PATCH" | "DELETE",
     timeoutMs = 15000,
     extraHeaders?: Record<string, string>,
+    responseLimit?: number,
   ): Promise<ApiResponse<T>> {
     if (
       bearer !== null &&
@@ -339,7 +348,7 @@ export class ApplicationApi {
         referrerPolicy: "no-referrer",
       });
       const result = apiResponseSchema(schema).safeParse(
-        await boundedJson(response),
+        await boundedJson(response, responseLimit),
       );
       if (!result.success || (result.data.status === "success" && !response.ok))
         return unavailable;
@@ -1837,6 +1846,20 @@ export class ApplicationApi {
       : result;
   }
 
+  gamePricePage(bearer: string, request: PlayerPricePageRequest, signal: AbortSignal) {
+    return this.request(
+      '/v1/games/' + encodeURIComponent(request.basis.gameId) + '/price-page',
+      bearer, playerPricePageSchema, request, signal,
+    );
+  }
+
+  gameTargetPage(bearer: string, request: PlayerTargetPageRequest, signal: AbortSignal) {
+    return this.request(
+      '/v1/games/' + encodeURIComponent(request.basis.gameId) + '/target-page',
+      bearer, playerTargetPageSchema, request, signal,
+    );
+  }
+
   gameChoices(
     bearer: string,
     request: PlayerChoiceQuery,
@@ -1869,6 +1892,34 @@ export class ApplicationApi {
     return result.status === "success"
       ? { status: "success", data: result.data.snapshot }
       : result;
+  }
+
+  gameManaQuote(
+    bearer: string,
+    request: PlayerManaQuoteRequest,
+    signal: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/games/${encodeURIComponent(request.command.basis.gameId)}/mana-quote`,
+      bearer,
+      playerManaQuoteSchema,
+      request,
+      signal,
+    );
+  }
+
+  gameCombatProbe(
+    bearer: string,
+    request: PlayerCombatProbeRequest,
+    signal: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/games/${encodeURIComponent(request.command.basis.gameId)}/combat-probe`,
+      bearer,
+      playerCombatProbeSchema,
+      request,
+      signal,
+    );
   }
 
   developerCards(
@@ -2085,6 +2136,8 @@ export class ApplicationApi {
     signal?: AbortSignal,
   ) {
     const parsed = playerReplayRequestSchema.safeParse(request);
+    // The first local replay read can publish a multiplayer archive synchronously.
+    const loopback = ["127.0.0.1", "[::1]", "localhost"].includes(new URL(this.origin).hostname);
     return parsed.success
       ? this.request(
           `/v1/games/${encodeURIComponent(parsed.data.gameId)}/replay`,
@@ -2093,8 +2146,9 @@ export class ApplicationApi {
           parsed.data,
           signal,
           undefined,
-          // First replay read of a long completed game may publish its portable archive.
-          120_000,
+          loopback ? 20 * 60_000 : 120_000,
+          undefined,
+          parsed.data.mode === "completed-full-information" ? 2 * 1024 * 1024 : undefined,
         )
       : Promise.resolve<ApiResponse<z.infer<typeof playerReplayFrameSchema>>>({
           status: "fail",

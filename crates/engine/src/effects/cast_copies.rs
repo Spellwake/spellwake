@@ -30,7 +30,7 @@ pub(crate) struct CastCopySource {
     sacrificed_creature_subtypes: BTreeSet<CreatureTypeId>,
     sacrificed_lki: Option<Box<crate::characteristics::ObjectCharacteristics>>,
     paid_creature_taps: usize,
-    target_division: BTreeMap<TargetId, u16>,
+    target_division: BTreeMap<TargetId, RulesInteger>,
     sacrificed_permanent_mana_value: Option<RulesInteger>,
     revealed_cost_card: Option<RevealedCostCard>,
     discarded_cost_card: Option<(
@@ -184,7 +184,11 @@ impl EffectWindow {
                 let legal = if let Some(relation) = relation {
                     let primary = self.retarget_primary(resolving, &source.entry)?;
                     self.legal_dependent_target(relation, primary, target, &current)
-                        && !Self::protected_target(target, &source.protection_source, &current)
+                        && !self.protected_target_in_window(
+                            target,
+                            &source.protection_source,
+                            &current,
+                        )
                 } else {
                     self.ability_copy_target_legal(
                         &source.entry,
@@ -214,7 +218,7 @@ impl EffectWindow {
         source: &super::protection::ProtectionSource,
     ) -> bool {
         let target = choice.target;
-        if Self::protected_target(target, source, current) {
+        if self.protected_target_in_window(target, source, current) {
             return false;
         }
         if let Some(required) = &payload.spell_target_mana_value
@@ -549,7 +553,7 @@ impl EffectWindow {
                     }
                 };
                 if !legal
-                    || Self::protected_target(
+                    || self.protected_target_in_window(
                         target,
                         &super::protection::ProtectionSource::from(&source.traits)
                             .with_controller(actor),

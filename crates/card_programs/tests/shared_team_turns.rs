@@ -1153,6 +1153,406 @@ fn advance_to_combat_decision(mut game: GameState) -> GameState {
 }
 
 #[test]
+fn simultaneous_team_prices_lock_before_either_player_activates_mana() {
+    with_large_stack(|| {
+        use spellwake_engine::mana::ManaAbilityRef;
+        let v = vocab();
+        let giant = compile_spec(
+            &v,
+            &CardSpec {
+                name: "Toll Giant",
+                type_line: "Creature — Giant",
+                mana_cost: Some("{2}"),
+                pt: Some(("2", "2")),
+                oracle_text: "This creature can't attack or block unless you pay {1} for each untapped Elf on the battlefield.",
+            },
+        );
+        let elf = compile_spec(
+            &v,
+            &CardSpec {
+                name: "Hasty Mana Elf",
+                type_line: "Creature — Elf",
+                mana_cost: Some("{G}"),
+                pt: Some(("1", "1")),
+                // The defending team has not had an untap yet.
+                oracle_text: "Haste\n{T}: Add {G}.",
+            },
+        );
+        let reply = |game: &GameState, actor, choice| {
+            let pending = game.pending_decision().unwrap();
+            assert_eq!(pending.chooser(), actor);
+            game.advance(GameInput {
+                basis: game.basis().clone(),
+                actor,
+                command: GameCommand::Reply {
+                    decision: pending.id(),
+                    choice,
+                },
+            })
+            .map(|progress| progress.into_state())
+        };
+        let check_price = |game: &GameState, actor| {
+            let pending = game
+                .pending_decision()
+                .expect("still owes the original tax");
+            assert_eq!(pending.chooser(), actor);
+            let price = match pending.frame() {
+                RuleFrame::Combat(CombatDecision::Attackers(f)) => f.payment(),
+                RuleFrame::Combat(CombatDecision::Blockers(f)) => f.payment(),
+                other => panic!("wrong decision: {other:?}"),
+            };
+            assert_eq!(price.unwrap().generic, 1.into());
+        };
+        let pay = |mana| DecisionReply::PayAttackCost {
+            selected_objects: vec![],
+            life_symbols: 0.into(),
+            mana,
+        };
+        for (first, second) in [(P0, P1), (P2, P3)] {
+            let plains = plain_land(&v);
+            let mut board = vec![
+                (first, giant.clone()),
+                (second, giant.clone()),
+                (first, elf.clone()),
+                (second, plains.clone()),
+            ];
+            if first == P2 {
+                board.push((P0, bear(&v)));
+            }
+            let mut cards = Vec::new();
+            for (owner, program) in board {
+                cards.push(SeedCard {
+                    card: CardId(cards.len() as u64 + 1),
+                    owner,
+                    program,
+                    destination: ObjectDestination::Battlefield { controller: owner },
+                });
+            }
+            let battlefield = cards.iter().map(|c| c.card).collect();
+            for owner in [P0, P1, P2, P3] {
+                for _ in 0..3 {
+                    cards.push(SeedCard {
+                        card: CardId(cards.len() as u64 + 1),
+                        owner,
+                        program: plains.clone(),
+                        destination: ObjectDestination::LibraryTop,
+                    });
+                }
+            }
+            let mut game = advance_to_combat_decision(build_2hg_game(
+                &v,
+                cards,
+                battlefield,
+                vec![],
+                TurnStart {
+                    number: 1,
+                    step: Step::Untap,
+                },
+            ));
+            let attack = |attacker| {
+                DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+                    attacker,
+                    defender: P2,
+                    defending_planeswalker: None,
+                }])
+            };
+            if first == P2 {
+                let attacker = find_card(&game, CardId(5));
+                game = advance_to_combat_decision(reply(&game, P0, attack(attacker)).unwrap());
+            }
+            for (n, seat) in [(1, first), (2, second)] {
+                let creature = find_card(&game, CardId(n));
+                let choice = if first == P0 {
+                    attack(creature)
+                } else {
+                    DecisionReply::DeclareBlockers(vec![BlockDeclaration {
+                        blocker: creature,
+                        attacker: find_card(&game, CardId(5)),
+                    }])
+                };
+                game = reply(&game, seat, choice).unwrap();
+            }
+            let elf_id = find_card(&game, CardId(3));
+            let land_id = find_card(&game, CardId(4));
+            let activate = |state: &GameState, actor, source, ability| {
+                state
+                    .advance(GameInput {
+                        basis: state.basis().clone(),
+                        actor,
+                        command: GameCommand::ActivateMana { source, ability },
+                    })
+                    .unwrap()
+                    .into_state()
+            };
+            check_price(&game, first);
+            game = activate(
+                &game,
+                first,
+                elf_id,
+                ManaAbilityRef::Printed(elf.mana[0].id),
+            );
+            check_price(&game, first);
+            game = reply(&game, first, pay(spend(&[(ManaType::Green, 1)]))).unwrap();
+            // There are no untapped Elves now. Repricing the second
+            // declaration here used to grant a free attack or block.
+            check_price(&game, second);
+            let before = game.clone();
+            assert!(reply(&game, second, pay(ManaPayment::default())).is_err());
+            assert_eq!(game, before);
+            let undone = reply(&game, second, DecisionReply::RedeclareAttackers).unwrap();
+            assert_eq!(undone.execution().mana(first, ManaType::Green), 0.into());
+            assert_eq!(
+                undone
+                    .execution()
+                    .window()
+                    .cards()
+                    .get(elf_id)
+                    .unwrap()
+                    .tapped(),
+                Some(false)
+            );
+            game = activate(
+                &game,
+                second,
+                land_id,
+                ManaAbilityRef::BasicLand(spellwake_engine::land::BasicLandType::Plains),
+            );
+            game = reply(&game, second, pay(spend(&[(ManaType::White, 1)]))).unwrap();
+            assert_eq!(game.execution().mana(first, ManaType::Green), 0.into());
+            assert_eq!(game.execution().mana(second, ManaType::White), 0.into());
+            for id in [elf_id, land_id] {
+                assert_eq!(
+                    game.execution().window().cards().get(id).unwrap().tapped(),
+                    Some(true)
+                );
+            }
+            let combat = game.execution().combat().unwrap();
+            for n in [1, 2] {
+                let id = find_card(&game, CardId(n));
+                if first == P0 {
+                    assert!(combat.attacker(id).is_some());
+                } else {
+                    assert!(combat.blocker(id).is_some());
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn mandatory_blocks_use_free_two_headed_giant_completions() {
+    with_large_stack(|| {
+        let v = vocab();
+        let plains = plain_land(&v);
+        let ordinary = bear(&v);
+        let creature = |name, oracle_text| {
+            compile_spec(
+                &v,
+                &CardSpec {
+                    name,
+                    type_line: "Creature — Giant",
+                    mana_cost: Some("{2}"),
+                    pt: Some(("2", "2")),
+                    oracle_text,
+                },
+            )
+        };
+        let paid = creature(
+            "Paid Guard",
+            "This creature can't attack or block unless you tap an untapped creature you control not declared as an attacking or blocking creature this combat.",
+        );
+        let helper = creature("Helper", "This creature can't block.");
+        // P2 always controls exactly one free blocker. Vary P3's free
+        // capacity independently of whether P3 can volunteer a payment.
+        for (menace, free_later, first_required) in [
+            (true, 1, true),
+            (true, 2, false),
+            (false, 0, true),
+            (true, 0, false),
+        ] {
+            let demand = creature(
+                "Demanding Giant",
+                if menace {
+                    "Menace\nThis creature must be blocked if able."
+                } else {
+                    "This creature must be blocked if able."
+                },
+            );
+            let mut permanents = vec![(P0, demand), (P2, ordinary.clone())];
+            if free_later == 0 {
+                permanents.extend([(P3, paid.clone()), (P3, helper.clone())]);
+            } else {
+                permanents.extend(std::iter::repeat_n((P3, ordinary.clone()), free_later));
+            }
+            let mut cards = Vec::new();
+            let mut battlefield = Vec::new();
+            for (owner, program) in permanents {
+                let card = CardId(cards.len() as u64 + 1);
+                battlefield.push(card);
+                cards.push(SeedCard {
+                    card,
+                    owner,
+                    program,
+                    destination: ObjectDestination::Battlefield { controller: owner },
+                });
+            }
+            for owner in [P0, P1, P2, P3] {
+                for _ in 0..3 {
+                    cards.push(SeedCard {
+                        card: CardId(cards.len() as u64 + 1),
+                        owner,
+                        destination: ObjectDestination::LibraryTop,
+                        program: plains.clone(),
+                    });
+                }
+            }
+            let game = advance_to_combat_decision(build_2hg_game(
+                &v,
+                cards,
+                battlefield,
+                vec![],
+                TurnStart {
+                    number: 1,
+                    step: Step::Untap,
+                },
+            ));
+            let reply = |game: &GameState, actor, choice| {
+                let pending = game.pending_decision().unwrap();
+                assert_eq!(pending.chooser(), actor);
+                game.advance(GameInput {
+                    basis: game.basis().clone(),
+                    actor,
+                    command: GameCommand::Reply {
+                        decision: pending.id(),
+                        choice,
+                    },
+                })
+                .map(|progress| progress.into_state())
+            };
+            let attacker = find_card(&game, CardId(1));
+            let game = reply(
+                &game,
+                P0,
+                DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+                    attacker,
+                    defender: P2,
+                    defending_planeswalker: None,
+                }]),
+            )
+            .unwrap();
+            let first = advance_to_combat_decision(game);
+            let block = |indices: &[u64]| {
+                DecisionReply::DeclareBlockers(
+                    indices
+                        .iter()
+                        .map(|&id| BlockDeclaration {
+                            blocker: find_card(&first, CardId(id)),
+                            attacker,
+                        })
+                        .collect(),
+                )
+            };
+            let check = |game: &GameState, required, indices: &[u64]| {
+                let RuleFrame::Combat(CombatDecision::Blockers(frame)) =
+                    game.pending_decision().unwrap().frame()
+                else {
+                    panic!("expected blockers")
+                };
+                assert_eq!(
+                    frame.has_satisfiable_block_requirements(),
+                    required,
+                    "menace={menace}, free={free_later}"
+                );
+                assert_eq!(
+                    frame.eligible_blockers(),
+                    indices
+                        .iter()
+                        .map(|&id| find_card(game, CardId(id)))
+                        .collect::<Vec<_>>()
+                );
+            };
+            check(&first, first_required, &[2]);
+            let before = first.clone();
+            assert!(reply(&first, P2, block(&[3])).is_err());
+            let skip = reply(&first, P2, block(&[]));
+            assert_eq!(skip.is_err(), first_required);
+            assert_eq!(first, before);
+            let skip_first = free_later == 2;
+            let second = if skip_first {
+                skip.unwrap()
+            } else {
+                reply(&first, P2, block(&[2])).unwrap()
+            };
+            check(&second, menace, if skip_first { &[3, 4] } else { &[3] });
+            if menace {
+                assert!(reply(&second, P3, block(&[])).is_err());
+            }
+            let mut completed = reply(
+                &second,
+                P3,
+                block(if skip_first {
+                    &[3, 4]
+                } else if menace {
+                    &[3]
+                } else {
+                    &[]
+                }),
+            )
+            .unwrap();
+            if menace && free_later == 0 {
+                let payer = find_card(&completed, CardId(4));
+                assert_eq!(
+                    completed.execution().combat_payment_candidates().unwrap(),
+                    vec![vec![payer]]
+                );
+                completed = reply(
+                    &completed,
+                    P3,
+                    DecisionReply::PayAttackCost {
+                        life_symbols: 0.into(),
+                        mana: ManaPayment::default(),
+                        selected_objects: vec![payer],
+                    },
+                )
+                .unwrap();
+                assert_eq!(
+                    completed
+                        .execution()
+                        .window()
+                        .cards()
+                        .get(payer)
+                        .unwrap()
+                        .tapped(),
+                    Some(true)
+                );
+            }
+            let blocked: BTreeSet<_> = completed
+                .execution()
+                .combat()
+                .unwrap()
+                .blockers()
+                .filter(|b| b.attackers().contains(&attacker))
+                .map(|b| b.combatant().object())
+                .collect();
+            let expected: &[u64] = if skip_first {
+                &[3, 4]
+            } else if menace {
+                &[2, 3]
+            } else {
+                &[2]
+            };
+            assert_eq!(
+                blocked,
+                expected
+                    .iter()
+                    .map(|&id| find_card(&first, CardId(id)))
+                    .collect()
+            );
+        }
+    });
+}
+
+#[test]
 fn review_v1_combined_team_attack_and_block_restrictions() {
     with_large_stack(|| {
         let v = vocab();
@@ -3038,6 +3438,7 @@ fn review_v2_deadlock_prevention_tax_rollback_and_silent_arbiter_team_maximizati
                     command: GameCommand::Reply {
                         decision: p0_pay_dec.id(),
                         choice: DecisionReply::PayAttackCost {
+                            selected_objects: vec![],
                             life_symbols: 0.into(),
                             mana: spend(&[(ManaType::White, 2)]),
                         },
@@ -4269,6 +4670,7 @@ fn review_v3_all_seven_edge_cases() {
                     command: GameCommand::Reply {
                         decision: p0_dec.id(),
                         choice: DecisionReply::PayAttackCost {
+                            selected_objects: vec![],
                             life_symbols: 0.into(),
                             mana: spend(&[(ManaType::White, 2)]),
                         },

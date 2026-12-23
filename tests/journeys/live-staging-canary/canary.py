@@ -9,8 +9,7 @@ Cloudflare Turnstile or polluting pre-launch production auth tables:
   4. Supabase Auth Admin control plane (/auth/v1/admin/users?page=1&per_page=1 -> HTTP 200)
   5. Supabase live Postgres catalog (/rest/v1/format, Accept-Profile: app -> HTTP 200 + live formats)
   6. Optional hosted Web Frontend (WEB_RELEASE_URL / SPELLWAKE_CANARY_WEB_URL -> HTTP 200 HTML)
-  7. Optional Cloudflare AI Worker /health (ok=true + protocolVersion)
-  8-11. Optional non-CAPTCHA player session canary (when SPELLWAKE_CANARY_EMAIL,
+  7-10. Optional non-CAPTCHA player session canary (when SPELLWAKE_CANARY_EMAIL,
         SPELLWAKE_CANARY_PASSWORD, and SPELLWAKE_CANARY_SUPABASE_ANON_KEY are all set):
         password sign-in, /v1/session + /v1/account, /v1/account/ai-quota (strict allowlist +
         zero silent Basic cap leakage), /v1/formats, and best-effort logout.
@@ -204,7 +203,6 @@ def run_canary(
     email = env.get("SPELLWAKE_CANARY_EMAIL", "").strip()
     password = env.get("SPELLWAKE_CANARY_PASSWORD", "").strip()
     web_url = _resolve_web_url(env).rstrip("/")
-    worker_url = env.get("SPELLWAKE_CANARY_AI_WORKER_URL", "").strip().rstrip("/")
     max_latency_ms = parse_max_latency_ms(env)
     allow_local_http = env.get("SPELLWAKE_CANARY_ALLOW_LOCAL_HTTP", "").strip() == "1"
 
@@ -223,8 +221,6 @@ def run_canary(
     endpoints = [("API", api_url), ("Supabase", sb_url)]
     if web_url:
         endpoints.append(("Web", web_url))
-    if worker_url:
-        endpoints.append(("AI Worker", worker_url))
     for label, url in endpoints:
         err = validate_endpoint_url(url, allow_local_http=allow_local_http)
         if err:
@@ -345,24 +341,7 @@ def run_canary(
         except Exception as exc:
             record_fail(f"Step 6 Hosted Web Frontend transport error: {exc}")
 
-    # 7. Cloudflare AI Worker /health
-    if worker_url:
-        try:
-            ai_code, ai_body = http_request("GET", f"{worker_url}/health", {"Accept": "application/json"}, None, timeout)
-            ai_json = _parse_json(ai_body)
-            if (
-                ai_code == 200
-                and isinstance(ai_json, dict)
-                and ai_json.get("ok") is True
-                and isinstance(ai_json.get("protocolVersion"), str)
-            ):
-                record_pass(f"Step 7 Cloudflare AI Worker /health verified ({ai_json.get('protocolVersion')})")
-            else:
-                record_fail(f"Step 7 Cloudflare AI Worker /health failed: HTTP {ai_code}")
-        except Exception as exc:
-            record_fail(f"Step 7 Cloudflare AI Worker /health transport error: {exc}")
-
-    # 8-11. Optional non-CAPTCHA player session probes (e.g. dedicated staging environment)
+    # 7-10. Optional non-CAPTCHA player session probes (e.g. dedicated staging environment)
     if sb_anon and email and password:
         access_token: str | None = None
         try:

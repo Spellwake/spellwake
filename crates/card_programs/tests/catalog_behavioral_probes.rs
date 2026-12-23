@@ -1555,14 +1555,14 @@ fn candidate_replies(
                 // Attempt 1: pick distinct targets across slots (respects "another target" /
                 // DistinctFromSlot constraints on triggers like Blue Dragon & Phantom Blade).
                 let mut slot_targets: Vec<Vec<TargetRef>> = Vec::with_capacity(slots.len());
-                let mut target_division = Vec::new();
+                let mut divided = 0;
                 let mut used_across_slots: BTreeSet<TargetRef> = BTreeSet::new();
                 for slot in slots {
-                    let count = if let Some(total) = slot.division_total {
-                        if slot.minimum == 0 && total > 0 && !slot.targets.is_empty() {
+                    let count = if let Some(total) = slot.division_total.as_ref() {
+                        if slot.minimum == 0 && total.is_positive() && !slot.targets.is_empty() {
                             1
                         } else {
-                            slot.minimum.min(usize::from(total))
+                            slot.minimum.min(total.to_usize().unwrap_or(usize::MAX))
                         }
                     } else {
                         slot.minimum
@@ -1589,17 +1589,16 @@ fn candidate_replies(
                             }
                         }
                     }
-                    if let Some(total) = slot.division_total
-                        && !chosen.is_empty()
-                    {
-                        let k = u16::try_from(chosen.len()).unwrap_or(1);
-                        if total >= k {
-                            target_division.push(total - (k - 1));
-                            target_division.extend(std::iter::repeat_n(1, chosen.len() - 1));
-                        }
+                    if slot.division_total.is_some() {
+                        divided += chosen.len();
                     }
                     slot_targets.push(chosen);
                 }
+                let target_division = slots
+                    .iter()
+                    .find_map(|slot| slot.division_total.as_ref())
+                    .and_then(|total| total.positive_shares(divided))
+                    .unwrap_or_default();
                 out.push(DecisionReply::TriggerSlotTargets {
                     slot_targets,
                     target_division,
@@ -1607,7 +1606,7 @@ fn candidate_replies(
                 // Attempt 2: minimum-count distinct fallback (covers optional second slots when
                 // only one distinct target is legal).
                 let mut min_slots: Vec<Vec<TargetRef>> = Vec::with_capacity(slots.len());
-                let mut min_div = Vec::new();
+                let mut minimum_divided = 0;
                 let mut used_min: BTreeSet<TargetRef> = BTreeSet::new();
                 for slot in slots {
                     let count = slot.minimum.min(slot.targets.len());
@@ -1620,20 +1619,18 @@ fn candidate_replies(
                             chosen.push(cand);
                         }
                     }
-                    if let Some(total) = slot.division_total
-                        && !chosen.is_empty()
-                    {
-                        let k = u16::try_from(chosen.len()).unwrap_or(1);
-                        if total >= k {
-                            min_div.push(total - (k - 1));
-                            min_div.extend(std::iter::repeat_n(1, chosen.len() - 1));
-                        }
+                    if slot.division_total.is_some() {
+                        minimum_divided += chosen.len();
                     }
                     min_slots.push(chosen);
                 }
                 out.push(DecisionReply::TriggerSlotTargets {
                     slot_targets: min_slots,
-                    target_division: min_div,
+                    target_division: slots
+                        .iter()
+                        .find_map(|slot| slot.division_total.as_ref())
+                        .and_then(|total| total.positive_shares(minimum_divided))
+                        .unwrap_or_default(),
                 });
             } else if let Some((min, max)) = tgt
                 .permanent_target_bounds()
@@ -2892,13 +2889,13 @@ fn try_cast_or_play(
                 targets = filtered;
             }
         }
-        let div_total: Option<u16> = spell.body.target_division_total().or_else(|| {
-            spell.body.target_division_expr().map(|_| {
-                chosen_x
-                    .as_ref()
-                    .and_then(|x| x.to_usize())
-                    .and_then(|n| u16::try_from(n).ok())
-                    .unwrap_or(2)
+        let div_total = spell.body.target_division_total().or_else(|| {
+            spell.body.target_division_expr().map(|expr| {
+                if let spellwake_engine::program::ValueExpr::Literal(n) = expr {
+                    n.clone()
+                } else {
+                    chosen_x.clone().unwrap_or_else(|| 2.into())
+                }
             })
         });
         let fixed_clauses: Vec<&ExecutableBody> = spell
@@ -3013,7 +3010,8 @@ fn try_cast_or_play(
                         let mut mp = base_payment.clone();
                         mp.slot_targets = vec![vec![t]];
                         if spec.division_slot.is_some() || div_total.is_some() {
-                            mp.target_division = vec![div_total.unwrap_or(2).max(1)];
+                            mp.target_division =
+                                vec![div_total.clone().unwrap_or_else(|| 2.into()).max(1.into())];
                         }
                         candidate_cmds.push(GameCommand::CastWithResources {
                             spell: probe_oid,
@@ -3025,11 +3023,10 @@ fn try_cast_or_play(
                 if min_n >= 2 && cands.len() >= min_n {
                     let mut mp = base_payment.clone();
                     mp.slot_targets = vec![cands.iter().copied().take(min_n).collect()];
-                    if let Some(total) = div_total
-                        && usize::from(total) >= min_n
+                    if let Some(shares) = div_total
+                        .as_ref()
+                        .and_then(|total| total.positive_shares(min_n))
                     {
-                        let mut shares = vec![total - u16::try_from(min_n - 1).unwrap_or(0)];
-                        shares.extend(std::iter::repeat_n(1u16, min_n - 1));
                         mp.target_division = shares;
                     }
                     candidate_cmds.push(GameCommand::CastWithResources {
@@ -3072,10 +3069,10 @@ fn try_cast_or_play(
                 }
                 let mut mp = base_payment.clone();
                 mp.slot_targets = picked_slots;
-                if let Some(total) = div_total
-                    && total > 0
+                if let Some(total) = div_total.as_ref()
+                    && total.is_positive()
                 {
-                    mp.target_division = vec![total];
+                    mp.target_division = vec![total.clone()];
                 }
                 candidate_cmds.push(GameCommand::CastWithResources {
                     spell: probe_oid,
@@ -3084,23 +3081,25 @@ fn try_cast_or_play(
                 });
             }
         }
-        if let Some(total) = div_total
-            && total > 0
+        if let Some(total) = div_total.as_ref()
+            && total.is_positive()
         {
             for &t in targets.iter().take(8) {
                 let mut dp = base_payment.clone();
                 dp.permanent_targets = vec![t];
-                dp.target_division = vec![total];
+                dp.target_division = vec![total.clone()];
                 candidate_cmds.push(GameCommand::CastWithResources {
                     spell: probe_oid,
                     target: None,
                     payment: dp,
                 });
             }
-            if targets.len() >= 2 && total >= 2 {
+            if targets.len() >= 2
+                && let Some(shares) = total.positive_shares(2)
+            {
                 let mut dp = base_payment.clone();
                 dp.permanent_targets = vec![targets[0], targets[1]];
-                dp.target_division = vec![total - 1, 1];
+                dp.target_division = shares;
                 candidate_cmds.push(GameCommand::CastWithResources {
                     spell: probe_oid,
                     target: None,

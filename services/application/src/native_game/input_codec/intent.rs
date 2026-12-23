@@ -249,10 +249,12 @@ fn choice<'a>(value: &'a PlayerChoice, out: &mut BTreeSet<&'a PlayerHandle>) {
             out.extend(top);
             out.extend(graveyard);
         }
+        PlayerChoice::PayAttackCost {
+            selected_objects, ..
+        } => out.extend(selected_objects),
         PlayerChoice::CounterRemoval { .. }
         | PlayerChoice::RedeclareKeepingMana {}
         | PlayerChoice::RedeclareReversingMana { .. }
-        | PlayerChoice::PayAttackCost { .. }
         | PlayerChoice::Number { .. }
         | PlayerChoice::Pay { .. }
         | PlayerChoice::Decline {} => {}
@@ -463,6 +465,7 @@ pub(in crate::native_game) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerH
             source,
             ability,
             objects,
+            ..
         } => {
             out.insert(source);
             out.insert(ability);

@@ -9,6 +9,118 @@ fn entry_id(seat: usize, entry: usize) -> Uuid {
 fn printing_id(seat: usize, entry: usize) -> Uuid {
     Uuid::from_u128(0xaa00 + (seat as u128) * 10 + entry as u128)
 }
+#[test]
+fn printing_rules_retain_physical_faces_and_security_stamps() {
+    use spellwake_engine::program::BorderColor;
+    // Reduced default-printing rows. The two parts of the split spell do
+    // not share a watermark, although their Oracle identity is the same.
+    for (row, border, acorn, marks) in [
+        (
+            json!({"id":"00325992-ec1c-469a-8df0-ffb9a197d221","border_color":"silver"}),
+            BorderColor::Silver,
+            false,
+            vec![None],
+        ),
+        (
+            json!({"id":"01af935e-f8ca-4315-9e2b-a6f06787ff25","border_color":"black","security_stamp":"acorn","watermark":"set"}),
+            BorderColor::Black,
+            true,
+            vec![Some("set")],
+        ),
+        (
+            json!({"id":"00320106-ce51-46a9-b0f9-79b3baf4e505","border_color":"black","card_faces":[{"watermark":"orzhov"},{}]}),
+            BorderColor::Black,
+            false,
+            vec![Some("orzhov"), None],
+        ),
+    ] {
+        let encoded = serde_json::to_value(crate::automation_sync::printing_rules(&row)).unwrap();
+        let print: crate::native_game::preparation_source::PreparationPrinting = serde_json::from_value(json!({
+            "id": printing_id(0,0), "setId":Uuid::from_u128(42), "finish":"nonfoil",
+            "externalPrintingRef":format!("scryfall:{}",row["id"].as_str().unwrap()),"rules":encoded,
+        })).unwrap();
+        let physical = print.rules.unwrap().physical(&print.finish);
+        assert_eq!(physical.is_acorn, acorn);
+        assert_eq!(physical.border_color, Some(border));
+        assert_eq!(
+            physical
+                .watermarks
+                .iter()
+                .map(Option::as_deref)
+                .collect::<Vec<_>>(),
+            marks
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires genuine retained catalogue/vocabulary"]
+fn selected_printing_rules_survive_replay_without_changing_oracle_programs() {
+    use spellwake_engine::program::BorderColor;
+    let source = source(NativeProgramPool::ResolutionSelectionNaturalMana);
+    let mut value = reserved_value();
+    // Two real Island printings on one seat. Leave the other seat's historical
+    // entries without the extension to exercise the legacy read path.
+    for (idx,row) in [
+        json!({"id":"0291245a-d0c6-48d3-af72-f2ad8e47f9cf","oracle_id":ISLAND,"border_color":"black","watermark":"izzet"}),
+        json!({"id":"069b4d6c-7542-4a42-8822-031f02131033","oracle_id":ISLAND,"border_color":"white"}),
+    ].iter().enumerate() {
+        let print = &mut value["data"]["seats"][0]["entries"][idx]["printing"];
+        print["externalPrintingRef"] = json!(format!("scryfall:{}",row["id"].as_str().unwrap()));
+        print["rules"] = serde_json::to_value(crate::automation_sync::printing_rules(row)).unwrap();
+    }
+    let reserved = reservation(value.clone());
+    let original = opening(source, &reserved);
+    let restored = read_root(
+        original.original_bytes(),
+        &expected(original.reference().clone()),
+        source,
+    )
+    .unwrap();
+    assert_eq!(original.original_bytes(), restored.original_bytes());
+    assert_eq!(original.candidate(), restored.candidate());
+    let checkpoint = NativeCheckpoint::initial(restored).unwrap();
+    assert_origins(&checkpoint);
+    assert_immutable_display(&checkpoint, source);
+    let world = checkpoint.state().execution();
+    let evaluated = world.evaluated_characteristics().unwrap();
+    for (id, border, mark) in [
+        (1, Some(BorderColor::Black), Some("izzet")),
+        (3, Some(BorderColor::White), None),
+        (5, Some(BorderColor::Black), Some("izzet")),
+        (22, None, None),
+    ] {
+        let obj = world
+            .window()
+            .cards()
+            .iter()
+            .find(|o| o.card_id() == Some(CardId(id)))
+            .unwrap();
+        let metadata = evaluated
+            .get(obj.id())
+            .unwrap()
+            .printing_metadata
+            .as_deref();
+        assert_eq!(metadata.and_then(|p| p.border_color), border);
+        assert_eq!(metadata.and_then(|p| p.watermark.as_deref()), mark);
+        assert!(
+            world
+                .copiable_program(obj.id())
+                .unwrap()
+                .printing_metadata
+                .is_none()
+        );
+    }
+    value["data"]["seats"][0]["entries"][0]["printing"]["rules"]["watermarks"] = json!(["other"]);
+    assert!(
+        !original
+            .provenance()
+            .unwrap()
+            .matches_reserved(&reservation(value))
+    );
+    assert_selected_checkpoint_replays(source, &reserved);
+}
+
 fn reserved_value() -> Value {
     let mut value = crate::native_game::preparation_source::tests::reserved_fixture(false);
     let r = &mut value["data"];
@@ -227,7 +339,7 @@ fn assert_immutable_display(checkpoint: &NativeCheckpoint, source: &NativeProgra
 #[ignore = "requires genuine retained catalogue/vocabulary; exact adapter/template composition only"]
 fn immutable_display_separates_copied_text_physical_printing_and_source_token_templates() {
     use spellwake_engine::{
-        program::{Instruction, ProgramKind},
+        program::ProgramKind,
         token::{TokenBatchMember, TokenEntryPreview},
     };
     let source = source(NativeProgramPool::ResolutionSelectionNaturalMana);
@@ -251,6 +363,8 @@ fn immutable_display_separates_copied_text_physical_printing_and_source_token_te
         .program;
     // Direct adapter copy contract. The native copying mechanism has a separate
     // real transition test; this call is not an admitted copy-card trajectory.
+    assert!(!physical.was_conjured());
+    assert_generated_card_display(&display, &forest);
     let copied = display.object(physical, &forest).unwrap();
     assert_eq!(copied.characteristics.name, "Forest");
     assert_eq!(copied.printing_id, Some(printing_id(0, 0)));
@@ -290,54 +404,138 @@ fn immutable_display_separates_copied_text_physical_printing_and_source_token_te
             .unwrap()
             .program;
         if let ProgramKind::Spell(spell) = &program.kind {
-            for instruction in &spell.body.instructions {
-                if let Instruction::CreateTokens { creations } = instruction {
-                    for creation in creations {
-                        let definition =
-                            creation.definition.materialize(&source.vocabulary).unwrap();
-                        let token = objects
-                            .insert_token(
-                                objects.revision(),
-                                SeatId(0),
-                                definition.clone(),
-                                &source.vocabulary,
-                            )
-                            .unwrap();
-                        let described = display.object(&token.after, &definition).unwrap();
-                        assert!(
-                            described.definition_id.is_none() && described.printing_id.is_none()
-                        );
-                        assert_eq!(described.characteristics.name, "Soldier Token");
-                        assert_eq!(
-                            described.characteristics.printed_power.as_deref(),
-                            Some("1")
-                        );
-                        assert_eq!(
-                            described.characteristics.printed_toughness.as_deref(),
-                            Some("1")
-                        );
-                        assert!(described.characteristics.rules_text.is_empty());
-                        let preview = TokenEntryPreview {
-                            enters_tapped: false,
-                            member: TokenBatchMember::new(0),
-                            creator: SeatId(0),
-                            definition: definition.clone(),
-                        };
-                        assert_eq!(display.token_preview(&preview).unwrap(), "Soldier Token");
-                        let mut foreign = definition;
-                        foreign.names = spellwake_contracts::names::ObjectNames::nameless();
-                        assert!(matches!(
-                            display.object(&token.after, &foreign),
-                            Err(NativeProjectionError::MissingDisplay)
-                        ));
-                        templates += 1;
-                    }
-                }
+            for creation in spell.body.token_creations() {
+                let definition = creation.definition.materialize(&source.vocabulary).unwrap();
+                let token = objects
+                    .insert_token(
+                        objects.revision(),
+                        SeatId(0),
+                        definition.clone(),
+                        &source.vocabulary,
+                    )
+                    .unwrap();
+                let described = display.object(&token.after, &definition).unwrap();
+                assert!(described.definition_id.is_none() && described.printing_id.is_none());
+                assert_eq!(described.characteristics.name, "Soldier Token");
+                assert_eq!(
+                    described.characteristics.printed_power.as_deref(),
+                    Some("1")
+                );
+                assert_eq!(
+                    described.characteristics.printed_toughness.as_deref(),
+                    Some("1")
+                );
+                assert!(described.characteristics.rules_text.is_empty());
+                let preview = TokenEntryPreview {
+                    enters_tapped: false,
+                    member: TokenBatchMember::new(0),
+                    creator: SeatId(0),
+                    definition: definition.clone(),
+                };
+                assert_eq!(display.token_preview(&preview).unwrap(), "Soldier Token");
+                let mut foreign = definition;
+                foreign.names = spellwake_contracts::names::ObjectNames::nameless();
+                assert!(matches!(
+                    display.object(&token.after, &foreign),
+                    Err(NativeProjectionError::MissingDisplay)
+                ));
+                templates += 1;
             }
         }
     }
     assert!(templates > 0);
 }
+// Resolve a real conjure with a guarded source definition. The generating
+// instruction is synthetic so the pinned historical catalogue is unchanged.
+fn assert_generated_card_display(
+    display: &NativeImmutableDisplay<'_>,
+    forest: &spellwake_engine::program::Program,
+) {
+    use crate::native_game::tests::fixture;
+    use spellwake_engine::{
+        game::GameCommand,
+        mana::ManaCost,
+        object_identity::ObjectZone,
+        program::{BodyTarget, ExecutableBody, Instruction, Program, ResolvingPlayer, ValueExpr},
+        toolbox::{
+            ConjureDestination, ConjureSpec, MutatePlayerSpec, PlayerMutation, PlayerSelector,
+        },
+    };
+    let spell = Program::instant(
+        ManaCost::free(),
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                PlayerMutation::ConjureCards(Box::new(ConjureSpec {
+                    count: ValueExpr::Literal(1.into()),
+                    card_names: vec!["Forest".to_owned()],
+                    random: false,
+                    destination: ConjureDestination::Exile,
+                    attached_to: None,
+                    reveal: false,
+                })),
+            )))],
+        ),
+    );
+    let mut game = fixture::main_state(vec![fixture::card(
+        5000,
+        fixture::A,
+        ObjectDestination::Hand,
+        spell,
+    )]);
+    game.register_conjure_card("Forest", forest.clone())
+        .unwrap();
+    let cast = GameCommand::CastUntargeted {
+        spell: fixture::object(&game, 5000),
+        payment: None,
+    };
+    for (actor, command) in [
+        (fixture::A, cast),
+        (fixture::A, GameCommand::Pass),
+        (fixture::B, GameCommand::Pass),
+    ] {
+        game = game
+            .advance(GameInput {
+                basis: game.basis().clone(),
+                actor,
+                command,
+            })
+            .unwrap()
+            .into_state();
+    }
+    let cards = game.execution().window().cards();
+    let created = cards
+        .iter()
+        .find(|o| o.zone() == ObjectZone::Exile)
+        .unwrap();
+    let definition = game.execution().base_program(created.id()).unwrap();
+    assert_eq!(definition, forest);
+    let moved = cards
+        .apply_zone_move(
+            cards.revision(),
+            created.id(),
+            ObjectDestination::Battlefield {
+                controller: fixture::A,
+            },
+        )
+        .unwrap()
+        .require_moved()
+        .unwrap();
+    assert_ne!(created.id(), moved.after.id());
+    for object in [created, &moved.after] {
+        assert!(object.was_conjured());
+        assert!(object.card_id().is_some());
+        let shown = display.object(object, definition).unwrap();
+        assert_eq!(shown.characteristics.name, "Forest");
+        assert!(
+            shown.printing_id.is_none()
+                && shown.definition_id.is_none()
+                && shown.custom_card_revision_id.is_none()
+        );
+    }
+}
+
 fn assert_incarnation_controller_and_token_mechanisms(
     checkpoint: &NativeCheckpoint,
     source: &NativeProgramSource,
@@ -497,6 +695,16 @@ fn malformed_selected_roots_fail_during_cold_semantic_restore() {
         *bad.pointer_mut(path).unwrap() = value;
         cases.push(bad);
     }
+    for rules in [
+        json!({"borderColor":"black", "isAcorn":false, "watermarks":[]}),
+        json!({"borderColor":"black", "isAcorn":false, "watermarks":["x".repeat(129)]}),
+        json!({"borderColor":"black", "isAcorn":false, "watermarks":[" white"]}),
+        json!({"borderColor":"black", "isAcorn":false, "watermarks":[null],"unknown":true}),
+    ] {
+        let mut bad = good.clone();
+        bad["selected"]["seats"][0]["entries"][0]["printing"]["rules"] = rules;
+        cases.push(bad);
+    }
     let mut missing = good.clone();
     missing.as_object_mut().unwrap().remove("selected");
     cases.push(missing);
@@ -532,7 +740,11 @@ fn malformed_selected_roots_fail_during_cold_semantic_restore() {
 fn selected_origin_survives_actual_native_append_and_cold_checkpoint_replay() {
     let source = source(NativeProgramPool::ResolutionSelectionNaturalMana);
     let r = reservation(reserved_value());
-    let fixture = checkpoint_fixture_with_opening(opening(source, &r), None);
+    assert_selected_checkpoint_replays(source, &r);
+}
+
+fn assert_selected_checkpoint_replays(source: &NativeProgramSource, r: &NativeReservedGameSource) {
+    let fixture = checkpoint_fixture_with_opening(opening(source, r), None);
     assert_origins(&fixture.tip);
     assert_immutable_display(&fixture.tip, source);
     let initial_ref = reference(&fixture.original);
@@ -541,13 +753,13 @@ fn selected_origin_survives_actual_native_append_and_cold_checkpoint_replay() {
             .unwrap()
             .with_original_state(fixture.states[0].0.clone())
             .unwrap();
-    let mut steps = vec![];
+    let mut steps = vec![checkpoint_bucket()];
     for (r, b) in fixture.states.iter().rev() {
-        steps.extend(checkpoint_read_steps(r, b));
+        steps.push(checkpoint_object(r, b));
     }
-    steps.extend(checkpoint_read_steps(&initial_ref, &fixture.original));
+    steps.push(checkpoint_object(&initial_ref, &fixture.original));
     for (r, b) in &fixture.inputs {
-        steps.extend(checkpoint_read_steps(r, b));
+        steps.push(checkpoint_object(r, b));
     }
     let count = steps.len();
     let mock = Mock::new(steps);
@@ -563,7 +775,7 @@ fn selected_origin_survives_actual_native_append_and_cold_checkpoint_replay() {
     assert_immutable_display(&restored, source);
     assert_incarnation_controller_and_token_mechanisms(&restored, source);
     assert_eq!(restored.candidate(), fixture.tip.candidate());
-    assert!(restored.provenance().unwrap().matches_reserved(&r));
+    assert!(restored.provenance().unwrap().matches_reserved(r));
     assert_eq!(mock.finish().len(), count);
 }
 
@@ -785,14 +997,14 @@ fn selected_opening_acceptance_checks_first_and_later_game_sources_before_rpc() 
             json!({"status":"success","data":{"resourceId":ids().game_id,"contextId":ids().context_id,"revision":"7"}}),
         );
         step.expect=Some(serde_json::to_vec(&json!({"p_match":r.metadata().match_id,"p_basis":r.metadata().match_revision,"p_game":ids().game_id,"p_owner":"fixture:selected-host","p_opening":serde_json::from_str::<Value>(command.opening.original_json()).unwrap(),"p_native_epoch":checkpoint.basis().epoch,"p_runtime_id":native_runtime_identity(),"p_program_source_id":source.identity().hex()})).unwrap());
-        let mut steps = vec![opening_disposition(&command, &checkpoint, source, None)];
+        let mut steps = vec![
+            opening_disposition(&command, &checkpoint, source, None),
+            checkpoint_bucket(),
+        ];
         let event = checkpoint.prepare_event().unwrap();
         let results = checkpoint.prepare_results().unwrap();
-        steps.extend(checkpoint_read_steps(
-            event.reference(),
-            event.original_bytes(),
-        ));
-        steps.extend(checkpoint_read_steps(
+        steps.push(checkpoint_object(event.reference(), event.original_bytes()));
+        steps.push(checkpoint_object(
             results.reference(),
             results.original_bytes(),
         ));
@@ -809,7 +1021,7 @@ fn selected_opening_acceptance_checks_first_and_later_game_sources_before_rpc() 
             )
             .unwrap();
         assert_eq!(ack.resource_id, ids().game_id);
-        assert_eq!(mock.finish().len(), 6);
+        assert_eq!(mock.finish().len(), 5);
         let mut changes = vec![
             ("/data/seats/0/entries/0/entryId", json!(Uuid::new_v4())),
             ("/data/seats/0/entries/0/oracleRef", json!(FOREST)),
@@ -1274,7 +1486,10 @@ fn matching_original_opening_rejects_event_and_results_substitutions_before_comm
     let event = checkpoint.prepare_event().unwrap();
     let results = checkpoint.prepare_results().unwrap();
     for corrupt_results in [false, true] {
-        let mut steps = vec![opening_disposition(&command, &checkpoint, source, None)];
+        let mut steps = vec![
+            opening_disposition(&command, &checkpoint, source, None),
+            checkpoint_bucket(),
+        ];
         let mut altered = if corrupt_results {
             results.original_bytes().to_vec()
         } else {
@@ -1282,13 +1497,10 @@ fn matching_original_opening_rejects_event_and_results_substitutions_before_comm
         };
         altered[0] ^= 1;
         if corrupt_results {
-            steps.extend(checkpoint_read_steps(
-                event.reference(),
-                event.original_bytes(),
-            ));
-            steps.extend(checkpoint_read_steps(results.reference(), &altered));
+            steps.push(checkpoint_object(event.reference(), event.original_bytes()));
+            steps.push(checkpoint_object(results.reference(), &altered));
         } else {
-            steps.extend(checkpoint_read_steps(event.reference(), &altered));
+            steps.push(checkpoint_object(event.reference(), &altered));
         }
         let mock = Mock::new(steps);
         assert!(
@@ -1303,7 +1515,7 @@ fn matching_original_opening_rejects_event_and_results_substitutions_before_comm
                 )
                 .is_err()
         );
-        assert_eq!(mock.finish().len(), if corrupt_results { 5 } else { 3 });
+        assert_eq!(mock.finish().len(), if corrupt_results { 4 } else { 3 });
     }
 }
 

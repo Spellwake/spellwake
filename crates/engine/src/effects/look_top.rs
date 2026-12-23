@@ -75,7 +75,10 @@ impl EffectWindow {
                     crate::program::ControllerFilter::Any => true,
                     crate::program::ControllerFilter::You => src_view.controller == Some(ctrl),
                     crate::program::ControllerFilter::Opponent => {
-                        src_view.controller.is_some_and(|s| s != ctrl)
+                        src_view.controller.is_some_and(|s| {
+                            self.characteristics
+                                .is_opponent_of(self.window.participants(), ctrl, s)
+                        })
                     }
                     crate::program::ControllerFilter::EnchantedPlayer => false,
                     _ => true,
@@ -338,7 +341,13 @@ impl EffectWindow {
                                     src_view.controller == Some(ctrl)
                                 }
                                 crate::program::ControllerFilter::Opponent => {
-                                    src_view.controller.is_some_and(|s| s != ctrl)
+                                    src_view.controller.is_some_and(|s| {
+                                        self.characteristics.is_opponent_of(
+                                            self.window.participants(),
+                                            ctrl,
+                                            s,
+                                        )
+                                    })
                                 }
                                 crate::program::ControllerFilter::EnchantedPlayer => false,
                                 _ => true,

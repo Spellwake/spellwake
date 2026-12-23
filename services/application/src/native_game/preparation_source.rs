@@ -106,6 +106,47 @@ fn backend(error: BackendError) -> NativePreparationError {
     NativePreparationError(PreparationFailureKind::Backend(error))
 }
 
+/// Printing-specific facts come from the exact selected printing, never the
+/// representative Oracle definition. Old admissions have no such record.
+#[derive(serde::Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PrintingRules {
+    pub(crate) border_color: Option<String>,
+    pub(crate) is_acorn: bool,
+    pub(crate) watermarks: Vec<Option<String>>,
+}
+impl PrintingRules {
+    fn valid(&self) -> bool {
+        (1..=8).contains(&self.watermarks.len())
+            && self
+                .border_color
+                .iter()
+                .chain(self.watermarks.iter().flatten())
+                .all(|label| {
+                    !label.is_empty()
+                        && label.len() <= 128
+                        && label.trim() == label
+                        && !label.chars().any(char::is_control)
+                })
+    }
+
+    pub(super) fn physical(&self, finish: &str) -> spellwake_engine::program::PhysicalPrinting {
+        use spellwake_engine::program::{BorderColor, PhysicalPrinting};
+        PhysicalPrinting {
+            border_color: match self.border_color.as_deref() {
+                Some("silver") => Some(BorderColor::Silver),
+                Some("black") => Some(BorderColor::Black),
+                Some("white") => Some(BorderColor::White),
+                Some("gold") => Some(BorderColor::Gold),
+                Some("borderless") => Some(BorderColor::Borderless),
+                _ => None,
+            },
+            is_acorn: self.is_acorn,
+            is_foil: matches!(finish, "foil" | "etched"),
+            watermarks: self.watermarks.clone(),
+        }
+    }
+}
 /// Exact printing identity copied with a sealed selected entry, not latest art.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -113,6 +154,8 @@ pub struct PreparationPrinting {
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub id: Uuid,
     pub external_printing_ref: SourceProof,
+    #[serde(default, deserialize_with = "crate::provider_json::optional_object")]
+    pub(crate) rules: Option<PrintingRules>,
     pub finish: String,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub set_id: Uuid,
@@ -311,7 +354,15 @@ pub(super) fn valid_all_entries(
     }
     let mut ids = BTreeSet::new();
     for entry in entries {
-        if !ids.insert(entry.entry_id) || entry.quantity.is_zero() || entry.quantity > maximum {
+        if !ids.insert(entry.entry_id)
+            || entry.quantity.is_zero()
+            || entry.quantity > maximum
+            || entry
+                .printing
+                .as_ref()
+                .and_then(|p| p.rules.as_ref())
+                .is_some_and(|rules| !rules.valid())
+        {
             return false;
         }
         let Ok(next) = total.checked_add(&entry.quantity) else {

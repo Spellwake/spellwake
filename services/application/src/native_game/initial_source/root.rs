@@ -202,6 +202,10 @@ struct Root {
     #[serde(deserialize_with = "crate::provider_json::objects")]
     participants: Vec<NativeInitialParticipant>,
     entropy: Vec<NativeRevision>,
+    /// Only the private root stores this versioned continuation. Absence
+    /// preserves finite-tape reconstruction of older games byte for byte.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    entropy_reserve_v1: Option<[u8; 32]>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -316,6 +320,7 @@ impl Root {
             || !valid_ids(self.ids())
             || !valid_roster(&roster)
             || !roster.contains(&self.first_player_seat_id)
+            || (self.entropy_reserve_v1.is_some() && self.selected.is_none())
             || self.entropy.is_empty()
             || self.entropy.len() > MAX_ENTROPY_WORDS
             || self.participants.iter().any(|p| {
@@ -492,6 +497,7 @@ impl Root {
             )?))
         };
         let mut physical = BTreeMap::new();
+        let mut printings = BTreeMap::new();
         let mut slot_card_ids: BTreeMap<(usize, usize), CardId> = BTreeMap::new();
         let mut cards: Vec<SeedCard> = Vec::new();
         let mut roster = Vec::new();
@@ -541,6 +547,14 @@ impl Root {
                 if let Some(indices) = &indices {
                     let (is_custom, entry_idx) = indices[index][card_index];
                     physical.insert(CardId(next_card), (index, is_custom, entry_idx));
+                    if !is_custom
+                        && let Some(printing) = self
+                            .selected
+                            .as_ref()
+                            .and_then(|selected| selected.physical_printing(index, entry_idx))
+                    {
+                        printings.insert(CardId(next_card), printing);
+                    }
                 }
                 next_card = next_card
                     .checked_add(1)
@@ -779,6 +793,17 @@ impl Root {
             GameState::initialize_opening(game, context, setup)
         }
         .map_err(|error| NativeInitialError::Native(Box::new(error)))?;
+        if let Some(seed) = self.entropy_reserve_v1 {
+            candidate
+                .seed_entropy_reserve(seed)
+                .map_err(|error| NativeInitialError::Native(Box::new(error)))?;
+        }
+        if !printings.is_empty() {
+            candidate
+                .seed_physical_printings(printings)
+                .map_err(|error| NativeInitialError::Native(Box::new(error)))?;
+        }
+        candidate.set_card_name_vocabulary(Arc::clone(&source.card_names));
         candidate.set_conjure_catalog(source.conjure_catalog());
         if let Some(ov) = overlay.as_deref() {
             for program in ov.programs() {
@@ -954,6 +979,46 @@ pub struct PreparedNativeOpening {
     provenance: Option<Arc<NativeInitialProvenance>>,
 }
 impl PreparedNativeOpening {
+    /// Bind the host's private reserve before retaining or publishing the
+    /// opening. Both the immediate candidate and later reconstruction receive
+    /// the same seed. Neither the seed nor opening material enters player input.
+    pub(in crate::native_game) fn with_entropy_reserve(
+        mut self,
+        seeds: [Uuid; 2],
+    ) -> Result<Self, NativeInitialError> {
+        let mut root: Root =
+            crate::decode_wire_object(&self.bytes).map_err(NativeInitialError::Json)?;
+        if root.entropy_reserve_v1.is_some()
+            || root.selected.is_none()
+            || seeds.iter().any(Uuid::is_nil)
+        {
+            return Err(NativeInitialError::Invalid);
+        }
+        let seed: [u8; 32] = Sha256::new()
+            .chain_update(b"spellwake-native-entropy-reserve-v1")
+            .chain_update(root.game_id.as_bytes())
+            .chain_update(root.context_id.as_bytes())
+            .chain_update(seeds[0].as_bytes())
+            .chain_update(seeds[1].as_bytes())
+            .finalize()
+            .into();
+        self.candidate
+            .seed_entropy_reserve(seed)
+            .map_err(|error| NativeInitialError::Native(Box::new(error)))?;
+        root.entropy_reserve_v1 = Some(seed);
+        self.bytes = serde_json::to_vec(&root).map_err(NativeInitialError::Json)?;
+        if self.bytes.len() > MAX_ROOT_BYTES {
+            return Err(NativeInitialError::Size);
+        }
+        self.reference = NativeArtifactRef::for_bytes(
+            root.game_id,
+            root.context_id,
+            NativeArtifactRole::Initial,
+            &self.bytes,
+        )?;
+        Ok(self)
+    }
+
     /// Exact frozen selected origin mapping, absent for historical v1 roots.
     pub fn provenance(&self) -> Option<&NativeInitialProvenance> {
         self.provenance.as_deref()
@@ -1015,6 +1080,7 @@ pub fn prepare_initial(
         first_player_seat_id: spec.first_player_seat_id,
         participants: spec.participants,
         entropy: spec.entropy,
+        entropy_reserve_v1: None,
         selected: None,
         match_custom_card_rules_snapshot: Vec::new(),
         table_variant: None,
@@ -1102,6 +1168,7 @@ pub(super) fn prepare_selected_initial_with_command_zone(
         first_player_seat_id: spec.first_player_seat_id,
         participants: spec.participants,
         entropy: spec.entropy,
+        entropy_reserve_v1: None,
         selected: Some(SelectedRoot::from_reserved(reservation, selection)?),
         match_custom_card_rules_snapshot: frozen_custom,
         table_variant: (TableVariant::from_profile_key(&r.profile.key)
@@ -1156,6 +1223,7 @@ pub fn prepare_playtest_initial(
         first_player_seat_id: spec.first_player_seat_id,
         participants: spec.participants,
         entropy: spec.entropy,
+        entropy_reserve_v1: None,
         selected: Some(SelectedRoot::from_reserved(reservation, selection)?),
         match_custom_card_rules_snapshot: frozen_custom,
         table_variant: None,
@@ -1386,6 +1454,7 @@ pub fn prepare_reserved_commander_opening(
             first_player_seat_id,
             participants,
             entropy,
+            entropy_reserve_v1: None,
             selected: Some(SelectedRoot::from_reserved(reservation, selection)?),
             match_custom_card_rules_snapshot: frozen_custom,
             table_variant: (TableVariant::from_profile_key(&r.profile.key)

@@ -20,6 +20,42 @@ pub(super) struct Originals<'a> {
     pub(super) perspective: Uuid,
     pub(super) disclosure: NativeDisclosure,
 }
+fn charge_original(
+    budget: &mut NativeRecoveryBudget,
+    original_bytes: Option<&mut u64>,
+    size: u64,
+) -> Result<(), NativeSourceError> {
+    let checkpoint = |e| NativeSourceError(Failure::Checkpoint(e));
+    if let Some(bytes) = original_bytes {
+        let remaining = bytes.checked_sub(size).ok_or_else(|| {
+            checkpoint(crate::native_game::checkpoint::NativeCheckpointError::Budget)
+        })?;
+        budget.charge_work(1, 0).map_err(checkpoint)?;
+        *bytes = remaining;
+    } else {
+        budget.charge_work(1, size).map_err(checkpoint)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn full_replay_authenticates_all_originals_with_one_bounded_allowance() {
+    let mut budget = NativeRecoveryBudget::new(103, 64 * 1024 * 1024).unwrap();
+    let mut originals = budget.remaining_bytes();
+    for _ in 0..51 {
+        budget.charge_work(1, 725_000).unwrap();
+        charge_original(&mut budget, Some(&mut originals), 730_000).unwrap();
+    }
+    assert_eq!(budget.remaining(), (1, 64 * 1024 * 1024 - 51 * 725_000));
+    assert_eq!(originals, 64 * 1024 * 1024 - 51 * 730_000);
+    let remaining = originals;
+    assert!(charge_original(&mut budget, Some(&mut originals), remaining + 1).is_err());
+    assert_eq!(budget.remaining().0, 1);
+    charge_original(&mut budget, None, 1).unwrap();
+    assert!(charge_original(&mut budget, Some(&mut originals), 1).is_err());
+    assert_eq!(originals, remaining);
+}
+
 impl Originals<'_> {
     pub(super) fn verify_view(
         &self,
@@ -27,6 +63,7 @@ impl Originals<'_> {
         store: &NativeArtifactStore,
         cut: &EncodedCut,
         budget: &mut NativeRecoveryBudget,
+        mut original_bytes: Option<&mut u64>,
     ) -> Result<(), NativeSourceError> {
         let snapshot = cut.projection.snapshot();
         let (context, release, profile) = self.source.context_ids();
@@ -53,7 +90,11 @@ impl Originals<'_> {
                 budget,
             )
             .inspect_err(|_| note_fault("sql-winning View"))?;
-        charge(budget, expected.reference())?;
+        charge_original(
+            budget,
+            original_bytes.as_deref_mut(),
+            expected.reference().size(),
+        )?;
         let artifact = store
             .read(
                 expected.reference(),
@@ -62,6 +103,14 @@ impl Originals<'_> {
                 NativeArtifactRole::View,
             )
             .map_err(artifact_error)?;
+        if let Some(bytes) = original_bytes {
+            let extra = packed_json::extra_bytes(artifact.bytes()).ok_or_else(invalid)?;
+            *bytes = bytes
+                .checked_sub(extra)
+                .ok_or(NativeSourceError(Failure::Checkpoint(
+                    crate::native_game::checkpoint::NativeCheckpointError::Budget,
+                )))?;
+        }
         verify_retained_view(
             &artifact,
             &expected,
@@ -205,7 +254,17 @@ impl NativeSourceRepository {
             .snapshot()
             .through_event_sequence
             .clone();
-        let mut after = None;
+        let first = &source
+            .cuts
+            .first()
+            .ok_or_else(invalid)?
+            .snapshot()
+            .through_event_sequence;
+        let mut after = if first.is_zero() {
+            None
+        } else {
+            Some(first.checked_sub(&1.into()).map_err(|_| invalid())?)
+        };
         loop {
             let scan = self
                 .read_cut_archive(source, &last, after.as_ref(), 100, budget)

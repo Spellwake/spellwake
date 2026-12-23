@@ -2349,6 +2349,8 @@ pub enum ObjectTurnHistory {
     CrewedSourceThisTurn,
     /// Creature is currently attacking a player with the most life or tied for most life (e.g. Scourge of the Throne).
     AttackingMostLifePlayer,
+    /// Creature is currently attacking an opponent with the most life or tied for most life among opponents.
+    AttackingOpponentWithMostLife,
     /// Creature was tapped this turn to pay for the ability source's activated abilities (e.g. Vodalian War Machine).
     TappedForSourceAbilitiesThisTurn,
     /// Creature attacked a battle this turn (e.g. War Historian, War-Trained Slasher, Thrashing Frontliner).
@@ -5273,6 +5275,63 @@ impl ObjectFilter {
         any_const_clause!(self, shares)
     }
 
+    /// Evaluate each X predicate against this candidate's current characteristics.
+    /// The literal filter variants use small integers and cannot encode an announced
+    /// value exactly. Keep every unrelated clause predicate for the normal matcher.
+    pub(crate) fn for_target_x(
+        self,
+        x: &crate::RulesInteger,
+        mana_value: Option<&crate::RulesInteger>,
+        power: Option<&crate::RulesInteger>,
+        toughness: Option<&crate::RulesInteger>,
+    ) -> Option<Self> {
+        use super::Comparison;
+        macro_rules! test_stat {
+            ($filter:ident, $field:expr, $value:expr) => {{
+                let condition = match $field {
+                    $filter::AtMostX => Some((Comparison::LessOrEqual, false)),
+                    $filter::EqualX => Some((Comparison::Equal, false)),
+                    $filter::AtLeastX => Some((Comparison::GreaterOrEqual, false)),
+                    $filter::CompareAnchor {
+                        op,
+                        anchor: DynamicStatAnchor::ChosenX,
+                    } => Some((op, false)),
+                    $filter::CompareAnchor {
+                        op,
+                        anchor: DynamicStatAnchor::ChosenXPlusOne,
+                    } => Some((op, true)),
+                    _ => None,
+                };
+                if let Some((op, plus_one)) = condition {
+                    let value = $value?;
+                    let next;
+                    let bound = if plus_one {
+                        next = x.plus(&1.into());
+                        &next
+                    } else {
+                        x
+                    };
+                    if !op.evaluate(value, bound) {
+                        return None;
+                    }
+                    $field = $filter::Any;
+                }
+            }};
+        }
+        let mut surviving = [ObjectClause::any(); 4];
+        let mut count = 0;
+        for clause in self.iter_clauses().copied().filter_map(|mut clause| {
+            test_stat!(PowerFilter, clause.power, power);
+            test_stat!(ToughnessFilter, clause.toughness, toughness);
+            test_stat!(ManaValueFilter, clause.mana_value, mana_value);
+            Some(clause)
+        }) {
+            surviving[count] = clause;
+            count += 1;
+        }
+        Self::any_of(&surviving[..count])
+    }
+
     /// True if any clause binds power to the announced X.
     #[must_use]
     pub const fn has_power_at_most_x(self) -> bool {
@@ -6256,11 +6315,30 @@ impl ObjectFilter {
         controller: SeatId,
         object: &crate::occurrence::SupportedAppearance,
     ) -> bool {
+        self.matches_appearance_with_teams(
+            source,
+            controller,
+            object,
+            &std::collections::BTreeMap::new(),
+        )
+    }
+
+    /// Evaluate `self` against a trigger-time [`crate::occurrence::SupportedAppearance`]
+    /// with 2HG team awareness (`seat_teams`).
+    #[must_use]
+    pub fn matches_appearance_with_teams(
+        self,
+        source: &crate::occurrence::SupportedAppearance,
+        controller: SeatId,
+        object: &crate::occurrence::SupportedAppearance,
+        seat_teams: &std::collections::BTreeMap<SeatId, crate::variants::TeamId>,
+    ) -> bool {
         fn clause_ok(
             c: ObjectClause,
             source: &crate::occurrence::SupportedAppearance,
             controller: SeatId,
             object: &crate::occurrence::SupportedAppearance,
+            seat_teams: &std::collections::BTreeMap<SeatId, crate::variants::TeamId>,
         ) -> bool {
             let same = source.object.id() == object.object.id();
             let source_ok = match c.source_relation {
@@ -6311,12 +6389,20 @@ impl ObjectFilter {
             let controller_ok = match c.controller {
                 ControllerFilter::Any => true,
                 ControllerFilter::You => object.object.controller() == Some(controller),
-                ControllerFilter::Opponent | ControllerFilter::NotYou => object
+                ControllerFilter::Opponent => object.object.controller().is_some_and(|seat| {
+                    !crate::variants::are_teammates(seat_teams, controller, seat)
+                }),
+                ControllerFilter::NotYou => object
                     .object
                     .controller()
                     .is_some_and(|seat| seat != controller),
+                ControllerFilter::YourTeam => object.object.controller().is_some_and(|seat| {
+                    crate::variants::are_teammates(seat_teams, controller, seat)
+                }),
                 ControllerFilter::OwnerYou => object.object.owner() == controller,
-                ControllerFilter::OwnerOpponent => object.object.owner() != controller,
+                ControllerFilter::OwnerOpponent => {
+                    !crate::variants::are_teammates(seat_teams, controller, object.object.owner())
+                }
                 ControllerFilter::RelatedPlayer
                 | ControllerFilter::TargetPlayer
                 | ControllerFilter::TargetOpponent
@@ -6328,7 +6414,6 @@ impl ObjectFilter {
                 | ControllerFilter::PlayerToLeftOfLoopPlayer
                 | ControllerFilter::PlayerToRightOfLoopPlayer
                 | ControllerFilter::NextPlayerInDirection(_)
-                | ControllerFilter::YourTeam
                 | ControllerFilter::TargetPlayersTeam => false,
                 ControllerFilter::EnchantedPlayer => matches!(
                     source.attached_to,
@@ -6336,9 +6421,10 @@ impl ObjectFilter {
                         if object.object.controller() == Some(seat)
                 ),
                 ControllerFilter::Player(seat) => object.object.controller() == Some(seat),
-                ControllerFilter::OpponentOf(Some(seat)) => {
-                    object.object.controller().is_some_and(|cand| cand != seat)
-                }
+                ControllerFilter::OpponentOf(Some(seat)) => object
+                    .object
+                    .controller()
+                    .is_some_and(|cand| !crate::variants::are_teammates(seat_teams, seat, cand)),
                 ControllerFilter::OpponentOf(None)
                 | ControllerFilter::OtherOpponent
                 | ControllerFilter::ChallengeDeck
@@ -6352,9 +6438,13 @@ impl ObjectFilter {
                 ControllerFilter::You | ControllerFilter::OwnerYou => {
                     object.object.owner() == controller
                 }
-                ControllerFilter::Opponent
-                | ControllerFilter::NotYou
-                | ControllerFilter::OwnerOpponent => object.object.owner() != controller,
+                ControllerFilter::Opponent | ControllerFilter::OwnerOpponent => {
+                    !crate::variants::are_teammates(seat_teams, controller, object.object.owner())
+                }
+                ControllerFilter::NotYou => object.object.owner() != controller,
+                ControllerFilter::YourTeam => {
+                    crate::variants::are_teammates(seat_teams, controller, object.object.owner())
+                }
                 ControllerFilter::RelatedPlayer
                 | ControllerFilter::TargetPlayer
                 | ControllerFilter::TargetOpponent
@@ -6366,7 +6456,6 @@ impl ObjectFilter {
                 | ControllerFilter::PlayerToLeftOfLoopPlayer
                 | ControllerFilter::PlayerToRightOfLoopPlayer
                 | ControllerFilter::NextPlayerInDirection(_)
-                | ControllerFilter::YourTeam
                 | ControllerFilter::TargetPlayersTeam => false,
                 ControllerFilter::EnchantedPlayer => matches!(
                     source.attached_to,
@@ -6374,7 +6463,9 @@ impl ObjectFilter {
                         if object.object.owner() == seat
                 ),
                 ControllerFilter::Player(seat) => object.object.owner() == seat,
-                ControllerFilter::OpponentOf(Some(seat)) => object.object.owner() != seat,
+                ControllerFilter::OpponentOf(Some(seat)) => {
+                    !crate::variants::are_teammates(seat_teams, seat, object.object.owner())
+                }
                 ControllerFilter::OpponentOf(None)
                 | ControllerFilter::OtherOpponent
                 | ControllerFilter::ChallengeDeck
@@ -6692,7 +6783,7 @@ impl ObjectFilter {
                 | ManaValueFilter::ExactGenericOnly { .. } => false,
             }
         }
-        self.any_clause(|&clause| clause_ok(clause, source, controller, object))
+        self.any_clause(|&clause| clause_ok(clause, source, controller, object, seat_teams))
     }
 }
 

@@ -4218,13 +4218,21 @@ pub(crate) fn lower_static_into_program(
             if from_set.is_empty() {
                 return Err(LoweringError::Unsupported("v2:static-spend-color-as-color"));
             }
-            let to_set = to.map(lower_color_set).unwrap_or_default();
+            let (to_set, colorless_only) = match to {
+                None => (BTreeSet::new(), false),
+                Some(mask) => {
+                    let set = lower_color_set(*mask);
+                    let is_colorless_only = set.is_empty();
+                    (set, is_colorless_only)
+                }
+            };
             push_static_ability(
                 program,
                 StaticContinuousAbility::ManaSpendConversion {
                     id: ctx.alloc_static_id(),
                     from: from_set,
                     to: to_set,
+                    colorless_only,
                     self_activations_only: *self_activations_only,
                 },
                 None,
@@ -4975,7 +4983,10 @@ pub(crate) fn lower_static_into_program(
                 program,
                 StaticContinuousAbility::CastPermission {
                     id: ctx.alloc_static_id(),
-                    permission: CastPermissionRule::LookAtFaceDown { players },
+                    permission: CastPermissionRule::LookAtFaceDown {
+                        players,
+                        selector: Box::new(lower_filter_to_permanent_selector(filter, false, ctx)?),
+                    },
                 },
                 None,
             )
@@ -5092,14 +5103,23 @@ pub(crate) fn lower_static_into_program(
         }
         v2::StaticAbility::DrawDuringStep {
             player: v2::PlayerRef::You,
-            step_owner: v2::StepOwner::EachOpponent
-                | v2::StepOwner::YourOpponents
-                | v2::StepOwner::EachOtherPlayer,
+            step_owner: v2::StepOwner::EachOpponent | v2::StepOwner::YourOpponents,
         } => push_static_ability(
             program,
             StaticContinuousAbility::DrawRule {
                 id: ctx.alloc_static_id(),
                 rule: StaticDrawRule::DrawDuringOpponentsDrawStep,
+            },
+            None,
+        ),
+        v2::StaticAbility::DrawDuringStep {
+            player: v2::PlayerRef::You,
+            step_owner: v2::StepOwner::EachOtherPlayer,
+        } => push_static_ability(
+            program,
+            StaticContinuousAbility::DrawRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDrawRule::DrawDuringOtherPlayersDrawStep,
             },
             None,
         ),
@@ -6671,16 +6691,17 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
-        v2::StaticAbility::GrantLoyaltyAbilities { subject, .. } => {
-            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
-            push_static_ability(
-                program,
-                StaticContinuousAbility::Modifier {
-                    id: ctx.alloc_static_id(),
-                    rule: StaticModifierRule::ToughnessBecomesLoyalty(Box::new(sel)),
-                },
-                None,
-            )
+        v2::StaticAbility::GrantLoyaltyAbilities { subject, abilities } => {
+            // Granted activations are keyed by the granting effect. Give each line its
+            // own effect so later abilities cannot overwrite earlier ones on the host.
+            for ability in abilities {
+                let face = v2::CompiledFaceV2 {
+                    abilities: vec![ability.clone()],
+                    ..Default::default()
+                };
+                lower_grant_ability_into_program(subject, &face, None, program, ctx)?;
+            }
+            Ok(())
         }
         v2::StaticAbility::SecretMission { conditions, reward } => {
             let exec = crate::v2_lowering::effect::lower_effect_body(reward, ctx)?;
@@ -8361,12 +8382,14 @@ pub(crate) fn lower_temporary_static(
             player: v2::PlayerRef::You,
             subject: v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f),
         } if f.flags.contains(v2::FilterFlags::FACE_DOWN) => {
+            let selector = lower_filter_to_permanent_selector(f, false, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::temporary_static(StaticContinuousAbility::CastPermission {
                         id: ctx.alloc_static_id(),
                         permission: CastPermissionRule::LookAtFaceDown {
                             players: PlayerRelation::Controller,
+                            selector: Box::new(selector),
                         },
                     }),
                     duration,
@@ -12394,6 +12417,7 @@ fn permanent_selector_is_transferable(
             ControllerSelector::Any
                 | ControllerSelector::SourceController
                 | ControllerSelector::Opponents
+                | ControllerSelector::NotSourceController
                 | ControllerSelector::OwnerIsSourceController
                 | ControllerSelector::OwnerIsOpponent
         )

@@ -147,3 +147,18 @@ export function samePool(a: readonly Entry[], b: readonly Entry[]): boolean {
     [...left].every(([key, count]) => right.get(key) === count)
   );
 }
+
+/** A lost reply may already have committed. Reuse its request ID only if
+ * a fresh read still shows the same unanswered decision and revision. */
+export async function confirmSideboardReply(
+  reply: { decisionId: string; expectedRevision: string; selectedRevisionId: string; requestId: string },
+  send: (command: typeof reply) => Promise<"success" | "fail" | "error">,
+  read: () => Promise<{ decisionId: string; matchRevision: string } | null>,
+): Promise<boolean> {
+  const status = await send(reply).catch(() => "error");
+  if (status !== "error") return status === "success";
+  const pending = await read();
+  if (pending?.decisionId !== reply.decisionId || pending.matchRevision !== reply.expectedRevision)
+    return false;
+  return (await send(reply)) === "success";
+}

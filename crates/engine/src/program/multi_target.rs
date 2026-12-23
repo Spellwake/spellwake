@@ -788,6 +788,11 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                 PromptDomain::Players { selector, .. } => {
                     collect_player_selector_bindings(selector, out);
                 }
+                PromptDomain::CardName { filter, .. } => {
+                    if let Some(value) = filter.as_ref().and_then(|f| f.mana_value.as_ref()) {
+                        collect_value_expr_bindings(value, out);
+                    }
+                }
                 PromptDomain::Number { min, max } => {
                     collect_value_expr_bindings(min, out);
                     collect_value_expr_bindings(max, out);

@@ -49,6 +49,7 @@ pub(super) async fn read(
                 game_id: query.receipts.game_id,
                 context_id: query.receipts.context_id,
             };
+            let mut pending = None;
             match runtime.with_human_view(&repository, &actor, &scope, |access, _, issued| {
                 let previous = match &query.cursor {
                     None => None,
@@ -96,6 +97,7 @@ pub(super) async fn read(
                             // The owned snapshot is moved ONLY from the sealed actual SQL-winning
                             // View. Its loader already checked native projection/registry facts;
                             // never manufacture PlayerProjectionFacts from response/request copies.
+                            pending = access.pending_archive();
                             success(PlayerReconnect {
                                 snapshot: native_view_routes::participant_snapshot(
                                     issued.into_snapshot(),
@@ -113,7 +115,9 @@ pub(super) async fn read(
                 Ok((response, auth.resolve(&token)))
             }) {
                 Ok(NativeReadOutcome::Ready((response, fresh))) => {
-                    delivery::guard(&actor, fresh, response)
+                    let guarded = delivery::guard(&actor, fresh, response)?;
+                    runtime.archive_after_delivery(repository, actor, pending);
+                    Ok(guarded)
                 }
                 Ok(NativeReadOutcome::Refused(reason)) => Err(Box::new(delivery::refusal(reason))),
                 Err(_) => Err(Box::new(unavailable())),

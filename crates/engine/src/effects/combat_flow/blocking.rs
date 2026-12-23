@@ -6,6 +6,49 @@ use crate::{
     program::{CardType, Supertype},
 };
 
+/// The group minimum is a restriction on a positive number of blocks.
+/// Apply it identically to the offer, team handoff and final declaration.
+pub(super) fn group_minimum(attacker: &ObjectCharacteristics, defending_creatures: usize) -> usize {
+    let base = if attacker.has_keyword(KeywordAbility::Menace) {
+        2
+    } else {
+        1
+    };
+    attacker
+        .blocking_restrictions
+        .iter()
+        .fold(base, |minimum, rule| match rule {
+            BlockingRestriction::AtLeastBlockers(n) => minimum.max(usize::from(*n)),
+            BlockingRestriction::AllDefendingCreaturesMustBlock => minimum.max(defending_creatures),
+            _ => minimum,
+        })
+}
+
+pub(super) fn needs_companion(
+    blockers: &BTreeSet<ObjectId>,
+    current: &EvaluatedCharacteristics,
+) -> bool {
+    blockers.len() == 1
+        && blockers.iter().any(|&b| {
+            current.get(b).is_some_and(|v| {
+                v.blocking_restrictions
+                    .contains(&BlockingRestriction::CannotBlockAlone)
+            })
+        })
+}
+
+pub(super) fn blocker_limit(attacker: &ObjectCharacteristics) -> Option<usize> {
+    attacker
+        .blocking_restrictions
+        .iter()
+        .filter_map(|restriction| match restriction {
+            BlockingRestriction::AtMostOneBlocker => Some(1),
+            BlockingRestriction::CannotBeBlockedByMoreThan(n) => Some(usize::from(*n)),
+            _ => None,
+        })
+        .min()
+}
+
 impl EffectWindow {
     fn can_block_as_though_untapped(
         &self,
@@ -103,7 +146,10 @@ impl EffectWindow {
                 };
                 let val = crate::characteristics::eval_world_value_expr(&ctx, expr);
                 if val.is_positive() {
-                    val.to_usize().unwrap_or(0)
+                    // A grant larger than the machine can index covers all
+                    // available attackers. The offer still uses the tighter
+                    // of their actual count and any simultaneous cap.
+                    val.to_usize().unwrap_or(usize::MAX)
                 } else {
                     0
                 }
@@ -172,6 +218,12 @@ impl EffectWindow {
         total
     }
 
+    fn can_defend(&self, controller: SeatId, defender: SeatId) -> bool {
+        controller == defender
+            || (self.table_variant.uses_shared_team_turns()
+                && crate::variants::are_teammates(&self.seat_teams, controller, defender))
+    }
+
     pub(super) fn blocking_domain(&self, actor: SeatId) -> Result<BlockersDecision, EffectError> {
         let (staged, later_teammates): (Vec<crate::combat::StagedTeamBlock>, Vec<SeatId>) =
             if let Some(PendingWork::Combat(cursor)) = self.pending_work.as_ref() {
@@ -200,20 +252,60 @@ impl EffectWindow {
         staged_blocks: &[crate::combat::StagedTeamBlock],
         later_teammates: &[SeatId],
     ) -> Result<BlockersDecision, EffectError> {
+        let current = self.evaluated_characteristics_shared()?;
+        let mut domain =
+            self.blocking_domain_at(actor, staged_blocks, later_teammates, &current)?;
+        // Only the final head can use the full witness. Reuse the same
+        // payment-aware solver that approved the preceding declaration.
+        // Keep any other obligations authoritative, even for fallback play.
+        if later_teammates.is_empty() && self.table_variant.uses_shared_team_turns() {
+            let staged = staged_blocks
+                .iter()
+                .filter(|s| crate::variants::are_teammates(&self.seat_teams, actor, s.player))
+                .flat_map(|s| s.selected.iter().map(|row| row.blocker))
+                .collect();
+            domain.needs_companion = needs_companion(&staged, &current);
+        }
+        if later_teammates.is_empty()
+            && (domain.needs_companion || domain.staged_attackers().next().is_some())
+        {
+            let team: Vec<_> = staged_blocks
+                .iter()
+                .filter(|s| crate::variants::are_teammates(&self.seat_teams, actor, s.player))
+                .cloned()
+                .collect();
+            let plan = self.staged_team_block_completion(actor, &team, &[actor])?;
+            if plan != domain.staged_plan && domain.validate(&plan).is_ok() {
+                domain.free_single_block = None;
+                domain.staged_plan = plan;
+            }
+        }
+        Ok(domain)
+    }
+
+    pub(super) fn blocking_domain_at(
+        &self,
+        actor: SeatId,
+        staged_blocks: &[crate::combat::StagedTeamBlock],
+        later_teammates: &[SeatId],
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Result<BlockersDecision, EffectError> {
         let combat = self.combat.as_ref().ok_or(CombatError::InvalidContext)?;
-        let evaluated = self.evaluated_characteristics()?;
         let max_blockers: Option<usize> = evaluated
             .objects
             .values()
             .filter(|view| view.zone == ObjectZone::Battlefield)
             .filter_map(|view| view.abilities.combat_limits.max_blockers.map(usize::from))
             .min();
-        let single_blocker = combat.one_blocker_for.contains(&actor)
+        let single_blocker = self
+            .team_seats_for(actor)
+            .into_iter()
+            .any(|seat| combat.one_blocker_for.contains(&seat))
             || max_blockers == Some(1)
             || evaluated.objects.values().any(|view| {
                 view.zone == ObjectZone::Battlefield && view.abilities.combat_limits.one_blocker
             });
-        let defenders_lands = landwalk_abilities(&evaluated, actor);
+        let defenders_lands = landwalk_abilities(evaluated, actor);
         let player_cant_block = self.temporary_rules.iter().any(|active| {
             matches!(
                 active.rule,
@@ -232,7 +324,7 @@ impl EffectWindow {
                 .filter(|card| {
                     card.zone() == ObjectZone::Battlefield
                         && (card.tapped() == Some(false)
-                            || self.can_block_as_though_untapped(&evaluated, card.id()))
+                            || self.can_block_as_though_untapped(evaluated, card.id()))
                 })
                 .filter_map(|card| evaluated.get(card.id()))
                 .filter(|current| {
@@ -241,7 +333,7 @@ impl EffectWindow {
                         && !current.has_type(CardType::Battle)
                         && !current.has_keyword(KeywordAbility::Decayed)
                         && self.blessing_allows_combat(current, actor)
-                        && self.soulbond_allows_combat(current, &evaluated)
+                        && self.soulbond_allows_combat(current, evaluated)
                 })
                 .collect()
         };
@@ -260,6 +352,17 @@ impl EffectWindow {
             })
             .collect();
         let shared_team = self.table_variant.uses_shared_team_turns();
+        let only_alone = |id| {
+            evaluated.get(id).is_some_and(|view| {
+                view.blocking_restrictions
+                    .contains(&BlockingRestriction::CanOnlyBlockAlone)
+            })
+        };
+        let staged_solo = shared_team
+            && staged_blocks.iter().any(|stage| {
+                crate::variants::are_teammates(&self.seat_teams, actor, stage.player)
+                    && stage.selected.iter().any(|row| only_alone(row.blocker))
+            });
         let existing_team_blockers_total: usize = if shared_team {
             let committed = combat
                 .blockers()
@@ -313,7 +416,7 @@ impl EffectWindow {
                         .filter(|card| {
                             card.zone() == ObjectZone::Battlefield
                                 && (card.tapped() == Some(false)
-                                    || self.can_block_as_though_untapped(&evaluated, card.id()))
+                                    || self.can_block_as_though_untapped(evaluated, card.id()))
                         })
                         .filter_map(|card| evaluated.get(card.id()))
                         .filter(|current| {
@@ -322,46 +425,79 @@ impl EffectWindow {
                                 && !current.has_type(CardType::Battle)
                                 && !current.has_keyword(KeywordAbility::Decayed)
                                 && self.blessing_allows_combat(current, mate)
-                                && self.soulbond_allows_combat(current, &evaluated)
+                                && self.soulbond_allows_combat(current, evaluated)
                         })
                         .collect();
-                    let mate_lands = landwalk_abilities(&evaluated, mate);
+                    let mate_lands = landwalk_abilities(evaluated, mate);
                     (mate, mate_blockers, mate_lands)
                 })
                 .collect()
         } else {
             Vec::new()
         };
-        let team_cap_exhausted = (single_blocker && existing_team_blockers_total >= 1)
-            || max_blockers.is_some_and(|cap| existing_team_blockers_total >= cap);
+        let remaining_limit =
+            max_blockers.map(|cap| cap.saturating_sub(existing_team_blockers_total));
+        let team_cap_exhausted =
+            (single_blocker && existing_team_blockers_total >= 1) || remaining_limit == Some(0);
         let blockers = if team_cap_exhausted {
             Vec::new()
         } else {
             blockers
         };
+        let capacities = blockers
+            .iter()
+            .chain(
+                later_teammate_blockers
+                    .iter()
+                    .flat_map(|(_, objects, _)| objects),
+            )
+            .map(|b| (b.object, self.max_attackers_blocker_can_block(evaluated, b)))
+            .collect::<BTreeMap<_, _>>();
+        let eligible = |id| {
+            capacities[&id] > 0
+                && !staged_solo
+                && (existing_team_blockers_total == 0 || !only_alone(id))
+        };
         let mut choices: BTreeMap<_, Vec<_>> = BTreeMap::new();
         let mut attackers = Vec::new();
-        let defending_creatures = evaluated
-            .objects
-            .values()
-            .filter(|c| {
-                c.zone == ObjectZone::Battlefield
-                    && c.is_creature()
-                    && c.controller.is_some_and(|ctrl| {
-                        ctrl == actor
-                            || (shared_team
-                                && crate::variants::are_teammates(&self.seat_teams, actor, ctrl))
-                    })
-            })
-            .count();
+        let defending_creatures = self.defending_creature_count(actor, evaluated);
         let mut minimums = BTreeMap::new();
+        let mut staged_minimums = BTreeSet::new();
         let mut require_at_least_one_block = BTreeSet::new();
-        let mut at_most_one_blocker = BTreeSet::new();
-        for attack in combat.attackers().filter(|attack| {
-            attack.defender() == actor
-                || (shared_team
-                    && crate::variants::are_teammates(&self.seat_teams, attack.defender(), actor))
-        }) {
+        let mut require_min_blockers = BTreeMap::new();
+        let mut blocker_limits = BTreeMap::new();
+        let zero_cost = crate::combat::AttackCost::default();
+        let mut free_pairs = BTreeSet::new();
+        // Use the same payment test for the acting player and teammates.
+        // Cache zero-price edges for every obligation below.
+        let mut payable = |seat, blocker, attacker| -> Result<bool, EffectError> {
+            let mut price = self.blocker_declaration_cost(
+                &[crate::combat::BlockDeclaration { blocker, attacker }],
+                evaluated,
+            )?;
+            if price == zero_cost {
+                free_pairs.insert((blocker, attacker));
+            } else if !price.extra_costs.is_empty() {
+                match self.prepare_combat_objects(
+                    seat,
+                    &mut price,
+                    [blocker].into(),
+                    false,
+                    evaluated,
+                ) {
+                    Err(EffectError::InvalidCastResource) => return Ok(false),
+                    other => {
+                        other?;
+                    }
+                }
+            }
+            Ok(true)
+        };
+        let mut later = BTreeSet::new();
+        for attack in combat
+            .attackers()
+            .filter(|attack| self.can_defend(actor, attack.defender()))
+        {
             let id = attack.combatant().object();
             let attacker = evaluated.get(id).ok_or(CombatError::InvalidContext)?;
             attackers.push(id);
@@ -381,117 +517,100 @@ impl EffectWindow {
                 0
             };
             use crate::characteristics::BlockingRestriction;
-            let mut minimum = if attacker.has_keyword(KeywordAbility::Menace) {
-                2
-            } else {
-                1
-            };
-            for restriction in &attacker.blocking_restrictions {
-                if let BlockingRestriction::AtLeastBlockers(count) = *restriction {
-                    minimum = minimum.max(usize::from(count));
-                }
-            }
-            if attacker
-                .blocking_restrictions
-                .contains(&BlockingRestriction::AllDefendingCreaturesMustBlock)
-            {
-                minimum = minimum.max(defending_creatures);
-            }
+            let minimum = group_minimum(attacker, defending_creatures);
             let remaining_minimum = minimum.saturating_sub(existing_on_attacker).max(1);
-            let max_one = attacker
-                .blocking_restrictions
-                .contains(&BlockingRestriction::AtMostOneBlocker)
-                || attacker
-                    .blocking_restrictions
-                    .contains(&BlockingRestriction::CannotBeBlockedByMoreThan(1));
-            if max_one {
-                at_most_one_blocker.insert(id);
-                if existing_on_attacker >= 1 {
-                    // Already blocked by a teammate; cannot be blocked by another creature.
-                    continue;
-                }
+            let residual = blocker_limit(attacker).map(|n| n.saturating_sub(existing_on_attacker));
+            let capacity = residual
+                .into_iter()
+                .chain(remaining_limit)
+                .chain(single_blocker.then_some(1))
+                .min()
+                .unwrap_or(usize::MAX);
+            if capacity < remaining_minimum {
+                continue;
+            }
+            if let Some(cap) = residual {
+                blocker_limits.insert(id, cap);
             }
             let mut available = Vec::new();
             for blocker in &blockers {
-                if !attacker
-                    .controller
-                    .is_some_and(|seat| barred_blocks.contains(&(blocker.object, seat)))
-                    && self.can_block(&evaluated, attacker, blocker, &defenders_lands)?
+                if eligible(blocker.object)
+                    && !attacker
+                        .controller
+                        .is_some_and(|seat| barred_blocks.contains(&(blocker.object, seat)))
+                    && self.can_block(evaluated, attacker, blocker, &defenders_lands)?
+                    && payable(actor, blocker.object, id)?
                 {
                     available.push(blocker.object);
                 }
             }
-            let mut later_available_count = 0usize;
+            let mut later_available = Vec::new();
             if shared_team && !later_teammate_blockers.is_empty() {
-                for (_, mate_blockers, mate_lands) in &later_teammate_blockers {
+                for (mate, mate_blockers, mate_lands) in &later_teammate_blockers {
                     for blocker in mate_blockers {
-                        if !attacker
-                            .controller
-                            .is_some_and(|seat| barred_blocks.contains(&(blocker.object, seat)))
-                            && self.can_block(&evaluated, attacker, blocker, mate_lands)?
+                        if eligible(blocker.object)
+                            && !attacker
+                                .controller
+                                .is_some_and(|seat| barred_blocks.contains(&(blocker.object, seat)))
+                            && self.can_block(evaluated, attacker, blocker, mate_lands)?
+                            && payable(*mate, blocker.object, id)?
                         {
-                            later_available_count += 1;
+                            later_available.push(blocker.object);
                         }
                     }
                 }
             }
-            let team_available_count = available.len() + later_available_count;
-            if remaining_minimum > 1
-                && (single_blocker || max_one || team_available_count < remaining_minimum)
-            {
+            let team_available_count = available.len() + later_available.len();
+            if team_available_count < remaining_minimum {
                 continue;
             }
-            // CR 805.10d: When later teammates can also supply blockers for this attacker, defer
-            // enforcing the group minimum (e.g. Menace / AtLeastBlockers) until the defending
-            // team's combined blocking declaration is validated as a whole.
-            if remaining_minimum > 1 && later_available_count == 0 {
+            // Score the full team's choices. Project only the current
+            // seat's share of the minimum after finding the free maximum.
+            if remaining_minimum > 1 {
                 minimums.insert(id, remaining_minimum);
             }
             let must_be_blocked_by_two = attacker
                 .blocking_restrictions
                 .contains(&BlockingRestriction::MustBeBlockedByTwoOrMore);
-            if !available.is_empty()
-                && existing_on_attacker == 0
-                && later_available_count == 0
-                && (attacker
-                    .blocking_restrictions
-                    .contains(&BlockingRestriction::MustBeBlocked)
-                    || must_be_blocked_by_two)
+            // A voluntary first block has already committed the team to
+            // finishing this group or restarting its declaration.
+            if existing_on_attacker > 0
+                && existing_on_attacker < minimum
+                && later_available.len() < remaining_minimum
+            {
+                staged_minimums.insert(id);
+            }
+            if team_available_count > 0
+                && ((existing_on_attacker > 0 && existing_on_attacker < minimum)
+                    || (existing_on_attacker == 0
+                        && attacker
+                            .blocking_restrictions
+                            .contains(&BlockingRestriction::MustBeBlocked)))
             {
                 require_at_least_one_block.insert(id);
-                if must_be_blocked_by_two && available.len() >= 2 && !single_blocker && !max_one {
-                    let entry = minimums.entry(id).or_insert(2);
-                    *entry = (*entry).max(2);
+            }
+            if must_be_blocked_by_two {
+                let needed = 2usize.saturating_sub(existing_on_attacker);
+                if needed > 0 && team_available_count >= needed && capacity >= needed {
+                    require_min_blockers.insert(id, needed);
                 }
             }
-            for blocker in available {
+            later.extend(later_available.iter().copied());
+            for blocker in available.into_iter().chain(later_available) {
                 choices.entry(blocker).or_default().push(id);
             }
         }
-        let additional = blockers.iter().filter_map(|blocker| {
-            let max_blocks = blocker.blocking_restrictions.iter().filter_map(|rule| match rule {
-                BlockingRestriction::CannotBlockMoreThan(n) => Some(usize::from(*n)),
-                _ => None,
-            }).min();
-            if let Some(0) = max_blocks {
-                return None;
-            }
-            if blocker.blocking_restrictions.contains(&BlockingRestriction::CanBlockAnyNumber) {
-                let raw = attackers.len();
-                let capped = max_blocks.map_or(raw, |m| raw.min(m.saturating_sub(1)));
-                return (capped > 0).then_some((blocker.object, capped));
-            }
-            let granted = blocker.blocking_restrictions.iter()
-                .filter(|rule| **rule == BlockingRestriction::AdditionalBlock).count();
-            let monarch = blocker.controller.is_some() && blocker.controller == self.characteristics.monarch
-                && blocker.printed_text.continuous.iter().chain(&blocker.printed_text.additional_battlefield_abilities)
-                    .any(|ability| matches!(ability, crate::characteristics::StaticContinuousAbility::Modifier { id, rule: crate::characteristics::StaticModifierRule::AdditionalBlockWhileMonarch }
-                        if blocker.abilities.continuous == Some(*id) || blocker.abilities.additional_battlefield_abilities.contains(id)));
-            let dynamic_extra = self.additional_blockers_from_combat_rules(&evaluated, blocker.object);
-            let raw = granted + usize::from(monarch) + dynamic_extra;
-            let count = max_blocks.map_or(raw, |m| raw.min(m.saturating_sub(1)));
-            (count > 0).then_some((blocker.object, count))
-        }).collect();
+        let mut blockers = blockers;
+        for (_, teammates, _) in later_teammate_blockers {
+            blockers.extend(teammates.into_iter().filter(|b| later.contains(&b.object)));
+        }
+        let additional = blockers
+            .iter()
+            .filter_map(|blocker| {
+                let cap = capacities[&blocker.object].min(attackers.len());
+                (cap > 1).then(|| (blocker.object, cap - 1))
+            })
+            .collect();
         let mut must_block = self.must_block_this_turn.clone();
         let mut must_block_pairs: BTreeMap<(ObjectId, ObjectId), usize> = BTreeMap::new();
         let mut require_at_least_one_filtered_block: Vec<(ObjectId, BTreeSet<ObjectId>)> =
@@ -503,6 +622,42 @@ impl EffectWindow {
                 let excluded = BTreeSet::new();
                 for rule in &attacker.blocking_restrictions {
                     if let BlockingRestriction::MustBeBlockedByMatching { filter, all } = rule {
+                        if !*all {
+                            let already_satisfied = staged_blocks
+                                .iter()
+                                .filter(|s| {
+                                    shared_team
+                                        && crate::variants::are_teammates(
+                                            &self.seat_teams,
+                                            actor,
+                                            s.player,
+                                        )
+                                })
+                                .flat_map(|s| s.selected.iter())
+                                .filter(|row| row.attacker == attacker_id)
+                                .map(|row| row.blocker)
+                                .chain(
+                                    combat
+                                        .blockers()
+                                        .filter(|b| b.attackers().contains(&attacker_id))
+                                        .map(|b| b.combatant().object()),
+                                )
+                                .any(|blocker_id| {
+                                    evaluated.get(blocker_id).is_some_and(|view| {
+                                        self.matches_object_filter(
+                                            *filter,
+                                            view,
+                                            attacker_ctrl,
+                                            Some(attacker_id),
+                                            &excluded,
+                                            evaluated,
+                                        )
+                                    })
+                                });
+                            if already_satisfied {
+                                continue;
+                            }
+                        }
                         let mut matching = BTreeSet::new();
                         for blocker in &blockers {
                             if self.matches_object_filter(
@@ -511,7 +666,7 @@ impl EffectWindow {
                                 attacker_ctrl,
                                 Some(attacker_id),
                                 &excluded,
-                                &evaluated,
+                                evaluated,
                             ) {
                                 if *all {
                                     *must_block_pairs
@@ -559,88 +714,38 @@ impl EffectWindow {
             }
         }
         // CR 509.1c: A player is never forced to pay a cost to satisfy a blocking requirement.
-        let zero_cost = crate::combat::AttackCost::default();
+        let free = |blocker, attacker| free_pairs.contains(&(blocker, attacker));
         let mut must_be_blocked = self.must_be_blocked_this_turn.clone();
-        must_block_pairs.retain(|&(blocker_id, attacker_id), _| {
-            self.blocker_declaration_cost(
-                &[crate::combat::BlockDeclaration {
-                    blocker: blocker_id,
-                    attacker: attacker_id,
-                }],
-                &evaluated,
-            )
-            .is_ok_and(|c| c == zero_cost)
+        must_block_pairs.retain(|&(blocker, attacker), _| free(blocker, attacker));
+        must_block.retain(|&blocker, _| {
+            choices
+                .get(&blocker)
+                .is_some_and(|legal| legal.iter().any(|&attacker| free(blocker, attacker)))
         });
-        must_block.retain(|&blocker_id, _| {
-            choices.get(&blocker_id).is_some_and(|legal| {
-                legal.iter().any(|&attacker_id| {
-                    self.blocker_declaration_cost(
-                        &[crate::combat::BlockDeclaration {
-                            blocker: blocker_id,
-                            attacker: attacker_id,
-                        }],
-                        &evaluated,
-                    )
-                    .is_ok_and(|c| c == zero_cost)
-                })
+        let free_match = |blocker, attacker| {
+            choices
+                .get(&blocker)
+                .is_some_and(|legal| legal.contains(&attacker))
+                && free(blocker, attacker)
+        };
+        let has_free_blocker =
+            |&attacker: &ObjectId| blockers.iter().any(|b| free_match(b.object, attacker));
+        must_be_blocked.retain(|attacker, _| has_free_blocker(attacker));
+        require_at_least_one_block.retain(has_free_blocker);
+        require_min_blockers.retain(|&attacker, &mut needed| {
+            blockers
+                .iter()
+                .filter(|b| free_match(b.object, attacker))
+                .count()
+                >= needed
+        });
+        let filtered_block_reqs = require_at_least_one_filtered_block
+            .into_iter()
+            .filter_map(|(attacker, mut matching)| {
+                matching.retain(|&blocker| free_match(blocker, attacker));
+                (!matching.is_empty()).then_some((attacker, matching))
             })
-        });
-        must_be_blocked.retain(|&attacker_id, _| {
-            blockers.iter().any(|b| {
-                choices
-                    .get(&b.object)
-                    .is_some_and(|legal| legal.contains(&attacker_id))
-                    && self
-                        .blocker_declaration_cost(
-                            &[crate::combat::BlockDeclaration {
-                                blocker: b.object,
-                                attacker: attacker_id,
-                            }],
-                            &evaluated,
-                        )
-                        .is_ok_and(|c| c == zero_cost)
-            })
-        });
-        require_at_least_one_block.retain(|&attacker_id| {
-            blockers.iter().any(|b| {
-                choices
-                    .get(&b.object)
-                    .is_some_and(|legal| legal.contains(&attacker_id))
-                    && self
-                        .blocker_declaration_cost(
-                            &[crate::combat::BlockDeclaration {
-                                blocker: b.object,
-                                attacker: attacker_id,
-                            }],
-                            &evaluated,
-                        )
-                        .is_ok_and(|c| c == zero_cost)
-            })
-        });
-        let filtered_block_reqs: Vec<(ObjectId, BTreeSet<ObjectId>)> =
-            require_at_least_one_filtered_block
-                .into_iter()
-                .filter_map(|(attacker_id, matching)| {
-                    let free: BTreeSet<ObjectId> = matching
-                        .into_iter()
-                        .filter(|&b| {
-                            choices
-                                .get(&b)
-                                .is_some_and(|legal| legal.contains(&attacker_id))
-                                && self
-                                    .blocker_declaration_cost(
-                                        &[crate::combat::BlockDeclaration {
-                                            blocker: b,
-                                            attacker: attacker_id,
-                                        }],
-                                        &evaluated,
-                                    )
-                                    .is_ok_and(|c| c == zero_cost)
-                        })
-                        .collect();
-                    (!free.is_empty()).then_some((attacker_id, free))
-                })
-                .collect();
+            .collect();
         Ok(
             BlockersDecision::new(self.revision, actor, attackers, choices, minimums)
                 .chosen_by(
@@ -667,12 +772,23 @@ impl EffectWindow {
                         .unwrap_or(actor),
                 )
                 .with_single_blocker(single_blocker)
-                .with_max_blockers(max_blockers)
-                .with_at_most_one_blocker(at_most_one_blocker)
+                .with_staged_minimums(staged_minimums)
+                .with_max_blockers(remaining_limit)
+                .with_blocker_limits(blocker_limits)
                 .with_additional_blockers(additional)
                 .with_block_requirements(&must_block, &must_be_blocked, require_at_least_one_block)
+                .with_require_min_blockers(require_min_blockers)
                 .with_must_block_pairs(must_block_pairs)
-                .with_require_at_least_one_filtered_block(filtered_block_reqs),
+                .with_require_at_least_one_filtered_block(filtered_block_reqs)
+                .with_free_block_score(
+                    |blocker, attacker| !staged_solo && free(blocker, attacker),
+                    |id| evaluated.get(id).is_some_and(|view| {
+                        view.blocking_restrictions.contains(&BlockingRestriction::CannotBlockAlone)
+                    }),
+                    only_alone,
+                    existing_team_blockers_total > 0,
+                    &later,
+                ),
         )
     }
 }
@@ -876,7 +992,7 @@ impl EffectWindow {
                     let Some(atk_combat) = combat.attacker(atk_id) else {
                         return Ok(false);
                     };
-                    if atk_combat.defender() != def {
+                    if !self.can_defend(def, atk_combat.defender()) {
                         return Ok(false);
                     }
                     let Some(atk_view) = evaluated.get(atk_id) else {
@@ -906,31 +1022,13 @@ impl EffectWindow {
             [(atk_a, view_a, &blk_b), (atk_b, view_b, &blk_a)]
         {
             if !new_blockers.is_empty() {
-                let mut minimum = if atk_view.has_keyword(KeywordAbility::Menace) {
-                    2usize
-                } else {
-                    1usize
-                };
-                let mut maximum: Option<usize> = None;
-                for restriction in &atk_view.blocking_restrictions {
-                    match *restriction {
-                        BlockingRestriction::AtLeastBlockers(count) => {
-                            minimum = minimum.max(usize::from(count));
-                        }
-                        BlockingRestriction::AtMostOneBlocker => {
-                            maximum = Some(maximum.map_or(1, |m| m.min(1)));
-                        }
-                        BlockingRestriction::CannotBeBlockedByMoreThan(n) => {
-                            let cap = usize::from(n);
-                            maximum = Some(maximum.map_or(cap, |m| m.min(cap)));
-                        }
-                        _ => {}
-                    }
-                }
-                if new_blockers.len() < minimum {
-                    return Ok(false);
-                }
-                if maximum.is_some_and(|cap| new_blockers.len() > cap) {
+                let minimum = group_minimum(
+                    atk_view,
+                    self.defending_creature_count(atk_combat.defender(), &evaluated),
+                );
+                if new_blockers.len() < minimum
+                    || blocker_limit(atk_view).is_some_and(|cap| new_blockers.len() > cap)
+                {
                     return Ok(false);
                 }
             }
@@ -941,7 +1039,7 @@ impl EffectWindow {
                 let Some(def) = blk_view.controller else {
                     return Ok(false);
                 };
-                if atk_combat.defender() != def {
+                if !self.can_defend(def, atk_combat.defender()) {
                     return Ok(false);
                 }
                 let def_lands = landwalk_abilities(&evaluated, def);

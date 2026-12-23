@@ -198,12 +198,27 @@ fn completed_green_cast_counts_once_in_both_families_and_never_credits_ai_sponso
     )
     .unwrap();
     let facts = humans.facts(&f.tip).unwrap();
-    assert_eq!(facts.len(), 2);
-    assert!(
-        facts.iter().all(|f| f.account_id == human
-            && f.value == 1u64.into()
-            && f.event_index == 0u64.into())
-    );
+    let color_facts: Vec<_> = facts
+        .iter()
+        .filter(|fact| fact.revision == "native-cast-colors-v1")
+        .collect();
+    assert_eq!(color_facts.len(), 2);
+    for kind in ["native:cast-red-or-green", "native:cast-black-or-green"] {
+        assert!(color_facts.iter().any(|fact| fact.matches(
+            human,
+            kind,
+            "native-cast-colors-v1",
+            &1u64.into()
+        )));
+    }
+    assert!(facts.iter().all(|fact| {
+        fact.account_id == human
+            && fact.event_index == 0u64.into()
+            && matches!(
+                fact.revision,
+                "native-cast-colors-v1" | "native-milestone-v1"
+            )
+    }));
 
     // Exercise the actual native frame matcher, not a permissive JSON equality.
     // Clock/source acceptance is independently checked by lifecycle/SQL tests.
@@ -214,6 +229,10 @@ fn completed_green_cast_counts_once_in_both_families_and_never_credits_ai_sponso
     };
     assert!(parse(&body).matches_native_activity_results(None, &[], &facts));
     assert!(!parse(&body).matches_native_results(None, &[]));
+    let color = facts
+        .iter()
+        .position(|fact| fact.kind == "native:cast-red-or-green")
+        .unwrap();
     for (field, value) in [
         ("accountId", json!(sponsor)),
         ("kind", json!("native:cast-other")),
@@ -222,27 +241,27 @@ fn completed_green_cast_counts_once_in_both_families_and_never_credits_ai_sponso
         ("value", json!("0")),
     ] {
         let mut bad = body.clone();
-        bad["facts"][0][field] = value;
+        bad["facts"][color][field] = value;
         assert!(!parse(&bad).matches_native_activity_results(None, &[], &facts));
     }
     let mut missing = body.clone();
-    missing["facts"].as_array_mut().unwrap().pop();
+    missing["facts"].as_array_mut().unwrap().remove(color);
     assert!(!parse(&missing).matches_native_activity_results(None, &[], &facts));
     let mut extra = body.clone();
     extra["facts"]
         .as_array_mut()
         .unwrap()
-        .push(body["facts"][0].clone());
+        .push(body["facts"][color].clone());
     assert!(!parse(&extra).matches_native_activity_results(None, &[], &facts));
     let mut duplicate = body.clone();
-    duplicate["facts"][1] = body["facts"][0].clone();
+    duplicate["facts"][color] = body["facts"][(color + 1) % facts.len()].clone();
     assert!(!parse(&duplicate).matches_native_activity_results(None, &[], &facts));
     let mut index = body.clone();
     index["events"]
         .as_array_mut()
         .unwrap()
         .push(json!(event.reference()));
-    index["facts"][0]["eventIndex"] = json!("1");
+    index["facts"][color]["eventIndex"] = json!("1");
     assert!(!parse(&index).matches_native_activity_results(None, &[], &facts));
     let ai = NativeCastAccounts::new(
         ids().game_id,
@@ -283,7 +302,13 @@ fn completed_green_cast_counts_once_in_both_families_and_never_credits_ai_sponso
         let proposal = scope.propose(&command).unwrap();
         let bytes = scope.encode_input(&proposal).unwrap();
         install(&mut f, viewer, bytes);
-        assert!(humans.facts(&f.tip).unwrap().is_empty());
+        assert!(
+            humans
+                .facts(&f.tip)
+                .unwrap()
+                .iter()
+                .all(|fact| fact.revision == "native-milestone-v1")
+        );
     }
     assert!(
         f.tip
@@ -294,7 +319,13 @@ fn completed_green_cast_counts_once_in_both_families_and_never_credits_ai_sponso
             .iter()
             .any(|o| o.zone() == ObjectZone::Battlefield && is_spell(o))
     );
-    assert!(humans.facts(&replay(&f)).unwrap().is_empty());
+    assert!(
+        humans
+            .facts(&replay(&f))
+            .unwrap()
+            .iter()
+            .all(|fact| fact.revision == "native-milestone-v1")
+    );
 }
 
 #[test]

@@ -1403,7 +1403,6 @@ impl EffectWindow {
             }
             DamageTargetQuery::Divided { total, .. } => {
                 let resolved = self.resolve_value_expr(controller, total)?.max(0.into());
-                let total_u16 = u16::try_from(resolved.to_usize().unwrap_or(0)).unwrap_or(u16::MAX);
                 let assessment = self
                     .window
                     .target_assessment()
@@ -1415,28 +1414,23 @@ impl EffectWindow {
                     }
                     _ => BTreeMap::new(),
                 };
-                let total_targets = entry.targets().targets().len();
+                let fallback = if division.is_empty() {
+                    resolved.even_shares(entry.targets().targets().len())
+                } else {
+                    Vec::new()
+                };
                 let mut inputs = Vec::new();
-                for result in assessment.results() {
+                for (index, result) in assessment.results().iter().enumerate() {
                     if result.legality != crate::targets::TargetLegality::Legal {
                         continue;
                     }
-                    let share = division.get(&result.choice.id).copied().unwrap_or_else(|| {
-                        if total_targets <= 1 {
-                            total_u16
-                        } else {
-                            let base = total_u16 / u16::try_from(total_targets).unwrap_or(1);
-                            let rem = total_u16 % u16::try_from(total_targets).unwrap_or(1);
-                            if result.choice.id == crate::TargetId(0) {
-                                base.saturating_add(rem)
-                            } else {
-                                base
-                            }
-                        }
-                    });
-                    if share == 0 {
+                    let Some(share) = division
+                        .get(&result.choice.id)
+                        .or_else(|| fallback.get(index))
+                        .filter(|value| value.is_positive())
+                    else {
                         continue;
-                    }
+                    };
                     let target = match result.choice.target {
                         TargetRef::Player(player) => DamageRecipient::Player(player),
                         TargetRef::Object(object) => self
@@ -1448,7 +1442,7 @@ impl EffectWindow {
                     inputs.push(DamageInput {
                         source: source.clone(),
                         target,
-                        amount: i64::from(share).into(),
+                        amount: share.clone(),
                     });
                 }
                 if inputs.is_empty() {
@@ -1763,7 +1757,23 @@ impl EffectWindow {
             &current,
         )?;
 
+        // A group expression can refer to each recipient. An enclosing loop's
+        // binding still takes precedence for damage dealt inside that loop.
+        let per_player = match &spec.amount {
+            DamageAmountSpec::Expr(expr)
+                if matches!(spec.source, DamageSourceQuery::EntrySource)
+                    && matches!(effective_recipients, DamageTargetQuery::Players(_))
+                    && cursor_snap
+                        .as_ref()
+                        .is_some_and(|c| c.results.loop_player.is_none())
+                    && expr.references_resolving_player(ResolvingPlayer::LoopPlayer) =>
+            {
+                Some(expr)
+            }
+            _ => None,
+        };
         let (fixed_amount, extra_half_remainder, extra_pi_units) = match &spec.amount {
+            DamageAmountSpec::Expr(_) if per_player.is_some() => (None, false, 0u32),
             DamageAmountSpec::Expr(expr) => (
                 Some(self.resolve_value_expr(controller, expr)?),
                 false,
@@ -1816,7 +1826,32 @@ impl EffectWindow {
                         .map(|pt| pt.derived.toughness.clone())
                         .unwrap_or_else(|| 0.into()),
                 };
-                if (dmg_amount.is_positive() || extra_half_remainder)
+                if let Some(expr) = per_player {
+                    let mut bound = cursor_snap
+                        .clone()
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    for &target in fixed_targets
+                        .as_ref()
+                        .ok_or(EffectError::InconsistentProgram)?
+                    {
+                        let DamageRecipient::Player(seat) = target else {
+                            return Err(EffectError::InconsistentProgram);
+                        };
+                        bound.env.bind(
+                            crate::toolbox::BindingId::LOOP_PLAYER,
+                            ExecValue::Players(vec![seat]),
+                        );
+                        bound.results.loop_player = Some(seat);
+                        let amount = self.resolve_value_expr_at(controller, expr, Some(&bound))?;
+                        if amount.is_positive() {
+                            inputs.push(DamageInput {
+                                source: dmg_source.clone(),
+                                target,
+                                amount,
+                            });
+                        }
+                    }
+                } else if (dmg_amount.is_positive() || extra_half_remainder)
                     && let Some(target_list) = &fixed_targets
                 {
                     for recipient in target_list {
@@ -3358,25 +3393,11 @@ impl EffectWindow {
                 count,
             }) => {
                 let raw = self.resolve_value_expr(controller, count)?;
-                let n = if raw.is_positive() {
-                    raw.to_usize().unwrap_or(0).min(64)
-                } else {
-                    0
-                };
-                if n > 0 {
-                    if *after_phase && self.additional_steps.is_empty() {
-                        self.additional_step_after_phase = true;
-                    }
-                    for _ in 0..n {
-                        if *is_beginning_phase {
-                            self.additional_steps.push_back(crate::turn::Step::Untap);
-                            self.additional_steps.push_back(crate::turn::Step::Upkeep);
-                            self.additional_steps.push_back(crate::turn::Step::Draw);
-                        } else {
-                            self.additional_steps.push_back(*step);
-                        }
-                    }
+                if raw.is_positive() && *after_phase && self.additional_steps.is_empty() {
+                    self.additional_step_after_phase = true;
                 }
+                self.additional_steps
+                    .push_repeated(*step, *is_beginning_phase, raw);
             }
             PlayerMutation::TurnFlow(TurnFlowOp::ReverseTurnOrder) => {
                 self.window.reverse_turn_order();
@@ -4143,31 +4164,8 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
             }
-            PlayerMutation::ChooseRandomCardName {
-                nonland_only,
-                bind_to,
-            } => {
-                let mut candidates: Vec<String> = self
-                    .programs
-                    .values()
-                    .filter(|p| {
-                        !*nonland_only || !p.card_types.contains(&crate::program::CardType::Land)
-                    })
-                    .filter_map(|p| p.names.iter().next().map(|n| n.as_str().to_owned()))
-                    .collect();
-                candidates.sort();
-                candidates.dedup();
-                let chosen = if candidates.is_empty() {
-                    "Lightning Bolt".to_owned()
-                } else {
-                    let seed = (self.window.cards().iter().count()).wrapping_add(index);
-                    candidates[seed % candidates.len()].clone()
-                };
-                if let Some(cur) = self.resolution_cursor_mut() {
-                    cur.env
-                        .bind(*bind_to, crate::toolbox::ExecValue::CardName(chosen));
-                }
-                self.advance_instruction()?;
+            PlayerMutation::ChooseRandomCardName { .. } => {
+                self.suspend_for_random_resolution(controller)?;
                 return Ok(StepOutcome::Continue);
             }
             PlayerMutation::RemoveSourceEmblem => {
@@ -5195,17 +5193,7 @@ impl EffectWindow {
                     .map(str::to_owned);
                 let mut granted_ids = Vec::new();
                 if let Some(name) = chosen_name {
-                    let program_opt = self
-                        .conjure_overrides
-                        .get(&name)
-                        .or_else(|| self.conjure_catalog.get(&name).map(std::sync::Arc::as_ref))
-                        .cloned()
-                        .or_else(|| {
-                            self.programs
-                                .values()
-                                .find(|p| p.names.iter().any(|n| n.as_str() == name))
-                                .cloned()
-                        });
+                    let program_opt = self.lookup_named_program(&name);
                     if let Some(program) = program_opt {
                         let is_daybound = program.nightbound_back.is_some();
                         for &seat in &seats {

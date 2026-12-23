@@ -110,6 +110,7 @@ fn named_morph_megamorph_disguise_and_land_preserve_identity_and_resolve_real_tr
             &game,
             a,
             GameCommand::CastFaceDown {
+                restricted_mana: Vec::new(),
                 spell: obj(&game, id),
                 kind,
                 payment: pay(&[(ManaType::Colourless, 3)]),
