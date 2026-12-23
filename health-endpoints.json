@@ -30,7 +30,7 @@
   "market": {
     "schemaVersion": 1,
     "label": "health-market",
-    "message": "pass \u00b7 118",
+    "message": "pass \u00b7 119",
     "color": "green",
     "isError": false
   },
@@ -65,42 +65,42 @@
   "social": {
     "schemaVersion": 1,
     "label": "health-social",
-    "message": "pass \u00b7 88",
-    "color": "green",
-    "isError": false
+    "message": "fail \u00b7 2",
+    "color": "red",
+    "isError": true
   },
   "league-progression": {
     "schemaVersion": 1,
     "label": "health-league-progression",
-    "message": "pass \u00b7 126",
+    "message": "pass \u00b7 144",
     "color": "green",
     "isError": false
   },
   "rendering": {
     "schemaVersion": 1,
     "label": "health-rendering",
-    "message": "pass \u00b7 2789",
+    "message": "pass \u00b7 3000",
     "color": "green",
     "isError": false
   },
   "oracle-parser": {
     "schemaVersion": 1,
     "label": "health-oracle-parser",
-    "message": "pass \u00b7 46",
+    "message": "pass \u00b7 47",
     "color": "green",
     "isError": false
   },
   "rules-engine": {
     "schemaVersion": 1,
     "label": "health-rules-engine",
-    "message": "pass \u00b7 1019",
+    "message": "pass \u00b7 1069",
     "color": "green",
     "isError": false
   },
   "ai": {
     "schemaVersion": 1,
     "label": "health-ai",
-    "message": "pass \u00b7 111",
+    "message": "pass \u00b7 114",
     "color": "green",
     "isError": false
   },

@@ -2,7 +2,7 @@
   "journey-play-ai-core": {
     "schemaVersion": 1,
     "label": "journey-play-ai-core",
-    "message": "pass \u00b7 52",
+    "message": "pass \u00b7 41",
     "color": "green",
     "isError": false
   },
@@ -16,7 +16,7 @@
   "journey-economy-loop": {
     "schemaVersion": 1,
     "label": "journey-economy-loop",
-    "message": "pass \u00b7 173",
+    "message": "pass \u00b7 175",
     "color": "green",
     "isError": false
   },
@@ -30,14 +30,14 @@
   "journey-browser-tabletop": {
     "schemaVersion": 1,
     "label": "journey-browser-tabletop",
-    "message": "pass \u00b7 11",
+    "message": "pass \u00b7 14",
     "color": "green",
     "isError": false
   },
   "journey-live-staging-canary": {
     "schemaVersion": 1,
     "label": "journey-live-staging-canary",
-    "message": "pass \u00b7 7",
+    "message": "pass \u00b7 6",
     "color": "green",
     "isError": false
   }
