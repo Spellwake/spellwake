@@ -13,8 +13,30 @@ concurrency:
   group: domain-health-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'schedule' }}
 jobs:
+  staging-reuse:
+    name: Check protected staging domain health evidence
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.staging.outputs.reuse }}
+      source: ${{ steps.staging.outputs.source }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROTECTED: ${{ github.ref_protected }}
+        run: python3 scripts/ci_staging.py domain-health
+
   partitions:
     name: Domain checks (${{ matrix.part }})
+    needs: staging-reuse
+    if: needs.staging-reuse.outputs.reuse != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -161,6 +183,10 @@ jobs:
 
   rules-benchmarks:
     name: Rules benchmarks (domain health shard ${{ matrix.shard }}/4)
+    needs: staging-reuse
+    # Staging and main PRs/pushes already run all 16 verified benchmark shards in rust.yml.
+    # Run the standalone 4-shard benchmark matrix only on nightly schedules and manual dispatches.
+    if: needs.staging-reuse.outputs.reuse != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     strategy:
       fail-fast: false
       matrix:
@@ -203,6 +229,8 @@ jobs:
 
   tier-b-probes:
     name: Tier B catalog behavioral probes (shard ${{ matrix.shard }}/4)
+    needs: staging-reuse
+    if: needs.staging-reuse.outputs.reuse != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -236,35 +264,64 @@ jobs:
 
   health-checks:
     name: Real domain health checks and honest badges
-    needs: [partitions, rules-benchmarks, tier-b-probes]
+    needs: [staging-reuse, partitions, rules-benchmarks, tier-b-probes]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Reuse verified domain health report from protected staging
+        if: needs.staging-reuse.outputs.reuse == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_RUN_ID: ${{ needs.staging-reuse.outputs.source }}
+        run: |
+          mkdir -p domain-health-out
+          gh run download "$STAGING_RUN_ID" --repo "$GITHUB_REPOSITORY" --name domain-health-report --dir domain-health-out
+          test -s domain-health-out/health-status.json
+          test -s domain-health-out/journeys-status.json
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: needs.staging-reuse.outputs.reuse != 'true'
         with:
           pattern: domain-part-*
           path: domain-health-out
           merge-multiple: true
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: needs.staging-reuse.outputs.reuse != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         with:
           pattern: domain-health-bench-receipt-*
           path: ${{ runner.temp }}/domain-bench-receipts
           merge-multiple: true
       - name: Verify sharded rules benchmark completeness
+        if: needs.staging-reuse.outputs.reuse != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: python3 scripts/verify_benchmark_shards.py --dir "$RUNNER_TEMP/domain-bench-receipts" --expected-shards 4 --forbid-staging-reuse
       - name: Check coverage and generate combined badges
+        if: needs.staging-reuse.outputs.reuse != 'true'
         run: python3 scripts/ci_domains.py combine
       - name: Require every partition, sharded benchmarks, Tier B probes, and the journey report
         if: always()
         env:
+          REUSE: ${{ needs.staging-reuse.outputs.reuse }}
+          EVENT_NAME: ${{ github.event_name }}
           RESULT: ${{ needs.partitions.result }}
           BENCH_RESULT: ${{ needs.rules-benchmarks.result }}
           PROBES_RESULT: ${{ needs.tier-b-probes.result }}
-        run: test "$RESULT" = success && test "$BENCH_RESULT" = success && test "$PROBES_RESULT" = success && test -s domain-health-out/journeys-status.json
+        run: |
+          test -s domain-health-out/health-status.json
+          test -s domain-health-out/journeys-status.json
+          if [ "$REUSE" = "true" ]; then
+            exit 0
+          fi
+          test "$RESULT" = success
+          test "$PROBES_RESULT" = success
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            test "$BENCH_RESULT" = success
+          fi
       - name: Publish domain health summary
         if: always()
         run: |

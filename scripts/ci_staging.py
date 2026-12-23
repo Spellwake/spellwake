@@ -44,16 +44,20 @@ def evidence(repo, tree, key, get=api, workflow="rust.yml"):
         return None
     sha = stage["commit"]["sha"]
     runs = get(f"actions/workflows/{workflow}/runs?event=push&branch=staging&head_sha="
-               + sha + "&per_page=1")["workflow_runs"]
-    if not runs:
-        return None
-    run = runs[0]
-    age = datetime.now(timezone.utc) - datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
-    if not (run["repository"]["full_name"] == run["head_repository"]["full_name"] == repo
+               + sha + "&per_page=10")["workflow_runs"]
+    candidates = [
+        run
+        for run in runs
+        if (run["repository"]["full_name"] == run["head_repository"]["full_name"] == repo
             and run["head_branch"] == "staging" and run["head_sha"] == sha
             and run["path"] == f".github/workflows/{workflow}" and run["event"] == "push"
-            and run["status"] == "completed" and run["conclusion"] == "success"
-            and run["run_attempt"] == 1 and timedelta(0) <= age <= timedelta(hours=24)):
+            and run["status"] == "completed" and run["conclusion"] == "success")
+    ]
+    if not candidates:
+        return None
+    run = max(candidates, key=lambda item: (item.get("run_number", 0), item.get("id", 0)))
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
+    if not (timedelta(0) <= age <= timedelta(hours=24)):
         return None
     needed = set(keys)
     found = set()
@@ -73,6 +77,11 @@ def evidence(repo, tree, key, get=api, workflow="rust.yml"):
             break
         page += 1
     return None
+
+
+def domain_health_verified(repo, tree, get=api):
+    """Return the protected staging domain-health.yml run ID if it succeeded with its report for tree."""
+    return evidence(repo, tree, "domain-health-report", get=get, workflow="domain-health.yml")
 
 
 MOBILE_EMULATOR_JOBS = frozenset({"iPhone Safari PWA", "Android Chrome PWA"})
@@ -131,13 +140,20 @@ def mobile_emulators_verified(repo, tree, get=api):
 def decide(env, shard, require_shards=()):
     event, ref = env["GITHUB_EVENT_NAME"], env["GITHUB_REF"]
     repo = env["GITHUB_REPOSITORY"]
-    if repo.lower() != "spellwake/spellwake" or env.get("GITHUB_RUN_ATTEMPT") != "1":
+    if repo.lower() != "spellwake/spellwake":
         return "", None
     producer = event == "push" and ref == "refs/heads/staging" and env.get("PROTECTED") == "true"
     consumer = event == "push" and ref == "refs/heads/main"
     if event == "pull_request" and env.get("GITHUB_BASE_REF") == "main":
         pr = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
         consumer = pr["head"]["repo"]["full_name"] == repo
+    if consumer and env.get("GITHUB_RUN_ATTEMPT") != "1":
+        return "", None
+    if shard == "domain-health":
+        if not consumer:
+            return "", None
+        tree = output("git", "rev-parse", "HEAD^{tree}")
+        return "", domain_health_verified(repo, tree)
     if not (producer or consumer):
         return "", None
     tree = output("git", "rev-parse", "HEAD^{tree}")

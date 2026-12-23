@@ -267,9 +267,11 @@ jobs:
       actions: read
     outputs:
       desktop_run: ${{ steps.gate.outputs.desktop_run }}
+      publish_desktop: ${{ steps.gate.outputs.publish_desktop }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          fetch-depth: 2
           persist-credentials: false
       - id: gate
         env:
@@ -307,7 +309,7 @@ jobs:
   publish-desktop:
     name: Publish the signed desktop release and verify public downloads
     needs: [production-checks, production-database]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Spellwake/spellwake'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Spellwake/spellwake' && needs.production-checks.outputs.publish_desktop == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -334,11 +336,14 @@ jobs:
 
   deploy-fly:
     name: Deploy Application API to Fly.io
-    needs: [contracts, application, linux-release, publish-desktop]
+    needs: [contracts, application, linux-release, production-checks, production-database, publish-desktop]
     if: >-
       !cancelled() &&
       ((github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.publish-desktop.result == 'success' &&
+        needs.production-checks.result == 'success' &&
+        needs.production-database.result == 'success' &&
+        (needs.publish-desktop.result == 'success' ||
+         (needs.production-checks.outputs.publish_desktop == 'false' && needs.publish-desktop.result == 'skipped')) &&
         needs.contracts.result == 'success' &&
         needs.application.result == 'success' &&
         needs.linux-release.result == 'success') ||

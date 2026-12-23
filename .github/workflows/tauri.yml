@@ -632,8 +632,8 @@ jobs:
 
   linux-install:
     name: Test this build's Linux installers
-    if: github.event_name != 'pull_request'
-    needs: [validate, desktop]
+    if: github.event_name != 'pull_request' && needs.scope.outputs.desktop_packages == 'true'
+    needs: [scope, validate, desktop]
     permissions:
       contents: read
       actions: read
@@ -643,8 +643,8 @@ jobs:
 
   signed-updates:
     name: Verify signed desktop updates
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Spellwake/spellwake') || (github.event_name == 'workflow_dispatch' && inputs.signed)
-    needs: [validate, desktop]
+    if: needs.scope.outputs.desktop_packages == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Spellwake/spellwake') || (github.event_name == 'workflow_dispatch' && inputs.signed))
+    needs: [scope, validate, desktop]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
