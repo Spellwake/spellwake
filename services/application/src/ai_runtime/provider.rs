@@ -1,6 +1,7 @@
 //! Pluggable AI decision providers for production OpenAI Responses API, local
 //! Codex CLI dev verification, and deterministic tests.
 use super::quota::AiTier;
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -796,6 +797,9 @@ impl AiDecisionProvider for StaticScriptedProvider {
     }
 }
 
+/// Default Antigravity CLI executable bundled inside the hosted application image.
+pub const HOSTED_AGY_EXECUTABLE: &str = "/opt/spellwake-agy/agy";
+
 /// Rotate an Antigravity CLI conversation after this many turns so context stays bounded
 /// while preserving high prompt-cache locality across a match.
 const MAX_AGY_TURNS_PER_CONVERSATION: u32 = 16;
@@ -808,29 +812,141 @@ struct AgyConversationState {
 }
 
 /// Antigravity CLI (`agy`) session provider for zero-API-credit Gemini/Claude models
-/// (e.g. `gemini-4-neon`, `gemini-4-hydrogen`, `claude-sonnet-5-5`) using the logged-in
-/// Antigravity CLI session with stdin prompt delivery and per-cache-key conversation reuse.
+/// (e.g. `gemini-helium`, `gemini-4-neon`, `claude-sonnet-5-5`) using the logged-in
+/// Antigravity CLI OAuth session with stdin prompt delivery and per-cache-key conversation reuse.
 pub struct AntigravityCliProvider {
     cli_path: PathBuf,
     fixed_cwd: PathBuf,
+    agy_home: Option<PathBuf>,
     catalog: AiTierCatalog,
     conversations: Mutex<HashMap<String, AgyConversationState>>,
 }
 
 impl AntigravityCliProvider {
-    /// Construct an Antigravity CLI session provider.
+    /// Construct an Antigravity CLI session provider using the local signed-in session.
     /// # Errors
     /// Fails if the working directory cannot be prepared.
     pub fn new(cli_path: PathBuf, catalog: AiTierCatalog) -> Result<Self, AiProviderError> {
+        Self::with_auth(cli_path, None, None, catalog)
+    }
+
+    /// Construct an Antigravity CLI session provider with an optional private `HOME`
+    /// directory and/or `SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON` OAuth seed (raw JSON or base64)
+    /// for headless Linux/container deployments (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`).
+    /// # Errors
+    /// Fails closed if the working directory cannot be prepared or the auth seed is invalid.
+    pub fn with_auth(
+        cli_path: PathBuf,
+        configured_home: Option<PathBuf>,
+        seed_auth_json: Option<&str>,
+        catalog: AiTierCatalog,
+    ) -> Result<Self, AiProviderError> {
         let fixed_cwd = std::env::temp_dir().join("spellwake-agy-empty-cwd");
         fs::create_dir_all(&fixed_cwd)
             .map_err(|_| AiProviderError::Configuration("failed to create fixed agy cwd"))?;
+        let agy_home = prepare_agy_home(configured_home, seed_auth_json)?;
         Ok(Self {
             cli_path,
             fixed_cwd,
+            agy_home,
             catalog,
             conversations: Mutex::new(HashMap::new()),
         })
+    }
+}
+
+/// Prepare a private `0700` `HOME` directory and seed `0600`
+/// `.gemini/antigravity-cli/antigravity-oauth-token` when
+/// `SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON` is supplied (raw JSON or base64).
+fn prepare_agy_home(
+    configured_home: Option<PathBuf>,
+    seed_auth_json: Option<&str>,
+) -> Result<Option<PathBuf>, AiProviderError> {
+    let Some(raw_seed) = seed_auth_json else {
+        return Ok(configured_home);
+    };
+    let decoded_bytes = decode_and_validate_agy_auth_json(raw_seed)?;
+    let home =
+        configured_home.unwrap_or_else(|| std::env::temp_dir().join("spellwake-antigravity-home"));
+    let cli_dir = home.join(".gemini").join("antigravity-cli");
+    fs::create_dir_all(&cli_dir)
+        .map_err(|_| AiProviderError::Configuration("failed to create private agy home dir"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&home, fs::Permissions::from_mode(0o700));
+        let _ = fs::set_permissions(home.join(".gemini"), fs::Permissions::from_mode(0o700));
+        let _ = fs::set_permissions(&cli_dir, fs::Permissions::from_mode(0o700));
+    }
+    let token_path = cli_dir.join("antigravity-oauth-token");
+    // Preserve an already-refreshed OAuth token on a persistent volume if present.
+    if !token_path.exists() {
+        write_private_agy_file(&token_path, &decoded_bytes)?;
+    }
+    Ok(Some(home))
+}
+
+fn decode_and_validate_agy_auth_json(raw: &str) -> Result<Vec<u8>, AiProviderError> {
+    let trimmed = raw.trim();
+    let bytes = if trimmed.starts_with('{') {
+        trimmed.as_bytes().to_vec()
+    } else {
+        base64::engine::general_purpose::STANDARD
+            .decode(trimmed)
+            .or_else(|_| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(trimmed))
+            .map_err(|_| {
+                AiProviderError::Configuration(
+                    "SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON must be valid JSON or base64",
+                )
+            })?
+    };
+    if bytes.len() > 65_536 {
+        return Err(AiProviderError::Configuration(
+            "SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON exceeds 64 KiB limit",
+        ));
+    }
+    let parsed: Value = serde_json::from_slice(&bytes).map_err(|_| {
+        AiProviderError::Configuration("SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON is not valid JSON")
+    })?;
+    let token =
+        parsed
+            .get("token")
+            .and_then(Value::as_object)
+            .ok_or(AiProviderError::Configuration(
+                "SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON missing token object",
+            ))?;
+    let has_required = ["access_token", "refresh_token"].iter().all(|k| {
+        token
+            .get(*k)
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty())
+    });
+    if !has_required {
+        return Err(AiProviderError::Configuration(
+            "SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON missing OAuth token fields",
+        ));
+    }
+    Ok(bytes)
+}
+
+fn write_private_agy_file(path: &Path, bytes: &[u8]) -> Result<(), AiProviderError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(|_| AiProviderError::Configuration("failed to create private agy token"))?;
+        file.write_all(bytes)
+            .and_then(|()| file.sync_all())
+            .map_err(|_| AiProviderError::Configuration("failed to write private agy token"))
+    }
+    #[cfg(not(unix))]
+    {
+        fs::write(path, bytes)
+            .map_err(|_| AiProviderError::Configuration("failed to write agy token"))
     }
 }
 
@@ -1022,10 +1138,10 @@ impl AiDecisionProvider for AntigravityCliProvider {
                 }
             }
         }
-        if let Ok(agy_home) = std::env::var("SPELLWAKE_AI_AGY_HOME")
-            && !agy_home.trim().is_empty()
-        {
-            cmd.env("GEMINI_HOME", agy_home.trim())
+        cmd.env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
+        if let Some(home) = &self.agy_home {
+            cmd.env("HOME", home)
+                .env("USERPROFILE", home)
                 .env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1");
         }
 
@@ -1300,13 +1416,28 @@ fn build_single_provider(
             )?))
         }
         AiProviderKind::Antigravity => {
-            let cli_path = std::env::var("SPELLWAKE_AI_AGY_CLI")
+            let cli_path = if let Ok(explicit) = std::env::var("SPELLWAKE_AI_AGY_CLI")
+                && !explicit.trim().is_empty()
+            {
+                PathBuf::from(explicit.trim())
+            } else if Path::new(HOSTED_AGY_EXECUTABLE).is_file() {
+                PathBuf::from(HOSTED_AGY_EXECUTABLE)
+            } else {
+                PathBuf::from("agy")
+            };
+            let agy_home = std::env::var("SPELLWAKE_AI_AGY_HOME")
                 .ok()
                 .map(|v| v.trim().to_owned())
                 .filter(|v| !v.is_empty())
-                .unwrap_or_else(|| "agy".to_owned());
-            Ok(std::sync::Arc::new(AntigravityCliProvider::new(
-                PathBuf::from(cli_path),
+                .map(PathBuf::from);
+            let seed_auth_json = std::env::var("SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON")
+                .ok()
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty());
+            Ok(std::sync::Arc::new(AntigravityCliProvider::with_auth(
+                cli_path,
+                agy_home,
+                seed_auth_json.as_deref(),
                 catalog,
             )?))
         }
@@ -1633,5 +1764,35 @@ mod tests {
         assert_eq!(turn2.cached_input_tokens, 15_000);
         assert_eq!(turn2.output_tokens, 90);
         assert_eq!(turn2.reasoning_tokens, 60);
+    }
+
+    #[test]
+    fn validates_and_seeds_raw_and_base64_antigravity_auth_json() {
+        let valid_json = r#"{"auth_method":"consumer","id_token_email":"u@example.com","token":{"access_token":"at","refresh_token":"rt","token_type":"Bearer"}}"#;
+        let decoded_raw = decode_and_validate_agy_auth_json(valid_json).expect("raw json");
+        assert_eq!(decoded_raw, valid_json.as_bytes());
+
+        let encoded = base64::engine::general_purpose::STANDARD.encode(valid_json);
+        let decoded_b64 = decode_and_validate_agy_auth_json(&encoded).expect("b64 json");
+        assert_eq!(decoded_b64, valid_json.as_bytes());
+
+        assert!(decode_and_validate_agy_auth_json("not-valid-base64!!!").is_err());
+        assert!(decode_and_validate_agy_auth_json(r#"{"auth_method":"consumer"}"#).is_err());
+        assert!(
+            decode_and_validate_agy_auth_json(r#"{"token":{"access_token":"only-at"}}"#).is_err()
+        );
+
+        let home = std::env::temp_dir().join(format!("spellwake-agy-seed-test-{}", Uuid::new_v4()));
+        let _cleanup = TempDirGuard(&home);
+        let seeded = prepare_agy_home(Some(home.clone()), Some(&encoded))
+            .expect("seed home")
+            .expect("home path");
+        assert_eq!(seeded, home);
+        let token_path = home
+            .join(".gemini")
+            .join("antigravity-cli")
+            .join("antigravity-oauth-token");
+        let on_disk = fs::read_to_string(&token_path).expect("seeded token file");
+        assert_eq!(on_disk, valid_json);
     }
 }
