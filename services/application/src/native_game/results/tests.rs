@@ -500,9 +500,13 @@ fn foreign_candidate_base_and_multiplayer_pending_loss_do_not_create_results_or_
         },
     )
     .unwrap();
-    assert!(
-        NativeActivity::initial(&prepared, &binding(prepared.state(), viewer_a()).seats).is_err()
-    );
+    // Scheduled starts can begin at an arbitrary turn number; earlier turns
+    // were never observed and cannot receive participation credit.
+    let seats = binding(prepared.state(), viewer_a()).seats;
+    let scheduled = NativeActivity::initial(&prepared, &seats).unwrap();
+    assert_eq!(scheduled.own_turns(viewer_a()), Some(0));
+    assert_eq!(scheduled.own_turns(viewer_b()), Some(0));
+    assert!(NativeActivity::initial(&candidate, &seats).is_err());
     let third = SeatId(99);
     let mut input = seed(vec![]);
     input.seats.push(third);

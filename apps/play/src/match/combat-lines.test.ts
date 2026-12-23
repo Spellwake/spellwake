@@ -69,6 +69,27 @@ test("the tax follows the chosen defenders, including several attackers against 
   expect(canAttack({ pending: null, assigned: new Map([["a", battle]]) }, domain)).toBe(false);
 });
 
+test("only the assigned creature adds its own tax to the defender price", () => {
+  const domain: AttackDomain = {
+    kind: "attackers", required: [],
+    choices: [
+      { attacker: "dragon", defenders: [seat, walker], prices: [
+        { defender: seat, generic: "1", whitePhyrexian: "0", extraCosts: [{ kind: "sacrifice", count: 1 }] },
+        { defender: walker, generic: "0", whitePhyrexian: "0", extraCosts: [{ kind: "tap", count: 1 }] },
+      ] },
+      { attacker: "bear", defenders: [seat, walker] },
+    ],
+  };
+  const draft = { pending: null, assigned: new Map<string, typeof seat | typeof walker>([["dragon", seat], ["bear", seat]]) };
+  expect(defenderTax(draft, domain)).toBe("Attack cost · 1 mana · sacrifice 1");
+  domain.prices = [{ defender: seat, generic: "2", whitePhyrexian: "0" }];
+  expect(defenderTax(draft, domain)).toBe("Attack cost · 5 mana · sacrifice 1");
+  draft.assigned.set("dragon", walker);
+  expect(defenderTax(draft, domain)).toBe("Attack cost · 2 mana · tap 1");
+  draft.assigned.delete("dragon");
+  expect(defenderTax(draft, domain)).toBe("Attack cost · 2 mana");
+});
+
 test("Ctrl+Z and Back never submit an empty team declaration", () => {
   for (const kind of ["attackers", "blockers"] as const) {
     const calls: string[] = [];

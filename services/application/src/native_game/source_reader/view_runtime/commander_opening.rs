@@ -160,7 +160,7 @@ pub(super) fn open_commander_with_material(
         reservation,
         owner,
         context,
-        root,
+        root.with_entropy_reserve(seeds)?,
         "native-commander-opening-v1",
     )?;
     Ok(Some(context))
@@ -683,7 +683,7 @@ impl ReleaseOpeningWorker {
             &reservation,
             &self.owner,
             context,
-            root,
+            root.with_entropy_reserve(seeds)?,
             "native-commander-opening-v1",
         )?;
         Ok(true)

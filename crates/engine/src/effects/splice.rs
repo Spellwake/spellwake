@@ -75,7 +75,7 @@ impl EffectWindow {
                     let source =
                         super::protection::ProtectionSource::from(host).with_controller(actor);
                     for &target in &targets {
-                        if Self::protected_target(target, &source, current)
+                        if self.protected_target_in_window(target, &source, current)
                             || !self.legal_body_target_in(&spell.body, target, actor, current)
                         {
                             return Err(EffectError::IllegalTarget);
@@ -91,7 +91,7 @@ impl EffectWindow {
                         (BodyTarget::None, Some(_)) => return Err(EffectError::UnexpectedTarget),
                         (_, None) => return Err(EffectError::TargetRequired),
                         (_, Some(target))
-                            if Self::protected_target(
+                            if self.protected_target_in_window(
                                 target,
                                 &super::protection::ProtectionSource::from(host)
                                     .with_controller(actor),

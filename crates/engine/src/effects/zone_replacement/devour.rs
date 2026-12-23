@@ -336,7 +336,7 @@ impl ZoneReplacementBatch {
         Ok(())
     }
 
-    pub(in crate::effects) fn devour_counters(&self, entrant: EntryCopySubject) -> usize {
+    fn devour_counters(&self, entrant: EntryCopySubject) -> usize {
         self.devour.rules.get(&entrant).map_or(0, |(_, specs)| {
             specs
                 .iter()
@@ -481,23 +481,38 @@ impl ZoneReplacementBatch {
         )?;
         for &subject in self.devour.rules.keys() {
             if let EntryCopySubject::Card(id) = subject {
-                let devoured = self
-                    .devour
-                    .selected
-                    .iter()
-                    .filter_map(|(object, (entrant, _))| {
-                        (*entrant == subject)
-                            .then(|| self.evaluated.get(*object).cloned())
-                            .flatten()
-                    })
-                    .collect::<Vec<_>>();
-                if !devoured.is_empty() {
-                    window.devoured_objects.insert(id, devoured);
-                }
-                window
-                    .prospective_devour_counters
-                    .insert(id, self.devour_counters(subject));
+                self.record_devour(window, subject, id)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Cards have a prospective identity at sacrifice time. Tokens acquire one
+    /// only after admission. Both use the same pre-sacrifice characteristics.
+    pub(in crate::effects) fn record_devour(
+        &self,
+        window: &mut EffectWindow,
+        subject: EntryCopySubject,
+        id: ObjectId,
+    ) -> Result<(), EffectError> {
+        if !self.devour.rules.contains_key(&subject) {
+            return Ok(());
+        }
+        let mut devoured = Vec::new();
+        for (&object, &(entrant, _)) in &self.devour.selected {
+            if entrant == subject {
+                let before = self
+                    .evaluated
+                    .get(object)
+                    .ok_or(EffectError::InconsistentProgram)?;
+                devoured.push(before.clone());
+            }
+        }
+        if !devoured.is_empty() {
+            window.devoured_objects.insert(id, devoured);
+            window
+                .prospective_devour_counters
+                .insert(id, self.devour_counters(subject));
         }
         Ok(())
     }

@@ -5,6 +5,7 @@ import {
   changed,
   counts,
   moveCard,
+  confirmSideboardReply,
   retrySideboardRevision,
   samePool,
   sideboardCards,
@@ -155,4 +156,27 @@ test("the Limited builder moves only registered copies of the chosen printing", 
   const next = registeredPool(submitted, () => null);
   expect(registeredList(submitted, next.main)).toEqual(submitted);
   expect(new Set([...next.main, ...next.side].map((c) => c.id)).size).toBe(27);
+});
+
+test("a lost sideboard reply reuses one request for the same pending decision", async () => {
+  const reply = { requestId: "r", decisionId: "a", expectedRevision: "2", selectedRevisionId: "d" };
+  const sends: typeof reply[] = [];
+  const ok = await confirmSideboardReply(reply, async command => {
+    sends.push(command);
+    return sends.length === 1 ? "error" : "success";
+  }, async () => ({ decisionId: "a", matchRevision: "2" }));
+  expect(ok).toBe(true);
+  expect(sends).toEqual([reply, reply]);
+});
+
+test("a refusal or superseded sideboard choice is never replayed", async () => {
+  const reply = { requestId: "r", decisionId: "a", expectedRevision: "2", selectedRevisionId: "d" };
+  for (const next of [null, {decisionId:"b", matchRevision:"2"}, {decisionId:"a", matchRevision:"3"}]) {
+    let sends = 0;
+    await confirmSideboardReply(reply, async () => { sends++; return "error"; }, async () => next);
+    expect(sends).toBe(1);
+  }
+  expect(await confirmSideboardReply(reply, async () => "fail", async () => {
+    throw Error("Do not replay a rejection");
+  })).toBe(false);
 });

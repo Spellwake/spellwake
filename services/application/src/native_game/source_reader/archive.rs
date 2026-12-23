@@ -145,7 +145,11 @@ impl NativeSourceRepository {
         let anchor = &source.cuts[source.index_of(at_sequence).ok_or_else(invalid)?];
         let snapshot = anchor.snapshot();
         if let Some(after) = after_sequence
-            && (after > at_sequence || source.index_of(after).is_none())
+            && (after > at_sequence
+                || (source.index_of(after).is_none()
+                    && !after
+                        .checked_add(&1.into())
+                        .is_ok_and(|next| source.index_of(&next) == Some(0))))
         {
             return Err(invalid());
         }

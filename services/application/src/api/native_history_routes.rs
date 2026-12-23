@@ -1,4 +1,4 @@
-//! Own-seat participant history pages from a fresh original native walk.
+//! Own-seat participant history pages from a verified walk or published archive.
 use super::native_delivery_routes as delivery;
 use super::*;
 use crate::{

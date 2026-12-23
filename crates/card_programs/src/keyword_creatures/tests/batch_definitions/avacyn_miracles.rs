@@ -186,7 +186,7 @@ fn avacyn_miracles_blessings_accepts_the_same_target_division_at_the_alternate_p
     };
     let offer = frame.exile_cast().unwrap();
     let targets = offer.permanent_targets.as_ref().unwrap();
-    assert_eq!(targets.division_total, Some(4));
+    assert_eq!(targets.division_total, Some(4.into()));
     let first = physical(&offered, 4).id();
     let second = physical(&offered, 5).id();
     let cast = reply(
@@ -196,7 +196,7 @@ fn avacyn_miracles_blessings_accepts_the_same_target_division_at_the_alternate_p
             payment: CastingPayment {
                 mana: Some(spend(&price)),
                 permanent_targets: vec![TargetRef::Object(first), TargetRef::Object(second)],
-                target_division: vec![1, 3],
+                target_division: vec![1.into(), 3.into()],
                 ..Default::default()
             },
             mana_abilities: vec![],

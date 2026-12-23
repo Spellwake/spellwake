@@ -13,7 +13,7 @@ struct Targets {
     fixed: Vec<TargetRef>,
     group: Vec<TargetRef>,
     slots: Vec<Vec<TargetRef>>,
-    shares: Vec<u16>,
+    shares: Vec<RulesInteger>,
 }
 
 impl Targets {
@@ -77,34 +77,29 @@ fn targets(
             let total = if body.target.is_multi_target() {
                 // Only the designated slot gets shares. Other slots can have
                 // entirely separate targets, for example tapping permanents.
-                s.division_total
+                s.division_total.clone()
             } else {
                 s.division_total
+                    .clone()
                     .or_else(|| body.target_division_total())
                     .or_else(|| match body.target_division_expr()? {
-                        spellwake_engine::program::ValueExpr::Literal(n) => {
-                            n.to_usize()?.try_into().ok()
-                        }
+                        spellwake_engine::program::ValueExpr::Literal(n) => Some(n.clone()),
                         spellwake_engine::program::ValueExpr::Conditional {
                             else_value, ..
                         } => {
                             if let spellwake_engine::program::ValueExpr::Literal(n) =
                                 else_value.as_ref()
                             {
-                                n.to_usize()?.try_into().ok()
+                                Some(n.clone())
                             } else {
                                 None
                             }
                         }
-                        _ => x?.to_usize()?.try_into().ok(),
+                        _ => x.cloned(),
                     })
             };
-            if let Some(total) = total
-                && !chosen.is_empty()
-                && usize::from(total) >= chosen.len()
-            {
-                p.shares = vec![1; chosen.len()];
-                p.shares[0] = total - u16::try_from(chosen.len() - 1).unwrap_or_default();
+            if let Some(shares) = total.and_then(|amount| amount.positive_shares(chosen.len())) {
+                p.shares = shares;
             }
             if body.target.is_multi_target() {
                 p.slots.push(chosen);
@@ -225,7 +220,7 @@ fn announcements(
                     let (index, ts) = &choices[(start + i) % choices.len()];
                     let t = &ts[(offset + i) % ts.len()];
                     payment.modes.push(t.mode(*index));
-                    payment.target_division.extend(&t.shares);
+                    payment.target_division.extend(t.shares.iter().cloned());
                 }
                 out.push((None, payment));
             }

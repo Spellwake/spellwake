@@ -91,6 +91,16 @@ impl NativeDisplaySource for NativeImmutableDisplay<'_> {
                 characteristics: self.description(definition)?,
             });
         }
+        // A conjured card has an engine identity and no original deck slot.
+        // The projector has already authorized this face for the viewer.
+        if object.was_conjured() {
+            return Ok(NativeObjectDisplay {
+                definition_id: None,
+                printing_id: None,
+                custom_card_revision_id: None,
+                characteristics: self.description(definition)?,
+            });
+        }
         let physical = self.provenance.physical_card(object);
         // A physical card lacking its retained source is corruption, not a token.
         // Shared planar and scheme cards belong to the pinned catalogue, outside player decks.

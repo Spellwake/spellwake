@@ -21,6 +21,7 @@ pub use controller::{
 mod history;
 mod live_session;
 pub(crate) use live_session::RamCommandOutcome;
+mod publication;
 mod qualified_opening;
 pub use qualified_opening::open_qualified_game_from_env;
 pub(crate) use qualified_opening::{
@@ -48,6 +49,7 @@ pub(in crate::native_game::source_reader) enum TestDeliveryStage {
     CommandCommit,
     CommandReject,
     HistoryCompose,
+    ArchiveHistoryCompose,
     LiveReplayCompose,
     ArchiveReplayCompose,
 }
@@ -144,6 +146,8 @@ pub struct NativeGameRuntime {
     histories: VerifiedHistoryCache,
     ram_mode: bool,
     live_games: LiveGameSessions,
+    replay_publications: publication::ReplayPublications,
+    archive_worker: std::sync::OnceLock<replay::ArchiveWorker>,
     revisions: std::sync::Arc<
         std::sync::Mutex<std::collections::HashMap<Uuid, tokio::sync::broadcast::Sender<u64>>>,
     >,
@@ -218,6 +222,8 @@ impl NativeGameRuntime {
             live_games: std::sync::Arc::new(
                 std::sync::Mutex::new(std::collections::HashMap::new()),
             ),
+            replay_publications: publication::ReplayPublications::default(),
+            archive_worker: std::sync::OnceLock::new(),
             revisions: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             #[cfg(test)]
             hook: None,

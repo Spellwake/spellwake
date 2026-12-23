@@ -41,6 +41,7 @@ pub struct ExileCastMode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExileCastModes {
     pub entwine_index: Option<u16>,
+    pub entwine_price: Option<ManaCost>,
     pub minimum: u8,
     pub maximum: u8,
     pub allow_repeat: bool,
@@ -52,7 +53,7 @@ pub struct ExilePermanentTargets {
     pub minimum: usize,
     pub maximum: usize,
     pub targets: Vec<TargetRef>,
-    pub division_total: Option<u16>,
+    pub division_total: Option<RulesInteger>,
 }
 /// An exact exiled card that its controller may cast while a trigger resolves.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,8 +70,16 @@ pub struct ExileCastOffer {
     pub spell: ObjectId,
     /// Printed madness mana cost when the card is offered for that alternative.
     pub madness_price: Option<ManaCost>,
-    /// Printed base cost for an impulse cast, before normal adjustments.
+    /// Effective base cost for an impulse/exile cast, after static cost adjustments.
     pub normal_price: Option<ManaCost>,
+    /// Signed offset (`unclamped_generic - normal_price.generic`) capturing generic reductions
+    /// clamped at `0` at `X = 0` plus Trinisphere bumps so linear X/twobrid/Entwine stays exact.
+    pub generic_offset: RulesInteger,
+    /// Active CR 601.2f minimum total mana cost (e.g. Trinisphere = 3), if any.
+    pub minimum_total: Option<RulesInteger>,
+    /// Signed offset (`unclamped_generic - alternative_price.generic`) for the alternative
+    /// (Overload) cost at `X = 0` so Overload X scaling stays exact under reducers & Trinisphere.
+    pub alternative_generic_offset: RulesInteger,
     /// Ordered alternative symbols included in the normal price.
     pub hybrid_symbols: Vec<crate::mana::HybridSymbol>,
     /// A multiple-permanent target clause, if present.
@@ -106,6 +115,7 @@ pub(super) struct ImmediateCastOverride {
     pub(super) pay_suspend_cost: bool,
     pub(super) exile_if_would_go_to_graveyard: bool,
     pub(super) bonus_max_modes: u8,
+    pub(super) mode_slots: super::modes::AnnouncedSlots,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -670,21 +680,27 @@ impl EffectWindow {
                         targets,
                     });
                 }
-                let entwine_index = program
+                let (entwine_index, entwine_price) = program
                     .additional_cast_costs
                     .iter()
-                    .position(|cost| {
-                        matches!(
-                            cost,
-                            crate::program::AdditionalCastCost::Entwine(_)
-                                | crate::program::AdditionalCastCost::EntwineExtra { .. }
-                        )
+                    .enumerate()
+                    .find_map(|(index, cost)| match cost {
+                        crate::program::AdditionalCastCost::Entwine(price) => {
+                            Some((index, price.clone()))
+                        }
+                        _ => None,
                     })
-                    .map(u16::try_from)
-                    .transpose()
-                    .map_err(|_| EffectError::InconsistentProgram)?;
+                    .map(|(index, price)| {
+                        Ok::<_, EffectError>((
+                            u16::try_from(index).map_err(|_| EffectError::InconsistentProgram)?,
+                            price,
+                        ))
+                    })
+                    .transpose()?
+                    .map_or((None, None), |(index, price)| (Some(index), Some(price)));
                 Some(ExileCastModes {
                     entwine_index,
+                    entwine_price,
                     minimum: spec.minimum,
                     maximum: spec.maximum,
                     allow_repeat: spec.allow_repeat,
@@ -894,52 +910,191 @@ impl EffectWindow {
             ExileCastAbility::Impulse => program.x_mana_symbols,
             _ => 0,
         };
+        let allows_x = x_mana_symbols != 0
+            || overload.is_some_and(|(_, count)| count != 0)
+            || (ability == ExileCastAbility::Madness
+                && program.madness.as_ref().is_some_and(|price| {
+                    price
+                        .extra_costs
+                        .iter()
+                        .any(crate::activated::ExtraActivationCost::uses_chosen_x)
+                }))
+            || program.x_mana_symbols == 0
+                && (program
+                    .additional_life_cost
+                    .as_ref()
+                    .is_some_and(crate::program::ValueExpr::is_chosen_x)
+                    || program.additional_cast_costs.iter().any(|cost| {
+                        matches!(cost, crate::program::AdditionalCastCost::KickerX(_))
+                    }));
+        let sample_target = targets.as_ref().and_then(|v| v.first().copied());
+        let sample_payment = crate::mana::CastingPayment {
+            chosen_x: allows_x.then_some(0.into()),
+            fixed_targets: fixed_targets
+                .as_ref()
+                .map(|slots| {
+                    slots
+                        .iter()
+                        .filter_map(|slot| slot.first().copied())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            permanent_targets: permanent_targets
+                .as_ref()
+                .map(|spec| spec.targets.iter().take(spec.minimum).copied().collect())
+                .unwrap_or_default(),
+            slot_targets: target_slots
+                .as_ref()
+                .map(|slots| {
+                    slots
+                        .iter()
+                        .map(|slot| slot.targets.iter().take(slot.minimum).copied().collect())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            modes: modes
+                .as_ref()
+                .map(|spec| {
+                    spec.modes
+                        .iter()
+                        .filter(|m| m.targets.as_ref().is_none_or(|t| !t.is_empty()))
+                        .take(usize::from(spec.minimum))
+                        .map(|m| crate::mana::CastMode {
+                            mode: m.index,
+                            target: m
+                                .targets
+                                .as_ref()
+                                .filter(|_| m.multiple.is_none())
+                                .and_then(|t| t.first().copied()),
+                            targets: m
+                                .multiple
+                                .map(|(min, _)| {
+                                    m.targets
+                                        .as_deref()
+                                        .unwrap_or(&[])
+                                        .iter()
+                                        .take(min)
+                                        .copied()
+                                        .collect()
+                                })
+                                .unwrap_or_default(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            ..crate::mana::CastingPayment::default()
+        };
+        let mut generic_offset: RulesInteger = 0.into();
+        let mut minimum_total: Option<RulesInteger> = None;
+        let projects_as_impulse = matches!(
+            ability,
+            ExileCastAbility::Impulse
+                | ExileCastAbility::Miracle
+                | ExileCastAbility::RevealedLibrary
+                | ExileCastAbility::TargetedGraveyard
+                | ExileCastAbility::Commander
+                | ExileCastAbility::Siege
+                | ExileCastAbility::FoundSpell
+                | ExileCastAbility::MatchingHand
+        );
+        let normal_price = if projects_as_impulse {
+            normal_price.map(|raw| {
+                if let Some((quoted, offset, min_total)) = self.quote_exile_cast_mana_cost(
+                    entry,
+                    caster,
+                    card.id(),
+                    ability,
+                    sample_target,
+                    sample_payment.clone(),
+                ) {
+                    generic_offset = offset;
+                    minimum_total = min_total;
+                    quoted
+                } else {
+                    raw
+                }
+            })
+        } else {
+            normal_price
+        };
+        let madness_price = if ability == ExileCastAbility::Madness {
+            let raw = program
+                .madness
+                .as_ref()
+                .ok_or(EffectError::InconsistentProgram)?
+                .mana
+                .clone();
+            Some(
+                if let Some((quoted, offset, min_total)) = self.quote_exile_cast_mana_cost(
+                    entry,
+                    caster,
+                    card.id(),
+                    ability,
+                    sample_target,
+                    sample_payment.clone(),
+                ) {
+                    generic_offset = offset;
+                    minimum_total = min_total;
+                    quoted
+                } else {
+                    raw
+                },
+            )
+        } else {
+            None
+        };
+        let mut alternative_generic_offset = RulesInteger::from(0);
+        let alternative_price = overload.map(|(price, _)| {
+            let mut alt_payment = sample_payment.clone();
+            alt_payment.use_alternative = true;
+            if alternative_targetless {
+                alt_payment.permanent_targets.clear();
+                alt_payment.fixed_targets.clear();
+                alt_payment.slot_targets.clear();
+            }
+            if let Some((quoted, alt_off, alt_min)) = self.quote_exile_cast_mana_cost(
+                entry,
+                caster,
+                card.id(),
+                ability,
+                if alternative_targetless {
+                    None
+                } else {
+                    sample_target
+                },
+                alt_payment,
+            ) {
+                alternative_generic_offset = alt_off;
+                if minimum_total.is_none() {
+                    minimum_total = alt_min;
+                }
+                quoted
+            } else {
+                price.clone()
+            }
+        });
         Ok(Some(ExileCastOffer {
             normal_available: true,
             adventure: None,
             split_right: None,
             ability,
             spell: card.id(),
-            madness_price: if ability == ExileCastAbility::Madness {
-                Some(
-                    program
-                        .madness
-                        .as_ref()
-                        .ok_or(EffectError::InconsistentProgram)?
-                        .mana
-                        .clone(),
-                )
-            } else {
-                None
-            },
+            madness_price,
             hybrid_symbols: if ability == ExileCastAbility::Impulse {
                 program.hybrid_symbols.clone()
             } else {
                 Vec::new()
             },
             normal_price,
+            generic_offset,
+            minimum_total,
+            alternative_generic_offset,
             x_mana_symbols,
-            allows_x: x_mana_symbols != 0
-                || overload.is_some_and(|(_, count)| count != 0)
-                || (ability == ExileCastAbility::Madness
-                    && program.madness.as_ref().is_some_and(|price| {
-                        price
-                            .extra_costs
-                            .iter()
-                            .any(crate::activated::ExtraActivationCost::uses_chosen_x)
-                    }))
-                || program.x_mana_symbols == 0
-                    && (program
-                        .additional_life_cost
-                        .as_ref()
-                        .is_some_and(crate::program::ValueExpr::is_chosen_x)
-                        || program.additional_cast_costs.iter().any(|cost| {
-                            matches!(cost, crate::program::AdditionalCastCost::KickerX(_))
-                        })),
+            allows_x,
             allows_alternative: ability == ExileCastAbility::Impulse
                 && program.conditional_cost.is_some(),
             alternative_targetless,
-            alternative_price: overload.map(|(price, _)| price.clone()),
+            alternative_price,
             alternative_x_mana_symbols: overload.map_or(0, |(_, count)| count),
             modes,
             permanent_targets,

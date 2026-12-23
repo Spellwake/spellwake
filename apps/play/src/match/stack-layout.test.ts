@@ -25,13 +25,18 @@ describe("the right-hand card column", () => {
     expect(stack.x + STACK_CARD.width * stack.scale / 2).toBeCloseTo(bounds.anchor.center);
   });
 
-  it("anchors the draft to the control row and fits every title above it", () => {
-    for (const count of [0, 1, 2, 6, 14]) {
+  it("keeps the first spell in place when casting becomes the stack", () => {
+    const { cast } = stackColumn({ ...bounds, count: 0, casting: true });
+    const { stack } = stackColumn({ ...bounds, count: 1, casting: false });
+    expect(stack).toMatchObject(cast);
+  });
+
+  it("anchors responses to the control row and fits every title above them", () => {
+    for (const count of [1, 2, 6, 14]) {
       const { stack, cast } = stackColumn({ ...bounds, count, casting: true });
       expect(stack.x).toBe(cast.x);
       expect(stack.scale).toBe(cast.scale);
       expect(cast.y + STACK_CARD.height * cast.scale).toBeCloseTo(bounds.floor);
-      if (!count) continue;
       const exposed = Math.min(count - 1, STACK_PEEK.most) * STACK_PEEK.y;
       expect(stack.y).toBeGreaterThanOrEqual(bounds.ceiling - 0.01);
       expect(stack.y + (STACK_CARD.height + exposed) * stack.scale).toBeLessThan(cast.y - 34);

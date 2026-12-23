@@ -610,7 +610,7 @@ mod tests {
             },
         ];
 
-        let results = probe_candidates_on_scope(&scope, &candidates);
+        let results = probe_candidates_on_scope(&scope, &candidates).unwrap();
         let response = AiWorkerProbeResponse { results };
         response.validate().expect("valid probe response");
 

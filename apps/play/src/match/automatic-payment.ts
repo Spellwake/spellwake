@@ -1,3 +1,4 @@
+import { validDivision } from "@spellwake/application-contracts";
 import type {
   PlayerCommand,
   PlayerDecision,
@@ -7,6 +8,8 @@ import type {
 import type { MatchActionCommand } from "./match-sources";
 import { manaSymbols } from "./seat-counters";
 import { independentGroup } from "./activation-targets";
+import { objectSelection } from "./object-cost";
+import { castSlotGroups, linkedTargets, targetRequirements } from "./cast-draft";
 import { sameView } from "./snapshot-progress";
 
 type Offer = NonNullable<PlayerSnapshot["castOffers"]>[number];
@@ -175,13 +178,23 @@ export function canFollowPayment(
     const selected = source.abilities.find(
       (ab) => ab.handle === action.ability,
     );
-    if (
-      !selected ||
+    if (!selected) return false;
+    if (selected.stableKey) {
+      if (
+        source.abilities.filter((ab) => ab.stableKey === selected.stableKey)
+          .length !== 1
+      )
+        return false;
+    } else if (
       source.abilities.filter(
-        (ab) => ab.kind === selected.kind && ab.label === selected.label && ab.oracleText === selected.oracleText,
+        (ab) =>
+          ab.kind === selected.kind &&
+          ab.label === selected.label &&
+          ab.oracleText === selected.oracleText,
       ).length !== 1
-    )
+    ) {
       return false;
+    }
   }
   if (action.kind === "activate-permanent-targets") {
     return !!paymentOffer(view, action) && [...action.targets, ...(action.slotTargets?.flat() ?? [])]
@@ -304,16 +317,30 @@ export function continuePayment(
     action.kind === "activate-untargeted-ability"
   ) {
     const prior = before.visibleObjects.find((o) => o.handle === action.source);
-    const index =
-      prior?.abilities.findIndex((ab) => ab.handle === action.ability) ?? -1;
-    const selected = obj.abilities[index];
-    if (
-      !selected?.activation ||
-      selected.kind !== prior?.abilities[index]?.kind ||
-      selected.label !== prior.abilities[index]?.label ||
-      selected.oracleText !== prior.abilities[index]?.oracleText
-    )
-      return null;
+    const priorAbility = prior?.abilities.find(
+      (ab) => ab.handle === action.ability,
+    );
+    let selected:
+      | PlayerSnapshot["visibleObjects"][number]["abilities"][number]
+      | undefined;
+    if (priorAbility?.stableKey) {
+      const matches = obj.abilities.filter(
+        (ab) => ab.stableKey === priorAbility.stableKey,
+      );
+      selected = matches.length === 1 ? matches[0] : undefined;
+    } else if (prior && priorAbility) {
+      const index = prior.abilities.indexOf(priorAbility);
+      const candidate = obj.abilities[index];
+      if (
+        candidate &&
+        candidate.kind === priorAbility.kind &&
+        candidate.label === priorAbility.label &&
+        candidate.oracleText === priorAbility.oracleText
+      ) {
+        selected = candidate;
+      }
+    }
+    if (!selected?.activation) return null;
     const ability = selected.handle;
     if (action.kind === "activate-permanent-targets") {
       const targets = action.targets.map(refresh);
@@ -370,20 +397,51 @@ function matchesGroups(
   quote: Pick<Offer, "targetPlans" | "useSlotTargets" | "slots">,
   action: Extract<PaidAction, { kind: "cast-with-resources" | "activate-permanent-targets" }>,
 ) {
-  const slot = quote.slots?.[0];
+  if (action.kind === "cast-with-resources" && quote.useSlotTargets && !quote.targetPlans?.length &&
+      quote.slots && quote.slots.length >= 2 && !quote.slots[0]?.secondTargetMasks &&
+      quote.slots.every((slot, i) => slot.group === i && !slot.division)) {
+    if (action.kind !== "cast-with-resources" || action.target || action.fixedTargets?.length ||
+        action.permanentTargets?.length || action.modes?.length || action.targetDivision?.length ||
+        action.slotTargets?.length !== quote.slots.length ||
+        action.slotTargets.some(group => group.length !== 1)) return false;
+    const picks = action.slotTargets.flat();
+    return picks.every((pick, i) => quote.slots![i]!.targets.some(t => samePaymentValue(t, pick)) &&
+      (!quote.slots![0]?.distinctSlots || !picks.slice(0, i).some(t => samePaymentValue(t, pick)))) &&
+      (!quote.slots[0]?.tuples?.length || quote.slots[0].tuples.some(row => samePaymentValue(row, picks))) &&
+      targetRequirements(quote.slots).every(row => row.some(t => picks.some(p => samePaymentValue(t, p))));
+  }
+  if (quote.slots?.[0]?.secondTargetMasks) {
+    if (action.kind !== "cast-with-resources" || action.target || action.fixedTargets?.length ||
+        action.permanentTargets?.length || action.modes?.length || action.targetDivision?.length ||
+        action.slotTargets?.length !== quote.slots.length ||
+        action.slotTargets.some(group => group.length !== 1)) return false;
+    const picks = action.slotTargets.flat();
+    return picks.every((target,i) => !i ||
+      linkedTargets(quote.slots!,picks.slice(0, i))
+        .some(choice => samePaymentValue(choice,target)));
+  }
+  const slot = quote.slots?.find(s => s.division);
   if (action.kind === "cast-with-resources" && (slot?.division || action.targetDivision?.length)) {
     const parts = action.targetDivision;
     if (!slot?.division || !parts?.length || action.target || action.fixedTargets?.length ||
         action.modes?.length || parts.length > slot.division.maximum) return false;
-    if (quote.useSlotTargets ? action.permanentTargets?.length || action.slotTargets?.length !== 1
-        : action.slotTargets?.length) return false;
-    const targets = quote.useSlotTargets ? action.slotTargets?.[0] : action.permanentTargets;
-    return targets?.length === parts.length && parts.every(part => Number.isInteger(part) && part > 0) &&
-      parts.reduce((sum, part) => sum + part, 0) === slot.division.total &&
-      targets.every((target, i) => slot.targets.some(t => samePaymentValue(t, target)) &&
-        !targets.slice(0, i).some(t => samePaymentValue(t, target)));
+    if (quote.useSlotTargets ? action.permanentTargets?.length : action.slotTargets?.length) return false;
+    const groups = castSlotGroups(quote.slots!);
+    const picks = quote.useSlotTargets ? action.slotTargets : [action.permanentTargets ?? []];
+    if (!targetRequirements(quote.slots).every(required =>
+      picks?.some(group => group.some(t => required.some(r => samePaymentValue(t, r)))))) return false;
+    return picks?.length === groups.length && validDivision(parts, parts.length, slot.division.total) &&
+      groups.every((group, index) => {
+        const targets = picks[index]!;
+        const divided = group[0] === slot;
+        return targets.length === (divided ? parts.length : group.length) &&
+          targets.every((target, i) => (divided ? slot : group[i]!).targets.some(t => samePaymentValue(t, target)) &&
+            !targets.slice(0, i).some(t => samePaymentValue(t, target)));
+      });
   }
   const independent = independentGroup(quote);
+  if (independent && action.kind === "activate-permanent-targets")
+    return !action.slotTargets?.length && independent(action.targets).ready;
   if (independent && action.kind === "cast-with-resources")
     return !action.target && !action.slotTargets?.length && !action.fixedTargets?.length &&
       !action.modes?.length && independent(action.permanentTargets ?? []).ready;
@@ -400,13 +458,18 @@ export function paymentOffer(view: PlayerSnapshot, action: MatchActionCommand) {
   switch (action.kind) {
     case "cast-untargeted":
     case "cast-targeted":
-      return view.castOffers?.find((row) => row.source === action.source);
+      return view.castOffers?.find((row) => row.source === action.source && !row.useSlotTargets &&
+        !row.xChoices?.length && !row.costOptions?.length);
     case "cast-with-resources": {
       const base = view.castOffers?.find((row) => row.source === action.source);
       if (!base) return undefined;
       const add = action.additional?.[0];
       const second = action.additional?.[1];
-      if (!action.intent && !(add && base.costOptions?.some(opt => opt.additional?.length)) &&
+      const pricedTarget = action.chosenX !== undefined && action.target &&
+        base.costOptions?.some(opt => String(opt.x) === action.chosenX && !opt.additional?.length &&
+          !opt.intent && !opt.face && !opt.adventure && !opt.useAlternative && !opt.resources?.length &&
+          !opt.giftRecipientSeatId && opt.targets?.some(t => samePaymentValue(t, action.target)));
+      if (!pricedTarget && !action.intent && !action.face && !action.adventure && !(add && base.costOptions?.some(opt => opt.additional?.length)) &&
           (action.chosenX !== undefined || add)) {
         // These rows are whole, server-verified payments. Never pay a
         // combined command from the price of only its first component.
@@ -427,7 +490,9 @@ export function paymentOffer(view: PlayerSnapshot, action: MatchActionCommand) {
           : base.xChoices?.find(opt => String(opt.x) === action.chosenX);
         if (!choice || !samePaymentValue(choice.hybridChoices ?? [], action.hybridChoices ?? []))
           return undefined;
-        if ("x" in choice && !matchesGroups(choice, action)) return undefined;
+        if ("x" in choice && (!matchesGroups(choice, action) ||
+            (choice.targets?.length && !choice.targets.some(t => samePaymentValue(t,action.target)))))
+          return undefined;
         return {
           ...base,
           slots: "x" in choice ? choice.slots : undefined,
@@ -444,6 +509,10 @@ export function paymentOffer(view: PlayerSnapshot, action: MatchActionCommand) {
       if (base.costOptions?.length) {
         const chosen = action.resources;
         const matched = base.costOptions.find(opt => {
+          // Two otherwise identical payments can apply to disjoint targets.
+          // Check the recipient before borrowing a price or any of its taps.
+          if (opt.targets?.length && !opt.targets.some(t => samePaymentValue(t, action.target)))
+            return false;
           if (!matchesGroups(opt, action)) return false;
           if (!samePaymentValue(opt.modeSlots ?? [],
               (action.modes ?? []).map(m => [m.mode, Boolean(m.target)]))) return false;
@@ -502,10 +571,25 @@ export function paymentOffer(view: PlayerSnapshot, action: MatchActionCommand) {
     case "cycle":
     case "transmute":
     case "ninjutsu": {
-      const base = view.visibleObjects
+      const ability = view.visibleObjects
         .find((object) => object.handle === action.source)
-        ?.abilities.find((ability) => ability.handle === action.ability)
-        ?.activation;
+        ?.abilities.find((row) => row.handle === action.ability);
+      const base = ability?.activation;
+      if (base && ability?.objectCostSteps) {
+        if (ability.objectCostOnTarget) {
+          if (action.kind === "activate-permanent-targets")
+            return !action.targets.length && !action.slotTargets?.length && independentGroup(base)?.([]).ready
+              ? base : undefined;
+          if (action.kind !== "activate-with-cost-objects" || !action.target) return undefined;
+        }
+        if (action.kind !== "activate-with-cost-objects" ||
+            !objectSelection(ability.objectCostSteps, action.objects)?.ready) return undefined;
+        const picks = action.target ? [action.target] : [];
+        const valid = base.slots
+          ? independentGroup(base)?.(picks).ready
+          : base.targets ? base.targets.some(t => samePaymentValue(t, action.target)) : !action.target;
+        return valid ? base : undefined;
+      }
       if (base && action.kind === "activate-permanent-targets" && !matchesGroups(base, action))
         return undefined;
       if (!base?.xChoices?.length) return base;

@@ -313,10 +313,19 @@ impl EffectWindow {
                                                 .contains(&crate::program::Supertype::Legendary)
                                     }
                                     crate::characteristics::ProtectionFromQuality::Opponents => {
-                                        attempt.source.controller() != player
+                                        self.characteristics.is_opponent_of(
+                                            self.window.participants(),
+                                            player,
+                                            attempt.source.controller(),
+                                        )
                                     }
                                     crate::characteristics::ProtectionFromQuality::OpponentCreatures => {
-                                        p_is_creature && attempt.source.controller() != player
+                                        p_is_creature
+                                            && self.characteristics.is_opponent_of(
+                                                self.window.participants(),
+                                                player,
+                                                attempt.source.controller(),
+                                            )
                                     }
                                 };
                                 ok.then_some(DamageEffectId::ProtectionFrom(*quality))
@@ -508,13 +517,25 @@ impl EffectWindow {
                         }
                         crate::characteristics::ProtectionFromQuality::Opponents => {
                             source_controller.is_some_and(|ctrl| {
-                                target.controller.is_some_and(|owner| owner != ctrl)
+                                target.controller.is_some_and(|owner| {
+                                    self.characteristics.is_opponent_of(
+                                        self.window.participants(),
+                                        owner,
+                                        ctrl,
+                                    )
+                                })
                             })
                         }
                         crate::characteristics::ProtectionFromQuality::OpponentCreatures => {
                             source_is_creature
                                 && source_controller.is_some_and(|ctrl| {
-                                    target.controller.is_some_and(|owner| owner != ctrl)
+                                    target.controller.is_some_and(|owner| {
+                                        self.characteristics.is_opponent_of(
+                                            self.window.participants(),
+                                            owner,
+                                            ctrl,
+                                        )
+                                    })
                                 })
                         }
                     };

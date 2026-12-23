@@ -16,6 +16,7 @@ use std::sync::Arc;
 mod departure;
 #[path = "native_mechanisms.rs"]
 mod native_mechanisms;
+mod search_mana;
 mod selection_boundary_tests;
 
 const A: SeatId = SeatId(0);
@@ -71,6 +72,14 @@ fn initialize_for_target_paid(
     target: BodyTarget,
     body: Vec<Instruction>,
     with_paid: bool,
+) -> NativeCandidate {
+    initialize_custom(target, body, with_paid, |_| {})
+}
+fn initialize_custom(
+    target: BodyTarget,
+    body: Vec<Instruction>,
+    with_paid: bool,
+    customize: impl FnOnce(&mut GameSeed),
 ) -> NativeCandidate {
     let mut cards = vec![SeedCard {
         card: CardId(1),
@@ -159,7 +168,7 @@ fn initialize_for_target_paid(
         names.id(),
     )
     .unwrap();
-    let seed = GameSeed::with_uniform_life(
+    let mut seed = GameSeed::with_uniform_life(
         vec![A, B],
         A,
         cards,
@@ -181,6 +190,7 @@ fn initialize_for_target_paid(
         vocabulary,
         names,
     );
+    customize(&mut seed);
     let initialized =
         crate::test_support::current_capture::initialize(GameId(7710), context, seed).unwrap();
     native_mechanisms::native_packets::retain_root(&initialized, "tests.initialize");

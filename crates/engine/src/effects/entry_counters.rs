@@ -2181,6 +2181,20 @@ impl EffectWindow {
             })
             .unwrap_or_else(StackEntryId::entry_replacement_creator);
         if let Some(count) = self.prospective_devour_counters.remove(&object) {
+            // Card and token entrants now have their battlefield identities.
+            // Filter the pre-sacrifice objects, since devour can consume
+            // noncreatures and can give multiple counters per sacrifice.
+            let creatures = self
+                .devoured_objects
+                .get(&object)
+                .ok_or(EffectError::InconsistentProgram)?
+                .iter()
+                .filter(|before| before.is_creature())
+                .count();
+            self.characteristics.record_devoured_count(
+                object,
+                u32::try_from(creatures).map_err(|_| EffectError::InconsistentProgram)?,
+            );
             placement.plus_one = placement.plus_one.plus(&RulesInteger::from_usize(count));
         }
         if let Some(entry) = spell
@@ -2983,7 +2997,13 @@ impl EffectWindow {
                 .damage_to_players_this_turn
                 .iter()
                 .flat_map(|map| map.iter())
-                .filter(|(player, _)| **player != controller)
+                .filter(|(player, _)| {
+                    self.characteristics.is_opponent_of(
+                        self.window.participants(),
+                        controller,
+                        **player,
+                    )
+                })
                 .fold(RulesInteger::from(0), |total, (_, damage)| {
                     total.plus(damage)
                 });

@@ -127,13 +127,25 @@ pub struct TokenEntryChoiceFrame {
     pub(crate) preview: Box<TokenEntryPreview>,
     pub(crate) rule: crate::land::EntryTap,
     pub(crate) eligible_reveals: Vec<crate::object_identity::ObjectId>,
+    pub(crate) card_names: Option<std::sync::Arc<crate::land::NonlandCardNames>>,
 }
 impl TokenEntryChoiceFrame {
     pub fn card_names(&self) -> &[spellwake_contracts::names::EnglishCardName] {
-        self.preview
-            .definition
-            .nonland_card_names()
+        self.card_names
+            .as_ref()
             .map_or(&[], |names| names.options())
+    }
+
+    /// Before the public name vocabulary, token choices indexed only the template.
+    pub fn legacy_card_name_index(
+        &self,
+        index: crate::land::CardNameIndex,
+    ) -> Option<crate::land::CardNameIndex> {
+        let name = self.preview.definition.nonland_card_names()?.get(index)?;
+        self.card_names()
+            .binary_search(name)
+            .ok()
+            .map(crate::land::CardNameIndex)
     }
 
     /// Revision at which this preview was issued.

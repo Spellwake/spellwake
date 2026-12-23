@@ -1,6 +1,7 @@
 //! Private game-scoped byte retention. A ref must come from an independently
 //! authorized accepted source; a self-selected hash/key confers no authority.
 //! No native semantic codec, database commit, player transport or signed URL.
+pub(super) mod packed_json;
 use crate::{
     backend::{BackendClient, BackendConfig},
     private_storage::{self, StorageError},

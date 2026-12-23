@@ -3,7 +3,7 @@ import { useAtomValue } from "jotai";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchRoomCatalog } from "@spellwake/game-scene";
 import { toast } from "@spellwake/ui";
-import { matchPreferences, readPreferences } from "./table-panels";
+import { matchPreferences, readPreferences, useDeveloperScene } from "./table-panels";
 import {
   localRoomMatch,
   resolveRoomMountRequest,
@@ -14,7 +14,10 @@ import {
 /** Resolve the same required hosted room for play, replay and spectating. */
 export function useMatchTableSettings({ seed, seatCount }: RoomResolveOptions, enabled = true) {
   const rawPrefs = useAtomValue(matchPreferences);
-  const preferences = useMemo(() => readPreferences(rawPrefs), [rawPrefs]);
+  const [{ graphicsQuality, cameraAngle }] = useDeveloperScene();
+  const preferences = useMemo(() => ({
+    ...readPreferences(rawPrefs), graphicsQuality, cameraAngle,
+  }), [rawPrefs, graphicsQuality, cameraAngle]);
   const base = resolveSceneAssetBaseUrl();
   const match = localRoomMatch(base, seed);
   const client = useQueryClient();

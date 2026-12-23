@@ -923,31 +923,7 @@ fn card_eligible_command_zone_card(card: &spellwake_content::InventoryCard, form
         || (format == "tlr" && has_type("Planeswalker"))
 }
 
-fn mana_cost_value(cost: &str) -> u32 {
-    let mut total: u32 = 0;
-    let mut rest = cost;
-    while let Some(open) = rest.find('{') {
-        let after_open = &rest[open + 1..];
-        let Some(close) = after_open.find('}') else {
-            break;
-        };
-        let sym = &after_open[..close];
-        rest = &after_open[close + 1..];
-        if let Ok(num) = sym.parse::<u32>() {
-            total = total.saturating_add(num);
-        } else if matches!(sym, "X" | "Y" | "Z") {
-            // Variable symbols contribute 0 to mana value outside the stack (CR 202.3e).
-        } else if let Some((lhs, rhs)) = sym.split_once('/') {
-            // Twobrid ({2/W}) contributes 2; regular hybrid ({W/U}) or Phyrexian ({W/P}) contributes 1.
-            let lhs_val = lhs.parse::<u32>().unwrap_or(1);
-            let rhs_val = rhs.parse::<u32>().unwrap_or(1);
-            total = total.saturating_add(lhs_val.max(rhs_val));
-        } else if !sym.is_empty() {
-            total = total.saturating_add(1);
-        }
-    }
-    total
-}
+use spellwake_content::mana_cost_value;
 
 fn card_printed_mana_value(card: &spellwake_content::InventoryCard) -> u32 {
     if card.layout == "split" {

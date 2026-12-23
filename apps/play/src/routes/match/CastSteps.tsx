@@ -1,5 +1,7 @@
 import { QuantityControl, RadioGroup, type RadioGroupProps } from "@spellwake/ui";
 import * as hud from "./match-hud.css";
+import type { manaBundleStep, manaInputStep } from "../../match/mana-bundle";
+import { formatFaceUpCost } from "../../match/action-wiring";
 import type { PlayerTarget } from "@spellwake/application-contracts";
 import type { CardMark, SeatMark } from "./combat";
 import { RulesText } from "./DecisionStage";
@@ -21,13 +23,13 @@ export function CastPrice({ cost }: { cost: string }) {
 }
 
 export function CastAllocation({ assigned, total, cost }: {
-  assigned: number;
-  total: number;
+  assigned: number | string;
+  total: number | string;
   cost: string;
 }) {
   return (
     <div className={hud.castControl}>
-      <span role="status">Divide {assigned}/{total}</span>
+      <span role="status" style={{ overflowX: "auto", whiteSpace: "nowrap" }}>Divide {assigned}/{total}</span>
       {cost && <CastPrice cost={cost} />}
     </div>
   );
@@ -70,6 +72,39 @@ export function CastAmount({ label, value, cost, less, more, onStep }: {
         onIncrease={() => onStep(1)}
       />
       {cost && <CastPrice cost={cost} />}
+    </div>
+  );
+}
+
+export function ManaAllocation({ step, onChange, paying = false }: {
+  paying?: boolean;
+  step: NonNullable<ReturnType<typeof manaBundleStep | typeof manaInputStep>>;
+  onChange: (edit: string) => void;
+}) {
+  const { color, edit, amount, min, max, command } = step;
+  const customLabel = "label" in step ? step.label : undefined;
+  const count = amount ?? min;
+  const label = customLabel ?? ((paying ? "Spend " : "Add ") + color + " mana");
+  const chosen = command && (paying && "payment" in command ? command.payment?.spend :
+    !paying && "bundle" in command ? command.bundle?.spend : null);
+  const price = formatFaceUpCost({ generic: "0", required: chosen ?? [{ color, amount: "1" }] });
+  return (
+    <div className={hud.castControl}>
+      <span>{customLabel ?? (paying ? "Pay " + color : color === "colourless" ? "Remove" : color)}</span>
+      <QuantityControl
+        label={label}
+        treatment="joined"
+        value={edit}
+        edit={{ draft: edit, onChange: text => {
+          if (/^[0-9]*$/.test(text) && text.length <= String(max).length)
+            onChange(text.replace(/^0+(?=[0-9])/, ""));
+        } }}
+        canDecrease={count > min}
+        canIncrease={count < max}
+        onDecrease={() => onChange(String(count > max ? max : count - 1n))}
+        onIncrease={() => onChange(String(count + 1n))}
+      />
+      <CastPrice cost={price} />
     </div>
   );
 }

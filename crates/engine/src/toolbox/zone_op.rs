@@ -183,6 +183,11 @@ impl LibraryOrderPos {
 pub enum ZoneDest {
     /// No zone movement (for pure shuffle, bind, or tagging operations).
     None,
+    /// Apply discard/sacrifice eligibility and collect a player's selected objects.
+    /// A later zone operation moves all participants' selections together.
+    CollectGraveyard {
+        semantics: GraveyardSemantics,
+    },
     Battlefield {
         controller: ZoneController,
         tapped: bool,
@@ -382,7 +387,8 @@ pub struct ZoneOpSpec {
     pub bind_snapshots: Option<BindingId>,
     /// Bind objects in `source` that were NOT selected into [`crate::toolbox::ExecEnv`].
     pub bind_unchosen: Option<BindingId>,
-    /// Bind `ExecValue::Bool(!moved.is_empty())` into [`crate::toolbox::ExecEnv`].
+    /// Bind whether the move succeeded. Counted sacrifices must reach the
+    /// requested minimum even when only a partial sacrifice was possible.
     pub bind_succeeded: Option<BindingId>,
     /// Optional metadata tag attached to every moved/selected object in [`crate::toolbox::ObjectTagStore`].
     pub tag_moved: Option<(TagKey, TagValue)>,
@@ -917,6 +923,7 @@ impl ZoneOpSpec {
                     .any(crate::program::Instruction::uses_mode_target)
             }),
             ZoneDest::None
+            | ZoneDest::CollectGraveyard { .. }
             | ZoneDest::Graveyard { .. }
             | ZoneDest::Hand
             | ZoneDest::Command
@@ -1032,6 +1039,7 @@ impl ZoneOpSpec {
             ZoneDest::SwapZones { other } => other.validate_vocabulary(vocabulary)?,
             ZoneDest::ExileOnResolve { .. } => {}
             ZoneDest::None
+            | ZoneDest::CollectGraveyard { .. }
             | ZoneDest::Graveyard { .. }
             | ZoneDest::Hand
             | ZoneDest::Command

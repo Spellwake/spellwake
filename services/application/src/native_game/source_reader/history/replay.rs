@@ -2,7 +2,7 @@
 use super::super::history_replay::{HistoryReplay, NativeHistoryEvidence};
 use super::*;
 use crate::native_game::initial_source::tests::{
-    checkpoint_read_steps, checkpoint_store, ids, source, spec,
+    checkpoint_bucket, checkpoint_object, checkpoint_store, ids, source, spec,
 };
 use crate::test_http::Mock;
 use serde_json::Value;
@@ -49,8 +49,11 @@ fn actual_native_cut_matches_event_and_results_and_rejects_substitutions_before_
     let event = checkpoint.prepare_event().unwrap();
     let results = checkpoint.prepare_results().unwrap();
     let selected = decoded(sources(&checkpoint));
-    let mut steps = checkpoint_read_steps(event.reference(), event.original_bytes());
-    steps.extend(checkpoint_read_steps(
+    let mut steps = vec![
+        checkpoint_bucket(),
+        checkpoint_object(event.reference(), event.original_bytes()),
+    ];
+    steps.push(checkpoint_object(
         results.reference(),
         results.original_bytes(),
     ));
@@ -65,7 +68,7 @@ fn actual_native_cut_matches_event_and_results_and_rejects_substitutions_before_
         NativeHistoryEvidence::TransitionV1
     );
     assert_eq!(budget.remaining_bytes(), 0);
-    assert_eq!(mock.finish().len(), 4);
+    assert_eq!(mock.finish().len(), 3);
     // Different accepted cut, foreign Event, false Facts and unqualified feature
     // facts must all fail before any private artifact request.
     let mut negatives = vec![];
@@ -165,15 +168,15 @@ fn every_accepted_cut_is_joined_during_one_actual_cold_input_replay() {
         NativeCheckpointExpected::new(fixture.tip.reference().clone(), fixture.tip.basis().clone())
             .unwrap();
     let state_steps = || {
-        let mut steps = vec![];
+        let mut steps = vec![checkpoint_bucket()];
         for (reference, bytes) in fixture.states.iter().rev() {
-            steps.extend(checkpoint_read_steps(reference, bytes));
+            steps.push(checkpoint_object(reference, bytes));
         }
         steps
     };
     let mut steps = state_steps();
     for (reference, bytes) in &fixture.inputs {
-        steps.extend(checkpoint_read_steps(reference, bytes));
+        steps.push(checkpoint_object(reference, bytes));
     }
     let mock = Mock::new(steps);
     let mut groups = vec![];
@@ -207,13 +210,10 @@ fn every_accepted_cut_is_joined_during_one_actual_cold_input_replay() {
     for (index, (event, results)) in evidence.iter().enumerate() {
         if index > 0 {
             let (reference, bytes) = &fixture.inputs[index - 1];
-            steps.extend(checkpoint_read_steps(reference, bytes));
+            steps.push(checkpoint_object(reference, bytes));
         }
-        steps.extend(checkpoint_read_steps(
-            event.reference(),
-            event.original_bytes(),
-        ));
-        steps.extend(checkpoint_read_steps(
+        steps.push(checkpoint_object(event.reference(), event.original_bytes()));
+        steps.push(checkpoint_object(
             results.reference(),
             results.original_bytes(),
         ));
@@ -252,7 +252,7 @@ fn every_accepted_cut_is_joined_during_one_actual_cold_input_replay() {
     assert!(budget.charge_work(1, 0).is_err());
     assert_eq!(
         mock.finish().len(),
-        2 * (fixture.states.len() + fixture.inputs.len() + 2 * evidence.len())
+        1 + fixture.states.len() + fixture.inputs.len() + 2 * evidence.len()
     );
 }
 
@@ -294,15 +294,15 @@ fn mixed_v1_activity_cuts_recompute_genuine_cast_facts_and_refuse_tampering() {
         NativeCheckpointExpected::new(fixture.tip.reference().clone(), fixture.tip.basis().clone())
             .unwrap();
     let state_steps = || {
-        let mut steps = vec![];
+        let mut steps = vec![checkpoint_bucket()];
         for (reference, bytes) in fixture.states.iter().rev() {
-            steps.extend(checkpoint_read_steps(reference, bytes));
+            steps.push(checkpoint_object(reference, bytes));
         }
         steps
     };
     let mut steps = state_steps();
     for (reference, bytes) in &fixture.inputs {
-        steps.extend(checkpoint_read_steps(reference, bytes));
+        steps.push(checkpoint_object(reference, bytes));
     }
     let mock = Mock::new(steps);
     let mut groups = vec![];
@@ -345,13 +345,10 @@ fn mixed_v1_activity_cuts_recompute_genuine_cast_facts_and_refuse_tampering() {
     for (index, (event, results)) in evidence.iter().enumerate() {
         if index > 0 {
             let (reference, bytes) = &fixture.inputs[index - 1];
-            steps.extend(checkpoint_read_steps(reference, bytes));
+            steps.push(checkpoint_object(reference, bytes));
         }
-        steps.extend(checkpoint_read_steps(
-            event.reference(),
-            event.original_bytes(),
-        ));
-        steps.extend(checkpoint_read_steps(
+        steps.push(checkpoint_object(event.reference(), event.original_bytes()));
+        steps.push(checkpoint_object(
             results.reference(),
             results.original_bytes(),
         ));
@@ -390,13 +387,25 @@ fn mixed_v1_activity_cuts_recompute_genuine_cast_facts_and_refuse_tampering() {
     assert!(budget.charge_work(1, 0).is_err());
     assert_eq!(
         mock.finish().len(),
-        2 * (fixture.states.len() + fixture.inputs.len() + 2 * evidence.len())
+        1 + fixture.states.len() + fixture.inputs.len() + 2 * evidence.len()
     );
     // Cut-local negative controls use the last already reconstructed candidate.
     // Complete-prefix SQL source validation is a separate boundary; above replay
     // positively checks EVERY actual cut, including the original V1 opening.
     let last = value["groups"].as_array().unwrap().last().unwrap().clone();
-    assert_eq!(last["events"][0]["facts"].as_array().unwrap().len(), 2);
+    let facts = last["events"][0]["facts"].as_array().unwrap();
+    let colors: Vec<_> = facts
+        .iter()
+        .enumerate()
+        .filter(|(_, fact)| fact["factRevision"] == "native-cast-colors-v1")
+        .collect();
+    assert_eq!(colors.len(), 2);
+    for kind in ["native:cast-red-or-green", "native:cast-black-or-green"] {
+        assert!(colors.iter().any(|(_, fact)| fact["kind"] == kind
+            && fact["value"] == "1"
+            && fact["accountId"] == json!(Uuid::from_u128(0xa2))));
+    }
+    let color = colors[0].0;
     let mut bad_cuts = Vec::new();
     for (field, bad) in [
         ("accountId", json!(Uuid::from_u128(0xa1))),
@@ -405,17 +414,20 @@ fn mixed_v1_activity_cuts_recompute_genuine_cast_facts_and_refuse_tampering() {
         ("value", json!("2")),
     ] {
         let mut cut = last.clone();
-        cut["events"][0]["facts"][0][field] = bad;
+        cut["events"][0]["facts"][color][field] = bad;
         bad_cuts.push(cut);
     }
     let mut missing = last.clone();
-    missing["events"][0]["facts"].as_array_mut().unwrap().pop();
+    missing["events"][0]["facts"]
+        .as_array_mut()
+        .unwrap()
+        .remove(color);
     bad_cuts.push(missing);
     let mut extra = last.clone();
     extra["events"][0]["facts"]
         .as_array_mut()
         .unwrap()
-        .push(last["events"][0]["facts"][0].clone());
+        .push(last["events"][0]["facts"][color].clone());
     bad_cuts.push(extra);
     let mut legacy = last.clone();
     legacy["eventSchemaRevision"] = json!("native-transition-v1");

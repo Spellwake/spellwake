@@ -130,6 +130,7 @@ impl StressBoardPreset {
 
 struct SandboxPrograms {
     conjures: Arc<BTreeMap<String, Arc<Program>>>,
+    names: Arc<spellwake_engine::toolbox::choice::CardNameVocabulary>,
     bear: Program,
     myr: Program,
     flier: Program,
@@ -214,6 +215,7 @@ fn compile_fixture(
 fn build_sandbox_programs(vocab: &CreatureTypeVocabulary) -> Result<SandboxPrograms, String> {
     Ok(SandboxPrograms {
         conjures: Arc::default(),
+        names: Arc::new(spellwake_card_programs::card_name_vocabulary(&[])),
         bear: compile_fixture(
             vocab,
             "Grizzly Bears",
@@ -805,7 +807,7 @@ fn build_sandbox_game(
         vocab,
         names,
     );
-    let mut game = GameState::initialize_scheduled_with_setup(
+    let game = GameState::initialize_scheduled_with_setup(
         GameId(990_001),
         context,
         seed,
@@ -813,12 +815,15 @@ fn build_sandbox_game(
             number: 3,
             step: scene.step(),
         },
-        |game| scene.before_state_checks(game, fixtures),
+        |game| {
+            game.set_conjure_catalog(Arc::clone(&fixtures.conjures));
+            game.set_card_name_vocabulary(Arc::clone(&fixtures.names));
+            scene.before_state_checks(game, fixtures)
+        },
     )
     .map_err(|e| format!("initialize_scheduled_with_setup failed: {e:?}"))?
     .into_state()
     .with_entropy(EntropyTape::new(vec![3; 128]));
-    game.set_conjure_catalog(Arc::clone(&fixtures.conjures));
     Ok(game)
 }
 
@@ -1264,14 +1269,14 @@ fn build_exhaustive_replies(
                 }
             } else if let Some(slots) = tgt.target_slots() {
                 let mut slot_targets: Vec<Vec<TargetRef>> = Vec::with_capacity(slots.len());
-                let mut target_division = Vec::new();
+                let mut divided = 0;
                 for slot in slots {
                     let min = slot.minimum;
-                    let count = if let Some(total) = slot.division_total {
-                        if min == 0 && total > 0 && !slot.targets.is_empty() {
+                    let count = if let Some(total) = slot.division_total.as_ref() {
+                        if min == 0 && total.is_positive() && !slot.targets.is_empty() {
                             1
                         } else {
-                            min.min(usize::from(total))
+                            min.min(total.to_usize().unwrap_or(usize::MAX))
                         }
                     } else {
                         min
@@ -1294,17 +1299,16 @@ fn build_exhaustive_replies(
                         })
                         .take(count)
                         .collect();
-                    if let Some(total) = slot.division_total
-                        && !chosen.is_empty()
-                    {
-                        let k = u16::try_from(chosen.len()).unwrap_or(1);
-                        if total >= k {
-                            target_division.push(total - (k - 1));
-                            target_division.extend(std::iter::repeat_n(1, chosen.len() - 1));
-                        }
+                    if slot.division_total.is_some() {
+                        divided += chosen.len();
                     }
                     slot_targets.push(chosen);
                 }
+                let target_division = slots
+                    .iter()
+                    .find_map(|slot| slot.division_total.as_ref())
+                    .and_then(|total| total.positive_shares(divided))
+                    .unwrap_or_default();
                 out.push(DecisionReply::TriggerSlotTargets {
                     slot_targets,
                     target_division,
@@ -1497,10 +1501,18 @@ fn build_exhaustive_replies(
                     out.push(DecisionReply::PromptChoice(PromptChoiceReply::CardType(ct)));
                 }
             }
-            ResolvedPromptDomain::CardName { .. } => {
-                out.push(DecisionReply::PromptChoice(PromptChoiceReply::CardName(
-                    "Grizzly Bears".to_owned(),
-                )));
+            ResolvedPromptDomain::CardName {
+                nonland_only,
+                vocabulary,
+            } => {
+                if let Some(name) = vocabulary
+                    .as_ref()
+                    .and_then(|v| v.prompt_names(*nonland_only).first())
+                {
+                    out.push(DecisionReply::PromptChoice(PromptChoiceReply::CardName(
+                        name.as_str().to_owned(),
+                    )));
+                }
             }
             ResolvedPromptDomain::Text { .. } => {
                 out.push(DecisionReply::PromptChoice(PromptChoiceReply::Text(
@@ -3090,6 +3102,9 @@ fn run_live_audit(config: &LiveAuditConfig<'_>) -> Result<ExitCode, String> {
     let mut fixtures = build_sandbox_programs(&vocabulary)?;
     let corpus = spellwake_card_programs::audit::load(snapshot)?;
     let inventory = Arc::new(corpus.inventory);
+    fixtures.names = Arc::new(spellwake_card_programs::card_name_vocabulary(
+        &inventory.cards,
+    ));
     fixtures.conjures = Arc::new(
         spellwake_card_programs::Registry::from_dynamic_inventory(&inventory, &vocabulary)
             .map_err(|err| format!("conjure registry: {err:?}"))?

@@ -70,14 +70,6 @@ export const cardFrame = style({
   },
 });
 
-/** Inner Y-axis 3D flip container decoupled from outer Z-rotation so Battles flip and rotate simultaneously. */
-export const cardFlipper = style({
-  position: "relative",
-  width: "100%",
-  height: "100%",
-  transformStyle: "preserve-3d",
-});
-
 /** Obsidian-glass inspection controls bar below the zoomed card (Flip / Rotate). */
 export const controlsBar = style({
   position: "relative",

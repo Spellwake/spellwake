@@ -208,7 +208,16 @@ pub(super) enum ManaParent {
     AbilityActivation,
     Priority,
     Payment(ResolutionPaymentWork),
-    LibraryTop(Box<LibraryTopWork>),
+}
+impl ManaParent {
+    /// Controlling a search changes who makes the payer's decisions.
+    /// The payer still receives the mana, and third parties choose for themselves.
+    pub(super) fn color_chooser(&self, recipient: SeatId) -> SeatId {
+        match self {
+            Self::Recovery(frame, _) if frame.payer() == recipient => frame.chooser(),
+            _ => recipient,
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ManaColorWork {
@@ -1297,8 +1306,7 @@ impl EffectWindow {
                 | ManaParent::AbilityActivation
                 | ManaParent::CombatPayment(_)
                 | ManaParent::Casting(_)
-                | ManaParent::Recovery(_, _)
-                | ManaParent::LibraryTop(_) => return None,
+                | ManaParent::Recovery(_, _) => return None,
             },
             None
             | Some(
@@ -2567,6 +2575,9 @@ impl EffectWindow {
                         crate::toolbox::PromptDomain::Players { selector, .. } => {
                             selector.references_resolving_player(role)
                         }
+                        crate::toolbox::PromptDomain::CardName { filter, .. } => filter.as_ref()
+                            .and_then(|f| f.mana_value.as_ref())
+                            .is_some_and(|v| v.references_resolving_player(role)),
                         crate::toolbox::PromptDomain::Number { min, max } => {
                             min.references_resolving_player(role)
                                 || max.references_resolving_player(role)
@@ -5391,22 +5402,13 @@ impl EffectWindow {
 
     pub(super) fn mana_activation_parent(&self, actor: SeatId) -> Result<ManaParent, EffectError> {
         if let Some(PendingWork::Combat(cursor)) = &self.pending_work
-            && (cursor.attack_payment.is_some()
-                || cursor.block_payment.is_some()
-                || matches!(cursor.frame, crate::combat::CombatDecision::Attackers(_)))
+            && self.is_paying_attack_cost()
         {
             if !self.can_activate_mana_for_pending(actor, cursor.frame.chooser()) {
                 return Err(EffectError::WrongChooser);
             }
             return Ok(ManaParent::CombatPayment(Box::new(cursor.clone())));
         }
-        if let Some(PendingWork::LibraryTop(work)) = &self.pending_work {
-            if !work.allows_mana_actor(actor, self.revision) {
-                return Err(EffectError::WrongChooser);
-            }
-            return Ok(ManaParent::LibraryTop(work.clone()));
-        }
-
         if let Some(PendingWork::CastRecovery(frame)) = &self.pending_work {
             if frame.payer() != actor {
                 return Err(EffectError::WrongChooser);
@@ -5983,11 +5985,13 @@ impl EffectWindow {
         let mut append = RulesJournal::default();
         let outcome = match reply {
             ResolutionPaymentReply::Pay(allocation) => {
+                let spend_policy = self.general_mana_spend_policy(work.payer);
                 if work.restricted_colors.is_some_and(|colors| {
-                    allocation
-                        .spend
-                        .iter()
-                        .any(|spend| !colors.contains(&spend.mana_type))
+                    allocation.spend.iter().any(|spend| {
+                        !colors
+                            .iter()
+                            .any(|&req| spend_policy.can_pay_pip(spend.mana_type, req))
+                    })
                 }) {
                     return Err(EffectError::InvalidManaPayment(
                         crate::mana::ManaPaymentError::MissingRequired,
@@ -6048,7 +6052,16 @@ impl EffectWindow {
                     work.cursor.results.last_action_count = Some(work.cost.total());
                     work.cursor.results.last_action_succeeded = true;
                 }
-                let spend = prepare_payment(&work.cost, Some(&allocation), |kind| {
+                let mut effective_cost = work.cost.clone();
+                if !spend_policy.is_default() {
+                    crate::mana::apply_mana_spend_policy(
+                        &mut effective_cost,
+                        &spend_policy,
+                        Some(&allocation),
+                        |kind| self.unrestricted_mana(work.payer, kind),
+                    )?;
+                }
+                let spend = prepare_payment(&effective_cost, Some(&allocation), |kind| {
                     self.unrestricted_mana(work.payer, kind)
                 })
                 .map_err(EffectError::InvalidManaPayment)?;

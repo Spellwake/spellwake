@@ -127,6 +127,11 @@ impl NativeGameRuntime {
         )?;
         let batch = match issued.view().scope().prepare_cast_batch(originals) {
             Ok(batch) => batch,
+            Err(crate::native_game::NativeCastBatchError::Bridge { cause, .. })
+                if cause.probe_unavailable() =>
+            {
+                return Err(NativeSourceError(Failure::Bridge(cause)));
+            }
             Err(error) => return Ok(refusal("batch", &error.to_string())),
         };
         if originals.len() == 1 {
@@ -277,7 +282,7 @@ impl NativeGameRuntime {
                 && prior_checkpoint
                     .state()
                     .entropy()
-                    .is_some_and(|tape| tape.remaining() < ENTROPY_REFILL_THRESHOLD)
+                    .is_some_and(|tape| tape.needs_refill(ENTROPY_REFILL_THRESHOLD))
                 && let Err(err) = self.refill_entropy_best_effort(
                     repository,
                     owner,
@@ -291,6 +296,11 @@ impl NativeGameRuntime {
                     "best-effort mid-game entropy refill failed"
                 );
             }
+            self.archive_after_commit(
+                repository,
+                authority,
+                prior_checkpoint.state().outcome().is_some(),
+            );
             self.notify_game(first.basis.game_id, prior_checkpoint.basis().revision.get());
         }
         Ok(committed)
@@ -443,7 +453,7 @@ impl NativeGameRuntime {
                 && next
                     .state()
                     .entropy()
-                    .is_some_and(|tape| tape.remaining() < ENTROPY_REFILL_THRESHOLD)
+                    .is_some_and(|tape| tape.needs_refill(ENTROPY_REFILL_THRESHOLD))
                 && let Err(err) = self.refill_entropy_best_effort(
                     repository,
                     owner,
@@ -457,6 +467,7 @@ impl NativeGameRuntime {
                     "best-effort mid-game entropy refill failed"
                 );
             }
+            self.archive_after_commit(repository, authority, next.state().outcome().is_some());
             self.notify_game(original.basis.game_id, next.basis().revision.get());
         }
         Ok(committed)
@@ -681,7 +692,7 @@ impl NativeGameRuntime {
                 && next
                     .state()
                     .entropy()
-                    .is_some_and(|tape| tape.remaining() < ENTROPY_REFILL_THRESHOLD)
+                    .is_some_and(|tape| tape.needs_refill(ENTROPY_REFILL_THRESHOLD))
                 && let Err(err) = self.refill_entropy_best_effort(
                     repository,
                     owner,
@@ -695,6 +706,7 @@ impl NativeGameRuntime {
                     "best-effort mid-game entropy refill failed"
                 );
             }
+            self.archive_after_commit(repository, authority, next.state().outcome().is_some());
             self.notify_game(original.basis.game_id, next.basis().revision.get());
         }
         Ok(committed)
@@ -723,7 +735,7 @@ impl NativeGameRuntime {
                 .checkpoint()
                 .state()
                 .entropy()
-                .is_some_and(|tape| tape.remaining() < ENTROPY_REFILL_THRESHOLD)
+                .is_some_and(|tape| tape.needs_refill(ENTROPY_REFILL_THRESHOLD))
         {
             return Ok(());
         }

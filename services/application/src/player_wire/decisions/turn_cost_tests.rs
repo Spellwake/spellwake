@@ -112,3 +112,31 @@ fn attackers_keep_subtype_bands_and_fixed_prices() {
         assert_eq!(domain.allows(&response, &[]), allowed);
     }
 }
+
+#[test]
+fn combat_prices_require_the_exact_offered_objects() {
+    let cost: PlayerDomain = serde_json::from_value(json!({
+        "kind":"attack-cost", "generic":"0", "whitePhyrexian":"0",
+        "extraCosts":[
+            {"kind":"tap","count":1,"candidates":["a","b"]},
+            {"kind":"tap","count":1,"candidates":["b"]},
+            {"kind":"sacrifice","count":1,"candidates":["a","b"]}
+        ]
+    }))
+    .unwrap();
+    assert!(cost.valid());
+    for (chosen, valid) in [
+        (json!(["a", "b", "a"]), true),
+        (json!(["b", "b", "a"]), false),
+        (json!(["b", "a", "b"]), false),
+        (json!(["a", "b"]), false),
+        (json!(["a", "b", "other"]), false),
+        (json!(["a", "b", "a", "b"]), false),
+    ] {
+        let pay: PlayerChoice = serde_json::from_value(json!({
+            "kind":"pay-attack-cost", "lifeSymbols":"0", "payment":{"spend":[]}, "selectedObjects":chosen
+        }))
+        .unwrap();
+        assert_eq!(cost.allows(&pay, &[]), valid);
+    }
+}

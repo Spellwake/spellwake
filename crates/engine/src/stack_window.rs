@@ -990,9 +990,7 @@ impl StackWindow {
         destination: ObjectDestination,
         daybound: bool,
     ) -> Result<GameObject, StackWindowError> {
-        let mut change = self
-            .cards
-            .seed_card(self.cards.revision(), card, owner, destination)?;
+        let mut change = self.cards.conjure_card(card, owner, destination)?;
         if daybound {
             change.next.daybound_cards.insert(card);
         }
@@ -2500,6 +2498,19 @@ impl StackWindow {
         cost: SourceCost,
         madness: bool,
     ) -> Result<(Self, GameObject), StackWindowError> {
+        self.pay_announced_source_cost_with_permission(entry, actor, source, cost, madness, None)
+    }
+    /// The engine has checked the activation's player restriction. Its permission
+    /// can cover a tap or untap on another player's permanent, never a sacrifice.
+    pub(crate) fn pay_announced_source_cost_with_permission(
+        &self,
+        entry: StackEntryId,
+        actor: SeatId,
+        source: ObjectId,
+        cost: SourceCost,
+        madness: bool,
+        permission: Option<&crate::activated::ActivationRestriction>,
+    ) -> Result<(Self, GameObject), StackWindowError> {
         let admitted = self
             .stack
             .last()
@@ -2510,7 +2521,18 @@ impl StackWindow {
         {
             return Err(StackWindowError::InconsistentStack);
         }
-        let changed = self.source_cost_change(actor, source, cost, madness)?;
+        let controller = if matches!(cost, SourceCost::Tap | SourceCost::Untap)
+            && permission.is_some_and(|r| {
+                r.is_any_player() || r.is_only_opponents() || r.only_player().is_some()
+            }) {
+            self.cards
+                .get(source)
+                .and_then(GameObject::controller)
+                .ok_or(StackWindowError::WrongController)?
+        } else {
+            actor
+        };
+        let changed = self.source_cost_change(controller, source, cost, madness)?;
         let mut next = self.clone();
         next.cards = changed.next;
         Ok((next, changed.after))
@@ -3038,23 +3060,33 @@ impl StackWindow {
         next.cards = cards;
         Ok(next)
     }
+    fn orientation_cost_actor(&self, entry: StackEntryId) -> Result<SeatId, StackWindowError> {
+        let top = self
+            .stack
+            .last()
+            .filter(|top| top.id() == entry)
+            .ok_or(StackWindowError::InconsistentStack)?;
+        match top.kind() {
+            StackKind::CardSpell(_) | StackKind::ActivatedAbility { .. } => Ok(top.controller()),
+            // A card copy cast during resolution pays costs. An ordinary
+            // spell copy already on the stack is not a new announcement.
+            StackKind::SpellCopy { copied_from, .. }
+                if self
+                    .resolving()
+                    .is_some_and(|parent| parent.id() == *copied_from) =>
+            {
+                Ok(top.controller())
+            }
+            _ => Err(StackWindowError::InconsistentStack),
+        }
+    }
+
     pub(crate) fn tap_for_cast_cost(
         &self,
         entry: StackEntryId,
         objects: &[ObjectId],
     ) -> Result<(Self, Vec<ObjectStatusChange>), StackWindowError> {
-        let actor = self
-            .stack
-            .last()
-            .filter(|value| {
-                value.id() == entry
-                    && matches!(
-                        value.kind(),
-                        StackKind::CardSpell(_) | StackKind::ActivatedAbility { .. }
-                    )
-            })
-            .ok_or(StackWindowError::InconsistentStack)?
-            .controller();
+        let actor = self.orientation_cost_actor(entry)?;
         if objects.iter().any(|id| {
             self.cards.get(*id).is_none_or(|object| {
                 object.zone() != ObjectZone::Battlefield
@@ -3077,18 +3109,7 @@ impl StackWindow {
         entry: StackEntryId,
         objects: &[ObjectId],
     ) -> Result<(Self, Vec<ObjectStatusChange>), StackWindowError> {
-        let actor = self
-            .stack
-            .last()
-            .filter(|value| {
-                value.id() == entry
-                    && matches!(
-                        value.kind(),
-                        StackKind::CardSpell(_) | StackKind::ActivatedAbility { .. }
-                    )
-            })
-            .ok_or(StackWindowError::InconsistentStack)?
-            .controller();
+        let actor = self.orientation_cost_actor(entry)?;
         if objects.iter().any(|id| {
             self.cards.get(*id).is_none_or(|object| {
                 object.zone() != ObjectZone::Battlefield

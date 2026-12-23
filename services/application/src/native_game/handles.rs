@@ -66,6 +66,18 @@ pub enum NativeReference {
     CardName(spellwake_engine::land::CardNameIndex),
 }
 impl NativeScope<'_> {
+    pub(super) fn evaluated_source(&self) -> Result<&EvaluatedCharacteristics, NativeBridgeError> {
+        if let Some(value) = self.evaluated.get() {
+            return Ok(value);
+        }
+        let value = self
+            .source
+            .execution()
+            .evaluated_characteristics_shared()
+            .map_err(|cause| NativeBridgeError::Observation(Box::new(cause)))?;
+        Ok(self.evaluated.get_or_init(|| value))
+    }
+
     /// Issue an opaque handle only after current native identity/frame checks.
     /// Repeated issuance of the same typed value in this scope preserves its token.
     /// # Errors
@@ -245,10 +257,7 @@ impl NativeScope<'_> {
             | NativeReference::ManaAbility { source, .. }
             | NativeReference::TriggeredAbility { source, .. }
             | NativeReference::ContinuousAbility { source, .. } => self
-                .source
-                .execution()
-                .evaluated_characteristics_shared()
-                .map_err(|cause| NativeBridgeError::Observation(Box::new(cause)))?
+                .evaluated_source()?
                 .objects
                 .get(&source)
                 .is_some_and(|current| ability_matches(value, current)),

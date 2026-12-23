@@ -2,6 +2,9 @@
 use super::*;
 use crate::{native_game::NativeReadOutcome, player_wire::PlayerViewRequest};
 mod choice_page;
+pub(super) mod combat;
+pub(super) mod mana;
+pub(super) mod prices;
 pub(super) use choice_page::participant_snapshot;
 
 pub(super) async fn read(
@@ -35,14 +38,94 @@ pub(super) async fn choices(
             Ok(parsed) => parsed,
             Err(response) => return *response,
         };
-    participant(state, token, page.view(), Some(page)).await
+    participant(state, token, page.view(), Some(Page::Choices(page))).await
+}
+
+use crate::native_game::legal_surface::target_search::{Position, TargetPage};
+
+enum Page {
+    Choices(choice_page::Search),
+    Targets(TargetRequest),
+    Combat(combat::Query),
+    Mana(mana::Query),
+    Prices(prices::Query),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TargetRequest {
+    basis: crate::player_wire::PlayerBasis,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    viewer_seat_id: uuid::Uuid,
+    query: u32,
+    cursor: Option<Position>,
+    price: Option<prices::Selection>,
+    prefix: Option<Vec<Vec<crate::player_wire::PlayerTarget>>>,
+}
+
+impl TargetRequest {
+    fn issued(&self, snapshot: &crate::player_wire::PlayerSnapshot) -> bool {
+        let key = Some(self.query);
+        self.basis == snapshot.basis
+            && self.viewer_seat_id == snapshot.viewer_seat_id
+            && snapshot
+                .cast_offers
+                .iter()
+                .flatten()
+                .chain(
+                    snapshot
+                        .visible_objects
+                        .iter()
+                        .flat_map(|obj| obj.abilities.iter().filter_map(|a| a.activation.as_ref())),
+                )
+                .any(|offer| {
+                    offer.target_query == key
+                        || offer
+                            .x_choices
+                            .iter()
+                            .flatten()
+                            .any(|x| x.target_query == key)
+                        || offer
+                            .cost_options
+                            .iter()
+                            .flatten()
+                            .any(|o| o.target_query == key)
+                })
+    }
+}
+
+pub(super) async fn target_page(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let (token, page) =
+        match native_delivery_routes::parse::<TargetRequest>(path, request, |q, game| {
+            q.basis.game_id == game
+                && PlayerViewRequest {
+                    game_id: game,
+                    context_id: q.basis.context_id,
+                }
+                .validate()
+                .is_ok()
+        })
+        .await
+        {
+            Ok(parsed) => parsed,
+            Err(response) => return *response,
+        };
+    let view = PlayerViewRequest {
+        game_id: page.basis.game_id,
+        context_id: page.basis.context_id,
+    };
+    participant(state, token, view, Some(Page::Targets(page))).await
 }
 
 async fn participant(
     state: ApiState,
     token: String,
     query: PlayerViewRequest,
-    page: Option<choice_page::Search>,
+    page: Option<Page>,
 ) -> Response {
     let cache = state.read_cache.clone();
     let result = state
@@ -70,61 +153,169 @@ async fn participant(
                 Err(response) => return Err(response),
             };
             let authorized = started.elapsed();
-            if runtime.is_ram_live_enabled()
-                && let Ok(Some(ram)) = runtime.ram_human_view(
-                    &repository,
-                    config.native_host_owner.as_ref(),
-                    &actor,
-                    query.game_id,
-                    query.context_id,
-                )
-            {
-                #[derive(Serialize)]
-                struct View {
-                    snapshot: Box<crate::player_wire::PlayerSnapshot>,
-                }
-                let response = match page {
-                    Some(search) => match search.resolve(&ram.snapshot) {
-                        Some(result) => success(result),
-                        None => fail(StatusCode::CONFLICT, "decision", "unavailable"),
-                    },
-                    None => success(View {
-                        snapshot: Box::new(participant_snapshot(ram.snapshot)),
-                    }),
+            let resolve_view_pages = |view: &crate::native_game::RestoredNativeView<'_>| {
+                let mana = match &page {
+                    Some(Page::Mana(request)) => request.resolve(view.snapshot(), view.scope()),
+                    _ => Ok(None),
                 };
+                let combat = match &page {
+                    Some(Page::Combat(q)) => q.resolve(view.snapshot(), view.scope()),
+                    _ => Ok(None),
+                };
+                let prices = match (&page, view.legal_surface()) {
+                    (Some(Page::Prices(request)), Some(surface)) => {
+                        request.resolve(surface, view.scope(), view.snapshot())
+                    }
+                    _ => Ok(None),
+                };
+                let targets = match &page {
+                    Some(Page::Targets(request)) if request.price.is_some() => {
+                        let snapshot = view.snapshot();
+                        if let (Some(selection), Some(surface)) =
+                            (&request.price, view.legal_surface())
+                            && request.basis == snapshot.basis
+                            && request.viewer_seat_id == snapshot.viewer_seat_id
+                        {
+                            selection
+                                .resolve(surface, view.scope(), snapshot)
+                                .and_then(|page| {
+                                    page.as_ref()
+                                        .and_then(|p| p.targets(request.query))
+                                        .map(|query| {
+                                            query.page(
+                                                view.scope(),
+                                                request.cursor.as_ref(),
+                                                request.prefix.as_deref(),
+                                            )
+                                        })
+                                        .transpose()
+                                        .map(Option::flatten)
+                                })
+                        } else {
+                            Ok(None)
+                        }
+                    }
+                    Some(Page::Targets(request)) if request.issued(view.snapshot()) => view
+                        .legal_surface()
+                        .and_then(|surface| surface.target_queries.get(request.query as usize))
+                        .map(|query| {
+                            query.page(
+                                view.scope(),
+                                request.cursor.as_ref(),
+                                request.prefix.as_deref(),
+                            )
+                        })
+                        .transpose()
+                        .map(Option::flatten),
+                    _ => Ok(None),
+                };
+                (targets, combat, mana, prices)
+            };
+            let outcome = if runtime.is_ram_live_enabled()
+                && let Ok(Some((snapshot, targets, combat, mana, prices))) = runtime
+                    .with_ram_human_view(
+                        &repository,
+                        config.native_host_owner.as_ref(),
+                        &actor,
+                        query.game_id,
+                        query.context_id,
+                        |view| {
+                            let (targets, combat, mana, prices) = resolve_view_pages(view);
+                            Ok((view.snapshot().clone(), targets, combat, mana, prices))
+                        },
+                    ) {
                 let fresh = actor.ensure_unexpired().map(|()| actor.clone());
-                return native_delivery_routes::guard(&actor, fresh, response);
-            }
-            let outcome = runtime.with_human_view_options(
-                &repository,
-                &actor,
-                &query,
-                cache.is_enabled(),
-                |_, _, issued| {
-                    // When the read cache is enabled, `read_native_human_access` inside
-                    // `with_human_view_options` already verified live SQL auth for this request;
-                    // avoid duplicating a second PostgREST `read_current_session` round-trip.
-                    let fresh = if cache.is_enabled() {
-                        actor.ensure_unexpired().map(|()| actor.clone())
-                    } else {
-                        config.actor().and_then(|auth| auth.resolve(&token))
-                    };
-                    Ok((issued.into_snapshot(), fresh))
-                },
-            );
+                Ok(NativeReadOutcome::Ready((
+                    snapshot, targets, combat, mana, prices, fresh, None,
+                )))
+            } else {
+                runtime.with_human_view_options(
+                    &repository,
+                    &actor,
+                    &query,
+                    cache.is_enabled(),
+                    |access, _, issued| {
+                        let (targets, combat, mana, prices) = resolve_view_pages(issued.view());
+                        // When the read cache is enabled, `read_native_human_access` inside
+                        // `with_human_view_options` already verified live SQL auth for this request;
+                        // avoid duplicating a second PostgREST `read_current_session` round-trip.
+                        let fresh = if cache.is_enabled() {
+                            actor.ensure_unexpired().map(|()| actor.clone())
+                        } else {
+                            config.actor().and_then(|auth| auth.resolve(&token))
+                        };
+                        Ok((
+                            issued.into_snapshot(),
+                            targets,
+                            combat,
+                            mana,
+                            prices,
+                            fresh,
+                            access.pending_archive(),
+                        ))
+                    },
+                )
+            };
             tracing::debug!(
                 auth_ms = authorized.as_millis() as u64,
                 view_ms = started.elapsed().saturating_sub(authorized).as_millis() as u64,
                 "participant view timing"
             );
             match outcome {
-                Ok(NativeReadOutcome::Ready((snapshot, fresh))) => {
+                Ok(NativeReadOutcome::Ready((
+                    snapshot,
+                    targets,
+                    combat,
+                    mana,
+                    prices,
+                    fresh,
+                    pending,
+                ))) => {
                     #[derive(Serialize)]
                     struct View {
                         snapshot: Box<crate::player_wire::PlayerSnapshot>,
                     }
                     let response = match page {
-                        Some(search) => match search.resolve(&snapshot) {
+                        Some(Page::Prices(_)) => match prices {
+                            Ok(Some(page)) => success(page),
+                            Ok(None) => fail(StatusCode::CONFLICT, "decision", "unavailable"),
+                            Err(_) => unavailable(),
+                        },
+                        Some(Page::Mana(_)) => match mana {
+                            Ok(Some(result)) => success(result),
+                            Ok(None) => fail(StatusCode::CONFLICT, "decision", "unavailable"),
+                            Err(_) => unavailable(),
+                        },
+                        Some(Page::Combat(_)) => match combat {
+                            Ok(Some(page)) => success(page),
+                            Ok(None) => fail(StatusCode::CONFLICT, "decision", "unavailable"),
+                            Err(_) => unavailable(),
+                        },
+                        Some(Page::Targets(request)) => match targets {
+                            Err(_) => unavailable(),
+                            Ok(Some(page)) => {
+                                #[derive(Serialize)]
+                                #[serde(rename_all = "camelCase")]
+                                struct ResultPage {
+                                    basis: crate::player_wire::PlayerBasis,
+                                    viewer_seat_id: uuid::Uuid,
+                                    query: u32,
+                                    #[serde(skip_serializing_if = "Option::is_none")]
+                                    price: Option<prices::Selection>,
+                                    #[serde(flatten)]
+                                    page: TargetPage,
+                                }
+                                success(ResultPage {
+                                    basis: request.basis,
+                                    viewer_seat_id: request.viewer_seat_id,
+                                    query: request.query,
+                                    price: request.price,
+                                    page,
+                                })
+                            }
+                            Ok(None) => fail(StatusCode::CONFLICT, "decision", "unavailable"),
+                        },
+                        Some(Page::Choices(search)) => match search.resolve(&snapshot) {
                             Some(result) => success(result),
                             None => fail(StatusCode::CONFLICT, "decision", "unavailable"),
                         },
@@ -132,7 +323,9 @@ async fn participant(
                             snapshot: Box::new(participant_snapshot(snapshot)),
                         }),
                     };
-                    native_delivery_routes::guard(&actor, fresh, response)
+                    let guarded = native_delivery_routes::guard(&actor, fresh, response)?;
+                    runtime.archive_after_delivery(repository, actor, pending);
+                    Ok(guarded)
                 }
                 Ok(NativeReadOutcome::Refused(reason)) => {
                     Err(Box::new(native_delivery_routes::refusal(reason)))

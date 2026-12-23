@@ -37,14 +37,20 @@ fn validate(metrics: &Value, inventory: &Value) {
         inventory["cutsPerPerspective"]
     );
     let projection = &metrics["sharedProjectionSpend"];
-    assert_eq!(
-        metrics["sharedSpend"],
-        json!({
-            "records":count(projection, "records") + count(metrics, "retainedPayloadOperations"),
-            "bytes":count(projection, "bytes") + count(metrics, "retainedPayloadBytes"),
-        }),
-    );
-    for axis in ["records", "bytes"] {
+    for (axis, payload) in [
+        ("records", "retainedPayloadOperations"),
+        ("bytes", "retainedPayloadBytes"),
+    ] {
+        let first_spill = count(&metrics["firstRetentionSpend"], axis);
+        let retained = count(metrics, payload);
+        assert!(first_spill <= count(&metrics["firstSpend"], axis).min(retained));
+        if first_spill > 0 {
+            assert_eq!(count(&metrics["sharedRemaining"], axis), 0);
+        }
+        assert_eq!(
+            count(&metrics["sharedSpend"], axis),
+            count(projection, axis) + retained - first_spill
+        );
         assert!(count(&metrics["firstSpend"], axis) <= count(&metrics["firstTemplate"], axis));
         assert_eq!(
             count(&metrics["firstSpend"], axis)

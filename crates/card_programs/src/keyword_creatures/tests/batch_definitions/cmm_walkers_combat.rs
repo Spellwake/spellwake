@@ -345,6 +345,7 @@ fn cmm_baird_onakke_and_annex_charge_exactly_for_the_player_or_planeswalker_atta
     let mixed = reply(
         &supply,
         DecisionReply::PayAttackCost {
+            selected_objects: vec![],
             life_symbols: 1.into(),
             mana: spend(&[(Colourless, 3), (White, 1)]),
         },
@@ -378,6 +379,7 @@ fn cmm_baird_onakke_and_annex_charge_exactly_for_the_player_or_planeswalker_atta
         assert_eq!(cost.white_phyrexian, 1.into());
         assert_eq!(decision.chooser(), B);
         let pay = |mana| DecisionReply::PayAttackCost {
+            selected_objects: vec![],
             life_symbols: 1.into(),
             mana: spend(&[(Colourless, mana)]),
         };
@@ -413,6 +415,7 @@ fn cmm_baird_onakke_and_annex_charge_exactly_for_the_player_or_planeswalker_atta
         let white_paid = reply(
             &mana_white,
             DecisionReply::PayAttackCost {
+                selected_objects: vec![],
                 life_symbols: 0.into(),
                 mana: spend(&[(Colourless, generic), (White, 1)]),
             },

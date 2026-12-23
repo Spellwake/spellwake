@@ -8,6 +8,57 @@ use crate::activated::{
 use crate::occurrence::{EventCause, RulesOccurrence, StatusReason, ZoneReason};
 
 impl EffectWindow {
+    /// Shared legality of a single object for ordered tap, untap and
+    /// return costs. Count and total-power requirements apply to the group.
+    pub fn matches_status_or_return_cost(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        actor: SeatId,
+        source: Option<ObjectId>,
+        id: ObjectId,
+        cost: &ExtraActivationCost,
+    ) -> bool {
+        let Some(view) = evaluated.get(id) else {
+            return false;
+        };
+        if view.zone != ObjectZone::Battlefield || view.controller != Some(actor) {
+            return false;
+        }
+        let (filter, exclude_source) = match cost {
+            ExtraActivationCost::TapPermanent {
+                filter,
+                exclude_source,
+                ..
+            } if self.window.cards().get(id).and_then(GameObject::tapped) == Some(false)
+                && !view.cant_become_tapped_except_attacking =>
+            {
+                (filter, exclude_source)
+            }
+            ExtraActivationCost::UntapPermanent {
+                filter,
+                exclude_source,
+                ..
+            } if self.window.cards().get(id).and_then(GameObject::tapped) == Some(true) => {
+                (filter, exclude_source)
+            }
+            ExtraActivationCost::BouncePermanent {
+                filter,
+                exclude_source,
+                for_beam_me_up,
+                for_granted_beam_me_up,
+                ..
+            } if !view.cant_leave_battlefield
+                && !(*for_beam_me_up && view.cant_be_beamed_up)
+                && !(*for_granted_beam_me_up && view.cant_be_beamed_up_for_granted) =>
+            {
+                (filter, exclude_source)
+            }
+            _ => return false,
+        };
+        !(*exclude_source && Some(id) == source)
+            && self.matches_object_filter(*filter, view, actor, source, &BTreeSet::new(), evaluated)
+    }
+
     /// Compute unrestricted floating mana already committed to a base mana payment
     /// so supplementary `ExtraActivationCost::PayMana` / `PaySnowMana` checks cannot
     /// double-spend mana before `debit_mana_at_cut` runs.
@@ -42,6 +93,7 @@ impl EffectWindow {
         chosen_x: Option<&RulesInteger>,
         turn: Option<&TurnScheduler>,
         reserved_unrestricted: &BTreeMap<ManaType, RulesInteger>,
+        mana_spend_policy: &crate::mana::ManaSpendPolicy,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
         let paid_named_counters = self.pay_extra_costs_with_reserved_mana(
@@ -55,6 +107,7 @@ impl EffectWindow {
             chosen_x,
             turn,
             reserved_unrestricted,
+            mana_spend_policy,
             append,
         )?;
         if let Some(extra_removed) = paid_named_counters
@@ -82,6 +135,7 @@ impl EffectWindow {
         chosen_x: Option<&RulesInteger>,
         turn: Option<&TurnScheduler>,
         reserved_unrestricted: &BTreeMap<ManaType, RulesInteger>,
+        mana_spend_policy: &crate::mana::ManaSpendPolicy,
         append: &mut RulesJournal,
     ) -> Result<Option<RulesInteger>, EffectError> {
         if extra_costs.is_empty() {
@@ -102,6 +156,7 @@ impl EffectWindow {
                 chosen_x,
                 turn,
                 reserved_unrestricted,
+                mana_spend_policy,
                 &mut paid_named_counters,
                 append,
             )?;
@@ -126,6 +181,7 @@ impl EffectWindow {
         chosen_x: Option<&RulesInteger>,
         turn: Option<&TurnScheduler>,
         reserved_unrestricted: &BTreeMap<ManaType, RulesInteger>,
+        mana_spend_policy: &crate::mana::ManaSpendPolicy,
         paid_named_counters: &mut Option<RulesInteger>,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
@@ -213,71 +269,20 @@ impl EffectWindow {
                 }
             }
             ExtraActivationCost::RollDie { sides, count } => {
-                let n = usize::from(count.get());
-                let evaluated = self.evaluated_characteristics()?;
-                let (extra_ignore_lowest, extra_ignore_highest, extra_ignore_chosen) =
-                    self.count_roll_dice_replacements(&evaluated, actor, false);
-                let total_rolls = n
-                    .saturating_add(extra_ignore_lowest)
-                    .saturating_add(extra_ignore_highest)
-                    .saturating_add(extra_ignore_chosen)
-                    .min(64);
-                let side_count = u64::from(sides.get());
-                let mut rolls = Vec::with_capacity(total_rolls);
-                for roll_idx in 0..total_rolls {
-                    let mut z = self.revision.wrapping_mul(0x9E37_79B9_7F4A_7C15)
-                        ^ self.current_turn_number.wrapping_mul(0xBF58_476D_1CE4_E5B9)
-                        ^ entry.raw().wrapping_mul(0x94D0_49BB_1331_11EB)
-                        ^ ((roll_idx as u64).wrapping_add(1)).wrapping_mul(0xD6E8_FEB8_6659_FD93);
-                    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-                    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-                    z ^= z >> 31;
-                    let value =
-                        u16::try_from((z % side_count) + 1).unwrap_or(u16::from(sides.get()));
-                    rolls.push(value);
-                }
-                for _ in 0..extra_ignore_lowest {
-                    if rolls.len() <= n {
-                        break;
-                    }
-                    if let Some((min_idx, _)) = rolls.iter().enumerate().min_by_key(|&(_, &v)| v) {
-                        rolls.remove(min_idx);
-                    }
-                }
-                for _ in 0..extra_ignore_highest {
-                    if rolls.len() <= n {
-                        break;
-                    }
-                    if let Some((max_idx, _)) = rolls.iter().enumerate().max_by_key(|&(_, &v)| v) {
-                        rolls.remove(max_idx);
-                    }
-                }
-                for _ in 0..extra_ignore_chosen {
-                    if rolls.len() <= n {
-                        break;
-                    }
-                    if let Some((min_idx, _)) = rolls.iter().enumerate().min_by_key(|&(_, &v)| v) {
-                        rolls.remove(min_idx);
-                    }
-                }
+                let (rolls, _) = self.roll_replacement_dice(
+                    actor,
+                    std::num::NonZeroU16::from(*sides),
+                    &RulesInteger::from(i64::from(count.get())),
+                    entry,
+                    0,
+                )?;
                 let before = self.rules_snapshot(turn)?;
-                let mut occs: Vec<RulesOccurrence> = rolls
-                    .iter()
-                    .map(|&result| RulesOccurrence::DieRolled {
-                        player: actor,
-                        sides: u16::from(sides.get()),
-                        result,
-                    })
-                    .collect();
-                if !rolls.is_empty() {
-                    occs.push(RulesOccurrence::KeywordActionPerformed {
-                        player: actor,
-                        action: crate::program::PlayerTriggerAction::RolledOneOrMoreDice,
-                    });
-                }
+                let occs = Self::die_occurrences(actor, std::num::NonZeroU16::from(*sides), &rolls);
                 self.emit_from(cause.clone(), &before, turn, append, |_, _, _| Ok(occs))?;
-                let total = rolls.iter().copied().fold(0u16, u16::saturating_add);
-                let final_result = RulesInteger::from(i64::from(total));
+                self.record_die_tracks(actor, &rolls);
+                let final_result = rolls.iter().fold(RulesInteger::from(0), |sum, val| {
+                    sum.plus(&RulesInteger::from(i64::from(*val)))
+                });
                 self.state_tracks.set(
                     crate::toolbox::StateTrackKey::Player(actor, "last_roll_result".to_owned()),
                     crate::toolbox::StateTrackValue::Int(final_result.clone()),
@@ -642,7 +647,13 @@ impl EffectWindow {
                     LifeGainCostRecipient::AnOpponent => self
                         .window
                         .apnap_players()?
-                        .find(|&seat| seat != actor)
+                        .find(|&seat| {
+                            self.characteristics.is_opponent_of(
+                                self.window.participants(),
+                                actor,
+                                seat,
+                            )
+                        })
                         .into_iter()
                         .collect(),
                     LifeGainCostRecipient::EachOtherPlayer => self
@@ -955,10 +966,9 @@ impl EffectWindow {
                 }
             }
             ExtraActivationCost::TapPermanent {
-                filter,
                 count,
-                exclude_source,
                 min_total_power,
+                ..
             } => {
                 let needed = if count.is_none() && min_total_power.is_some() && chosen_x.is_none() {
                     selected.len().saturating_sub(*cursor)
@@ -967,19 +977,8 @@ impl EffectWindow {
                 };
                 let ids = take_n(cursor, needed)?;
                 let evaluated = self.evaluated_characteristics()?;
-                let excluded = BTreeSet::new();
                 for &id in &ids {
-                    if (*exclude_source && Some(id) == source)
-                        || self.window.cards().get(id).and_then(GameObject::tapped) != Some(false)
-                        || !evaluated.get(id).is_some_and(|view| {
-                            view.zone == ObjectZone::Battlefield
-                                && view.controller == Some(actor)
-                                && !view.cant_become_tapped_except_attacking
-                                && self.matches_object_filter(
-                                    *filter, view, actor, source, &excluded, &evaluated,
-                                )
-                        })
-                    {
+                    if !self.matches_status_or_return_cost(&evaluated, actor, source, id, cost) {
                         return Err(EffectError::InvalidCastResource);
                     }
                 }
@@ -1038,25 +1037,11 @@ impl EffectWindow {
                     })?;
                 }
             }
-            ExtraActivationCost::UntapPermanent {
-                filter,
-                count,
-                exclude_source,
-            } => {
+            ExtraActivationCost::UntapPermanent { count, .. } => {
                 let ids = take_n(cursor, usize::from(count.get()))?;
                 let evaluated = self.evaluated_characteristics()?;
-                let excluded = BTreeSet::new();
                 for &id in &ids {
-                    if (*exclude_source && Some(id) == source)
-                        || self.window.cards().get(id).and_then(GameObject::tapped) != Some(true)
-                        || !evaluated.get(id).is_some_and(|view| {
-                            view.zone == ObjectZone::Battlefield
-                                && view.controller == Some(actor)
-                                && self.matches_object_filter(
-                                    *filter, view, actor, source, &excluded, &evaluated,
-                                )
-                        })
-                    {
+                    if !self.matches_status_or_return_cost(&evaluated, actor, source, id, cost) {
                         return Err(EffectError::InvalidCastResource);
                     }
                 }
@@ -1066,30 +1051,12 @@ impl EffectWindow {
                     Ok(occurrences)
                 })?;
             }
-            ExtraActivationCost::BouncePermanent {
-                filter,
-                count,
-                exclude_source,
-                for_beam_me_up,
-                for_granted_beam_me_up,
-            } => {
+            ExtraActivationCost::BouncePermanent { count, .. } => {
                 let needed = resolve_count(*count)?;
                 let ids = take_n(cursor, needed)?;
                 let evaluated = self.evaluated_characteristics()?;
-                let excluded = BTreeSet::new();
                 for &id in &ids {
-                    if (*exclude_source && Some(id) == source)
-                        || !evaluated.get(id).is_some_and(|view| {
-                            view.zone == ObjectZone::Battlefield
-                                && !view.cant_leave_battlefield
-                                && view.controller == Some(actor)
-                                && !(*for_beam_me_up && view.cant_be_beamed_up)
-                                && !(*for_granted_beam_me_up && view.cant_be_beamed_up_for_granted)
-                                && self.matches_object_filter(
-                                    *filter, view, actor, source, &excluded, &evaluated,
-                                )
-                        })
-                    {
+                    if !self.matches_status_or_return_cost(&evaluated, actor, source, id, cost) {
                         return Err(EffectError::InvalidCastResource);
                     }
                 }
@@ -1781,77 +1748,12 @@ impl EffectWindow {
                     .minus(&RulesInteger::from_usize(tapped_helpers.len()))
                     .max(0.into());
                 if remaining_cost != ManaCost::free() {
-                    let mut auto_spend = Vec::new();
-                    let mut used_by_type: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
-                    for (&mana_type, req_amt) in &remaining_cost.required {
-                        if req_amt.is_positive() {
-                            let reserved = reserved_unrestricted
-                                .get(&mana_type)
-                                .cloned()
-                                .unwrap_or_else(|| 0.into());
-                            let avail = self
-                                .unrestricted_mana(actor, mana_type)
-                                .minus(&reserved)
-                                .max(0.into());
-                            if avail < *req_amt {
-                                return Err(EffectError::InsufficientMana);
-                            }
-                            used_by_type.insert(mana_type, req_amt.clone());
-                            auto_spend.push(ManaSpend {
-                                mana_type,
-                                amount: req_amt.clone(),
-                            });
-                        }
-                    }
-                    let mut gen_needed = remaining_cost.generic.clone();
-                    for mana_type in [
-                        ManaType::Colourless,
-                        ManaType::White,
-                        ManaType::Blue,
-                        ManaType::Black,
-                        ManaType::Red,
-                        ManaType::Green,
-                    ] {
-                        if !gen_needed.is_positive() {
-                            break;
-                        }
-                        let reserved = reserved_unrestricted
-                            .get(&mana_type)
-                            .cloned()
-                            .unwrap_or_else(|| 0.into());
-                        let already = used_by_type
-                            .get(&mana_type)
-                            .cloned()
-                            .unwrap_or_else(|| 0.into());
-                        let avail = self
-                            .unrestricted_mana(actor, mana_type)
-                            .minus(&reserved)
-                            .minus(&already)
-                            .max(0.into());
-                        if avail.is_positive() {
-                            let take = avail.min(gen_needed.clone());
-                            gen_needed = gen_needed.minus(&take);
-                            if let Some(existing) =
-                                auto_spend.iter_mut().find(|s| s.mana_type == mana_type)
-                            {
-                                existing.amount = existing.amount.plus(&take);
-                            } else {
-                                auto_spend.push(ManaSpend {
-                                    mana_type,
-                                    amount: take,
-                                });
-                            }
-                        }
-                    }
-                    if gen_needed.is_positive() {
-                        return Err(EffectError::InsufficientMana);
-                    }
-                    let auto_payment = ManaPayment {
-                        from_lots: Default::default(),
-                        spend: auto_spend,
-                    };
-                    let spend =
-                        self.prepare_mana_payment(&remaining_cost, Some(&auto_payment), actor)?;
+                    let spend = self.auto_pay_mana_with_policy(
+                        &remaining_cost,
+                        mana_spend_policy,
+                        actor,
+                        reserved_unrestricted,
+                    )?;
                     let receipt = ManaPaymentRecord {
                         from_lots: Default::default(),
                         source: entry,
@@ -1950,69 +1852,12 @@ impl EffectWindow {
             }
             ExtraActivationCost::PayMana(mana_cost) => {
                 if *mana_cost != ManaCost::free() {
-                    let mut auto_spend: Vec<ManaSpend> = Vec::new();
-                    let mut used_by_type: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
-                    for (&mana_type, req_amt) in &mana_cost.required {
-                        if req_amt.is_positive() {
-                            let reserved = reserved_unrestricted
-                                .get(&mana_type)
-                                .cloned()
-                                .unwrap_or_else(|| 0.into());
-                            let avail = self
-                                .unrestricted_mana(actor, mana_type)
-                                .minus(&reserved)
-                                .max(0.into());
-                            if avail < *req_amt {
-                                return Err(EffectError::InsufficientMana);
-                            }
-                            used_by_type.insert(mana_type, req_amt.clone());
-                            auto_spend.push(ManaSpend {
-                                mana_type,
-                                amount: req_amt.clone(),
-                            });
-                        }
-                    }
-                    let mut gen_needed = mana_cost.generic.clone();
-                    for mana_type in ManaType::ALL {
-                        if !gen_needed.is_positive() {
-                            break;
-                        }
-                        let reserved = reserved_unrestricted
-                            .get(&mana_type)
-                            .cloned()
-                            .unwrap_or_else(|| 0.into());
-                        let already = used_by_type
-                            .get(&mana_type)
-                            .cloned()
-                            .unwrap_or_else(|| 0.into());
-                        let avail = self
-                            .unrestricted_mana(actor, mana_type)
-                            .minus(&reserved)
-                            .minus(&already)
-                            .max(0.into());
-                        if avail.is_positive() {
-                            let take = avail.min(gen_needed.clone());
-                            gen_needed = gen_needed.minus(&take);
-                            if let Some(existing) =
-                                auto_spend.iter_mut().find(|s| s.mana_type == mana_type)
-                            {
-                                existing.amount = existing.amount.plus(&take);
-                            } else {
-                                auto_spend.push(ManaSpend {
-                                    mana_type,
-                                    amount: take,
-                                });
-                            }
-                        }
-                    }
-                    if gen_needed.is_positive() {
-                        return Err(EffectError::InsufficientMana);
-                    }
-                    let auto_payment = ManaPayment {
-                        from_lots: Default::default(),
-                        spend: auto_spend,
-                    };
-                    let spend = self.prepare_mana_payment(mana_cost, Some(&auto_payment), actor)?;
+                    let spend = self.auto_pay_mana_with_policy(
+                        mana_cost,
+                        mana_spend_policy,
+                        actor,
+                        reserved_unrestricted,
+                    )?;
                     let receipt = ManaPaymentRecord {
                         from_lots: Default::default(),
                         source: entry,
@@ -2589,6 +2434,7 @@ impl EffectWindow {
                         chosen_x,
                         turn,
                         reserved_unrestricted,
+                        mana_spend_policy,
                         &mut try_paid,
                         &mut try_append,
                     )
@@ -2611,6 +2457,7 @@ impl EffectWindow {
                         chosen_x,
                         turn,
                         reserved_unrestricted,
+                        mana_spend_policy,
                         paid_named_counters,
                         append,
                     )?;

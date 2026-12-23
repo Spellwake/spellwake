@@ -2508,6 +2508,10 @@ impl EffectWindow {
                                                             ctrl == player
                                                         }
                                                         crate::program::PlayerRelation::Opponent => {
+                                                            self.opponents_of(ctrl)
+                                                                .is_ok_and(|opps| opps.contains(&player))
+                                                        }
+                                                        crate::program::PlayerRelation::OtherPlayer => {
                                                             ctrl != player
                                                         }
                                                         crate::program::PlayerRelation::AnyParticipant => {
@@ -2544,6 +2548,10 @@ impl EffectWindow {
                                                             ctrl == player
                                                         }
                                                         crate::program::PlayerRelation::Opponent => {
+                                                            self.opponents_of(ctrl)
+                                                                .is_ok_and(|opps| opps.contains(&player))
+                                                        }
+                                                        crate::program::PlayerRelation::OtherPlayer => {
                                                             ctrl != player
                                                         }
                                                         crate::program::PlayerRelation::AnyParticipant => {
@@ -2561,7 +2569,10 @@ impl EffectWindow {
                                                     match scope {
                                                         crate::program::TriggerPlayerScope::Relation(rel) => match rel {
                                                             crate::program::PlayerRelation::Controller => ctrl == player,
-                                                            crate::program::PlayerRelation::Opponent => ctrl != player,
+                                                            crate::program::PlayerRelation::Opponent => self
+                                                                .opponents_of(ctrl)
+                                                                .is_ok_and(|opps| opps.contains(&player)),
+                                                            crate::program::PlayerRelation::OtherPlayer => ctrl != player,
                                                             crate::program::PlayerRelation::AnyParticipant => true,
                                                         },
                                                         crate::program::TriggerPlayerScope::EnchantedPlayer => {
@@ -2604,7 +2615,13 @@ impl EffectWindow {
                                                                     })
                                                                 })
                                                         }
-                                                        crate::program::TriggerPlayerScope::OpponentsTeam => ctrl != player,
+                                                        crate::program::TriggerPlayerScope::OpponentsTeam => {
+                                                            self.characteristics.is_opponent_of(
+                                                                self.window.participants(),
+                                                                ctrl,
+                                                                player,
+                                                            )
+                                                        }
                                                     }
                                                 }
                                                 _ => false,
@@ -4783,21 +4800,37 @@ impl EffectWindow {
                         let origin_zone = match change.before.object.zone() {
                             ObjectZone::Hand(_) => Some(crate::program::SourceZoneFilter::Hand),
                             ObjectZone::Graveyard(owner) => {
-                                Some(if Some(owner) == change.after.object.controller() {
-                                    crate::program::SourceZoneFilter::Graveyard
+                                if Some(owner) == change.after.object.controller() {
+                                    Some(crate::program::SourceZoneFilter::Graveyard)
+                                } else if change.after.object.controller().is_some_and(|ctrl| {
+                                    self.characteristics.is_opponent_of(
+                                        self.window.participants(),
+                                        ctrl,
+                                        owner,
+                                    )
+                                }) {
+                                    Some(crate::program::SourceZoneFilter::OpponentGraveyard)
                                 } else {
-                                    crate::program::SourceZoneFilter::OpponentGraveyard
-                                })
+                                    None
+                                }
                             }
-                            ObjectZone::Exile => Some(
+                            ObjectZone::Exile => {
                                 if Some(change.before.object.owner())
                                     == change.after.object.controller()
                                 {
-                                    crate::program::SourceZoneFilter::Exile
+                                    Some(crate::program::SourceZoneFilter::Exile)
+                                } else if change.after.object.controller().is_some_and(|ctrl| {
+                                    self.characteristics.is_opponent_of(
+                                        self.window.participants(),
+                                        ctrl,
+                                        change.before.object.owner(),
+                                    )
+                                }) {
+                                    Some(crate::program::SourceZoneFilter::OpponentExile)
                                 } else {
-                                    crate::program::SourceZoneFilter::OpponentExile
-                                },
-                            ),
+                                    None
+                                }
+                            }
                             ObjectZone::Library(_) => {
                                 Some(crate::program::SourceZoneFilter::YourLibrary)
                             }
@@ -4840,17 +4873,37 @@ impl EffectWindow {
                                 .get(&change.after.object.id())
                             {
                                 let origin = if summary.cast_from_graveyard {
-                                    Some(
-                                        if Some(change.after.object.owner())
-                                            == change.after.object.controller()
-                                        {
-                                            crate::program::SourceZoneFilter::Graveyard
-                                        } else {
-                                            crate::program::SourceZoneFilter::OpponentGraveyard
-                                        },
-                                    )
+                                    if Some(change.after.object.owner())
+                                        == change.after.object.controller()
+                                    {
+                                        Some(crate::program::SourceZoneFilter::Graveyard)
+                                    } else if change.after.object.controller().is_some_and(|ctrl| {
+                                        self.characteristics.is_opponent_of(
+                                            self.window.participants(),
+                                            ctrl,
+                                            change.after.object.owner(),
+                                        )
+                                    }) {
+                                        Some(crate::program::SourceZoneFilter::OpponentGraveyard)
+                                    } else {
+                                        None
+                                    }
                                 } else if summary.cast_from_exile {
-                                    Some(crate::program::SourceZoneFilter::Exile)
+                                    if Some(change.after.object.owner())
+                                        == change.after.object.controller()
+                                    {
+                                        Some(crate::program::SourceZoneFilter::Exile)
+                                    } else if change.after.object.controller().is_some_and(|ctrl| {
+                                        self.characteristics.is_opponent_of(
+                                            self.window.participants(),
+                                            ctrl,
+                                            change.after.object.owner(),
+                                        )
+                                    }) {
+                                        Some(crate::program::SourceZoneFilter::OpponentExile)
+                                    } else {
+                                        Some(crate::program::SourceZoneFilter::Exile)
+                                    }
                                 } else {
                                     None
                                 };
@@ -6168,7 +6221,13 @@ impl EffectWindow {
                                         .get(&dealer)
                                         .and_then(|s| s.object.controller())
                                 });
-                            if dealer_ctrl.is_some_and(|ctrl| ctrl != player) {
+                            if dealer_ctrl.is_some_and(|ctrl| {
+                                self.characteristics.is_opponent_of(
+                                    self.window.participants(),
+                                    ctrl,
+                                    player,
+                                )
+                            }) {
                                 self.characteristics
                                     .damage_dealt_to_opponents_this_turn
                                     .entry(dealer)
@@ -6230,7 +6289,11 @@ impl EffectWindow {
                                     .players_dealt_noncombat_damage_this_turn
                                     .insert(player);
                                 for &seat in self.window.participants() {
-                                    if seat != player {
+                                    if self.characteristics.is_opponent_of(
+                                        self.window.participants(),
+                                        seat,
+                                        player,
+                                    ) {
                                         let opp_dmg = self
                                             .characteristics
                                             .noncombat_damage_dealt_to_opponents_this_turn
@@ -7175,7 +7238,7 @@ impl EffectWindow {
             )
             .filter(|target| {
                 self.enchant_permits(enchant, *target, owner, evaluated)
-                    && !Self::protected_target(*target, source, evaluated)
+                    && !self.protected_target_in_window(*target, source, evaluated)
             })
             .collect()
     }

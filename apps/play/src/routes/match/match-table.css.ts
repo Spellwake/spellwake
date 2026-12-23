@@ -1,3 +1,4 @@
+import { grip } from "../cards/card-interaction.css";
 import { globalStyle, style } from "@vanilla-extract/css";
 import { dividerTokens } from "@spellwake/ui/dividers";
 import { controlTokens as t } from "@spellwake/ui/tokens";
@@ -57,8 +58,8 @@ export const hitButton = style({
   background: "transparent",
   color: "inherit",
   font: "inherit",
-  cursor: "pointer",
   selectors: {
+    [`&:not(${grip})`]: { cursor: "pointer" },
     "&:focus-visible": {
       outline: `3PX solid ${t.color.focus}`,
       outlineOffset: "3PX",
@@ -67,6 +68,19 @@ export const hitButton = style({
   },
 });
 
+globalStyle(`${stage}[data-holding], ${stage}[data-holding] *`, { cursor: "grabbing !important" });
+
+export const attackOffer = style({
+  position: "absolute",
+  pointerEvents: "none",
+  left: "18%",
+  width: "64%",
+  height: "clamp(6px, 14cqw, 15px)",
+  bottom: "calc(100% + 3px)",
+  background: combatTeal,
+  clipPath: "polygon(0 85%, 50% 0, 100% 85%, 100% 100%, 50% 43%, 0 100%)",
+  selectors: { '&[data-selected="true"]': { background: gold } },
+});
 export const foldedAnchor = style({
   position: "absolute",
   inset: 0,
@@ -550,11 +564,6 @@ globalStyle(`${pill} span`, { width: "52PX", height: "44PX" });
 
 export const damageList = style({
   position: "absolute",
-  left: "50%",
-  top: "50%",
-  transform: "translate(-50%, -50%)",
-  width: "min(92vw, 480PX)",
-  maxHeight: "40dvh",
   overflowY: "auto",
   overscrollBehavior: "contain",
   display: "grid",
@@ -570,21 +579,11 @@ export const damageList = style({
   overflowWrap: "anywhere",
   boxSizing: "border-box",
   pointerEvents: "auto",
-  selectors: {
-    "&[data-spell]": { top: "59%", maxHeight: "32dvh" },
-    ':root[data-shell="compact"][data-orientation="portrait"] &[data-spell]': {
-      top: "68%",
-      maxHeight: "29dvh",
-    },
-  },
-  "@media": {
-    "(max-height: 480px)": { top: "57%", maxHeight: "44dvh", width: "min(60vw, 420PX)" },
-  },
 });
-globalStyle(`${damageList}[data-spell] > div`, {
-  "@media": {
-    "(max-width: 600px)": { minHeight: "54PX", paddingBlock: "4PX" },
-  },
+globalStyle(`${damageList} > div`, {
+  minHeight: "54PX",
+  padding: t.space.xs,
+  fontSize: t.type.md,
 });
 
 /** The spell pile, to the right of the table and facing the camera (CP-01 to CP-10). */
@@ -636,6 +635,36 @@ export const sourceLayer = style({
   zIndex: 4,
   pointerEvents: "none",
   userSelect: "none",
+});
+export const railChoices = style({
+  position: "absolute",
+  transform: "translate(-100%, -100%)",
+  width: "340PX",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  pointerEvents: "auto",
+  padding: t.space.xs,
+  boxSizing: "border-box",
+  scrollbarWidth: "thin",
+});
+export const railOptions = style({
+  display: "grid",
+  gap: t.space.sm,
+  color: t.ink.primary,
+});
+globalStyle(`${railOptions} > div`, {
+  backgroundColor: t.glass.elevated,
+  backdropFilter: "blur(20PX)",
+});
+globalStyle(`${railOptions} button[data-choice]`, {
+  minHeight: "48PX",
+  font: `500 ${t.type.lg}/1.25 ${t.font.display}`,
+  padding: t.space.md,
+});
+globalStyle(`${railOptions} button[data-choice] > svg`, {
+  width: "16PX",
+  height: "16PX",
+  flexShrink: 0,
 });
 export const sourceFace = style({
   position: "absolute",

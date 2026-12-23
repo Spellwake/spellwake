@@ -229,21 +229,6 @@ pub(crate) fn evaluate(
             .ok_or(CharacteristicInvariantError::MissingDefinition(
                 physical.id(),
             ))?;
-        let mut named_copy_name_override: Option<spellwake_contracts::names::ObjectNames> = None;
-        if let Some(copy_name) = world.state.effective_named_card_copy(physical.id()) {
-            if let Some(matched_prog) = world.programs.values().find(|p| {
-                p.names
-                    .iter()
-                    .any(|n| n.as_str().eq_ignore_ascii_case(copy_name))
-            }) {
-                program = matched_prog;
-            } else if let Ok(card_name) =
-                spellwake_contracts::names::EnglishCardName::new(copy_name.to_owned())
-            {
-                named_copy_name_override =
-                    Some(spellwake_contracts::names::ObjectNames::single(card_name));
-            }
-        }
         if physical.zone() == ObjectZone::Battlefield
             && physical.face_down().is_none()
             && let Some((copied_program, ts)) = layer1_copy_overrides.remove(&physical.id())
@@ -469,7 +454,7 @@ pub(crate) fn evaluate(
             zone: physical.zone(),
             current_types: defined.types.clone(),
             current_names: {
-                let base_names = named_copy_name_override.unwrap_or_else(|| defined.names.clone());
+                let base_names = defined.names.clone();
                 let with_deletions = if let Some(&del_count) = world
                     .state
                     .ext
@@ -671,6 +656,27 @@ pub(crate) fn evaluate(
             shroud_ignored_by: BTreeSet::new(),
             power_toughness,
         };
+        // A printing follows its physical card, including when it copies another
+        // permanent. Tokens and spell copies have no physical card identity.
+        if physical.face_down().is_none()
+            && !(physical.zone() == ObjectZone::Exile
+                && world.state.foretold.contains_key(&physical_id))
+            && let Some(printings) = world.state.ext.physical_printings.as_deref()
+            && let Some(print) = physical.card_id().and_then(|id| printings.get(&id))
+        {
+            let base = object.printing_metadata.get_or_insert_default();
+            base.border_color = print.border_color;
+            base.watermark = print
+                .watermarks
+                .get(physical.printing_face())
+                .cloned()
+                .flatten();
+            if print.is_acorn || print.is_foil || object.extended_printing_metadata.is_some() {
+                let extra = object.extended_printing_metadata.get_or_insert_default();
+                extra.is_acorn = print.is_acorn;
+                extra.is_foil = print.is_foil;
+            }
+        }
         if matches!(
             paid,
             Some(crate::program::EndStepCast::Dash | crate::program::EndStepCast::Blitz)
@@ -1238,12 +1244,19 @@ pub(crate) fn evaluate(
     for effect in copies {
         let affected: BTreeSet<_> = effect
             .affected
-            .intersection(&battlefield)
+            .iter()
             .copied()
             .filter(|&id| {
-                world
-                    .state
-                    .is_copy_effect_live_in_world(effect, id, world.cards, world.programs)
+                (battlefield.contains(&id)
+                    || world.cards.get(id).is_some_and(|obj| {
+                        matches!(obj.zone(), ObjectZone::Hand(_) | ObjectZone::Stack)
+                    }))
+                    && world.state.is_copy_effect_live_in_world(
+                        effect,
+                        id,
+                        world.cards,
+                        world.programs,
+                    )
             })
             .collect();
         if !affected.is_empty() {
@@ -2948,6 +2961,8 @@ pub(crate) fn evaluate(
                         extra_costs: Vec::new(),
                         hybrid_symbols,
                         cost_reduction: None,
+                        x_mana_symbols: 0,
+                        details: Default::default(),
                         origin: super::ActivationOriginPath::direct(
                             crate::activated::ActivatedAbilityId(0),
                             Some(grant),
@@ -3013,7 +3028,110 @@ pub(crate) fn evaluate(
             spell.keywords.insert(KeywordAbility::Improvise);
         }
     }
+    // Bind presentation only after layer evaluation. A grant is keyed by the
+    // static ability on its source, not the activated ID on the recipient.
+    let mut labels = Vec::new();
+    for recipient in evaluated.objects.values() {
+        for (&key, terms) in &recipient.inherited_activation_terms {
+            let EffectInstanceKey::Static { source, ability } = key else {
+                continue;
+            };
+            if terms.oracle_text.is_some() {
+                continue;
+            }
+            let Some(wording) = evaluated
+                .objects
+                .get(&source)
+                .filter(|s| s.zone == ObjectZone::Battlefield && !s.is_face_down)
+                .and_then(|s| {
+                    s.printed_text
+                        .activation_tables
+                        .oracle_text
+                        .get(&super::PrintedAbilityKind::Continuous(ability))
+                })
+            else {
+                continue;
+            };
+            if let Some(label) = grant_label(wording, terms.loyalty, terms.variable_loyalty) {
+                labels.push((recipient.object, key, label));
+            }
+        }
+    }
+    for (id, key, label) in labels {
+        if let Some(terms) = evaluated
+            .objects
+            .get_mut(&id)
+            .and_then(|o| o.inherited_activation_terms.get_mut(&key))
+        {
+            terms.oracle_text = Some(label);
+        }
+    }
     Ok(evaluated)
+}
+
+// The same printed grant can contain several loyalty lines. Never substitute
+// an unrelated ability or use display wording to decide what can be activated.
+fn grant_label(text: &str, loyalty: Option<i32>, variable: bool) -> Option<std::sync::Arc<str>> {
+    let quoted = text
+        .split_once('"')
+        .and_then(|(_, s)| s.rsplit_once('"'))
+        .or_else(|| text.split_once('“').and_then(|(_, s)| s.rsplit_once('”')))
+        .map(|(s, _)| s.trim());
+    if loyalty.is_none() && !variable {
+        return quoted
+            .filter(|s| s.contains(':') && !s.contains(['"', '“', '”']))
+            .map(Into::into);
+    }
+    let cost = if variable {
+        "−X".to_owned()
+    } else {
+        match loyalty? {
+            0 => "0".to_owned(),
+            n if n > 0 => format!("+{n}"),
+            n => format!("−{}", n.unsigned_abs()),
+        }
+    };
+    let mut matches = quoted.unwrap_or(text).lines().filter_map(|line| {
+        let (prefix, body) = line.split_once(':')?;
+        let prefix = prefix.trim().trim_matches(['[', ']']);
+        (prefix.replace('-', "−") == cost
+            && !body.trim().is_empty()
+            && !body.contains(['"', '“', '”']))
+        .then(|| body.trim())
+    });
+    let body = matches.next()?;
+    matches
+        .next()
+        .is_none()
+        .then(|| format!("{cost}: {body}").into())
+}
+
+#[test]
+fn granted_text_must_identify_one_unambiguous_ability() {
+    assert_eq!(
+        grant_label(
+            "Enchanted planeswalker has \"[+1]: Create three tokens.\"",
+            Some(1),
+            false
+        )
+        .as_deref(),
+        Some("+1: Create three tokens.")
+    );
+    assert_eq!(
+        grant_label(
+            "Enchanted planeswalker has “[-X]: Draw X cards.”",
+            Some(0),
+            true
+        )
+        .as_deref(),
+        Some("−X: Draw X cards.")
+    );
+    assert_eq!(grant_label("+1: Draw.\n+1: Discard.", Some(1), false), None);
+    assert_eq!(grant_label("−1: Draw.", Some(1), false), None);
+    assert_eq!(
+        grant_label("It gains \"{T}: Draw.\" and \"{T}: Discard.\"", None, false),
+        None
+    );
 }
 
 /// CR 613.3/613.4a/613.8a: the admitted self-only definitions precede
@@ -3383,6 +3501,7 @@ pub(super) fn select_affected(
                             crate::variants::are_teammates(&s.seat_teams, controller, seat)
                         })
                 }
+                ControllerSelector::NotSourceController => seat != controller,
                 ControllerSelector::EnchantedPlayer => objects.get(&source).is_some_and(|aura| {
                     aura.attached_to == Some(crate::targets::TargetRef::Player(seat))
                 }),
@@ -3592,7 +3711,15 @@ pub(super) fn select_affected(
                     }
                     CombatSelector::AttackingOpponents => combat.is_some_and(|c| {
                         c.attacker(*id).is_some_and(|a| {
-                            a.defender() != controller && a.defending_planeswalker().is_none()
+                            a.defender() != controller
+                                && !state.is_some_and(|s| {
+                                    crate::variants::are_teammates(
+                                        &s.seat_teams,
+                                        controller,
+                                        a.defender(),
+                                    )
+                                })
+                                && a.defending_planeswalker().is_none()
                         })
                     }),
                 })
@@ -4036,6 +4163,9 @@ pub(super) fn select_affected(
                                     crate::variants::are_teammates(&s.seat_teams, controller, owner)
                                 })
                         }),
+                        ControllerSelector::NotSourceController => {
+                            object.controller.is_some_and(|owner| owner != controller)
+                        }
                         ControllerSelector::EnchantedPlayer => {
                             object.controller.is_some_and(|owner| {
                                 objects.get(&source).is_some_and(|aura| {
@@ -5414,6 +5544,8 @@ fn generate(
                         extra_costs: Vec::new(),
                         hybrid_symbols: Vec::new(),
                         cost_reduction: None,
+                        x_mana_symbols: 0,
+                        details: Default::default(),
                         origin: super::inheritance::ActivationOriginPath::direct(act.id, None),
                     };
                     inherited.activated.insert(key, (granted, terms));
@@ -7101,6 +7233,8 @@ fn generate(
                                             extra_costs: Vec::new(),
                                             hybrid_symbols: Vec::new(),
                                             cost_reduction: None,
+                                            x_mana_symbols: 0,
+                                            details: Default::default(),
                                             origin: super::inheritance::ActivationOriginPath::direct(
                                                 act.id,
                                                 Some(EffectInstanceKey::Static {
@@ -7585,6 +7719,8 @@ fn apply_part(
                     extra_costs: extra_costs.clone(),
                     hybrid_symbols: hybrid_symbols.clone(),
                     cost_reduction: cost_reduction.as_deref().cloned(),
+                    x_mana_symbols: 0,
+                    details: Default::default(),
                     origin: super::ActivationOriginPath::direct(ability.id, Some(key)),
                 },
             );
@@ -7605,6 +7741,8 @@ fn apply_part(
                     extra_costs: Vec::new(),
                     hybrid_symbols: Vec::new(),
                     cost_reduction: None,
+                    x_mana_symbols: 0,
+                    details: Default::default(),
                     origin: super::ActivationOriginPath::direct(ability.id, Some(key)),
                 },
             );

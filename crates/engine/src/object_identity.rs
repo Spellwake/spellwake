@@ -164,6 +164,9 @@ pub enum ObjectOrigin {
 /// One current incarnation with its immutable origin and ordinary location/status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameObject {
+    // Physical card created by a rule after setup. This is provenance only:
+    // it grants no visibility, printing identity, or deck membership.
+    conjured: bool,
     #[cfg(debug_assertions)]
     pub(crate) developer_printing: Option<std::sync::Arc<DeveloperPrinting>>,
     combined: Option<Box<CombinedPermanent>>,
@@ -196,6 +199,12 @@ pub struct DeveloperPrinting {
 }
 
 impl GameObject {
+    /// True for a rules-created physical card, including after it changes zones.
+    #[must_use]
+    pub fn was_conjured(&self) -> bool {
+        self.conjured
+    }
+
     /// Retain art across changes of zone without attributing it to the starting deck.
     #[cfg(debug_assertions)]
     #[must_use]
@@ -208,6 +217,7 @@ impl GameObject {
         Self {
             #[cfg(debug_assertions)]
             developer_printing: None,
+            conjured: false,
             combined: None,
             other_arrivals: None,
             adventure: false,
@@ -290,6 +300,16 @@ impl GameObject {
     /// Whether this incarnation is a permanent spell copy (CR 707.10f / 111.13).
     pub fn is_permanent_spell_copy(&self) -> bool {
         matches!(self.origin, ObjectOrigin::PermanentSpellCopy { .. })
+    }
+    /// Which printed part is active on the physical card before copy effects.
+    pub(crate) fn printing_face(&self) -> usize {
+        use crate::program::SplitHalf;
+        match self.split_half {
+            Some(SplitHalf::Left) => 0,
+            Some(SplitHalf::Right) => 1,
+            Some(SplitHalf::Extra(i)) => usize::from(i) + 2,
+            None => usize::from(self.adventure || self.transformed),
+        }
     }
     /// Front/untransformed baseline definition belonging to this origin (before copy effects).
     pub(crate) fn front_program<'a>(
@@ -1331,6 +1351,25 @@ impl GameObjects {
         owner: SeatId,
         destination: ObjectDestination,
     ) -> Result<ObjectChange, ObjectIdentityError> {
+        self.insert_card(expected, card, owner, destination, false)
+    }
+    /// Only rules execution can confer post-setup provenance.
+    pub(crate) fn conjure_card(
+        &self,
+        card: CardId,
+        owner: SeatId,
+        destination: ObjectDestination,
+    ) -> Result<ObjectChange, ObjectIdentityError> {
+        self.insert_card(self.revision(), card, owner, destination, true)
+    }
+    fn insert_card(
+        &self,
+        expected: u64,
+        card: CardId,
+        owner: SeatId,
+        destination: ObjectDestination,
+        conjured: bool,
+    ) -> Result<ObjectChange, ObjectIdentityError> {
         let revision = self.next_revision(expected)?;
         if self.by_card.contains_key(&card) {
             return Err(ObjectIdentityError::CardAlreadyPresent);
@@ -1340,6 +1379,7 @@ impl GameObjects {
         let after = GameObject {
             #[cfg(debug_assertions)]
             developer_printing: None,
+            conjured,
             combined: None,
             other_arrivals: None,
             id,
@@ -1394,6 +1434,7 @@ impl GameObjects {
                 id,
                 #[cfg(debug_assertions)]
                 developer_printing: None,
+                conjured: false,
                 combined: None,
                 other_arrivals: None,
                 origin: ObjectOrigin::PermanentSpellCopy {
@@ -1438,6 +1479,7 @@ impl GameObjects {
                 id,
                 #[cfg(debug_assertions)]
                 developer_printing: None,
+                conjured: false,
                 combined: None,
                 other_arrivals: None,
                 origin: ObjectOrigin::SpellCopy {
@@ -1482,6 +1524,7 @@ impl GameObjects {
                 id,
                 #[cfg(debug_assertions)]
                 developer_printing: None,
+                conjured: false,
                 combined: None,
                 other_arrivals: None,
                 origin: ObjectOrigin::SpellCopy {
@@ -1624,6 +1667,7 @@ impl GameObjects {
             let object = GameObject {
                 #[cfg(debug_assertions)]
                 developer_printing: None,
+                conjured: false,
                 combined: None,
                 other_arrivals: None,
                 id: ObjectId(identity),
@@ -1760,6 +1804,7 @@ impl GameObjects {
         let after = GameObject {
             #[cfg(debug_assertions)]
             developer_printing: before.developer_printing.clone(),
+            conjured: before.conjured,
             combined: None,
             other_arrivals: None,
             id,

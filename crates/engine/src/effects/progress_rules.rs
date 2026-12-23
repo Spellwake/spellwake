@@ -1676,13 +1676,25 @@ impl EffectWindow {
             let Instruction::MutateObject(mut spec) = instruction else {
                 unreachable!();
             };
-            let mut donors = self.eval_object_query_at(
-                entry.controller(),
-                Some(entry),
-                &spec.source,
-                self.resolution_cursor(),
-            )?;
-            if donors.is_empty()
+            let crate::toolbox::ObjectMutation::TokenAttach(
+                crate::toolbox::TokenAttachOp::CreateCopy(copy),
+            ) = &spec.op
+            else {
+                unreachable!();
+            };
+            let named_donor = copy.mod_ext.named_donor;
+            let mut donors = if named_donor.is_some() {
+                Vec::new()
+            } else {
+                self.eval_object_query_at(
+                    entry.controller(),
+                    Some(entry),
+                    &spec.source,
+                    self.resolution_cursor(),
+                )?
+            };
+            if named_donor.is_none()
+                && donors.is_empty()
                 && let Some(source) = spec.source.to_move_subject()
                 && let Some(id) = self
                     .resolve_pass_c_move_subject(entry, source)?
@@ -1714,6 +1726,15 @@ impl EffectWindow {
                 self.splice_replacing_current_op(entry.id(), index, &ops)?;
                 return Ok(StepOutcome::Continue);
             }
+            let donor_id = donors.into_iter().next();
+            let donor_program = match named_donor {
+                Some(slot) => self
+                    .resolution_cursor()
+                    .and_then(|cursor| cursor.env.card_name(slot))
+                    .and_then(|name| self.lookup_named_program(name))
+                    .map(|program| (program, false)),
+                None => donor_id.and_then(|id| self.token_copy_donor(id)),
+            };
             if let crate::toolbox::ObjectMutation::TokenAttach(
                 crate::toolbox::TokenAttachOp::CreateCopy(ref mut copy),
             ) = spec.op
@@ -1723,8 +1744,7 @@ impl EffectWindow {
                 // and the Aura token's Layer 1 copiable enchant restriction cannot legally
                 // enchant that object (e.g. Arna Kennerüd copying Animate Dead onto a
                 // battlefield creature), the Aura token isn't created at all.
-                let aura_blocked = if let Some(&donor) = donors.first()
-                    && let Some((program, _)) = self.token_copy_donor(donor)
+                let aura_blocked = if let Some((program, _)) = &donor_program
                     && let Some(crate::attachment::AttachmentKind::Aura(enchant)) =
                         program.permanent().and_then(|p| p.attachment)
                     && !(copy.replace_types
@@ -1807,10 +1827,8 @@ impl EffectWindow {
                 .max(0.into())
                 .to_usize()
                 .unwrap_or(0);
-            let donor_id = donors.into_iter().next();
             if resolved_count > 0
-                && let Some(donor) = donor_id
-                && let Some((mut program, donor_enters_transformed)) = self.token_copy_donor(donor)
+                && let Some((mut program, donor_enters_transformed)) = donor_program
                 && program.permanent().is_some()
             {
                 if nonlegendary {
@@ -1940,15 +1958,17 @@ impl EffectWindow {
                         }
                         crate::toolbox::CopyPtTransform::HalfRoundUp
                         | crate::toolbox::CopyPtTransform::HalfRoundDown => {
-                            let base_pt = self
-                                .rules_snapshot(None)
-                                .ok()
-                                .and_then(|s| s.view().appearance(donor))
-                                .and_then(|a| a.current_power_toughness)
-                                .or_else(|| {
-                                    self.departed_reflexive_sources
-                                        .get(&donor)
-                                        .and_then(|a| a.current_power_toughness.clone())
+                            let base_pt = donor_id
+                                .and_then(|donor| {
+                                    self.rules_snapshot(None)
+                                        .ok()
+                                        .and_then(|s| s.view().appearance(donor))
+                                        .and_then(|a| a.current_power_toughness)
+                                        .or_else(|| {
+                                            self.departed_reflexive_sources
+                                                .get(&donor)
+                                                .and_then(|a| a.current_power_toughness.clone())
+                                        })
                                 })
                                 .or_else(|| {
                                     program
@@ -2232,7 +2252,9 @@ impl EffectWindow {
                                 | TokenRecipients::Player(_) => Some(*seat) == prior_controller,
                                 TokenRecipients::Controller => *seat == controller,
                                 TokenRecipients::EachPlayer => true,
-                                TokenRecipients::EachOpponent => *seat != controller,
+                                TokenRecipients::EachOpponent => self
+                                    .characteristics
+                                    .is_opponent_of(self.window.participants(), controller, *seat),
                                 TokenRecipients::DestroyedPermanentControllers => false,
                             })
                     {
@@ -4250,8 +4272,6 @@ impl EffectWindow {
                     } = &other
                         && let ValueExpr::Literal(total_val) = amt_expr.as_ref()
                     {
-                        let total_u16 =
-                            u16::try_from(total_val.to_usize().unwrap_or(0)).unwrap_or(u16::MAX);
                         let division = match self.payloads.get(&entry.id()) {
                             Some(super::StackPayload::Instructions(bound)) => {
                                 bound.target_division.clone()
@@ -4272,12 +4292,12 @@ impl EffectWindow {
                             .unwrap_or_default();
                         let count = legal_targets.len();
                         for (tid, tref) in legal_targets {
-                            let share = division.get(&tid).copied().unwrap_or(if count == 1 {
-                                total_u16
+                            let share = division.get(&tid).cloned().unwrap_or_else(|| if count == 1 {
+                                total_val.clone()
                             } else {
-                                0
+                                0.into()
                             });
-                            if share == 0 {
+                            if !share.is_positive() {
                                 continue;
                             }
                             let mut per_target_rule = other.clone();
@@ -4285,9 +4305,7 @@ impl EffectWindow {
                                 amount, divided, ..
                             } = &mut per_target_rule
                             {
-                                *amount = Some(Box::new(ValueExpr::Literal(RulesInteger::from(
-                                    i64::from(share),
-                                ))));
+                                *amount = Some(Box::new(ValueExpr::Literal(share)));
                                 *divided = false;
                             }
                             let id = self.next_temp_rule_id;
@@ -6526,6 +6544,7 @@ impl EffectWindow {
                 crate::program::PlayerRelation::Opponent => {
                     self.opponents_of(controller)?.contains(&player)
                 }
+                crate::program::PlayerRelation::OtherPlayer => player != controller,
                 crate::program::PlayerRelation::AnyParticipant => true,
             })
         };
@@ -6630,7 +6649,10 @@ impl EffectWindow {
             .ok_or(EffectError::UnknownActivatedAbility)?;
         let payer_ok = match payer {
             crate::program::PlayerRelation::Controller => actor == perm_ctrl,
-            crate::program::PlayerRelation::Opponent => actor != perm_ctrl,
+            crate::program::PlayerRelation::Opponent => self
+                .opponents_of(perm_ctrl)
+                .is_ok_and(|opps| opps.contains(&actor)),
+            crate::program::PlayerRelation::OtherPlayer => actor != perm_ctrl,
             crate::program::PlayerRelation::AnyParticipant => true,
         };
         if !payer_ok {
@@ -6641,7 +6663,13 @@ impl EffectWindow {
         let mut append = RulesJournal::default();
         match &cost {
             crate::activated::ExtraActivationCost::PayMana(mana_cost) => {
-                let spend = self.prepare_mana_payment(mana_cost, payment, actor)?;
+                let spend_policy = self.general_mana_spend_policy(actor);
+                let spend = self.prepare_mana_payment_with_policy(
+                    mana_cost,
+                    &spend_policy,
+                    payment,
+                    actor,
+                )?;
                 next.spend_mana_lots(actor, &spend, &[], payment.map(|p| &p.from_lots))?;
                 next.debit_mana(actor, &spend);
             }

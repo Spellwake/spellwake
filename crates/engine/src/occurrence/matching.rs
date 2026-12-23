@@ -22,6 +22,7 @@ pub(super) fn player_matches(
                 player != controller
                     && !crate::variants::are_teammates(view.teams, controller, player)
             }
+            PlayerRelation::OtherPlayer => player != controller,
             PlayerRelation::AnyParticipant => true,
         }
 }
@@ -86,6 +87,22 @@ fn player_scope_matches(
         TriggerPlayerScope::OpponentsTeam => {
             player_matches(PlayerRelation::Opponent, controller, player, after)
         }
+    }
+}
+
+fn damage_cause(damage: &AppliedDamage, player: SeatId) -> TriggerRelated {
+    match damage.source.id() {
+        crate::damage::DamageSourceId::Object(source) => TriggerRelated::CombatDamageToPlayer {
+            source,
+            player,
+            amount: damage.amount.clone(),
+            attempt: damage.attempt,
+        },
+        source => TriggerRelated::NonObjectDamage {
+            source,
+            amount: damage.amount.clone(),
+            attempt: damage.attempt,
+        },
     }
 }
 
@@ -1346,9 +1363,9 @@ pub(super) fn matches_evaluated_permanent(
                 enchanted_player.is_some_and(|seat| candidate.controller == Some(seat))
             }
             crate::program::ControllerFilter::Player(seat) => candidate.controller == Some(seat),
-            crate::program::ControllerFilter::OpponentOf(Some(seat)) => {
-                candidate.controller.is_some_and(|cand| cand != seat)
-            }
+            crate::program::ControllerFilter::OpponentOf(Some(seat)) => candidate
+                .controller
+                .is_some_and(|cand| player_matches(PlayerRelation::Opponent, seat, cand, after)),
             crate::program::ControllerFilter::OpponentOf(None)
             | crate::program::ControllerFilter::OtherOpponent => false,
             crate::program::ControllerFilter::ChallengeDeck => {
@@ -1392,7 +1409,9 @@ pub(super) fn matches_evaluated_permanent(
                 enchanted_player == Some(candidate.owner)
             }
             crate::program::ControllerFilter::Player(seat) => candidate.owner == seat,
-            crate::program::ControllerFilter::OpponentOf(Some(seat)) => candidate.owner != seat,
+            crate::program::ControllerFilter::OpponentOf(Some(seat)) => {
+                player_matches(PlayerRelation::Opponent, seat, candidate.owner, after)
+            }
             crate::program::ControllerFilter::OpponentOf(None)
             | crate::program::ControllerFilter::OtherOpponent => false,
             crate::program::ControllerFilter::ChallengeDeck => {
@@ -2362,25 +2381,12 @@ impl AppearanceFilterExt for ObjectFilter {
                 }
                 clause.mana_value = crate::program::ManaValueFilter::Any;
             }
-            if clause.controller == crate::program::ControllerFilter::YourTeam {
-                if !object.object.controller().is_some_and(|seat| {
-                    crate::variants::are_teammates(stat_view.teams, controller, seat)
-                }) {
-                    return false;
-                }
-                clause.controller = crate::program::ControllerFilter::Any;
-            }
-            if clause.owner == crate::program::ControllerFilter::YourTeam {
-                if !crate::variants::are_teammates(
-                    stat_view.teams,
-                    controller,
-                    object.object.owner(),
-                ) {
-                    return false;
-                }
-                clause.owner = crate::program::ControllerFilter::Any;
-            }
-            ObjectFilter::Clause(clause).matches_appearance(source, controller, object)
+            ObjectFilter::Clause(clause).matches_appearance_with_teams(
+                source,
+                controller,
+                object,
+                stat_view.teams,
+            )
         };
         self.any_clause(|&clause| clause_ok(clause))
     }
@@ -2749,7 +2755,12 @@ fn match_single_trigger_event(
                     } else if *source_filter == ObjectFilter::any().controlled() {
                         damage.source.controller() == controller
                     } else if *source_filter == ObjectFilter::any().opposing() {
-                        damage.source.controller() != controller
+                        player_matches(
+                            PlayerRelation::Opponent,
+                            controller,
+                            damage.source.controller(),
+                            after,
+                        )
                     } else if let Some(view) = after.evaluated.get(dealer) {
                         matches_evaluated_permanent(*source_filter, source, controller, view, after)
                     } else if let Some(view) = before.evaluated.get(dealer) {
@@ -2777,7 +2788,12 @@ fn match_single_trigger_event(
                     } else if *source_filter == ObjectFilter::any().controlled() {
                         damage.source.controller() == controller
                     } else if *source_filter == ObjectFilter::any().opposing() {
-                        damage.source.controller() != controller
+                        player_matches(
+                            PlayerRelation::Opponent,
+                            controller,
+                            damage.source.controller(),
+                            after,
+                        )
                     } else {
                         *recipient == DamageTriggerRecipient::Controller
                             && match source_filter {
@@ -2831,7 +2847,12 @@ fn match_single_trigger_event(
                             .evaluated
                             .get(id)
                             .and_then(|p| p.controller)
-                            .is_some_and(|c| c != controller)
+                            .is_some_and(|c| player_matches(
+                                PlayerRelation::Opponent,
+                                controller,
+                                c,
+                                after
+                            ))
                 ),
                 DamageTriggerRecipient::ControllerOrPlaneswalker => matches!(
                     damage.target,
@@ -2884,6 +2905,7 @@ fn match_single_trigger_event(
                 ),
                 DamageTriggerRecipient::AnyPlayer
                 | DamageTriggerRecipient::Opponent
+                | DamageTriggerRecipient::OtherPlayer
                 | DamageTriggerRecipient::Controller
                 | DamageTriggerRecipient::EnchantedPlayer
                 | DamageTriggerRecipient::ChallengeDeck
@@ -2897,18 +2919,7 @@ fn match_single_trigger_event(
                 let (related_player, related) =
                     if *recipient == DamageTriggerRecipient::AttachedPermanent {
                         let src_ctrl = damage.source.controller();
-                        match damage.source.id() {
-                            crate::damage::DamageSourceId::Object(dealer) => (
-                                Some(src_ctrl),
-                                TriggerRelated::CombatDamageToPlayer {
-                                    source: dealer,
-                                    amount: damage.amount.clone(),
-                                    player: src_ctrl,
-                                    attempt: damage.attempt,
-                                },
-                            ),
-                            other => (Some(src_ctrl), TriggerRelated::DamageSource(other)),
-                        }
+                        (Some(src_ctrl), damage_cause(damage, src_ctrl))
                     } else {
                         (
                             after
@@ -3764,9 +3775,26 @@ fn match_single_trigger_event(
                 }
                 AttackTriggerMode::AtOpponentOrPlaneswalker => {
                     use crate::targets::TargetRef;
+                    let subject_ok = |attacker_id: ObjectId| -> bool {
+                        if *subject == ObjectFilter::self_object() {
+                            attacker_id == source.object.id()
+                        } else if *subject == ObjectFilter::any() {
+                            true
+                        } else {
+                            after.evaluated.get(attacker_id).is_some_and(|p| {
+                                matches_evaluated_permanent(*subject, source, controller, p, after)
+                            })
+                        }
+                    };
                     let mut cohorts: BTreeMap<TargetRef, (SeatId, Vec<ObjectId>)> = BTreeMap::new();
                     for attack in selected.iter().filter(|attack| {
-                        attack.defender != controller
+                        subject_ok(attack.attacker)
+                            && player_matches(
+                                PlayerRelation::Opponent,
+                                controller,
+                                attack.defender,
+                                after,
+                            )
                             && attack.defending_planeswalker.is_none_or(|id| {
                                 after
                                     .evaluated
@@ -3801,8 +3829,18 @@ fn match_single_trigger_event(
                             .evaluated
                             .get(attack.attacker)
                             .ok_or(TriggerError::InvalidWorld)?;
+                        let subject_ok = if *subject == ObjectFilter::self_object() {
+                            attack.attacker == source.object.id()
+                        } else if *subject == ObjectFilter::any() {
+                            true
+                        } else {
+                            matches_evaluated_permanent(
+                                *subject, source, controller, attacker, after,
+                            )
+                        };
                         if attack.defender == controller
                             && attacker.is_creature()
+                            && subject_ok
                             && attack.defending_planeswalker.is_none_or(|id| {
                                 after
                                     .evaluated
@@ -3820,27 +3858,47 @@ fn match_single_trigger_event(
                 }
                 AttackTriggerMode::Alone => {
                     if let ([attack], [member]) = (selected.as_slice(), membership.as_slice())
-                        && member.combatant().controller() == controller
                         && member.combatant().object() == attack.attacker
                     {
-                        members.push(TriggerCauseMember {
-                            occurrence: occurrence.id,
-                            related_player: Some(controller),
-                            related: TriggerRelated::AttackedAlone(attack.attacker),
-                        });
+                        let subject_ok = if *subject == ObjectFilter::any() {
+                            member.combatant().controller() == controller
+                        } else if *subject == ObjectFilter::self_object() {
+                            attack.attacker == source.object.id()
+                        } else {
+                            after.evaluated.get(attack.attacker).is_some_and(|p| {
+                                matches_evaluated_permanent(*subject, source, controller, p, after)
+                            })
+                        };
+                        if subject_ok {
+                            members.push(TriggerCauseMember {
+                                occurrence: occurrence.id,
+                                related_player: Some(member.combatant().controller()),
+                                related: TriggerRelated::AttackedAlone(attack.attacker),
+                            });
+                        }
                     }
                 }
                 AttackTriggerMode::AloneAtPlayer => {
                     if let ([attack], [member]) = (selected.as_slice(), membership.as_slice())
-                        && member.combatant().controller() == controller
                         && member.combatant().object() == attack.attacker
                         && attack.defending_planeswalker.is_none()
                     {
-                        members.push(TriggerCauseMember {
-                            occurrence: occurrence.id,
-                            related_player: Some(attack.defender),
-                            related: TriggerRelated::AttackedAlone(attack.attacker),
-                        });
+                        let subject_ok = if *subject == ObjectFilter::any() {
+                            member.combatant().controller() == controller
+                        } else if *subject == ObjectFilter::self_object() {
+                            attack.attacker == source.object.id()
+                        } else {
+                            after.evaluated.get(attack.attacker).is_some_and(|p| {
+                                matches_evaluated_permanent(*subject, source, controller, p, after)
+                            })
+                        };
+                        if subject_ok {
+                            members.push(TriggerCauseMember {
+                                occurrence: occurrence.id,
+                                related_player: Some(attack.defender),
+                                related: TriggerRelated::AttackedAlone(attack.attacker),
+                            });
+                        }
                     }
                 }
                 AttackTriggerMode::WithAtLeastOthers(minimum) => {
@@ -3940,6 +3998,18 @@ fn match_single_trigger_event(
                 AttackTriggerMode::HighestLifeDefender => {
                     for attack in selected {
                         if attack.defending_planeswalker.is_some() {
+                            continue;
+                        }
+                        let subject_ok = if *subject == ObjectFilter::self_object() {
+                            attack.attacker == source.object.id()
+                        } else if *subject == ObjectFilter::any() {
+                            true
+                        } else {
+                            after.evaluated.get(attack.attacker).is_some_and(|p| {
+                                matches_evaluated_permanent(*subject, source, controller, p, after)
+                            })
+                        };
+                        if !subject_ok {
                             continue;
                         }
                         let defending = after
@@ -4073,6 +4143,7 @@ fn match_single_trigger_event(
                 }
                 AttackTriggerMode::AtController
                 | AttackTriggerMode::AtOpponent
+                | AttackTriggerMode::AtOtherPlayer
                 | AttackTriggerMode::AtPlayer
                 | AttackTriggerMode::AtPlaneswalker
                 | AttackTriggerMode::AtEnchantedPlayer
@@ -4091,8 +4162,20 @@ fn match_single_trigger_event(
                                     && attack.defending_planeswalker.is_none()
                             }
                             AttackTriggerMode::AtOpponent => {
-                                attack.defender != controller
-                                    && attack.defending_planeswalker.is_none()
+                                player_matches(
+                                    PlayerRelation::Opponent,
+                                    controller,
+                                    attack.defender,
+                                    after,
+                                ) && attack.defending_planeswalker.is_none()
+                            }
+                            AttackTriggerMode::AtOtherPlayer => {
+                                player_matches(
+                                    PlayerRelation::OtherPlayer,
+                                    controller,
+                                    attack.defender,
+                                    after,
+                                ) && attack.defending_planeswalker.is_none()
                             }
                             AttackTriggerMode::AtPlayer => attack.defending_planeswalker.is_none(),
                             AttackTriggerMode::AtPlaneswalker => {
@@ -5348,7 +5431,16 @@ fn match_single_trigger_event(
                             change.before.object.zone() == ObjectZone::Graveyard(controller)
                         }
                         TriggerFromZone::OpponentGraveyard => {
-                            matches!(change.before.object.zone(), ObjectZone::Graveyard(owner) if owner != controller)
+                            matches!(
+                                change.before.object.zone(),
+                                ObjectZone::Graveyard(owner)
+                                    if player_matches(
+                                        PlayerRelation::Opponent,
+                                        controller,
+                                        owner,
+                                        after
+                                    )
+                            )
                         }
                         TriggerFromZone::Hand => {
                             matches!(change.before.object.zone(), ObjectZone::Hand(_))
@@ -5467,7 +5559,16 @@ fn match_single_trigger_event(
                         change.before.object.zone() == ObjectZone::Graveyard(controller)
                     }
                     TriggerFromZone::OpponentGraveyard => {
-                        matches!(change.before.object.zone(), ObjectZone::Graveyard(owner) if owner != controller)
+                        matches!(
+                            change.before.object.zone(),
+                            ObjectZone::Graveyard(owner)
+                                if player_matches(
+                                    PlayerRelation::Opponent,
+                                    controller,
+                                    owner,
+                                    after
+                                )
+                        )
                     }
                     TriggerFromZone::Hand => {
                         matches!(change.before.object.zone(), ObjectZone::Hand(_))
@@ -5527,7 +5628,16 @@ fn match_single_trigger_event(
                         change.before.object.zone() == ObjectZone::Graveyard(controller)
                     }
                     TriggerFromZone::OpponentGraveyard => {
-                        matches!(change.before.object.zone(), ObjectZone::Graveyard(owner) if owner != controller)
+                        matches!(
+                            change.before.object.zone(),
+                            ObjectZone::Graveyard(owner)
+                                if player_matches(
+                                    PlayerRelation::Opponent,
+                                    controller,
+                                    owner,
+                                    after
+                                )
+                        )
                     }
                     TriggerFromZone::Hand => {
                         matches!(change.before.object.zone(), ObjectZone::Hand(_))
@@ -5916,17 +6026,7 @@ fn match_single_trigger_event(
                         ObjectFilter::Either(_, _) | ObjectFilter::AnyOf { .. } => false,
                     };
                     if subtype_ok {
-                        let related = match damage.source.id() {
-                            crate::damage::DamageSourceId::Object(dealer) => {
-                                TriggerRelated::CombatDamageToPlayer {
-                                    source: dealer,
-                                    amount: damage.amount.clone(),
-                                    player: controller,
-                                    attempt: damage.attempt,
-                                }
-                            }
-                            other => TriggerRelated::DamageSource(other),
-                        };
+                        let related = damage_cause(damage, controller);
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(controller),
@@ -5972,7 +6072,12 @@ fn match_single_trigger_event(
                         };
                         dealer != excluded && damage.source.controller() == controller
                     } else if *source_filter == ObjectFilter::any().opposing() {
-                        damage.source.controller() != controller
+                        player_matches(
+                            PlayerRelation::Opponent,
+                            controller,
+                            damage.source.controller(),
+                            after,
+                        )
                     } else if *source_filter == ObjectFilter::any() {
                         true
                     } else {
@@ -6011,7 +6116,12 @@ fn match_single_trigger_event(
                         ) {
                         damage.source.controller() == controller
                     } else if *source_filter == ObjectFilter::any().opposing() {
-                        damage.source.controller() != controller
+                        player_matches(
+                            PlayerRelation::Opponent,
+                            controller,
+                            damage.source.controller(),
+                            after,
+                        )
                     } else {
                         *source_filter == ObjectFilter::any()
                     };
@@ -6061,7 +6171,23 @@ fn match_single_trigger_event(
                 DamageTriggerRecipient::Controller => {}
                 DamageTriggerRecipient::Opponent => {
                     if let DamageRecipient::Player(player) = damage.target
-                        && player != controller
+                        && player_matches(PlayerRelation::Opponent, controller, player, after)
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(player),
+                            related: TriggerRelated::DamageToOpponent {
+                                source: dealer,
+                                player,
+                                attempt: damage.attempt,
+                                amount: damage.amount.clone(),
+                            },
+                        });
+                    }
+                }
+                DamageTriggerRecipient::OtherPlayer => {
+                    if let DamageRecipient::Player(player) = damage.target
+                        && player_matches(PlayerRelation::OtherPlayer, controller, player, after)
                     {
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
@@ -6098,17 +6224,7 @@ fn match_single_trigger_event(
                         && source.attached_to == Some(crate::targets::TargetRef::Object(id))
                     {
                         let src_ctrl = damage.source.controller();
-                        let related = match damage.source.id() {
-                            crate::damage::DamageSourceId::Object(src_obj) => {
-                                TriggerRelated::CombatDamageToPlayer {
-                                    source: src_obj,
-                                    amount: damage.amount.clone(),
-                                    player: src_ctrl,
-                                    attempt: damage.attempt,
-                                }
-                            }
-                            other => TriggerRelated::DamageSource(other),
-                        };
+                        let related = damage_cause(damage, src_ctrl);
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(src_ctrl),
@@ -6222,7 +6338,9 @@ fn match_single_trigger_event(
                     }
                 },
                 DamageTriggerRecipient::OpponentOrPlaneswalker => match damage.target {
-                    DamageRecipient::Player(player) if player != controller => {
+                    DamageRecipient::Player(player)
+                        if player_matches(PlayerRelation::Opponent, controller, player, after) =>
+                    {
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(player),
@@ -6239,7 +6357,9 @@ fn match_single_trigger_event(
                             .evaluated
                             .get(id)
                             .and_then(|p| p.controller)
-                            .filter(|&s| s != controller)
+                            .filter(|&s| {
+                                player_matches(PlayerRelation::Opponent, controller, s, after)
+                            })
                         {
                             members.push(TriggerCauseMember {
                                 occurrence: occurrence.id,
@@ -6256,17 +6376,7 @@ fn match_single_trigger_event(
                 },
                 DamageTriggerRecipient::ControllerOrPlaneswalker => match damage.target {
                     DamageRecipient::Player(player) if player == controller => {
-                        let related = match damage.source.id() {
-                            crate::damage::DamageSourceId::Object(dealer) => {
-                                TriggerRelated::CombatDamageToPlayer {
-                                    source: dealer,
-                                    amount: damage.amount.clone(),
-                                    player: controller,
-                                    attempt: damage.attempt,
-                                }
-                            }
-                            other => TriggerRelated::DamageSource(other),
-                        };
+                        let related = damage_cause(damage, controller);
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(controller),
@@ -6394,7 +6504,9 @@ fn match_single_trigger_event(
                     _ => {}
                 },
                 DamageTriggerRecipient::OpponentOrBattle => match damage.target {
-                    DamageRecipient::Player(player) if player != controller => {
+                    DamageRecipient::Player(player)
+                        if player_matches(PlayerRelation::Opponent, controller, player, after) =>
+                    {
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(player),
@@ -6657,7 +6769,12 @@ fn match_single_trigger_event(
                         };
                         dealer != excluded && damage.source.controller() == controller
                     } else if *source_filter == ObjectFilter::any().opposing() {
-                        damage.source.controller() != controller
+                        player_matches(
+                            PlayerRelation::Opponent,
+                            controller,
+                            damage.source.controller(),
+                            after,
+                        )
                     } else if *source_filter == ObjectFilter::any() {
                         true
                     } else {
@@ -6696,7 +6813,12 @@ fn match_single_trigger_event(
                         ) {
                         damage.source.controller() == controller
                     } else if *source_filter == ObjectFilter::any().opposing() {
-                        damage.source.controller() != controller
+                        player_matches(
+                            PlayerRelation::Opponent,
+                            controller,
+                            damage.source.controller(),
+                            after,
+                        )
                     } else {
                         *source_filter == ObjectFilter::any()
                     };
@@ -6712,7 +6834,10 @@ fn match_single_trigger_event(
                     matches!(damage.target, DamageRecipient::Player(_))
                 }
                 DamageTriggerRecipient::Opponent => {
-                    matches!(damage.target, DamageRecipient::Player(p) if p != controller)
+                    matches!(damage.target, DamageRecipient::Player(p) if player_matches(PlayerRelation::Opponent, controller, p, after))
+                }
+                DamageTriggerRecipient::OtherPlayer => {
+                    matches!(damage.target, DamageRecipient::Player(p) if player_matches(PlayerRelation::OtherPlayer, controller, p, after))
                 }
                 DamageTriggerRecipient::Controller => {
                     damage.target == DamageRecipient::Player(controller)
@@ -6764,7 +6889,9 @@ fn match_single_trigger_event(
                     DamageRecipient::Planeswalker(_) | DamageRecipient::Battle(_)
                 ),
                 DamageTriggerRecipient::OpponentOrBattle => match damage.target {
-                    DamageRecipient::Player(p) => p != controller,
+                    DamageRecipient::Player(p) => {
+                        player_matches(PlayerRelation::Opponent, controller, p, after)
+                    }
                     DamageRecipient::Battle(_) => true,
                     _ => false,
                 },
@@ -6775,12 +6902,16 @@ fn match_single_trigger_event(
                         | DamageRecipient::Battle(_)
                 ),
                 DamageTriggerRecipient::OpponentOrPlaneswalker => match damage.target {
-                    DamageRecipient::Player(p) => p != controller,
+                    DamageRecipient::Player(p) => {
+                        player_matches(PlayerRelation::Opponent, controller, p, after)
+                    }
                     DamageRecipient::Planeswalker(id) => after
                         .evaluated
                         .get(id)
                         .and_then(|p| p.controller)
-                        .is_some_and(|c| c != controller),
+                        .is_some_and(|c| {
+                            player_matches(PlayerRelation::Opponent, controller, c, after)
+                        }),
                     _ => false,
                 },
                 DamageTriggerRecipient::ControllerOrPlaneswalker => match damage.target {
@@ -6832,18 +6963,7 @@ fn match_single_trigger_event(
                 let (related_player, related) =
                     if *recipient == DamageTriggerRecipient::AttachedPermanent {
                         let src_ctrl = damage.source.controller();
-                        match damage.source.id() {
-                            crate::damage::DamageSourceId::Object(src_obj) => (
-                                Some(src_ctrl),
-                                TriggerRelated::CombatDamageToPlayer {
-                                    source: src_obj,
-                                    amount: damage.amount.clone(),
-                                    player: src_ctrl,
-                                    attempt: damage.attempt,
-                                },
-                            ),
-                            other => (Some(src_ctrl), TriggerRelated::DamageSource(other)),
-                        }
+                        (Some(src_ctrl), damage_cause(damage, src_ctrl))
                     } else {
                         match damage.target {
                             DamageRecipient::Player(p) => (
@@ -8328,7 +8448,13 @@ fn match_single_trigger_event(
                             }
                             TriggerFromZone::OpponentGraveyard => matches!(
                                 change.before.object.zone(),
-                                ObjectZone::Graveyard(owner) if owner != controller
+                                ObjectZone::Graveyard(owner)
+                                    if player_matches(
+                                        TriggerPlayerScope::Relation(PlayerRelation::Opponent),
+                                        controller,
+                                        owner,
+                                        after
+                                    )
                             ),
                             TriggerFromZone::Hand => {
                                 matches!(change.before.object.zone(), ObjectZone::Hand(_))
@@ -9403,7 +9529,12 @@ fn match_single_trigger_event(
                     } else if *source_filter == ObjectFilter::any().controlled() {
                         damage.source.controller() == controller
                     } else if *source_filter == ObjectFilter::any().opposing() {
-                        damage.source.controller() != controller
+                        player_matches(
+                            PlayerRelation::Opponent,
+                            controller,
+                            damage.source.controller(),
+                            after,
+                        )
                     } else if *source_filter == ObjectFilter::any() {
                         true
                     } else {
@@ -9422,7 +9553,12 @@ fn match_single_trigger_event(
                     if *source_filter == ObjectFilter::any().controlled() {
                         damage.source.controller() == controller
                     } else if *source_filter == ObjectFilter::any().opposing() {
-                        damage.source.controller() != controller
+                        player_matches(
+                            PlayerRelation::Opponent,
+                            controller,
+                            damage.source.controller(),
+                            after,
+                        )
                     } else if *source_filter == ObjectFilter::any() {
                         true
                     } else {
@@ -9463,7 +9599,10 @@ fn match_single_trigger_event(
                     matches!(damage.target, DamageRecipient::Player(_))
                 }
                 DamageTriggerRecipient::Opponent => {
-                    matches!(damage.target, DamageRecipient::Player(p) if p != controller)
+                    matches!(damage.target, DamageRecipient::Player(p) if player_matches(PlayerRelation::Opponent, controller, p, after))
+                }
+                DamageTriggerRecipient::OtherPlayer => {
+                    matches!(damage.target, DamageRecipient::Player(p) if player_matches(PlayerRelation::OtherPlayer, controller, p, after))
                 }
                 DamageTriggerRecipient::Controller => {
                     damage.target == DamageRecipient::Player(controller)
@@ -9515,7 +9654,9 @@ fn match_single_trigger_event(
                     DamageRecipient::Planeswalker(_) | DamageRecipient::Battle(_)
                 ),
                 DamageTriggerRecipient::OpponentOrBattle => match damage.target {
-                    DamageRecipient::Player(p) => p != controller,
+                    DamageRecipient::Player(p) => {
+                        player_matches(PlayerRelation::Opponent, controller, p, after)
+                    }
                     DamageRecipient::Battle(_) => true,
                     _ => false,
                 },
@@ -9526,12 +9667,16 @@ fn match_single_trigger_event(
                         | DamageRecipient::Battle(_)
                 ),
                 DamageTriggerRecipient::OpponentOrPlaneswalker => match damage.target {
-                    DamageRecipient::Player(p) => p != controller,
+                    DamageRecipient::Player(p) => {
+                        player_matches(PlayerRelation::Opponent, controller, p, after)
+                    }
                     DamageRecipient::Planeswalker(id) => after
                         .evaluated
                         .get(id)
                         .and_then(|p| p.controller)
-                        .is_some_and(|c| c != controller),
+                        .is_some_and(|c| {
+                            player_matches(PlayerRelation::Opponent, controller, c, after)
+                        }),
                     _ => false,
                 },
                 DamageTriggerRecipient::ControllerOrPlaneswalker => match damage.target {
@@ -9593,32 +9738,10 @@ fn match_single_trigger_event(
                     let (related_player, related) =
                         if *recipient == DamageTriggerRecipient::AttachedPermanent {
                             let src_ctrl = damage.source.controller();
-                            match damage.source.id() {
-                                crate::damage::DamageSourceId::Object(dealer) => (
-                                    Some(src_ctrl),
-                                    TriggerRelated::CombatDamageToPlayer {
-                                        source: dealer,
-                                        amount: damage.amount.clone(),
-                                        player: src_ctrl,
-                                        attempt: damage.attempt,
-                                    },
-                                ),
-                                other => (Some(src_ctrl), TriggerRelated::DamageSource(other)),
-                            }
+                            (Some(src_ctrl), damage_cause(damage, src_ctrl))
                         } else {
                             match damage.target {
-                                DamageRecipient::Player(p) => match damage.source.id() {
-                                    crate::damage::DamageSourceId::Object(dealer) => (
-                                        Some(p),
-                                        TriggerRelated::CombatDamageToPlayer {
-                                            source: dealer,
-                                            amount: damage.amount.clone(),
-                                            player: p,
-                                            attempt: damage.attempt,
-                                        },
-                                    ),
-                                    other => (Some(p), TriggerRelated::DamageSource(other)),
-                                },
+                                DamageRecipient::Player(p) => (Some(p), damage_cause(damage, p)),
                                 DamageRecipient::Creature(id)
                                 | DamageRecipient::Planeswalker(id)
                                 | DamageRecipient::Battle(id) => (
@@ -10293,7 +10416,14 @@ fn matches_cast_spell_filter(
                                 o.controller == Some(controller)
                             }
                             crate::program::ControllerFilter::Opponent => {
-                                o.controller.is_some_and(|ctrl| ctrl != controller)
+                                o.controller.is_some_and(|ctrl| {
+                                    player_matches(
+                                        PlayerRelation::Opponent,
+                                        controller,
+                                        ctrl,
+                                        after,
+                                    )
+                                })
                             }
                             crate::program::ControllerFilter::Player(seat) => {
                                 o.controller == Some(seat)

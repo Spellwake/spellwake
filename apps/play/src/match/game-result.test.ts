@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
-import { gameResult, gameRow, looksFinished } from "./game-result";
+import { concessionPrompt, gameResult, gameRow, looksFinished } from "./game-result";
 import type { GameResult } from "./match-sources";
 import { previewSnapshot } from "./preview-table";
 
@@ -89,6 +89,27 @@ describe("how a game came out for the viewer", () => {
       reason: "The King fell. Both Bandits win.",
       winnerSeatIds: [ME, THIRD],
     });
+  });
+
+  test("a Kingdoms survivor cannot stand in for missing authoritative winners", () => {
+    const base = previewSnapshot(6);
+    const roles = ["usurper", "knight", "bandit", "bandit", "assassin", "king"] as const;
+    const winners = [base.players[2]!.seatId, base.players[3]!.seatId];
+    for (const seat of base.players) {
+      const final: PlayerSnapshot = {
+        ...base,
+        viewerSeatId: seat.seatId,
+        players: base.players.map((player, index) => ({
+          ...player, kingdomsRole: roles[index], kingdomsRevealed: true, eliminated: index !== 3,
+        })),
+      };
+      const result = resultOf("completed", won(winners, "native_concession"), final);
+      expect(result?.winnerSeatIds).toEqual(winners);
+      expect(result?.outcome).toBe(winners.includes(seat.seatId) ? "won" : "lost");
+      expect(resultOf("completed", won(null, "native_concession"), final)).toMatchObject({
+        outcome: "no-result", winnerSeatIds: [],
+      });
+    }
   });
 
   test("is not known while the game is being played", () => {
@@ -197,5 +218,76 @@ describe("a table that looks finished", () => {
         table([{ seatId: ME }, { seatId: THEM, eliminated: true }]),
       ),
     ).toBe(true);
+  });
+});
+
+describe("individual and shared team losses", () => {
+  const base = previewSnapshot();
+  const emperor: PlayerSnapshot = {
+    ...base,
+    players: base.players.map((player, position) => ({
+      ...player, emperorPosition: position, teamId: Math.floor(position / 3),
+    })),
+  };
+  const giants: PlayerSnapshot = {
+    ...base,
+    players: base.players.slice(0, 4).map((player, position) => ({
+      ...player, teamId: Math.floor(position / 2), sharedTeamLife: true,
+    })),
+  };
+
+  test("the warning follows the viewer's role, even with reordered seats", () => {
+    const players = base.players.map((player, index) => ({
+      ...player, kingdomsRole: index === 0 ? "king" as const : "usurper" as const,
+    }));
+    expect(concessionPrompt({ ...base, players, viewerSeatId: players[0]!.seatId }).description)
+      .toContain("ends the game");
+    expect(concessionPrompt({ ...base, players, viewerSeatId: players[1]!.seatId }).description)
+      .not.toContain("ends the game");
+    for (const viewer of emperor.players) {
+      const prompt = concessionPrompt({
+        ...emperor, viewerSeatId: viewer.seatId, players: [...emperor.players].reverse(),
+      });
+      if ([1, 4].includes(viewer.emperorPosition!)) {
+        expect(prompt.title).toBe("Concede for your team?");
+      } else {
+        expect(prompt.description).toContain("Your team can keep playing");
+      }
+    }
+    for (const viewer of giants.players) {
+      expect(concessionPrompt({ ...giants, viewerSeatId: viewer.seatId }).title)
+        .toBe("Concede for your team?");
+    }
+  });
+
+  test("a general can leave, then share the victory when the opposing Emperor concedes", () => {
+    const players = emperor.players.map((p, i) => ({ ...p, eliminated: i === 0 }));
+    expect(looksFinished({ ...emperor, players })).toBe(false);
+    const ended = { ...emperor, players: players.map((p) => ({
+      ...p, eliminated: p.eliminated || p.teamId === 1,
+    })) };
+    expect(looksFinished(ended)).toBe(true);
+    const winners = players.slice(0, 3).map((p) => p.seatId);
+    expect(resultOf("completed", won(winners, "native_concession"), ended)).toEqual({
+      outcome: "won", reason: "The opposing Emperor conceded.", winnerSeatIds: winners,
+    });
+    expect(resultOf("completed", won(null, "native_concession"), ended)?.winnerSeatIds)
+      .toEqual(winners);
+    expect(resultOf("completed", won(winners.slice(1), "native_concession"), ended)?.outcome)
+      .toBe("lost");
+  });
+
+  test("only a shared life total is described as the team's life", () => {
+    for (const game of [emperor, giants]) {
+      const players = game.players.map((p) => ({
+        ...p, eliminated: p.teamId === 0, life: p.teamId === 0 ? "0" : "20",
+      }));
+      const winners = players.filter((p) => !p.eliminated).map((p) => p.seatId);
+      const record = won(winners, "native_checked_losses");
+      expect(resultOf("completed", record, { ...game, players })?.reason)
+        .toBe(game === giants ? "Your team’s life reached 0." : "Your life reached 0.");
+      expect(resultOf("completed", record, { ...game, players, viewerSeatId: winners[0]! })?.reason)
+        .toBe(game === giants ? "The opposing team’s life reached 0." : "Opposing team defeated.");
+    }
   });
 });

@@ -45,6 +45,33 @@ pub(super) fn events_through(history: &NativeHumanHistory, at: usize) -> Vec<Val
         .map(|event| serde_json::to_value(event).unwrap())
         .collect()
 }
+// Replay reserves space for its snapshot; the same cursor and visible-event
+// limit can therefore yield a shorter page than the standalone history route.
+// Check each route against the independently reconstructed exact event interval.
+pub(super) fn assert_interval(page: &Value, after: &Value, tip: &Value, events: &[Value]) {
+    let sequence = |value: &Value| value.as_str().unwrap().parse::<u64>().unwrap();
+    let start = if after.is_null() {
+        0
+    } else {
+        sequence(&after["throughEventSequence"])
+    };
+    let end = sequence(&page["scannedThrough"]["throughEventSequence"]);
+    assert!(end <= sequence(tip));
+    assert!(start < end || (after.is_null() && sequence(tip) == 0));
+    let expected: Vec<_> = events
+        .iter()
+        .filter(|event| {
+            let at = sequence(&event["eventSequence"]);
+            start < at && at <= end
+        })
+        .collect();
+    let actual: Vec<_> = page["events"].as_array().unwrap().iter().collect();
+    assert!(
+        actual == expected,
+        "exact visible events in the scanned interval"
+    );
+    assert_eq!(page["hasMore"], json!(end < sequence(tip)));
+}
 pub(super) fn request(
     reservation: &Reservation,
     at: &Value,
@@ -264,22 +291,14 @@ pub(super) fn run(
                 data["snapshot"],
                 serde_json::to_value(expected.observations()[at].projection().snapshot()).unwrap()
             );
-            // The response bound may truncate the page; it must then be an
-            // exact prefix with truthful progress and hasMore.
             let events = events_through(&expected, at);
-            let page = data["history"]["events"].as_array().unwrap();
-            assert!(page.len() <= events.len() && page[..] == events[..page.len()]);
-            assert!(!page.is_empty() || events.is_empty());
+            assert_interval(
+                &data["history"],
+                &Value::Null,
+                &sequence(&expected, at),
+                &events,
+            );
             assert!(serde_json::to_vec(&frame).unwrap().len() <= 262_144);
-            if page.len() == events.len() {
-                assert_eq!(data["history"]["hasMore"], json!(false));
-                assert_eq!(
-                    data["history"]["scannedThrough"]["throughEventSequence"],
-                    sequence(&expected, at)
-                );
-            } else {
-                assert_eq!(data["history"]["hasMore"], json!(true));
-            }
             if manifest.is_none() {
                 manifest = access(0).replay().0;
                 assert!(manifest.is_some(), "replay must read a published archive");
@@ -301,7 +320,9 @@ pub(super) fn run(
         // Page the owner's own-seat history at the final coordinate.
         let mut cursor = Value::Null;
         let mut paged = Vec::new();
-        for _ in 0..1_000 {
+        let tip = sequence(&expected, last);
+        let events = events_through(&expected, last);
+        for _ in 0..=last {
             let body = request(
                 reservation,
                 &sequence(&expected, last),
@@ -312,6 +333,7 @@ pub(super) fn run(
             );
             let frame = http.replay(Some(&tokens[requester]), game, &body, 200);
             let history = &frame["data"]["history"];
+            assert_interval(history, &cursor, &tip, &events);
             paged.extend(history["events"].as_array().unwrap().iter().cloned());
             assert_ne!(history["scannedThrough"], cursor);
             cursor = history["scannedThrough"].clone();
@@ -319,7 +341,8 @@ pub(super) fn run(
                 break;
             }
         }
-        assert_eq!(paged, events_through(&expected, last));
+        assert_eq!(paged, events);
+        assert_eq!(cursor["throughEventSequence"], tip);
         // A cursor past the requested coordinate is unavailable, never truncated.
         if last > 0 {
             let body = request(reservation, &sequence(&expected, 0), seat, mode, &cursor, 1);

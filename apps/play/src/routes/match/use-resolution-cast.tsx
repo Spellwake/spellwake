@@ -1,4 +1,6 @@
-import { useState, type ReactElement } from "react";
+import { divisionAmount } from "@spellwake/application-contracts";
+import { setDivisionShare } from "../../match/target-list";
+import { useState, type ComponentProps, type ReactElement } from "react";
 import {
   playerTargetKey,
   type PlayerDecision,
@@ -29,7 +31,9 @@ import { targetListView, toggleTargetRow } from "../../match/target-list";
 import type { Casting, CastFace } from "./casting";
 import { anchorOf, castMarks, CastAllocation, CastAmount, CastOptions, CastTotal } from "./CastSteps";
 import { range } from "./DecisionCard";
-import { DecisionStage } from "./DecisionStage";
+import { DecisionChoiceRows, DecisionStage } from "./DecisionStage";
+import * as hud from "./match-hud.css";
+import * as table from "./match-table.css";
 import { TargetList } from "./TargetList";
 
 const titles: Record<CastFaceDomain["kind"], string> = {
@@ -45,7 +49,7 @@ type Progress = {
   step: number;
   draft: ResolutionCastDraft;
   taps: readonly string[];
-  manaSource?: string | null;
+  manaSource?: { handle: string; output?: string } | null;
   previous?: Progress | null;
 };
 
@@ -108,13 +112,19 @@ export function useResolutionCast(
   const current = progress?.decision === id ? progress : null;
   const route = options.find((option) => option.id === current?.route);
   const { snapshot, seatNames } = source;
+  const viewer = snapshot.players.find(
+    (player) => player.seatId === snapshot.viewerSeatId,
+  );
   const pool =
-    snapshot.players
-      .find((player) => player.seatId === snapshot.viewerSeatId)
-      ?.manaPool.map(({ color, amount }) => ({
-        color,
-        amount: Number(amount),
-      })) ?? [];
+    viewer?.manaPool.map(({ color, amount }) => ({
+      color,
+      amount: Number(amount),
+    })) ?? [];
+  const restricted =
+    viewer?.restrictedMana?.map(({ color, amount }) => ({
+      color,
+      amount: Number(amount),
+    })) ?? [];
   const panel = (element: ReactElement): Partial<Casting> => ({
     panel: element,
   });
@@ -130,7 +140,7 @@ export function useResolutionCast(
       if (!choice) return;
       const draft = current?.route === key ? current.draft : initialCastDraft(choice.face);
       if (!resolutionStages(choice.face, draft).length && castFaceReady(choice.face, draft))
-        send(castFaceReply(choice.face, draft, pool, choice.variant));
+        send(castFaceReply(choice.face, draft, pool, choice.variant, [], restricted));
       else setProgress({ decision: id, route: key, step: 0, draft, taps: [] });
     };
     // Every optional cast starts on the table, including a lone eligible half.
@@ -208,26 +218,76 @@ export function useResolutionCast(
     if (step + 1 < resolutionStages(face, next).length)
       setProgress({ ...current, draft: next, step: step + 1, previous: null });
     else if (castFaceReady(face, next))
-      send(castFaceReply(face, next, pool, variant));
+      send(castFaceReply(face, next, pool, variant, [], restricted));
   };
   const shared = { pending, face: card, onBack: back };
-  if (stage === "cost")
+  const rail = ({
+    title, enabled, confirm, maximum, pickedCount, close, locked = [], ...rows
+  }: ComponentProps<typeof DecisionChoiceRows> & {
+    title: string;
+    enabled: boolean;
+    confirm: () => void;
+    maximum?: number;
+    pickedCount?: number;
+    close?: () => void;
+    locked?: PlayerTarget[];
+  }): Partial<Casting> => {
+    const { marks, seatMarks } = castMarks(face.spell, locked, [], []);
+    return {
+      activeSource: face.spell,
+      cancel: close ?? back,
+      lockedTargets: locked,
+      sourceFace: {
+        source: face.spell, face: card ?? { name: "Spell" }, highlights: [], links: [],
+        choices: (
+          <div key={key} role="group" aria-label={title} className={table.railOptions}>
+            <DecisionChoiceRows {...rows} pending={pending} />
+          </div>
+        ),
+      },
+      controls: (
+        <div className={hud.castControl}>
+          <span>{title}</span>
+          {maximum !== undefined && <span>{pickedCount ?? rows.picked.length} / {maximum}</span>}
+        </div>
+      ),
+      ui: {
+        marks, seatMarks, lines: [], status: null, onCard: () => false, onSeat: () => false,
+        primary: { label: "Confirm", pending, disabled: pending || !enabled,
+          onActivate: () => { if (enabled && !pending) confirm(); } },
+        secondary: { label: !close && current.previous ? "Undo" : "Back",
+          disabled: pending, onActivate: close ?? undo },
+      },
+    };
+  };
+  if (stage === "cost") {
+    const title = "Choose how to cast";
+    const choices = [false, true].map(useAlternative => ({
+      id: String(useAlternative),
+      label: useAlternative ? "Alternative cost" : "Standard cost",
+      cost: priceLabel(face, { ...draft, useAlternative }),
+    }));
+    const selected = [String(draft.useAlternative)];
+    if (snapshot.turn) return rail({
+      title, choices, picked: selected,
+      onChoose: choice => {
+        if (choice !== selected[0]) edit({ ...draft, useAlternative: choice === "true" });
+      },
+      enabled: true, confirm: () => advance(draft),
+    });
     return panel(
       <DecisionStage
         {...shared}
         key={key}
-        title="Choose how to cast"
-        choices={[false, true].map((useAlternative) => ({
-          id: String(useAlternative),
-          label: useAlternative ? "Alternative cost" : "Standard cost",
-          cost: priceLabel(face, { ...draft, useAlternative }),
-        }))}
-        selected={[String(draft.useAlternative)]}
+        title={title}
+        choices={choices}
+        selected={selected}
         onChoose={(choice) =>
           advance({ ...draft, useAlternative: choice === "true" })
         }
       />,
     );
+  }
   if (stage === "x") {
     const value = Number(draft.chosenX);
     const max = resolutionXLimit(face, draft, pool,
@@ -332,52 +392,100 @@ export function useResolutionCast(
   if (stage === "modes" && face.kind === "impulse-cast" && face.modes) {
     const modes = face.modes;
     const names = printedModeLabels(card?.rulesText, modes.modes);
-    const selected = draft.modes.map((entry) => String(entry.mode));
-    const full = selected.length >= modes.maximum;
-    const repeat = modes.allowRepeat && modes.maximum > 1;
-    const multi = modes.maximum > 1 || modes.minimum === 0;
+    const hasEntwine = modes.entwineIndex !== undefined;
+    const entwined = Boolean(hasEntwine && draft.entwine);
+    const minModes = entwined ? modes.modes.length : modes.minimum;
+    const maxModes = entwined ? modes.modes.length : modes.maximum;
+    const selected = [
+      ...draft.modes.map((entry) => String(entry.mode)),
+      ...(entwined ? ["entwine"] : []),
+    ];
+    const full = draft.modes.length >= maxModes;
+    const repeat = modes.allowRepeat && modes.maximum > 1 && !entwined;
+    const multi = maxModes > 1 || minModes === 0 || hasEntwine;
+    const title = entwined
+      ? "Entwine (all modes)"
+      : "Choose " + range(modes.minimum, modes.maximum);
+    const choices = [
+      ...modes.modes.map(mode => ({
+        id: String(mode.index),
+        label: names.get(mode.index) ?? "Mode " + (mode.index + 1),
+        disabled:
+          !entwined &&
+          multi &&
+          full &&
+          (repeat || !draft.modes.some((entry) => entry.mode === mode.index)),
+      })),
+      ...(hasEntwine
+        ? [
+            {
+              id: "entwine",
+              label: "Entwine (choose all)",
+              ...(modes.entwinePrice
+                ? {
+                    cost: priceLabel(
+                      {
+                        kind: "impulse-cast",
+                        spell: face.spell,
+                        generic: modes.entwinePrice.generic,
+                        required: modes.entwinePrice.required,
+                        targetRequired: false,
+                        targets: [],
+                      },
+                      initialCastDraft(face),
+                    ),
+                  }
+                : {}),
+              disabled: false,
+            },
+          ]
+        : []),
+    ];
+    const select = (choice: string): ResolutionCastDraft => {
+      if (choice === "entwine" && hasEntwine) {
+        if (entwined) {
+          return { ...draft, entwine: false, modes: [] };
+        }
+        return {
+          ...draft,
+          entwine: true,
+          modes: modes.modes.map((mode) => {
+            const existing = draft.modes.find((entry) => entry.mode === mode.index);
+            return existing ?? { mode: mode.index, targets: [] };
+          }),
+        };
+      }
+      return {
+        ...draft,
+        entwine: false,
+        modes: toggledMode(
+          { ...modes, kind: "trigger-modes", distinctTargets: false },
+          multi && !entwined ? draft.modes : [],
+          Number(choice),
+        ),
+      };
+    };
+    const onRemove = repeat
+      ? (choice: string) => edit({ ...draft, modes: removedMode(draft.modes, Number(choice)) })
+      : undefined;
+    const enabled = draft.modes.length >= minModes && draft.modes.length <= maxModes;
+    if (snapshot.turn) return rail({
+      title, choices, picked: selected, pickedCount: draft.modes.length, maximum: maxModes, onRemove,
+      onChoose: choice => {
+        if (multi || choice !== selected[0]) edit(select(choice));
+      },
+      enabled, confirm: () => advance(draft),
+    });
     return panel(
       <DecisionStage
         {...shared}
         key={key}
-        title={"Choose " + range(modes.minimum, modes.maximum)}
+        title={title}
         selected={selected}
-        choices={modes.modes.map((mode) => ({
-          id: String(mode.index),
-          label: names.get(mode.index) ?? "Mode " + (mode.index + 1),
-          disabled:
-            multi && full && (repeat || !selected.includes(String(mode.index))),
-        }))}
-        onChoose={(choice) => {
-          const picks = toggledMode(
-            { ...modes, kind: "trigger-modes", distinctTargets: false },
-            multi ? draft.modes : [],
-            Number(choice),
-          );
-          const next = { ...draft, modes: picks };
-          if (multi) setProgress({ ...current, draft: next });
-          else advance(next);
-        }}
-        onRemove={
-          repeat
-            ? (choice) =>
-                setProgress({
-                  ...current,
-                  draft: {
-                    ...draft,
-                    modes: removedMode(draft.modes, Number(choice)),
-                  },
-                })
-            : undefined
-        }
-        next={
-          multi
-            ? {
-                enabled: selected.length >= modes.minimum,
-                onActivate: () => advance(draft),
-              }
-            : null
-        }
+        choices={choices}
+        onChoose={choice => multi ? edit(select(choice)) : advance(select(choice))}
+        onRemove={onRemove}
+        next={multi ? { enabled, onActivate: () => advance(draft) } : null}
       />,
     );
   }
@@ -415,7 +523,7 @@ export function useResolutionCast(
             if (payment >= 0)
               setProgress({ ...current, draft: next, step: payment, previous: null });
             else if (castFaceReady(face, next))
-              send(castFaceReply(face, next, pool, variant));
+              send(castFaceReply(face, next, pool, variant, [], restricted));
           }}
         />,
       );
@@ -479,7 +587,7 @@ export function useResolutionCast(
       showCursorArrow: chosen.length < row.maximum,
       prompt: { kind: "target", text },
       ...(row.divisionTotal !== undefined && {
-        controls: <CastAllocation assigned={view.total - view.left} total={view.total} cost={priceLabel(face, draft)} />,
+        controls: <CastAllocation assigned={divisionAmount(BigInt(view.total) - BigInt(view.left))} total={view.total} cost={priceLabel(face, draft)} />,
       }),
       targetSeats: new Set(
         row.targets.flatMap((t) => (t.kind === "seat" ? [t.seatId] : [])),
@@ -495,15 +603,21 @@ export function useResolutionCast(
             const adjust = (delta: number) => () =>
               put({
                 chosen: view.chosen,
-                shares: view.shares.map((n, j) => (i === j ? n + delta : n)),
+                shares: view.shares.map((n, j) => (i === j ? divisionAmount(BigInt(n) + BigInt(delta)) : n)),
               });
             return {
               key: playerTargetKey(target),
               anchor: anchorOf(target),
               name: describe(target),
               amount,
-              minus: !pending && amount > 1 ? adjust(-1) : null,
-              plus: !pending && view.left > 0 ? adjust(1) : null,
+              ...(!pending && BigInt(view.total) >= 100n ? {
+                setAmount: (text: string) => {
+                  const next = setDivisionShare(view.total, view.shares, i, text);
+                  if (next) put({ chosen: view.chosen, shares: next });
+                },
+              } : {}),
+              minus: !pending && BigInt(amount) > 1n ? adjust(-1) : null,
+              plus: !pending && BigInt(view.left) > 0n ? adjust(1) : null,
             };
           })
         : [],
@@ -532,7 +646,7 @@ export function useResolutionCast(
   }
   const sources = resolutionManaOptions(availableBattlefieldManaSources(snapshot));
   const taps = current.taps.flatMap(id => sources.find(option => option.id === id) ?? []);
-  const reply = castFaceReply(face, draft, pool, variant, taps);
+  const reply = castFaceReply(face, draft, pool, variant, taps, restricted);
   const paid = !!("payment" in reply && reply.payment);
   const cost = priceLabel(face, draft);
   const ready = paid && castFaceReady(face, draft) && taps.length === current.taps.length;
@@ -556,19 +670,22 @@ export function useResolutionCast(
   // These are prospective taps, sent together with the cast. Never activate
   // a permanent separately while a resolving decision owns the table.
   if (snapshot.turn) {
-    if (current.manaSource) {
-      return panel(
-        <DecisionStage
-          {...shared}
-          key={key + ":" + current.manaSource}
-          title="Choose mana"
-          choices={rows.filter(row => row.source === current.manaSource)}
-          onBack={() => setProgress({ ...current, manaSource: null })}
-          onChoose={chooseMana}
-        />,
-      );
-    }
     const locked = picker?.selection.chosen.flat() ?? [];
+    if (current.manaSource) {
+      const { handle, output } = current.manaSource;
+      const choices = rows.filter(row => row.source === handle);
+      const selected = choices.find(row => row.id === output);
+      return rail({
+        title: "Choose mana", choices, locked,
+        picked: selected ? [selected.id] : [],
+        onChoose: output => {
+          if (!pending) setProgress({ ...current, manaSource: { handle, output } });
+        },
+        enabled: !!selected,
+        confirm: () => { if (selected) chooseMana(selected.id); },
+        close: () => { if (!pending) setProgress({ ...current, manaSource: null }); },
+      });
+    }
     const { marks, seatMarks } = castMarks(face.spell, locked, [], []);
     for (const row of rows) marks.set(row.source, "teal");
     for (const tap of taps) marks.set(tap.source, "gold");
@@ -594,7 +711,7 @@ export function useResolutionCast(
           if (!available.length) return false;
           if (active) chooseMana(active.id);
           else if (available.length === 1) chooseMana(available[0]!.id);
-          else setProgress({ ...current, manaSource: handle });
+          else setProgress({ ...current, manaSource: { handle } });
           return true;
         },
         onSeat: () => false,

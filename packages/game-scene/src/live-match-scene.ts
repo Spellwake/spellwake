@@ -13,7 +13,7 @@ import {
   thumpOffset,
   type StrikeProfile,
 } from "./combat-motion";
-import { handLiftAlpha, handPreviewWidth, handPreviewY } from "./hand-preview";
+import { HAND_LIFT_SECONDS, handLiftAlpha, handPreviewWidth, handPreviewY } from "./hand-preview";
 import { tableShadowUpdates } from "./table-shadows";
 import { ROOM_SCALE } from "./room-table";
 import { loadWick } from "./wick";
@@ -167,8 +167,8 @@ export type LiveSceneCard = {
   key: string;
   /** Presentation-only continuity for known faces when a view rotates handles. */
   visualIdentity?: string | undefined;
-  /** Entry point of a spell resolving from the stack, relative to the viewport. */
-  arrival?: { x: number; y: number } | undefined;
+  /** Last painted bounds of a resolving spell or a land released over the table. */
+  arrival?: { x: number; y: number; width?: number } | undefined;
   kind: "card" | "back" | "library" | "graveyard" | "exile";
   /** Only compress the local depth of cards in crowded battlefield rows. */
   thickness?: number | undefined;
@@ -3213,9 +3213,15 @@ export function mountLiveMatchScene(
         actor.group.quaternion.copy(actor.targetQuaternion);
         actor.currentScale = actor.targetScale;
         if (arriving && card.arrival) {
-          const entry = stageToTableWorld(card.arrival.x, card.arrival.y, card.width, state.stage);
-          actor.group.position.set(entry.x, actor.baseBoardY + 1.8, entry.z);
-          actor.currentScale *= 1.35;
+          // The source is in screen pixels. Unproject it through the active
+          // camera so the first frame lines up even with a tilted table.
+          const { x, y, width: faceWidth } = card.arrival;
+          const depth = actor.targetPosition.clone().applyMatrix4(camera.matrixWorldInverse);
+          const distance = Math.max(camera.near * 2, -depth.z * 0.75);
+          const entry = stageToHandLocal(x, y, faceWidth || card.width, state.stage, activeFovDeg, distance);
+          actor.group.position.set(entry.x, entry.y, -distance).applyMatrix4(camera.matrixWorld);
+          actor.group.quaternion.copy(camera.quaternion);
+          actor.currentScale = entry.scale;
         }
         applyCardScale(actor);
         actor.initialized = true;
@@ -3579,8 +3585,8 @@ export function mountLiveMatchScene(
       const isHandActor = actor.group.parent === handGroup;
       let actorMoved = false;
       let poseAlpha = inHand ? handAlpha : alpha;
-      if (inHand && !reducedMotion && actor.hoverAge < .10) {
-        const step = actor.hoverAge === 0 ? Math.min(dt, 1 / 60) : dt;
+      if (inHand && !reducedMotion && actor.hoverAge < HAND_LIFT_SECONDS) {
+        const step = Math.min(dt, actor.hoverAge === 0 ? 1 / 60 : 1 / 30);
         poseAlpha = handLiftAlpha(actor.hoverAge, step, actor.raised, fastMode);
         actor.hoverAge += step;
       } else if (isActivelyDragged && !reducedMotion) {

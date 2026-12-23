@@ -2803,6 +2803,7 @@ fn is_player_damage_recipient(recipient: DamageTriggerRecipient) -> bool {
         recipient,
         DamageTriggerRecipient::AnyPlayer
             | DamageTriggerRecipient::Opponent
+            | DamageTriggerRecipient::OtherPlayer
             | DamageTriggerRecipient::Controller
             | DamageTriggerRecipient::EnchantedPlayer
             | DamageTriggerRecipient::PlayerOrPlaneswalker
@@ -2869,6 +2870,7 @@ fn trigger_event_captures_subject_player(event: &EngineTriggerEvent) -> bool {
             mode,
             AttackTriggerMode::AtController
                 | AttackTriggerMode::AtOpponent
+                | AttackTriggerMode::AtOtherPlayer
                 | AttackTriggerMode::AtPlayer
                 | AttackTriggerMode::AtEnchantedPlayer
                 | AttackTriggerMode::AtMonarch
@@ -3309,6 +3311,7 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
             mode,
             AttackTriggerMode::AtController
                 | AttackTriggerMode::AtOpponent
+                | AttackTriggerMode::AtOtherPlayer
                 | AttackTriggerMode::AtPlayer
                 | AttackTriggerMode::AtEnchantedPlayer
                 | AttackTriggerMode::AtMonarch
@@ -4759,9 +4762,10 @@ fn lower_single_trigger_event(
                 if *min_count == 1 {
                     let mode = match def {
                         v2::PlayerRef::You => AttackTriggerMode::AtController,
-                        v2::PlayerRef::AnyOpponent
-                        | v2::PlayerRef::EachOpponent
-                        | v2::PlayerRef::EachOtherPlayer => AttackTriggerMode::AtOpponent,
+                        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                            AttackTriggerMode::AtOpponent
+                        }
+                        v2::PlayerRef::EachOtherPlayer => AttackTriggerMode::AtOtherPlayer,
                         v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
                             AttackTriggerMode::AtPlayer
                         }
@@ -6421,9 +6425,10 @@ fn lower_dealt_damage_trigger(
         }
         let (recipient, recipient_cond) = match player {
             v2::PlayerRef::You => (DamageTriggerRecipient::Controller, None),
-            v2::PlayerRef::AnyOpponent
-            | v2::PlayerRef::EachOpponent
-            | v2::PlayerRef::EachOtherPlayer => (DamageTriggerRecipient::Opponent, None),
+            v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                (DamageTriggerRecipient::Opponent, None)
+            }
+            v2::PlayerRef::EachOtherPlayer => (DamageTriggerRecipient::OtherPlayer, None),
             v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
                 (DamageTriggerRecipient::AnyPlayer, None)
             }
@@ -6798,9 +6803,10 @@ fn lower_attacks_trigger(
             } else {
                 match defender {
                     v2::PlayerRef::You => AttackTriggerMode::AtController,
-                    v2::PlayerRef::AnyOpponent
-                    | v2::PlayerRef::EachOpponent
-                    | v2::PlayerRef::EachOtherPlayer => AttackTriggerMode::AtOpponent,
+                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                        AttackTriggerMode::AtOpponent
+                    }
+                    v2::PlayerRef::EachOtherPlayer => AttackTriggerMode::AtOtherPlayer,
                     v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
                         AttackTriggerMode::AtPlayer
                     }
@@ -6876,11 +6882,10 @@ fn lower_attacks_trigger(
                         }
                         _ => AttackTriggerMode::AtController,
                     },
-                    Some(
-                        v2::PlayerRef::AnyOpponent
-                        | v2::PlayerRef::EachOpponent
-                        | v2::PlayerRef::EachOtherPlayer,
-                    ) => AttackTriggerMode::AtOpponent,
+                    Some(v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent) => {
+                        AttackTriggerMode::AtOpponent
+                    }
+                    Some(v2::PlayerRef::EachOtherPlayer) => AttackTriggerMode::AtOtherPlayer,
                     Some(v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer) => {
                         match base_grouping {
                             TriggerGrouping::OneOrMoreTogether => {
@@ -6907,6 +6912,7 @@ fn lower_attacks_trigger(
                         | AttackTriggerMode::GroupAtLeastAtController(_)
                         | AttackTriggerMode::AtController
                         | AttackTriggerMode::AtOpponent
+                        | AttackTriggerMode::AtOtherPlayer
                         | AttackTriggerMode::AtPlayer
                         | AttackTriggerMode::AtEnchantedPlayer
                         | AttackTriggerMode::AtMonarch
@@ -7169,9 +7175,10 @@ fn lower_damage_trigger_recipient(
         v2::SubjectRef::SelfObject => Ok(DamageTriggerRecipient::SelfObject),
         v2::SubjectRef::Player(p) => match p {
             v2::PlayerRef::You => Ok(DamageTriggerRecipient::Controller),
-            v2::PlayerRef::AnyOpponent
-            | v2::PlayerRef::EachOpponent
-            | v2::PlayerRef::EachOtherPlayer => Ok(DamageTriggerRecipient::Opponent),
+            v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                Ok(DamageTriggerRecipient::Opponent)
+            }
+            v2::PlayerRef::EachOtherPlayer => Ok(DamageTriggerRecipient::OtherPlayer),
             v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
                 Ok(DamageTriggerRecipient::AnyPlayer)
             }
@@ -7795,9 +7802,10 @@ fn lower_player_action_trigger(
     if matches!(action, v2::PlayerTriggerKind::IsAttacked) {
         let mode = match player {
             v2::PlayerRef::You => AttackTriggerMode::AtController,
-            v2::PlayerRef::AnyOpponent
-            | v2::PlayerRef::EachOpponent
-            | v2::PlayerRef::EachOtherPlayer => AttackTriggerMode::AtOpponent,
+            v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                AttackTriggerMode::AtOpponent
+            }
+            v2::PlayerRef::EachOtherPlayer => AttackTriggerMode::AtOtherPlayer,
             v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => AttackTriggerMode::AtPlayer,
             v2::PlayerRef::EnchantedPlayer => AttackTriggerMode::AtEnchantedPlayer,
             v2::PlayerRef::Monarch => AttackTriggerMode::AtMonarch,
@@ -7942,6 +7950,9 @@ fn lower_player_action_trigger(
                 PlayerRelation::Opponent => ObjectFilter::any()
                     .with_artifact_subtype(ArtifactSubtype::Vehicle)
                     .opposing(),
+                PlayerRelation::OtherPlayer => ObjectFilter::any()
+                    .with_artifact_subtype(ArtifactSubtype::Vehicle)
+                    .not_controlled(),
                 PlayerRelation::AnyParticipant => {
                     ObjectFilter::any().with_artifact_subtype(ArtifactSubtype::Vehicle)
                 }
@@ -8281,9 +8292,9 @@ fn plain_card_subject_player_rel(subject: &v2::SubjectRef) -> Option<PlayerRelat
         Some(
             ControllerRelation::Opponent
             | ControllerRelation::Opponents
-            | ControllerRelation::OwnerOpponent
-            | ControllerRelation::NotYou,
+            | ControllerRelation::OwnerOpponent,
         ) => Some(PlayerRelation::Opponent),
+        Some(ControllerRelation::NotYou) => Some(PlayerRelation::OtherPlayer),
         Some(_) => None,
     }
 }
@@ -8905,9 +8916,8 @@ fn lower_trigger_from_zone(
 fn lower_trigger_player_relation(player: v2::PlayerRef) -> LowerResult<PlayerRelation> {
     match player {
         v2::PlayerRef::You => Ok(PlayerRelation::Controller),
-        v2::PlayerRef::AnyOpponent
-        | v2::PlayerRef::EachOpponent
-        | v2::PlayerRef::EachOtherPlayer => Ok(PlayerRelation::Opponent),
+        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => Ok(PlayerRelation::Opponent),
+        v2::PlayerRef::EachOtherPlayer => Ok(PlayerRelation::OtherPlayer),
         v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => Ok(PlayerRelation::AnyParticipant),
         _ => Err(LoweringError::Unsupported("v2:trigger-player-relation")),
     }
@@ -8919,10 +8929,11 @@ fn lower_trigger_player_scope(
 ) -> LowerResult<TriggerPlayerScope> {
     match player {
         v2::PlayerRef::You => Ok(TriggerPlayerScope::Relation(PlayerRelation::Controller)),
-        v2::PlayerRef::AnyOpponent
-        | v2::PlayerRef::EachOpponent
-        | v2::PlayerRef::EachOtherPlayer => {
+        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
             Ok(TriggerPlayerScope::Relation(PlayerRelation::Opponent))
+        }
+        v2::PlayerRef::EachOtherPlayer => {
+            Ok(TriggerPlayerScope::Relation(PlayerRelation::OtherPlayer))
         }
         v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
             Ok(TriggerPlayerScope::Relation(PlayerRelation::AnyParticipant))
@@ -8991,9 +9002,13 @@ fn lower_step_owner_with_cond(
             TriggerPlayerScope::Relation(PlayerRelation::AnyParticipant),
             None,
         )),
-        v2::StepOwner::EachOpponent | v2::StepOwner::EachOtherPlayer => {
+        v2::StepOwner::EachOpponent => {
             Ok((TriggerPlayerScope::Relation(PlayerRelation::Opponent), None))
         }
+        v2::StepOwner::EachOtherPlayer => Ok((
+            TriggerPlayerScope::Relation(PlayerRelation::OtherPlayer),
+            None,
+        )),
         v2::StepOwner::YourOpponents => Ok((TriggerPlayerScope::OpponentsTeam, None)),
         v2::StepOwner::EnchantedController => {
             Ok((TriggerPlayerScope::AttachedHostController, None))
@@ -9036,9 +9051,8 @@ fn apply_player_controller_to_filter(
     match player {
         v2::PlayerRef::You => Ok(filter.controlled()),
         v2::PlayerRef::YourTeam => Ok(filter.your_team()),
-        v2::PlayerRef::AnyOpponent
-        | v2::PlayerRef::EachOpponent
-        | v2::PlayerRef::EachOtherPlayer => Ok(filter.opposing()),
+        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => Ok(filter.opposing()),
+        v2::PlayerRef::EachOtherPlayer => Ok(filter.not_controlled()),
         v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => Ok(filter),
         v2::PlayerRef::EnchantedPlayer => Ok(filter.of_enchanted_player()),
         v2::PlayerRef::ChallengeDeck(
@@ -9243,10 +9257,10 @@ fn infer_subject_owner_relation(subject: &v2::SubjectRef) -> Option<PlayerRelati
             ControllerRelation::You | ControllerRelation::OwnerYou => {
                 Some(PlayerRelation::Controller)
             }
-            ControllerRelation::NotYou
-            | ControllerRelation::Opponent
+            ControllerRelation::Opponent
             | ControllerRelation::Opponents
             | ControllerRelation::OwnerOpponent => Some(PlayerRelation::Opponent),
+            ControllerRelation::NotYou => Some(PlayerRelation::OtherPlayer),
             _ => None,
         };
     }

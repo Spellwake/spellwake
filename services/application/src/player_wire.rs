@@ -10,6 +10,7 @@ mod developer;
 #[cfg(debug_assertions)]
 pub use developer::*;
 mod decisions;
+mod division;
 mod history;
 mod history_page;
 mod receipts;
@@ -142,8 +143,12 @@ impl RulesCount {
 }
 /// Established public command-envelope byte bound. It is not a rules-integer cap.
 pub const MAX_PLAYER_WIRE_BYTES: usize = 262_144;
-/// Bounded completed replay reveal, which may reveal every player's deck.
-pub(crate) const MAX_COMPLETED_REPLAY_BYTES: usize = 524_288;
+/// One completed replay component. Revealing all six decks can require both
+/// a full set of object descriptions and removal of the previous handles.
+pub(crate) const MAX_COMPLETED_REPLAY_BYTES: usize = 1_048_576;
+/// A full replay response contains a bounded snapshot and a separately paged
+/// history. The page budget also reserves space for the response envelope.
+pub(crate) const MAX_COMPLETED_FRAME_BYTES: usize = 2 * MAX_COMPLETED_REPLAY_BYTES;
 /// Safe original-byte rejection, retaining a private syntax cause where present.
 pub struct PlayerDecodeError {
     cause: Option<serde_json::Error>,

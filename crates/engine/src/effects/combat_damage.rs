@@ -45,6 +45,28 @@ fn validate_assignments(
         *total = total.plus(&row.amount);
     }
     for domain in domains {
+        if totals.get(&domain.source()) != Some(domain.power()) {
+            return Err(CombatError::IncorrectDamageTotal);
+        }
+        if let Some(route) = domain.alternative() {
+            let rows = selected.iter().filter(|row| row.source == domain.source());
+            let allowed = rows
+                .clone()
+                .all(|row| route.unblocked.contains(&row.target))
+                && route.loyalty.as_ref().is_none_or(|floor| {
+                    !floor.is_positive()
+                        || rows.clone().any(|row| {
+                            !matches!(row.target, DamageRecipient::Player(_))
+                                && &row.amount >= floor
+                        })
+                });
+            if allowed {
+                continue;
+            }
+            if !rows.clone().all(|row| route.ordinary.contains(&row.target)) {
+                return Err(CombatError::IllegalDamageRecipient);
+            }
+        }
         if !domain.trample_lethal().is_empty()
             && selected.iter().any(|row| {
                 row.source == domain.source()
@@ -56,11 +78,24 @@ fn validate_assignments(
                     )
             })
         {
-            for (&blocker, minimum) in domain.trample_lethal() {
-                let assigned = selected.iter().find(|row| {
-                    row.source == domain.source()
-                        && row.target == DamageRecipient::Creature(blocker)
-                });
+            let reaches_player = selected.iter().any(|row| {
+                row.source == domain.source() && matches!(row.target, DamageRecipient::Player(_))
+            });
+            for (&object, minimum) in domain.trample_lethal() {
+                // Only damage to the player must first cover the attacked
+                // planeswalker's loyalty. Its blockers protect both recipients.
+                let walker = DamageRecipient::Planeswalker(object);
+                let target = if domain.recipients().contains(&walker) {
+                    if !reaches_player {
+                        continue;
+                    }
+                    walker
+                } else {
+                    DamageRecipient::Creature(object)
+                };
+                let assigned = selected
+                    .iter()
+                    .find(|row| row.source == domain.source() && row.target == target);
                 if minimum.is_positive() && assigned.is_none_or(|row| row.amount < *minimum) {
                     return Err(CombatError::InsufficientTrampleAssignment);
                 }
@@ -74,9 +109,6 @@ fn validate_assignments(
                 > 1
         {
             return Err(CombatError::IllegalDamageRecipient);
-        }
-        if totals.get(&domain.source()) != Some(domain.power()) {
-            return Err(CombatError::IncorrectDamageTotal);
         }
     }
     selected.sort_by_key(|row| (row.source, row.target));
@@ -278,62 +310,59 @@ impl EffectWindow {
             if !power.is_positive() {
                 continue;
             }
+            let trample_pw = attacker_view.has_keyword(KeywordAbility::TrampleOverPlaneswalkers);
+            let trample_pw_fallback_player = trample_pw
+                && !defender_present
+                && attacker.defending_planeswalker().is_some()
+                && !attacker.attacked_permanent_is_battle()
+                && self.window.participants().contains(&attacker.defender());
+            let unblocked = || {
+                let mut recipients = Vec::new();
+                let mut lethal = BTreeMap::new();
+                if !defender_present {
+                    if trample_pw_fallback_player {
+                        // CR 702.19e: An unblocked creature with trample over planeswalkers
+                        // whose attacked planeswalker left combat assigns damage to the
+                        // player who was defending that planeswalker.
+                        recipients.push(DamageRecipient::Player(attacker.defender()));
+                    } else {
+                        return None;
+                    }
+                } else if let Some(id) = attacker.defending_planeswalker() {
+                    if evaluated
+                        .get(id)
+                        .is_some_and(|view| view.has_type(crate::program::CardType::Battle))
+                    {
+                        recipients.push(DamageRecipient::Battle(id));
+                    } else {
+                        recipients.push(DamageRecipient::Planeswalker(id));
+                        if trample_pw {
+                            let loyalty =
+                                self.counters_of_kind(id, crate::effects::CounterKind::Loyalty);
+                            if power > loyalty {
+                                lethal.insert(id, loyalty);
+                                recipients.push(DamageRecipient::Player(attacker.defender()));
+                            }
+                        }
+                    }
+                } else {
+                    recipients.push(DamageRecipient::Player(attacker.defender()));
+                }
+                Some((recipients, lethal))
+            };
+            let mut alternative = None;
             let mut lethal = BTreeMap::new();
             let mut recipients = Vec::new();
             match attacker.block_status() {
                 BlockStatus::NotDeclared if !defender_present => continue,
                 BlockStatus::NotDeclared => return Err(CombatError::InvalidContext.into()),
                 BlockStatus::Unblocked => {
-                    let current = evaluated
-                        .get(source.object())
-                        .ok_or(CombatError::InvalidContext)?;
-                    let trample_pw = current.has_keyword(KeywordAbility::TrampleOverPlaneswalkers);
-                    let trample_pw_fallback_player = trample_pw
-                        && !defender_present
-                        && attacker.defending_planeswalker().is_some()
-                        && !attacker.attacked_permanent_is_battle()
-                        && self.window.participants().contains(&attacker.defender());
-                    if !defender_present {
-                        if trample_pw_fallback_player {
-                            // CR 702.19e: An unblocked creature with trample over planeswalkers
-                            // whose attacked planeswalker left combat assigns damage to the
-                            // player who was defending that planeswalker.
-                            recipients.push(DamageRecipient::Player(attacker.defender()));
-                        } else {
-                            continue;
-                        }
-                    } else if let Some(id) = attacker.defending_planeswalker() {
-                        if evaluated
-                            .get(id)
-                            .is_some_and(|view| view.has_type(crate::program::CardType::Battle))
-                        {
-                            recipients.push(DamageRecipient::Battle(id));
-                        } else {
-                            recipients.push(DamageRecipient::Planeswalker(id));
-                            if trample_pw {
-                                let loyalty =
-                                    self.counters_of_kind(id, crate::effects::CounterKind::Loyalty);
-                                if power > loyalty {
-                                    lethal.insert(id, loyalty);
-                                    recipients.push(DamageRecipient::Player(attacker.defender()));
-                                }
-                            }
-                        }
-                    } else {
-                        recipients.push(DamageRecipient::Player(attacker.defender()));
-                    }
+                    let Some(targets) = unblocked() else { continue };
+                    (recipients, lethal) = targets;
                 }
                 BlockStatus::Blocked => {
-                    let current = evaluated
-                        .get(source.object())
-                        .ok_or(CombatError::InvalidContext)?;
-                    let trample_pw = current.has_keyword(KeywordAbility::TrampleOverPlaneswalkers);
+                    let current = attacker_view;
                     let trample = current.has_keyword(KeywordAbility::Trample) || trample_pw;
-                    let trample_pw_fallback_player = trample_pw
-                        && !defender_present
-                        && attacker.defending_planeswalker().is_some()
-                        && !attacker.attacked_permanent_is_battle()
-                        && self.window.participants().contains(&attacker.defender());
                     for blocker in combat.blockers().filter(|blocker| {
                         blocker.attackers().contains(&source.object())
                             && self.current_damage_combatant(evaluated, blocker.combatant())
@@ -360,31 +389,14 @@ impl EffectWindow {
                     let as_though_unblocked = current.blocking_restrictions.contains(
                         &crate::characteristics::BlockingRestriction::AssignDamageAsThoughUnblocked,
                     );
-                    if (trample || as_though_unblocked)
-                        && (defender_present || trample_pw_fallback_player)
-                    {
+                    if as_though_unblocked {
+                        alternative = unblocked();
+                    }
+                    if trample && (defender_present || trample_pw_fallback_player) {
                         let required = lethal
                             .values()
                             .fold(RulesInteger::from(0), |sum, amount| sum.plus(amount));
-                        if as_though_unblocked {
-                            lethal.clear();
-                            if !defender_present {
-                                recipients.push(DamageRecipient::Player(attacker.defender()));
-                            } else {
-                                recipients.push(attacker.defending_planeswalker().map_or(
-                                    DamageRecipient::Player(attacker.defender()),
-                                    |id| {
-                                        if evaluated.get(id).is_some_and(|view| {
-                                            view.has_type(crate::program::CardType::Battle)
-                                        }) {
-                                            DamageRecipient::Battle(id)
-                                        } else {
-                                            DamageRecipient::Planeswalker(id)
-                                        }
-                                    },
-                                ));
-                            }
-                        } else if power > required {
+                        if power > required {
                             if !defender_present {
                                 // CR 702.19e: Excess trample-over-planeswalkers damage can be
                                 // assigned to the defending player when the attacked planeswalker
@@ -560,9 +572,18 @@ impl EffectWindow {
                     }
                 }
             }
-            if !recipients.is_empty() {
+            if !recipients.is_empty() || alternative.is_some() {
                 let mut domain = DamageAssignmentDomain::new(source.object(), power, recipients)
                     .with_trample_lethal(lethal);
+                if let Some((targets, minima)) = alternative {
+                    let unblocked = DamageAssignmentDomain::new(
+                        source.object(),
+                        domain.power().clone(),
+                        targets,
+                    )
+                    .with_trample_lethal(minima);
+                    domain = domain.with_unblocked(unblocked);
+                }
                 if single_recipient_only {
                     domain = domain.with_single_recipient_only();
                 }

@@ -15,6 +15,7 @@ mod ability_wording;
 mod cascade;
 mod face_down;
 mod madness;
+mod mana_choices;
 mod mutate;
 mod ninja;
 mod stored_view;
@@ -1177,10 +1178,19 @@ fn assert_display_trace(snapshot: &PlayerSnapshot, view: &NativeScope<'_>, displ
         };
         let physical = source.execution().window().cards().get(id).unwrap();
         let current = evaluated.get(id).unwrap();
-        expected.push(DisplayCall::Object(
-            physical.clone(),
-            source.execution().copiable_program(id).unwrap().clone(),
-        ));
+        if matches!(object.identity, PlayerObjectIdentity::Known { .. }) {
+            // The controller can inspect the underlying card while its
+            // copiable characteristics remain those of a face-down creature.
+            let program = if physical.face_down().is_some() {
+                source.execution().base_program(id)
+            } else {
+                source.execution().copiable_program(id)
+            };
+            expected.push(DisplayCall::Object(
+                physical.clone(),
+                program.unwrap().clone(),
+            ));
+        }
         for ability in &object.abilities {
             let reference = match view.reference(&ability.handle).unwrap() {
                 NativeReference::ManaAbility { source, ability } => {
@@ -1201,11 +1211,13 @@ fn assert_display_trace(snapshot: &PlayerSnapshot, view: &NativeScope<'_>, displ
                 }
                 _ => panic!("ability binding"),
             };
-            expected.push(DisplayCall::Ability(
-                physical.clone(),
-                current.clone(),
-                reference,
-            ));
+            if physical.face_down().is_none() {
+                expected.push(DisplayCall::Ability(
+                    physical.clone(),
+                    current.clone(),
+                    reference,
+                ));
+            }
         }
     }
     let public_reveals = source
@@ -1936,7 +1948,7 @@ fn typecycling_private_search_and_public_reveal_replay_through_player_inputs() {
         &chooser,
         PlayerAction::CastUntargeted {
             source: cast.source.clone(),
-            payment: Some(cast.payment.clone()),
+            payment: Some(cast.payment.clone().expect("free search cast")),
         },
     );
     let played = chooser.propose(&cast_command).unwrap();
@@ -3476,6 +3488,26 @@ fn shared_team_priority_projection_offers_and_clock_policy() {
     assert_eq!(snap0.turn.as_ref().unwrap().priority_seat_ids, vec![u0, u1]);
     assert_eq!(snap0.cast_offers.as_ref().map(Vec::len), Some(1));
     assert_eq!(snap1.cast_offers.as_ref().map(Vec::len), Some(1));
+    // Teammates may inspect each other's hands but may only cast their own card.
+    for (snapshot, viewer) in [(&snap0, u0), (&snap1, u1)] {
+        assert_eq!(snapshot.visible_objects.len(), 2);
+        assert!(snapshot.players.iter().all(|p| p.shared_team_life));
+        let source = &snapshot.cast_offers.as_ref().unwrap()[0].source;
+        assert!(
+            snapshot
+                .visible_objects
+                .iter()
+                .any(|object| { object.owner_seat_id == viewer && &object.handle == source })
+        );
+    }
+    for opponent in [u2, u3] {
+        let view = NativeScope::new(&state, team_binding(&state, &roster, opponent))
+            .unwrap()
+            .project(&metadata(), &Display::default())
+            .unwrap();
+        assert!(view.visible_objects.is_empty());
+        assert!(view.cast_offers.is_none());
+    }
 
     // 2. Partial pass: u0 passes while u1 has not yet passed.
     let after_p0_pass = state
@@ -3830,4 +3862,160 @@ fn shared_team_staged_combat_decline_restarts_whole_team() {
             .execution()
             .has_staged_team_combat_declarations()
     );
+}
+
+#[test]
+#[ignore = "requires source-qualified creature vocabulary"]
+fn private_search_cast_opens_real_payment_and_resumes_after_cancel_or_pay() {
+    use spellwake_engine::program::LibrarySearch;
+    let mut cycler = Program::artifact(Some(ManaCost::free()), vec![]);
+    cycler.activated.push(ActivatedAbility::typecycling(
+        ActivatedAbilityId(6),
+        ManaCost::free(),
+        LibrarySearch::land_subtype_to_hand(LandType::Island),
+    ));
+    let mut castable = Program::artifact(Some(ManaCost::generic(1.into())), vec![]);
+    castable.cast_while_searching_library = true;
+
+    let mut producer = Program::artifact(None, vec![]);
+    producer.mana.push(ManaAbility {
+        id: ManaAbilityId(0),
+        output: ManaOutput::Fixed([(ManaType::Blue, 1.into())].into()),
+    });
+    let source = main_state(vec![
+        card(1, A, ObjectDestination::Hand, cycler),
+        card(
+            2,
+            A,
+            ObjectDestination::LibraryBottom,
+            Program::land(BTreeSet::from([LandType::Island]), vec![]),
+        ),
+        card(3, A, ObjectDestination::LibraryBottom, castable),
+        card(
+            4,
+            A,
+            ObjectDestination::Battlefield { controller: A },
+            producer,
+        ),
+    ]);
+    let mut caller = scope(&source, viewer_a());
+    let initial = project_test(&mut caller).unwrap();
+    let hand = initial
+        .visible_objects
+        .iter()
+        .find(|o| caller.object(&o.handle).ok() == Some(object(&source, 1)))
+        .unwrap();
+    let ability = hand
+        .abilities
+        .iter()
+        .find(|ab| ab.kind == PlayerAbilityKind::Cycling)
+        .unwrap();
+    let cycled = caller
+        .propose(&command(
+            &caller,
+            PlayerAction::Cycle {
+                source: hand.handle.clone(),
+                ability: ability.handle.clone(),
+                chosen_x: None,
+                payment: None,
+            },
+        ))
+        .unwrap();
+    let first = bridged(cycled.candidate().state(), viewer_a(), |_| {
+        PlayerAction::Pass {}
+    });
+    let pending = bridged(&first, viewer_b(), |_| PlayerAction::Pass {});
+    let mut chooser = scope(&pending, viewer_a());
+    let view = project_test(&mut chooser).unwrap();
+    let PlayerDomain::LibrarySearch { cast_offers, .. } = &view.decisions[0].domain else {
+        panic!()
+    };
+    let [cast] = cast_offers.as_slice() else {
+        panic!("missing deferred search cast")
+    };
+    assert!(cast.payment.is_none());
+    assert!(view.action_offers.is_empty());
+    let mut observer = scope(&pending, viewer_b());
+    let private = project_test(&mut observer).unwrap();
+    assert!(private.decisions.is_empty());
+    assert!(
+        !private
+            .visible_objects
+            .iter()
+            .any(|o| observer.object(&o.handle).ok() == Some(object(&pending, 3)))
+    );
+    let opening = command(
+        &chooser,
+        crate::native_game::legal_surface::search_announcement(&cast.source),
+    );
+    let staged = chooser.propose(&opening).unwrap();
+    super::input_codec::verify(&chooser, &staged);
+    let opened = staged.candidate().state();
+    let mut payer = scope(opened, viewer_a());
+    let bill = project_test(&mut payer).unwrap();
+    let decision = &bill.decisions[0];
+    assert!(
+        matches!(&decision.domain, PlayerDomain::Payment {total, allow_decline:true, ..} if String::from(total.clone())=="1")
+    );
+    let cancel = payer
+        .propose(&command(
+            &payer,
+            PlayerAction::Choose {
+                decision: decision.decision.clone(),
+                response: PlayerChoice::Decline {},
+            },
+        ))
+        .unwrap();
+    super::input_codec::verify(&payer, &cancel);
+    let interrupted = project_test(&mut scope(cancel.candidate().state(), viewer_a())).unwrap();
+    assert!(
+        matches!(&interrupted.decisions[0].domain,PlayerDomain::LibrarySearch{cast_offers, inspected,..} if cast_offers.len()==1 && inspected.len()==2)
+    );
+    let mana = bill
+        .visible_objects
+        .iter()
+        .find(|o| payer.object(&o.handle).ok() == Some(object(opened, 4)))
+        .unwrap();
+    let tap = mana
+        .abilities
+        .iter()
+        .find(|ab| ab.kind == PlayerAbilityKind::Mana && ab.can_activate == Some(true))
+        .unwrap();
+    let tapped = payer
+        .propose(&command(
+            &payer,
+            PlayerAction::ActivateMana {
+                source: mana.handle.clone(),
+                ability: tap.handle.clone(),
+            },
+        ))
+        .unwrap();
+    super::input_codec::verify(&payer, &tapped);
+    let mut ready = scope(tapped.candidate().state(), viewer_a());
+    let funded = project_test(&mut ready).unwrap();
+    let payment =
+        serde_json::from_value(serde_json::json!({"spend":[{"color":"blue","amount":"1"}]}))
+            .unwrap();
+    let paid = ready
+        .propose(&command(
+            &ready,
+            PlayerAction::Choose {
+                decision: funded.decisions[0].decision.clone(),
+                response: PlayerChoice::Pay { payment },
+            },
+        ))
+        .unwrap();
+    super::input_codec::verify(&ready, &paid);
+    let after = paid.candidate().state();
+    assert_eq!(after.execution().mana(A, ManaType::Blue), 0.into());
+    let resumed = project_test(&mut scope(after, viewer_a())).unwrap();
+    assert!(
+        matches!(&resumed.decisions[0].domain,PlayerDomain::LibrarySearch{cast_offers, inspected,..} if cast_offers.is_empty() && inspected.len()==1)
+    );
+    if let Some(path) = std::env::var_os("SPELLWAKE_SEARCH_PAYMENT_OUTPUT") {
+        std::fs::write(path, serde_json::to_vec(&serde_json::json!({
+            "view":view, "observer":private, "opening":opening, "bill":bill, "cancel":interrupted,
+            "funded":funded, "resumed":resumed,
+        })).unwrap()).unwrap();
+    }
 }
