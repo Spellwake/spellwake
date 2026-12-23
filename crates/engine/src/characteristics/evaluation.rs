@@ -611,6 +611,7 @@ pub(crate) fn evaluate(
             granted_any_color_mana: BTreeSet::new(),
             granted_fixed_mana: BTreeMap::new(),
             granted_triggers: BTreeMap::new(),
+            granted_static_origins: BTreeMap::new(),
             granted_activated: BTreeMap::new(),
             inherited_activation_terms: BTreeMap::new(),
             inherited_mana: BTreeMap::new(),
@@ -7790,6 +7791,7 @@ fn apply_part(
         }
         ResolvedPart::GrantStatic(ability) => {
             let gid = super::world_eval::apply_granted_static_to_object(object, ability);
+            object.granted_static_origins.insert(gid, key);
             if let Some(map) = granted_ts {
                 map.insert((object.object, gid), granter_ts);
             }
@@ -7887,6 +7889,7 @@ fn apply_part(
                 object.granted_unblockable = false;
                 object.granted_combat_keywords.clear();
                 object.granted_triggers.clear();
+                object.granted_static_origins.clear();
                 object.granted_activated.clear();
                 object.inherited_activation_terms.clear();
                 object.granted_restrictions.clear();
@@ -8114,6 +8117,7 @@ fn apply_part(
                 object.granted_unblockable = false;
                 object.granted_combat_keywords.clear();
                 object.granted_triggers.clear();
+                object.granted_static_origins.clear();
                 object.granted_activated.clear();
                 object.inherited_activation_terms.clear();
                 object.granted_restrictions.clear();

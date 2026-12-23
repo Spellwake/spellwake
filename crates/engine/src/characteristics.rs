@@ -5,8 +5,14 @@
 //! clock. Evaluation, generated-operation probes and ordering use only scratch
 //! values borrowed from the caller's actual physical/definition/state cut.
 mod colors;
+mod effective_ability;
 mod evaluation;
 mod inheritance;
+pub use effective_ability::{
+    ActivatedAbilityKey, DerivedTriggeredKeyword, EffectiveAbility, EffectiveAbilityDetails,
+    EffectiveAbilityDisplay, EffectiveAbilityId, EffectiveAbilityInput, EffectiveAbilityKind,
+    EffectiveAbilityOrigin, EffectiveAbilityZone, EffectiveLoyaltyPrefix, TriggeredAbilityKey,
+};
 pub use inheritance::{ActivationOriginPath, ActivationTerms, InheritedAbilities};
 #[cfg(test)]
 #[path = "characteristics/tests.rs"]
@@ -1653,6 +1659,13 @@ impl Default for CharacteristicState {
 }
 #[allow(dead_code)]
 impl CharacteristicState {
+    pub(crate) fn resolved_effect(
+        &self,
+        id: ContinuousEffectId,
+    ) -> Option<&ResolvedContinuousEffect> {
+        self.resolved.get(&id)
+    }
+
     pub(crate) fn object_state_track_int(&self, object: ObjectId, name: &str) -> RulesInteger {
         self.object_state_track_ints
             .get(&(object, name.to_owned()))

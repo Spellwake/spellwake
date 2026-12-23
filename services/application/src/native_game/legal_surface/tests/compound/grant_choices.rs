@@ -134,7 +134,10 @@ fn granted_activation_permissions_distinguish_an_ally_from_an_opponent() {
             .find(|a| {
                 matches!(
                     scope.reference(&a.handle),
-                    Ok(NativeReference::GrantedAbility { .. })
+                    Ok(NativeReference::ActivatedAbility {
+                        ability: spellwake_engine::characteristics::ActivatedAbilityKey::Granted { .. },
+                        ..
+                    })
                 )
             })
             .expect("grant");
@@ -252,7 +255,10 @@ fn granted_costs_use_the_effect_even_when_the_printed_id_matches() {
         .find(|a| {
             matches!(
                 scope.reference(&a.handle),
-                Ok(NativeReference::GrantedAbility { .. })
+                Ok(NativeReference::ActivatedAbility {
+                    ability: spellwake_engine::characteristics::ActivatedAbilityKey::Granted { .. },
+                    ..
+                })
             )
         })
         .expect("grant");
@@ -375,7 +381,10 @@ fn inherited_x_requotes_discounts_and_tax_before_each_payment() {
         .find(|a| {
             matches!(
                 scope.reference(&a.handle),
-                Ok(NativeReference::GrantedAbility { .. })
+                Ok(NativeReference::ActivatedAbility {
+                    ability: spellwake_engine::characteristics::ActivatedAbilityKey::Granted { .. },
+                    ..
+                })
             )
         })
         .unwrap();
@@ -539,4 +548,293 @@ fn inherited_modal_choices_keep_each_donors_activation_history() {
             game = resolved;
         }
     }
+}
+
+#[test]
+fn synthetic_novel_granted_ability_flows_end_to_end_through_engine_projection_legal_surface_and_ai_affordances()
+ {
+    use crate::ai_runtime::affordances::PriorityAffordances;
+    use spellwake_engine::{
+        activated::{
+            ActivatedAbility, ActivatedAbilityId, ActivationRestriction, ExtraActivationCost,
+            SourceCost,
+        },
+        characteristics::{
+            ActivatedAbilityKey, EffectiveAbilityId, EffectiveAbilityKind, EffectiveAbilityOrigin,
+            ResolvedDuration,
+        },
+        effects::CounterKind,
+        mana::ManaCost,
+        program::{BodyTarget, ExecutableBody, Instruction, ObjectFilter},
+        toolbox::{CounterOp, MutateObjectSpec, ObjectMutation, ObjectQuery},
+    };
+
+    // Synthetic novel granted activated ability combining existing engine primitives:
+    //   {1}{G}, Sacrifice a creature: Put two +1/+1 counters on target creature.
+    //   Activate only as a sorcery and only once each turn.
+    // Notice this exact combination has ZERO card-specific or instruction-matching code
+    // in `services/application` or `apps/play`.
+    let mut novel_mana_cost = ManaCost::free();
+    novel_mana_cost.generic = 1.into();
+    novel_mana_cost.required.insert(ManaType::Green, 1.into());
+    let novel_ability = ActivatedAbility {
+        id: ActivatedAbilityId(0),
+        mana_cost: novel_mana_cost,
+        source_cost: SourceCost::None,
+        body: ExecutableBody::new(
+            BodyTarget::filtered_permanent(ObjectFilter::creature()),
+            vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                ObjectQuery::Targets,
+                ObjectMutation::Counters(CounterOp::Add {
+                    kind: CounterKind::PlusOne,
+                    amount: spellwake_engine::program::ValueExpr::literal(2),
+                }),
+            )))],
+        ),
+    };
+
+    let mut relic = Program::artifact(None, vec![]);
+    relic.continuous = Some(StaticContinuousAbility::Battlefield {
+        id: StaticAbilityId(99),
+        selector: PermanentSelector {
+            controller: ControllerSelector::SourceItself,
+            ..Default::default()
+        },
+        parts: StaticParts(vec![StaticPart::GrantActivatedRestricted {
+            ability: Box::new(novel_ability.clone()),
+            restriction: Some(Box::new(ActivationRestriction::All(vec![
+                ActivationRestriction::Sorcery,
+                ActivationRestriction::once_each_turn(),
+            ]))),
+            extra_costs: vec![ExtraActivationCost::SacrificePermanent {
+                count: NonZeroU8::new(1),
+                filter: ObjectFilter::creature(),
+                distinct_names: false,
+                count_expr: None,
+            }],
+            hybrid_symbols: Vec::new(),
+            cost_reduction: None,
+        }]),
+    });
+
+    // Also include a synthetic instant spell that grants a temporary UntilEndOfTurn
+    // activated ability so we prove engine-owned origin/expiration metadata too.
+    let grant_spell = compile(vec![face(
+        "Synthetic Boon",
+        "Instant",
+        "{0}",
+        "Target creature gains \"{T}: You gain 4 life.\" until end of turn.",
+        None,
+    )]);
+
+    let elf = compile(vec![face(
+        "Synthetic Elf",
+        "Creature — Elf",
+        "{G}",
+        "",
+        Some(("1", "1")),
+    )]);
+    let bear = compile(vec![face(
+        "Synthetic Bear",
+        "Creature — Bear",
+        "{1}{G}",
+        "",
+        Some(("2", "2")),
+    )]);
+
+    let board = ObjectDestination::Battlefield { controller: SEAT_A };
+    let (mut game, display) = fixture(
+        vec![
+            seed_card(1, SEAT_A, board, relic),
+            seed_card(2, SEAT_A, board, elf),
+            seed_card(3, SEAT_A, board, bear),
+            seed_card(4, SEAT_A, ObjectDestination::Hand, grant_spell),
+        ],
+        &[(ManaType::Green, 2)],
+        SEAT_A,
+    );
+
+    let object_id = |state: &GameState, card_num: u64| {
+        state
+            .execution()
+            .window()
+            .cards()
+            .current_identity(CardId(card_num))
+            .unwrap()
+    };
+
+    // 1. Cast and resolve the synthetic temporary-grant spell targeting the Bear (card 3),
+    //    proving a temporary UntilEndOfTurn granted ability exposes full origin/duration metadata.
+    {
+        let mut scope = scope_for(&game, viewer_a());
+        let _ = scope
+            .project_with_facts(&live_metadata(&game), &display)
+            .unwrap();
+        let spell_h = scope.handle_of_object(object_id(&game, 4)).unwrap();
+        let bear_h = scope.handle_of_object(object_id(&game, 3)).unwrap();
+        let cast = propose_single(
+            &scope,
+            &PlayerAction::CastTargeted {
+                source: spell_h,
+                target: PlayerTarget::Object { handle: bear_h },
+                payment: None,
+            },
+        )
+        .unwrap();
+        game = resolve(cast.candidate().state());
+    }
+
+    // 2. Verify crates/engine unified EffectiveAbility metadata directly for BOTH objects.
+    {
+        let evaluated = game.execution().evaluated_characteristics_shared().unwrap();
+        let relic_id = object_id(&game, 1);
+        let relic_abilities = game.execution().effective_abilities(
+            &evaluated,
+            evaluated.get(relic_id).unwrap(),
+            Some(SEAT_A),
+            false,
+        );
+        let relic_granted = relic_abilities
+            .iter()
+            .find(|ab| {
+                matches!(
+                    ab.id,
+                    EffectiveAbilityId::Activated(ActivatedAbilityKey::Granted { .. })
+                )
+            })
+            .expect("engine exposes novel granted activated ability on relic");
+        assert_eq!(relic_granted.kind, EffectiveAbilityKind::Activated);
+        assert!(matches!(
+            relic_granted.origin,
+            EffectiveAbilityOrigin::ContinuousEffect {
+                source_object: Some(src),
+                ..
+            } if src == relic_id
+        ));
+        let relic_input = relic_granted.input.as_ref().unwrap();
+        assert!(relic_input.selected_cost);
+        assert!(relic_input.needs_target);
+        assert!(relic_input.sorcery_speed);
+        assert!(relic_input.once_per_turn);
+        assert_eq!(relic_input.max_per_turn, Some(1));
+        assert!(!relic_granted.exhausted);
+
+        let bear_id = object_id(&game, 3);
+        let bear_abilities = game.execution().effective_abilities(
+            &evaluated,
+            evaluated.get(bear_id).unwrap(),
+            Some(SEAT_A),
+            false,
+        );
+        let bear_temp = bear_abilities
+            .iter()
+            .find(|ab| {
+                matches!(
+                    ab.id,
+                    EffectiveAbilityId::Activated(ActivatedAbilityKey::Granted { .. })
+                )
+            })
+            .expect("engine exposes temporary granted activated ability on bear");
+        assert_eq!(bear_temp.kind, EffectiveAbilityKind::ActivatedUntargeted);
+        assert!(matches!(
+            bear_temp.origin,
+            EffectiveAbilityOrigin::TemporaryGrant {
+                duration: ResolvedDuration::UntilEndOfTurn,
+                ..
+            }
+        ));
+        assert!(bear_temp.input.as_ref().unwrap().taps_source);
+    }
+
+    // 3. Verify services/application projection -> handles -> legal_surface -> AI affordances
+    //    and execute the novel granted ability end-to-end.
+    let mut scope = scope_for(&game, viewer_a());
+    let view = scope
+        .project_with_facts(&live_metadata(&game), &display)
+        .unwrap();
+    let relic_h = scope.handle_of_object(object_id(&game, 1)).unwrap();
+    let elf_h = scope.handle_of_object(object_id(&game, 2)).unwrap();
+    let bear_h = scope.handle_of_object(object_id(&game, 3)).unwrap();
+
+    let relic_view = view
+        .snapshot()
+        .visible_objects
+        .iter()
+        .find(|o| o.handle == relic_h)
+        .unwrap();
+    let novel_view = relic_view
+        .abilities
+        .iter()
+        .find(|a| {
+            matches!(
+                scope.reference(&a.handle),
+                Ok(NativeReference::ActivatedAbility {
+                    ability: ActivatedAbilityKey::Granted { .. },
+                    ..
+                })
+            )
+        })
+        .expect("projection exposes novel granted ability under unified ActivatedAbility handle");
+
+    assert_eq!(novel_view.can_activate, Some(true));
+    assert!(novel_view.input.as_ref().unwrap().selected_cost);
+    assert!(novel_view.input.as_ref().unwrap().needs_target);
+    let [step] = novel_view.object_cost_steps.as_slice() else {
+        panic!("expected 1 sacrifice cost step for novel granted ability");
+    };
+    assert!(step.kind == PlayerObjectCostKind::Sacrifice);
+    assert!(step.candidates.contains(&elf_h));
+    let offer = novel_view.activation.as_ref().expect("activation offer");
+    assert!(
+        offer
+            .targets
+            .as_ref()
+            .is_some_and(|targets| targets.contains(&PlayerTarget::Object {
+                handle: bear_h.clone()
+            }))
+    );
+
+    // AI affordances layer receives the exact same unified ability without any special-casing.
+    let affordances =
+        PriorityAffordances::from_legal_surface(view.legal_surface().expect("live legal surface"));
+    assert!(
+        affordances
+            .activatable_abilities
+            .contains(&(relic_h.clone(), novel_view.handle.clone())),
+        "AI affordances must surface novel granted ability automatically"
+    );
+
+    // Execute the novel granted ability: pay {1}{G}, sacrifice Elf (card 2), target Bear (card 3).
+    let accepted = propose_single(
+        &scope,
+        &PlayerAction::ActivateWithCostObjects {
+            source: relic_h,
+            ability: novel_view.handle.clone(),
+            objects: vec![elf_h],
+            target: Some(PlayerTarget::Object { handle: bear_h }),
+            payment: offer.payment.clone(),
+        },
+    )
+    .expect("novel granted ability translates and executes cleanly");
+    let after = resolve(accepted.candidate().state());
+    assert_eq!(after.execution().mana(SEAT_A, ManaType::Green), 0.into());
+    assert_eq!(
+        after
+            .execution()
+            .window()
+            .cards()
+            .get(object_id(&after, 2))
+            .unwrap()
+            .zone(),
+        ObjectZone::Graveyard(SEAT_A)
+    );
+    assert_eq!(
+        after
+            .execution()
+            .power_toughness_counters(object_id(&after, 3))
+            .unwrap()
+            .plus_one,
+        2.into(),
+        "Bear received +2/+2 in +1/+1 counters from novel granted ability"
+    );
 }

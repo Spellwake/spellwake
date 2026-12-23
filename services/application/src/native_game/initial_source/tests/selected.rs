@@ -339,7 +339,7 @@ fn assert_immutable_display(checkpoint: &NativeCheckpoint, source: &NativeProgra
 #[ignore = "requires genuine retained catalogue/vocabulary; exact adapter/template composition only"]
 fn immutable_display_separates_copied_text_physical_printing_and_source_token_templates() {
     use spellwake_engine::{
-        program::{Instruction, ProgramKind},
+        program::ProgramKind,
         token::{TokenBatchMember, TokenEntryPreview},
     };
     let source = source(NativeProgramPool::ResolutionSelectionNaturalMana);
@@ -404,49 +404,42 @@ fn immutable_display_separates_copied_text_physical_printing_and_source_token_te
             .unwrap()
             .program;
         if let ProgramKind::Spell(spell) = &program.kind {
-            for instruction in &spell.body.instructions {
-                if let Instruction::CreateTokens { creations } = instruction {
-                    for creation in creations {
-                        let definition =
-                            creation.definition.materialize(&source.vocabulary).unwrap();
-                        let token = objects
-                            .insert_token(
-                                objects.revision(),
-                                SeatId(0),
-                                definition.clone(),
-                                &source.vocabulary,
-                            )
-                            .unwrap();
-                        let described = display.object(&token.after, &definition).unwrap();
-                        assert!(
-                            described.definition_id.is_none() && described.printing_id.is_none()
-                        );
-                        assert_eq!(described.characteristics.name, "Soldier Token");
-                        assert_eq!(
-                            described.characteristics.printed_power.as_deref(),
-                            Some("1")
-                        );
-                        assert_eq!(
-                            described.characteristics.printed_toughness.as_deref(),
-                            Some("1")
-                        );
-                        assert!(described.characteristics.rules_text.is_empty());
-                        let preview = TokenEntryPreview {
-                            enters_tapped: false,
-                            member: TokenBatchMember::new(0),
-                            creator: SeatId(0),
-                            definition: definition.clone(),
-                        };
-                        assert_eq!(display.token_preview(&preview).unwrap(), "Soldier Token");
-                        let mut foreign = definition;
-                        foreign.names = spellwake_contracts::names::ObjectNames::nameless();
-                        assert!(matches!(
-                            display.object(&token.after, &foreign),
-                            Err(NativeProjectionError::MissingDisplay)
-                        ));
-                        templates += 1;
-                    }
-                }
+            for creation in spell.body.token_creations() {
+                let definition = creation.definition.materialize(&source.vocabulary).unwrap();
+                let token = objects
+                    .insert_token(
+                        objects.revision(),
+                        SeatId(0),
+                        definition.clone(),
+                        &source.vocabulary,
+                    )
+                    .unwrap();
+                let described = display.object(&token.after, &definition).unwrap();
+                assert!(described.definition_id.is_none() && described.printing_id.is_none());
+                assert_eq!(described.characteristics.name, "Soldier Token");
+                assert_eq!(
+                    described.characteristics.printed_power.as_deref(),
+                    Some("1")
+                );
+                assert_eq!(
+                    described.characteristics.printed_toughness.as_deref(),
+                    Some("1")
+                );
+                assert!(described.characteristics.rules_text.is_empty());
+                let preview = TokenEntryPreview {
+                    enters_tapped: false,
+                    member: TokenBatchMember::new(0),
+                    creator: SeatId(0),
+                    definition: definition.clone(),
+                };
+                assert_eq!(display.token_preview(&preview).unwrap(), "Soldier Token");
+                let mut foreign = definition;
+                foreign.names = spellwake_contracts::names::ObjectNames::nameless();
+                assert!(matches!(
+                    display.object(&token.after, &foreign),
+                    Err(NativeProjectionError::MissingDisplay)
+                ));
+                templates += 1;
             }
         }
     }

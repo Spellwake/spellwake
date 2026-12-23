@@ -1222,15 +1222,9 @@ impl Projection<'_, '_> {
                 if frame.kind() == spellwake_engine::effects::LibraryChoiceKind::Search =>
             {
                 use crate::player_wire::PlayerSearchGroups;
-                use spellwake_engine::program::{Instruction, SearchPairConstraint};
+                use spellwake_engine::program::SearchPairConstraint;
                 let engine = source.execution();
-                let constraint = engine
-                    .stack_body(frame.entry())
-                    .and_then(|body| body.instructions.get(frame.instruction()))
-                    .and_then(|op| match op {
-                        Instruction::SearchLibrary { filter } => filter.pair_constraint.as_ref(),
-                        _ => None,
-                    });
+                let constraint = engine.search_pair_constraint(frame.entry(), frame.instruction());
                 let mut name_groups = std::collections::BTreeMap::new();
                 let mut power_groups = std::collections::BTreeMap::new();
                 let mut groups = Vec::new();
