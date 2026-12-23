@@ -25,6 +25,7 @@ mod qualified_opening;
 pub use qualified_opening::open_qualified_game_from_env;
 pub(crate) use qualified_opening::{
     OpenGameOutcome, open_custom_playtest_game_with_runtime, open_qualified_game_with_runtime,
+    open_reserved_game_with_runtime,
 };
 mod replay;
 pub(crate) use history::NativeHistoryRead;
