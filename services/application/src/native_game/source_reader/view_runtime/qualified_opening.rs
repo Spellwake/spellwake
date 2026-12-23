@@ -29,19 +29,35 @@ impl NativeGameRuntime {
     ) -> Result<(), Box<dyn Error>> {
         let meta = reservation.metadata();
         let game = meta.game_id;
-        let initial = self.store.retain(
-            game,
-            context,
-            NativeArtifactRole::Initial,
-            root.original_bytes(),
-        )?;
-        if &initial != root.reference() {
+        let expected_initial = root.reference().clone();
+        let initial_bytes = root.original_bytes().to_vec();
+        let checkpoint = NativeCheckpoint::initial(root)?;
+        let results_proof = checkpoint.prepare_results()?;
+        let event_proof = checkpoint.prepare_event()?;
+        let store = &self.store;
+        // Upload all four content-addressed opening artifacts concurrently using fast
+        // create-only POSTs (falling back to full SHA-256 readback only on non-2xx/409).
+        let (initial, state, facts, event) =
+            std::thread::scope(|scope| -> Result<_, Box<dyn Error>> {
+                let initial_h = scope.spawn(|| {
+                    store.retain_new_fast(
+                        game,
+                        context,
+                        NativeArtifactRole::Initial,
+                        &initial_bytes,
+                    )
+                });
+                let state_h = scope.spawn(|| checkpoint.retain_new_fast(store));
+                let facts_h = scope.spawn(|| results_proof.retain_new_fast(store));
+                let event = event_proof.retain_new_fast(store)?;
+                let initial = initial_h.join().map_err(|_| invalid())??;
+                let state = state_h.join().map_err(|_| invalid())??;
+                let facts = facts_h.join().map_err(|_| invalid())??;
+                Ok((initial, state, facts, event))
+            })?;
+        if initial != expected_initial {
             return Err(invalid().into());
         }
-        let checkpoint = NativeCheckpoint::initial(root)?;
-        let state = checkpoint.retain(&self.store)?;
-        let facts = checkpoint.prepare_results()?.retain(&self.store)?;
-        let event = checkpoint.prepare_event()?.retain(&self.store)?;
         let opening = OpeningArtifacts::from_bytes(&serde_json::to_vec(&json!({
             "contextId":context,"snapshotRef":initial,"contextRevision":context_revision,
             "qualificationRef":meta.admission_qualification_ref.as_str(),"stateRef":state,
@@ -89,6 +105,82 @@ pub(crate) enum OpenGameOutcome {
     AlreadyActive { context_id: Uuid },
     /// This call opened the reserved game and warmed its initial checkpoint.
     Opened { context_id: Uuid },
+}
+
+/// Open an already admitted reserved game (Commander or Constructed/Limited) in a
+/// single pass: fetches opening material and reservation once, resolves the cached
+/// format summary once, and routes directly to the matching admission family.
+pub(crate) fn open_reserved_game_with_runtime(
+    backend: BackendClient,
+    runtime: &NativeGameRuntime,
+    commander: Option<&CommanderRelease>,
+    admission: Option<&AdmissionManifest>,
+    owner: Option<&NativeHostOwner>,
+    game: Uuid,
+) -> Result<OpenGameOutcome, Box<dyn Error>> {
+    let preparation = NativePreparationRepository::new(backend.clone());
+    let repository = NativeSourceRepository::new(backend);
+    let material: OpeningMaterial = repository.native_record(
+        "read_native_opening_material",
+        &json!({"p_game": game}),
+        None,
+    )?;
+    if !material.ready {
+        if let Ok(Some(active)) = repository.read(game) {
+            return Ok(OpenGameOutcome::AlreadyActive {
+                context_id: active.context_ids().0,
+            });
+        }
+        return Ok(OpenGameOutcome::PendingStarter);
+    }
+    let Some(reservation) = preparation.reserved_game(game)? else {
+        if let Ok(Some(active)) = repository.read(game) {
+            return Ok(OpenGameOutcome::AlreadyActive {
+                context_id: active.context_ids().0,
+            });
+        }
+        return Ok(OpenGameOutcome::PendingStarter);
+    };
+    let format = preparation.constructed_format_summary(reservation.metadata().format_id)?;
+    let context_opt = if format.key == "commander" {
+        let Some(manifest) = commander else {
+            return Ok(OpenGameOutcome::PendingStarter);
+        };
+        let env_owner;
+        let resolved_owner = match owner {
+            Some(o) => o,
+            None => {
+                env_owner = NativeHostOwner::new(&std::env::var("SPELLWAKE_NATIVE_HOST_OWNER")?)?;
+                &env_owner
+            }
+        };
+        super::commander_opening::open_commander_with_material(
+            runtime,
+            resolved_owner,
+            manifest,
+            &repository,
+            &reservation,
+            material,
+            &format,
+        )?
+    } else {
+        let (Some(manifest), Some(owner)) = (admission, owner) else {
+            return Ok(OpenGameOutcome::PendingStarter);
+        };
+        open_qualified_with_material(
+            runtime,
+            owner,
+            manifest,
+            &preparation,
+            &repository,
+            &reservation,
+            material,
+        )?
+    };
+    match context_opt {
+        Some(context_id) => Ok(OpenGameOutcome::Opened { context_id }),
+        None => Ok(OpenGameOutcome::PendingStarter),
+    }
 }
 
 /// Open an already admitted Constructed or Limited reservation using the caller's
