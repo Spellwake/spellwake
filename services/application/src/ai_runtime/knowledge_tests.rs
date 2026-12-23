@@ -761,7 +761,9 @@ fn compact_prompt_snapshot_only_fallback_exposes_ninjutsu_and_library_top_handle
         ability: scope
             .issue(NativeReference::ActivatedAbility {
                 source: ninja_obj,
-                ability: ActivatedAbilityId(1),
+                ability: spellwake_engine::characteristics::ActivatedAbilityKey::Printed(
+                    ActivatedAbilityId(1),
+                ),
             })
             .unwrap(),
         attacker: scope.issue(NativeReference::Object(atk)).unwrap(),
@@ -943,7 +945,9 @@ fn ninjutsu_tracks_ninja_and_returned_attacker_then_invalidates_only_ninja_on_re
         ability: scope
             .issue(NativeReference::ActivatedAbility {
                 source: ninja_obj,
-                ability: ActivatedAbilityId(1),
+                ability: spellwake_engine::characteristics::ActivatedAbilityKey::Printed(
+                    ActivatedAbilityId(1),
+                ),
             })
             .unwrap(),
         attacker: scope.issue(NativeReference::Object(atk)).unwrap(),

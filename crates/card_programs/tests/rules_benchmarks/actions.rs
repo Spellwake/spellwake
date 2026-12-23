@@ -218,6 +218,7 @@ impl BenchmarkSession {
                 FaceDownKind::Morph
             };
             return GameCommand::CastFaceDown {
+                restricted_mana: Vec::new(),
                 spell: spell_obj,
                 kind,
                 payment: payment_opt,
@@ -1139,26 +1140,34 @@ impl BenchmarkSession {
             let div_total = s.body.target_division_total().or_else(|| {
                 let expr = s.body.target_division_expr()?;
                 if expr.is_chosen_x() {
-                    chosen_x.and_then(|x| u16::try_from(x.max(0)).ok())
+                    chosen_x.map(|x| RulesInteger::from(x.max(0)))
                 } else if let spellwake_engine::program::ValueExpr::Literal(n) = expr {
-                    n.to_usize().and_then(|v| u16::try_from(v).ok())
+                    Some(n.clone())
                 } else {
                     None
                 }
             });
             if let Some(total) = div_total
-                && total > 0
+                && total.is_positive()
             {
-                let n = targets.len() as u16;
+                let n = targets.len();
                 if let Some(arr) = action.get("target_division").and_then(Value::as_array) {
                     cp.target_division = arr
                         .iter()
-                        .filter_map(|v| v.as_u64().and_then(|u| u16::try_from(u).ok()))
+                        .filter_map(|value| {
+                            RulesInteger::try_from(
+                                value
+                                    .as_str()
+                                    .map(str::to_owned)
+                                    .unwrap_or_else(|| value.to_string()),
+                            )
+                            .ok()
+                        })
                         .collect();
-                } else if total >= n {
+                } else if total >= RulesInteger::from_usize(n) {
                     // Parse explicit per-target shares from description (e.g. "1 +1/+1 counter onto
                     // Storm Crow 1 and 3 +1/+1 counters onto Storm Crow 2") before even division.
-                    let mut parsed_shares: Vec<u16> = Vec::new();
+                    let mut parsed_shares = Vec::new();
                     for (ti, &tr) in targets.iter().enumerate() {
                         let mut labels: Vec<String> = Vec::new();
                         if let TargetRef::Object(oid) = tr {
@@ -1190,7 +1199,7 @@ impl BenchmarkSession {
                                 let words: Vec<&str> = before.split_whitespace().collect();
                                 if words.last().is_some_and(|w| *w == "to" || *w == "onto") {
                                     for w in words.iter().rev().skip(1).take(5) {
-                                        if let Ok(v) = w.parse::<u16>() {
+                                        if let Ok(v) = RulesInteger::try_from((*w).to_owned()) {
                                             found = Some(v);
                                             break;
                                         }
@@ -1207,16 +1216,10 @@ impl BenchmarkSession {
                             break;
                         }
                     }
-                    if parsed_shares.len() == targets.len()
-                        && parsed_shares.iter().copied().sum::<u16>() == total
-                    {
+                    if total.is_divided_between(n, &parsed_shares) {
                         cp.target_division = parsed_shares;
                     } else {
-                        let base = total / n;
-                        let rem = total % n;
-                        let mut shares = vec![base; targets.len()];
-                        shares[0] += rem;
-                        cp.target_division = shares;
+                        cp.target_division = total.even_shares(n);
                     }
                 }
             }
@@ -1477,26 +1480,30 @@ impl BenchmarkSession {
                     let div_total = body.target_division_total().or_else(|| {
                         let expr = body.target_division_expr()?;
                         if expr.is_chosen_x() {
-                            chosen_x.and_then(|x| u16::try_from(x.max(0)).ok())
+                            chosen_x.map(|x| RulesInteger::from(x.max(0)))
                         } else {
                             None
                         }
                     });
                     if let Some(total) = div_total
-                        && total > 0
+                        && total.is_positive()
                     {
-                        let n = base_targets.len() as u16;
+                        let n = base_targets.len();
                         if let Some(arr) = action.get("target_division").and_then(Value::as_array) {
                             cp.target_division = arr
                                 .iter()
-                                .filter_map(|v| v.as_u64().and_then(|u| u16::try_from(u).ok()))
+                                .filter_map(|value| {
+                                    RulesInteger::try_from(
+                                        value
+                                            .as_str()
+                                            .map(str::to_owned)
+                                            .unwrap_or_else(|| value.to_string()),
+                                    )
+                                    .ok()
+                                })
                                 .collect();
-                        } else if total >= n {
-                            let base = total / n;
-                            let rem = total % n;
-                            let mut shares = vec![base; base_targets.len()];
-                            shares[0] += rem;
-                            cp.target_division = shares;
+                        } else if total >= RulesInteger::from_usize(n) {
+                            cp.target_division = total.even_shares(n);
                         }
                         break;
                     }
@@ -2823,6 +2830,18 @@ impl BenchmarkSession {
                 }
             }
         }
+    }
+
+    fn place_attack_triggers(&mut self, hint: &StepHint) -> Result<(), String> {
+        while matches!(
+            self.game.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Triggers(_) | RuleFrame::TriggerTarget(_))
+        ) {
+            if !self.handle_pending_decision(Some(hint))? {
+                return Err("could not place pending attack triggers".to_owned());
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn execute_action(&mut self, action: &Value) -> Result<(), String> {
@@ -7464,6 +7483,7 @@ impl BenchmarkSession {
                             GameCommand::Reply {
                                 decision: cost_pending.id(),
                                 choice: DecisionReply::PayAttackCost {
+                                    selected_objects: vec![],
                                     life_symbols: 0.into(),
                                     mana,
                                 },
@@ -7480,6 +7500,7 @@ impl BenchmarkSession {
                             GameCommand::Reply {
                                 decision: cost_pending.id(),
                                 choice: DecisionReply::PayAttackCost {
+                                    selected_objects: vec![],
                                     life_symbols: 0.into(),
                                     mana: ManaPayment {
                                         spend: Vec::new(),
@@ -7490,13 +7511,13 @@ impl BenchmarkSession {
                         );
                         if let Err(e) = probe {
                             self.last_action_rejected = Some(e);
-                            let _ = self.try_advance(
+                            self.try_advance(
                                 cost_pending.chooser(),
                                 GameCommand::Reply {
                                     decision: cost_pending.id(),
                                     choice: DecisionReply::RedeclareAttackers,
                                 },
-                            );
+                            )?;
                         } else if kind == "attempt-illegal-attack" {
                             return Err("attempt-illegal-attack unexpectedly succeeded".to_owned());
                         }
@@ -7504,16 +7525,44 @@ impl BenchmarkSession {
                 } else if kind == "attempt-illegal-attack" {
                     return Err("attempt-illegal-attack unexpectedly succeeded".to_owned());
                 }
-                for _ in 0..32 {
-                    if matches!(
-                        self.game.pending_decision().map(|p| p.frame()),
-                        Some(RuleFrame::Triggers(_) | RuleFrame::TriggerTarget(_))
-                    ) {
-                        self.handle_pending_decision(Some(&hint))?;
-                    } else {
-                        break;
-                    }
-                }
+                self.place_attack_triggers(&hint)?;
+            }
+            "pay-attack-cost" => {
+                // CR 508.1i-j: resume the same declaration after activating mana
+                // abilities. Re-declaring here would discard its locked price.
+                let actor = self.seat_of(actor_str)?;
+                let (decision, cost) = self
+                    .game
+                    .pending_decision()
+                    .and_then(|pending| {
+                        if let RuleFrame::Combat(CombatDecision::Attackers(frame)) = pending.frame()
+                            && pending.chooser() == actor
+                            && let Some(cost) = frame.payment()
+                        {
+                            return Some((pending.id(), cost));
+                        }
+                        None
+                    })
+                    .ok_or_else(|| "expected the actor's attack payment window".to_owned())?;
+                let mana = self.build_mana_payment(
+                    actor,
+                    &ManaCost {
+                        generic: cost.generic.clone(),
+                        required: BTreeMap::new(),
+                    },
+                )?;
+                self.try_advance(
+                    actor,
+                    GameCommand::Reply {
+                        decision,
+                        choice: DecisionReply::PayAttackCost {
+                            selected_objects: vec![],
+                            life_symbols: 0.into(),
+                            mana,
+                        },
+                    },
+                )?;
+                self.place_attack_triggers(&hint)?;
             }
             "declare-blockers" | "attempt-illegal-block" => {
                 let actor = self.seat_of(actor_str)?;

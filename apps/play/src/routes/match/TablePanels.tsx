@@ -45,6 +45,8 @@ import {
   toast,
 } from "@spellwake/ui";
 import { recentReportMessageIds } from "../../messaging/report-messages";
+import type { PlayerSnapshot } from "@spellwake/application-contracts";
+import { concessionPrompt } from "../../match/game-result";
 import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import {
   ChatAvatarTooltip,
@@ -62,7 +64,7 @@ import type {
 import {
   buildTableChatTimeline,
   CHAT_LIMIT,
-  devSceneOptionsAtom,
+  useDeveloperScene,
   isDeveloperToolsEnabled,
   matchPreferences,
   parseAiChatAuthor,
@@ -402,15 +404,19 @@ export function MatchSettings({
   developerSource?: ReadyMatch | undefined;
 }): ReactElement {
   const [stored, store] = useAtom(matchPreferences);
-  const [devOptions, setDevOptions] = useAtom(devSceneOptionsAtom);
+  const [devOptions, setDevOptions] = useDeveloperScene();
   const preferences = readPreferences(stored);
   const change = (next: Partial<MatchPreferences>) =>
     store({ ...preferences, ...next });
   const changeDev = (next: Partial<DevSceneOptions>) =>
     setDevOptions((current) => ({ ...current, ...next }));
 
-  const devEnabled = import.meta.env.DEV && isDeveloperToolsEnabled();
-  const [section, setSection] = useState("game");
+  const devEnabled = import.meta.env.DEV && isDeveloperToolsEnabled() && !!developerSource?.developerCards;
+  const [selected, setSection] = useState("game");
+  useLayoutEffect(() => {
+    if (!devEnabled && selected === "developer") setSection("game");
+  }, [devEnabled, selected]);
+  const section = selected === "developer" && !devEnabled ? "game" : selected;
   const tabs = [
     { value: "game", label: "Game" },
     { value: "controls", label: "Controls" },
@@ -536,14 +542,14 @@ export function MatchSettings({
               <span className={s.settingControl}>
                 <SelectMenu
                   label="Graphics quality"
-                  value={preferences.graphicsQuality}
+                  value={devOptions.graphicsQuality}
                   options={GRAPHICS_QUALITY_OPTIONS.map((option) =>
                     option.value === "potato"
                       ? { ...option, label: "Low power" }
                       : option,
                   )}
                   onValueChange={(value) =>
-                    change({ graphicsQuality: parseGraphicsQuality(value) })
+                    changeDev({ graphicsQuality: parseGraphicsQuality(value) })
                   }
                 />
               </span>
@@ -558,10 +564,10 @@ export function MatchSettings({
               <span className={s.settingControl}>
                 <SelectMenu
                   label="Camera angle"
-                  value={preferences.cameraAngle}
+                  value={devOptions.cameraAngle}
                   options={CAMERA_ANGLE_OPTIONS}
                   onValueChange={(value) =>
-                    change({ cameraAngle: parseCameraAngleMode(value) })
+                    changeDev({ cameraAngle: parseCameraAngleMode(value) })
                   }
                 />
               </span>
@@ -614,7 +620,7 @@ export function MatchSettings({
             {open && DeveloperGameTools && developerSource?.developerCards && (
               <Suspense fallback={null}>
                 <DeveloperGameTools
-                  key={developerSource.gameId}
+                  key={developerSource.developerScope}
                   source={developerSource}
                 />
               </Suspense>
@@ -668,16 +674,14 @@ export function ConcedeConfirmation({
   open,
   pending,
   failed,
-  seatCount = 2,
-  isTeamGame = false,
+  snapshot,
   onCancel,
   onConfirm,
 }: {
   open: boolean;
   pending: boolean;
   failed: boolean;
-  seatCount?: number | undefined;
-  isTeamGame?: boolean | undefined;
+  snapshot: PlayerSnapshot;
   onCancel: () => void;
   onConfirm: () => void;
 }): ReactElement | null {
@@ -697,12 +701,7 @@ export function ConcedeConfirmation({
   }, [open]);
 
   if (!open) return null;
-  const title = isTeamGame ? "Concede for your team?" : "Concede match?";
-  const description = isTeamGame
-    ? "Conceding ends the match immediately for both you and your teammate."
-    : seatCount > 2
-      ? "You’ll leave the active turn order immediately and can stay to watch."
-      : "This ends the match immediately and awards the game to your opponent.";
+  const { title, description } = concessionPrompt(snapshot);
 
   return (
     <dialog

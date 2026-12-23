@@ -223,7 +223,9 @@ impl EffectWindow {
             return Err(EffectError::IllegalTarget);
         }
 
-        let spend = self.prepare_mana_payment(&aug.cost, payment, actor)?;
+        let spend_policy = self.activation_mana_spend_policy(actor, source);
+        let spend =
+            self.prepare_mana_payment_with_policy(&aug.cost, &spend_policy, payment, actor)?;
         let from_lots = payment.map_or_else(Default::default, |p| p.from_lots.clone());
         let window = self.window.record_targeted_activation(
             self.window.revision(),

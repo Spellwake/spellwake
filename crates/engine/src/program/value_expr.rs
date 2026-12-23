@@ -3774,7 +3774,7 @@ impl ValueExpr {
                     BodyTarget::Object {
                         zone:
                             TargetZone::OwnGraveyard
-                            | TargetZone::OwnGraveyardOrExile { .. }
+                            | TargetZone::OwnGraveyardOrExile
                             | TargetZone::AnyGraveyard { .. },
                         ..
                     } => Ok(Some(OperandFamily::GraveyardCard)),
@@ -4186,7 +4186,7 @@ impl ValueExpr {
                 BodyTarget::Object {
                     zone:
                         TargetZone::OwnGraveyard
-                        | TargetZone::OwnGraveyardOrExile { .. }
+                        | TargetZone::OwnGraveyardOrExile
                         | TargetZone::AnyGraveyard { .. },
                     ..
                 } => Ok(Some(OperandFamily::GraveyardCard)),

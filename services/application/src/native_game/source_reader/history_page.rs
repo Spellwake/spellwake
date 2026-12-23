@@ -12,12 +12,22 @@ const MAX_PAGE_SCANS: usize = 16;
 /// Reserved for the page envelope, query and cursor around the visible events.
 const PAGE_ENVELOPE_BYTES: usize = 8_192;
 
-// Match the response serializer. Only an authorized completed perspective
-// includes the full libraries in both the reserved snapshot and its delta.
+// Only an authorized completed perspective includes every library in both
+// the snapshot and a single indivisible delta when object handles rotate.
 fn page_limit(disclosure: NativeDisclosure) -> usize {
     match disclosure {
         NativeDisclosure::LiveParticipant => MAX_PLAYER_WIRE_BYTES,
         NativeDisclosure::CompletedParticipant => MAX_COMPLETED_REPLAY_BYTES,
+    }
+}
+
+fn page_start(disclosure: NativeDisclosure, reserved: usize) -> Result<usize, NativeSourceError> {
+    match disclosure {
+        NativeDisclosure::LiveParticipant => Ok(PAGE_ENVELOPE_BYTES.saturating_add(reserved)),
+        NativeDisclosure::CompletedParticipant if reserved <= MAX_COMPLETED_REPLAY_BYTES => {
+            Ok(PAGE_ENVELOPE_BYTES)
+        }
+        NativeDisclosure::CompletedParticipant => Err(invalid()),
     }
 }
 
@@ -32,7 +42,14 @@ pub(super) fn cut_event_facts<'a, C: HistoryCut>(
         .and_then(|i| source.cuts.get(i))
         .ok_or_else(invalid)?;
     let after = source.cuts.get(index).ok_or_else(invalid)?;
-    if before.cut_terminal().is_some() {
+    if before.cut_terminal().is_some()
+        || before
+            .snapshot()
+            .through_event_sequence
+            .checked_add(&1.into())
+            .map_err(|_| invalid())?
+            != after.snapshot().through_event_sequence
+    {
         return Err(invalid());
     }
     Ok(PlayerEventFacts {
@@ -148,15 +165,33 @@ impl NativeSourceRepository {
             None => 0,
             Some(position) => source.index_of(position).ok_or_else(invalid)? + 1,
         };
+        // A random-access replay frame can carry a later, independent
+        // snapshot. The SQL anchor stays at that snapshot so hasMore remains
+        // authoritative. Never ask for a record outside the contiguous span.
+        let separate_tip = at_index > 0
+            && source.cuts[at_index - 1]
+                .snapshot()
+                .through_event_sequence
+                .checked_add(&1.into())
+                .map_err(|_| invalid())?
+                != at;
         let mut indexes = Vec::new();
         let mut events = Vec::new();
-        let mut bytes = PAGE_ENVELOPE_BYTES.saturating_add(reserved);
+        let mut bytes = page_start(source.disclosure, reserved)?;
         let mut last: Option<NativeArchiveScan> = None;
         // An already-current cursor needs no new scan; its issued position stands.
         let caught_up = after.as_ref() == Some(&at);
         for _ in 0..MAX_PAGE_SCANS {
             let remaining = limit - events.len();
             if caught_up || remaining == 0 || last.as_ref().is_some_and(|scan| !scan.has_more()) {
+                break;
+            }
+            let remaining = if separate_tip {
+                remaining.min(at_index.saturating_sub(next_index))
+            } else {
+                remaining
+            };
+            if remaining == 0 {
                 break;
             }
             let raw = u32::try_from(remaining).map_err(|_| invalid())?;

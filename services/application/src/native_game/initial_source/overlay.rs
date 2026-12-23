@@ -17,7 +17,7 @@ use spellwake_engine::{
     characteristics::Color,
     effects::SeedCard,
     object_identity::{CardId, ObjectDestination},
-    program::{Instruction, Program, ProgramKind},
+    program::Program,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -235,32 +235,17 @@ impl NativeProgramOverlay {
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<Option<PlayerCharacteristics>, NativeInitialError> {
         for (_, bound, _) in self.cards.values() {
-            let mut bodies = Vec::new();
-            if let ProgramKind::Spell(spell) = &bound.kind {
-                bodies.push(&spell.body);
-            }
-            bodies.extend(bound.activated.iter().map(|a| &a.body));
-            bodies.extend(bound.triggered.iter().map(|a| &a.body));
-            if let Some(back) = bound.back_face() {
-                if let ProgramKind::Spell(spell) = &back.kind {
-                    bodies.push(&spell.body);
-                }
-                bodies.extend(back.activated.iter().map(|a| &a.body));
-                bodies.extend(back.triggered.iter().map(|a| &a.body));
-            }
-            for instruction in bodies.iter().flat_map(|body| &body.instructions) {
-                let creations = match instruction {
-                    Instruction::CreateTokens { creations } => creations.as_slice(),
-                    _ => continue,
-                };
-                for creation in creations {
-                    let materialized = creation
-                        .definition
-                        .materialize(vocabulary)
-                        .map_err(RegistryError::TokenDefinition)?;
-                    if &materialized == definition {
-                        return token_display::describe(definition, vocabulary).map(Some);
-                    }
+            let back_creations = bound
+                .back_face()
+                .map(Program::token_creations)
+                .unwrap_or_default();
+            for creation in bound.token_creations().into_iter().chain(back_creations) {
+                let materialized = creation
+                    .definition
+                    .materialize(vocabulary)
+                    .map_err(RegistryError::TokenDefinition)?;
+                if &materialized == definition {
+                    return token_display::describe(definition, vocabulary).map(Some);
                 }
             }
         }

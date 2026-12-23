@@ -124,6 +124,33 @@ fn disclosure(kind: NativeDisclosure) -> &'static str {
         NativeDisclosure::CompletedParticipant => "completed",
     }
 }
+
+// Full information never enters the shared live cache. Permit-bound
+// historical preparations can only be reused by their current issuance.
+fn live_cache_eligible(disclosure: NativeDisclosure, historical_permit: bool) -> bool {
+    !historical_permit && matches!(disclosure, NativeDisclosure::LiveParticipant)
+}
+
+fn charge_view_retention(
+    budget: &mut RecordBudget<'_>,
+    proposal: &NativeArtifactRef,
+) -> Result<(), NativeSourceError> {
+    // Retention writes then independently reads back the private bytes.
+    budget.charge(1, proposal.size().checked_mul(2).ok_or_else(invalid)?)
+}
+
+fn charge_winning_view(
+    budget: &mut RecordBudget<'_>,
+    winner: &NativeArtifactRef,
+    retained: Option<&NativeArtifactRef>,
+) -> Result<bool, NativeSourceError> {
+    // Always count the restore. Only the exact SQL winner can reuse the
+    // authenticated readback already charged during this issuance.
+    let reuse = retained == Some(winner);
+    budget.charge(1, if reuse { 0 } else { winner.size() })?;
+    Ok(reuse)
+}
+
 /// Exact issued SQL identity and its verified private registry/public snapshot.
 pub struct IssuedNativePlayerView<'a> {
     receipt_id: Uuid,
@@ -392,26 +419,13 @@ impl NativeSourceRepository {
                 ),
             }
             .map_err(|error| NativeSourceError(Failure::View(error)))?;
-            // Retention writes then independently reads back the private bytes.
-            let bytes = proposal
-                .reference()
-                .size()
-                .checked_mul(2)
-                .ok_or_else(invalid)?;
-            budget.charge(1, bytes)?;
-            let (artifact, verified) = if frame.archive {
-                let artifact = proposal
-                    .retain_for_archive(store)
-                    .map_err(|error| NativeSourceError(Failure::View(error)))?;
-                (artifact, None)
-            } else {
-                proposal
-                    .retain_new_with_verified(store)
-                    .map_err(|error| NativeSourceError(Failure::View(error)))?
-            };
+            charge_view_retention(&mut budget, proposal.reference())?;
+            let (artifact, verified) = proposal
+                .retain_new_with_verified(store)
+                .map_err(|error| NativeSourceError(Failure::View(error)))?;
             arguments["p_view_ref"] = json!(artifact.reference().as_str());
             record = self.view_record("publish_native_view_source", &arguments, &mut budget)?;
-            (Some(artifact), verified)
+            (Some(artifact), Some(verified))
         } else {
             (None, None)
         };
@@ -434,7 +448,13 @@ impl NativeSourceRepository {
             record.through_event_sequence,
         )
         .map_err(|error| NativeSourceError(Failure::View(error)))?;
-        budget.charge(1, expected.reference().size())?;
+        let sql_accepted_ours = charge_winning_view(
+            &mut budget,
+            expected.reference(),
+            retained.as_ref().map(|artifact| artifact.reference()),
+        )?;
+        let cache =
+            cache.filter(|_| live_cache_eligible(metadata.disclosure, frame.permit.is_some()));
         let cache_key = cache.map(|(_, program_source_id)| VerifiedViewCacheKey {
             view_ref: expected.reference().as_str().to_owned(),
             state_ref: frame.checkpoint.reference().as_str().to_owned(),
@@ -444,92 +464,78 @@ impl NativeSourceRepository {
             disclosure: disclosure_tag(metadata.disclosure),
             through_event_sequence: metadata.through_event_sequence.to_string(),
         });
-        // Concurrent writers may race. Reuse authenticated bytes / verified projection
-        // only when SQL accepted our exact content-addressed artifact.
-        let sql_accepted_ours = retained
-            .as_ref()
-            .is_some_and(|artifact| artifact.reference() == expected.reference());
         let source = frame.checkpoint.state();
-        if sql_accepted_ours
-            && frame.permit.is_none()
-            && let Some(verified) = prepared_verified
-        {
-            if let (Some((view_cache, _)), Some(key)) = (cache, cache_key) {
-                view_cache.record(key, verified.clone());
+        // Only the issuing call has the verified projection matching the
+        // authenticated write and exact SQL winner. Do not inflate the same
+        // bytes and project again. A prior or competing winner must still
+        // be authenticated independently, including its expansion budget.
+        if sql_accepted_ours {
+            let verified = prepared_verified.ok_or_else(invalid)?;
+            let view =
+                RestoredNativeView::from_verified(source, frame.binding, &expected, verified)
+                    .map_err(|error| NativeSourceError(Failure::View(error)))?;
+            if !frame.archive
+                && let (Some((view_cache, _)), Some(key)) = (cache, cache_key)
+            {
+                view_cache.record(key, view.to_cached());
             }
-            if let (Some((view_cache, _)), Some(key)) = (cache, cut_key) {
+            if !frame.archive
+                && let (Some((view_cache, _)), Some(key)) = (cache, cut_key)
+            {
                 view_cache.record_cut(
                     key,
                     CachedIssuedView {
                         receipt_id: record.receipt_id,
                         view_ref: expected.reference().clone(),
-                        verified: verified.clone(),
+                        verified: view.to_cached(),
                     },
                 );
             }
-            let view = RestoredNativeView::from_cached(
-                source,
-                frame.binding,
-                expected.reference().clone(),
-                verified,
-            )
-            .map_err(|error| NativeSourceError(Failure::View(error)))?;
             return Ok((record.receipt_id, view));
         }
-        if frame.permit.is_none()
-            && let (Some((view_cache, _)), Some(key)) = (cache, cache_key.as_ref())
+        if let (Some((view_cache, _)), Some(key)) = (cache, cache_key.as_ref())
             && let Some(cached) = view_cache.get(key)
         {
+            let view =
+                RestoredNativeView::from_verified(source, frame.binding, &expected, cached.clone())
+                    .map_err(|error| NativeSourceError(Failure::View(error)))?;
             if let (Some((view_cache, _)), Some(cut)) = (cache, cut_key) {
                 view_cache.record_cut(
                     cut,
                     CachedIssuedView {
                         receipt_id: record.receipt_id,
                         view_ref: expected.reference().clone(),
-                        verified: cached.clone(),
+                        verified: cached,
                     },
                 );
             }
-            let view = RestoredNativeView::from_cached(
-                source,
-                frame.binding,
-                expected.reference().clone(),
-                cached,
-            )
-            .map_err(|error| NativeSourceError(Failure::View(error)))?;
             return Ok((record.receipt_id, view));
         }
-        let retained = retained.filter(|artifact| artifact.reference() == expected.reference());
-        let view = match (retained, frame.permit.as_ref()) {
-            (Some(artifact), Some(permit)) => {
-                crate::native_game::input_codec::restore_historical_view(
-                    artifact,
-                    &expected,
-                    source,
-                    frame.binding,
-                    display,
-                    permit,
+        let view = if let Some(permit) = frame.permit.as_ref() {
+            let artifact = store
+                .read(
+                    expected.reference(),
+                    frame.checkpoint.basis().game_id,
+                    frame.checkpoint.basis().context_id,
+                    NativeArtifactRole::View,
                 )
-            }
-            (Some(artifact), None) => crate::native_game::input_codec::restore_view(
+                .map_err(|e| NativeSourceError(Failure::Artifact(e)))?;
+            let extra = crate::native_game::artifacts::packed_json::extra_bytes(artifact.bytes())
+                .ok_or_else(invalid)?;
+            budget.charge(0, extra)?;
+            crate::native_game::input_codec::restore_historical_view(
                 artifact,
                 &expected,
                 source,
                 frame.binding,
                 display,
-            ),
-            (None, Some(permit)) => crate::native_game::input_codec::load_historical_view(
-                store,
-                &expected,
-                source,
-                frame.binding,
-                display,
                 permit,
-            ),
-            (None, None) => load_view(store, &expected, source, frame.binding, display),
+            )
+        } else {
+            load_view(store, &expected, source, frame.binding, display)
         }
         .map_err(|error| NativeSourceError(Failure::View(error)))?;
-        if frame.permit.is_none()
+        if !frame.archive
             && let (Some((view_cache, _)), Some(key)) = (cache, cache_key)
         {
             let cached = view.to_cached();
@@ -627,6 +633,61 @@ impl NativeSourceRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_replay_never_uses_the_live_cache_for_a_historical_permit_or_completed_view() {
+        for permit in [false, true] {
+            assert!(!live_cache_eligible(
+                NativeDisclosure::CompletedParticipant,
+                permit
+            ));
+            assert_eq!(
+                live_cache_eligible(NativeDisclosure::LiveParticipant, permit),
+                !permit
+            );
+        }
+    }
+
+    #[test]
+    fn full_replay_charges_write_and_readback_once_for_the_exact_sql_winner() {
+        let game = Uuid::new_v4();
+        let context = Uuid::new_v4();
+        let view = |bytes: &[u8]| {
+            NativeArtifactRef::for_bytes(game, context, NativeArtifactRole::View, bytes).unwrap()
+        };
+        let proposal = view(b"proposed");
+        let other = view(b"competed");
+        let cost = 2 * proposal.size();
+        let mut budget = NativeRecoveryBudget::new(2, cost).unwrap();
+        let mut meter = RecordBudget::Exclusive(&mut budget);
+        charge_view_retention(&mut meter, &proposal).unwrap();
+        assert!(charge_winning_view(&mut meter, &proposal, Some(&proposal)).unwrap());
+        assert_eq!(budget.remaining(), (0, 0));
+
+        // A different digest of the same size must still pay for a fresh read.
+        for retained in [Some(&proposal), None] {
+            let spent = if retained.is_some() { cost } else { 0 };
+            let mut budget = NativeRecoveryBudget::new(2, spent + other.size() - 1).unwrap();
+            let mut meter = RecordBudget::Exclusive(&mut budget);
+            if let Some(reference) = retained {
+                charge_view_retention(&mut meter, reference).unwrap();
+            }
+            assert!(matches!(
+                charge_winning_view(&mut meter, &other, retained),
+                Err(NativeSourceError(Failure::Checkpoint(
+                    NativeCheckpointError::Budget
+                )))
+            ));
+            assert_eq!(
+                budget.remaining(),
+                (2 - usize::from(retained.is_some()), other.size() - 1)
+            );
+            let mut budget = NativeRecoveryBudget::new(1, other.size()).unwrap();
+            let mut meter = RecordBudget::Exclusive(&mut budget);
+            assert!(!charge_winning_view(&mut meter, &other, retained).unwrap());
+            assert_eq!(budget.remaining(), (0, 0));
+        }
+    }
 
     #[test]
     fn concurrent_issuance_only_waits_for_the_same_cut_viewer_and_disclosure() {

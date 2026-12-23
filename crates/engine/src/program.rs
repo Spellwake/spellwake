@@ -3881,6 +3881,7 @@ impl Instruction {
                 ) || (!matches!(
                     spec.destination,
                     ZoneDest::None
+                        | ZoneDest::CollectGraveyard { .. }
                         | ZoneDest::RevealOnly
                         | ZoneDest::LookOnly { .. }
                         | ZoneDest::ExileOnResolve { .. }
@@ -4972,6 +4973,9 @@ impl GraveyardCohortReturn {
 pub enum TargetZone {
     Battlefield,
     OwnGraveyard,
+    /// A single card in your graveyard or in exile. The two clauses of
+    /// `ObjectFilter::Either` apply to those zones respectively.
+    OwnGraveyardOrExile,
     AnyGraveyard {
         opponents_only: bool,
         single_graveyard: bool,
@@ -4982,11 +4986,6 @@ pub enum TargetZone {
     RecentlyDiscardedOrFromLibrary,
     /// Permanent on the battlefield or card in any graveyard (e.g. Taskmaster, Mercenary Mimic).
     BattlefieldOrAnyGraveyard,
-    /// Card in your graveyard matching the filter, or an exiled card you own
-    /// (with flashback when `owned_flashback_only` is true, e.g. Sorceress's Schemes).
-    OwnGraveyardOrExile {
-        owned_flashback_only: bool,
-    },
     /// CR 407: Card in the ante zone (Darkpact).
     Ante,
     /// Spell card on the stack (e.g. `Enchant instant or sorcery spell on the stack`).
@@ -5279,6 +5278,100 @@ pub struct ExecutableBody {
 }
 
 impl ExecutableBody {
+    /// Consume this body and return its instruction sequence.
+    #[must_use]
+    pub fn into_instructions(self) -> Vec<Instruction> {
+        self.instructions
+    }
+
+    /// All token creation templates emitted directly by this body.
+    #[must_use]
+    pub fn token_creations(&self) -> Vec<&crate::token::TokenCreation> {
+        self.instructions
+            .iter()
+            .filter_map(|instruction| match instruction {
+                Instruction::CreateTokens { creations } => Some(creations.as_slice()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// Collect all counter kinds referenced anywhere inside this executable body
+    /// (including nested clauses, delayed triggers, prompt branches, and modes).
+    pub fn collect_referenced_counter_kinds(&self, out: &mut Vec<crate::effects::CounterKind>) {
+        for op in &self.instructions {
+            match op {
+                Instruction::MutateObject(spec) => match &spec.op {
+                    crate::toolbox::ObjectMutation::Counters(crate::toolbox::CounterOp::Add {
+                        kind,
+                        ..
+                    }) => {
+                        out.push(*kind);
+                    }
+                    crate::toolbox::ObjectMutation::Counters(
+                        crate::toolbox::CounterOp::Remove {
+                            kind: Some(kind), ..
+                        }
+                        | crate::toolbox::CounterOp::Clear { kind: Some(kind) }
+                        | crate::toolbox::CounterOp::Double { kind: Some(kind) }
+                        | crate::toolbox::CounterOp::Move {
+                            kind: Some(kind), ..
+                        },
+                    ) => out.push(*kind),
+                    _ => {}
+                },
+                Instruction::ZoneOp(spec) => {
+                    if let crate::toolbox::ZoneDest::Battlefield {
+                        entering_counters, ..
+                    } = &spec.destination
+                    {
+                        for (kind, _) in entering_counters {
+                            out.push(*kind);
+                        }
+                    }
+                }
+                Instruction::FixedTargetClause(inner)
+                | Instruction::EmitReflexiveTrigger { body: inner }
+                | Instruction::ScheduleDelayedStepTrigger { body: inner, .. }
+                | Instruction::ScheduleDelayedEventTrigger { body: inner, .. }
+                | Instruction::ForEach { body: inner, .. }
+                | Instruction::ForEachPlayerQuery { body: inner, .. } => {
+                    inner.collect_referenced_counter_kinds(out);
+                }
+                Instruction::PromptChoice(spec) => {
+                    for branch in &spec.option_branches {
+                        branch.collect_referenced_counter_kinds(out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(modes) = self.triggered_modes() {
+            for opt in &modes.options {
+                opt.collect_referenced_counter_kinds(out);
+            }
+        }
+    }
+
+    /// True if any top-level instruction in this body performs a scry or surveil action.
+    #[must_use]
+    pub fn has_scry_or_surveil(&self) -> bool {
+        self.instructions.iter().any(|op| {
+            matches!(
+                op,
+                Instruction::MutatePlayer(spec)
+                    if matches!(
+                        spec.op,
+                        crate::toolbox::PlayerMutation::LibraryTop(
+                            crate::toolbox::LibraryTopAction::Scry(_)
+                                | crate::toolbox::LibraryTopAction::Surveil(_)
+                        )
+                    )
+            )
+        })
+    }
+
     /// Defer a shared-type predicate until the first fixed target is known.
     /// Domain enumeration uses the types permitted for that first choice.
     pub(crate) fn shares_first_target_type(&self) -> bool {
@@ -5413,7 +5506,7 @@ fn toolbox_object_target_family(target: &BodyTarget) -> Result<OperandFamily, De
         BodyTarget::Object {
             zone:
                 TargetZone::OwnGraveyard
-                | TargetZone::OwnGraveyardOrExile { .. }
+                | TargetZone::OwnGraveyardOrExile
                 | TargetZone::AnyGraveyard { .. }
                 | TargetZone::RecentlyDiscardedOrFromLibrary,
             ..
@@ -5949,6 +6042,7 @@ fn validate_toolbox_zone_op(
             validate_toolbox_zone(other, context, target, definitely_exiled_target)?
         }
         ZoneDest::None
+        | ZoneDest::CollectGraveyard { .. }
         | ZoneDest::Graveyard { .. }
         | ZoneDest::Hand
         | ZoneDest::Command
@@ -6224,7 +6318,7 @@ impl ExecutableBody {
         }
     }
     /// Total amount that must be assigned in positive shares while choosing targets.
-    pub fn target_division_total(&self) -> Option<u16> {
+    pub fn target_division_total(&self) -> Option<RulesInteger> {
         self.instructions.iter().find_map(|op| match op {
             Instruction::MutateObject(spec)
                 if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) =>
@@ -6236,7 +6330,7 @@ impl ExecutableBody {
                             up_to: false,
                             ..
                         },
-                    ) => n.to_usize().and_then(|v| u16::try_from(v).ok()),
+                    ) => Some(n.clone().max(0.into())),
                     _ => None,
                 }
             }
@@ -6289,7 +6383,7 @@ impl ExecutableBody {
             return Some((usize::from(minimum), usize::from(maximum)));
         }
         if let Some(total) = self.target_division_total() {
-            return Some((1, usize::from(total)));
+            return Some((1, total.to_usize().unwrap_or(usize::MAX)));
         }
         if let Some((min_t, max_t)) = self.instructions.iter().find_map(|op| match op {
             Instruction::DealDamage(spec) => match &spec.recipients {
@@ -6475,6 +6569,28 @@ impl ExecutableBody {
             || self.targets_must_share_card_type
             || self.targets_must_not_share_creature_type
             || self.targets_must_share_graveyard()
+    }
+
+    /// Bind a gift or kicker choice before enumerating or validating targets.
+    /// A bound body keeps its chosen range when reused for later domain queries.
+    #[must_use]
+    pub fn for_target_payment(
+        &self,
+        paid: impl FnOnce(TargetPayment) -> bool,
+    ) -> std::borrow::Cow<'_, Self> {
+        let Some((cost, min, max)) = self.unpaid_target_bounds else {
+            return std::borrow::Cow::Borrowed(self);
+        };
+        let mut body = self.clone();
+        body.unpaid_target_bounds = None;
+        if !paid(cost) {
+            if body.graveyard_target_bounds.is_some() {
+                body.graveyard_target_bounds = Some((min.into(), max.into()));
+            } else {
+                body.permanent_target_bounds = Some((min, max));
+            }
+        }
+        std::borrow::Cow::Owned(body)
     }
 
     /// Set explicit `(minimum, maximum)` bounds for multi-permanent target clauses.
@@ -8832,7 +8948,7 @@ impl ExecutableBody {
                                     BodyTarget::Object {
                                         zone:
                                             TargetZone::OwnGraveyard
-                                            | TargetZone::OwnGraveyardOrExile { .. }
+                                            | TargetZone::OwnGraveyardOrExile
                                             | TargetZone::AnyGraveyard { .. }
                                             | TargetZone::RecentlyDiscardedOrFromLibrary,
                                         ..
@@ -9830,6 +9946,21 @@ impl ExecutableBody {
                                 )?,
                             )?;
                         }
+                        crate::toolbox::PromptDomain::CardName { filter, .. } => {
+                            if let Some(value) = filter.as_ref().and_then(|f| f.mana_value.as_ref())
+                            {
+                                value.validate_amount(
+                                    &defined_slots,
+                                    context,
+                                    &facts,
+                                    vocabulary,
+                                )?;
+                                family = toolbox_merge_family(
+                                    family,
+                                    value.required_operand_family(&self.target)?,
+                                )?;
+                            }
+                        }
                         crate::toolbox::PromptDomain::Number { min, max } => {
                             min.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                             max.validate_amount(&defined_slots, context, &facts, vocabulary)?;
@@ -9958,7 +10089,6 @@ impl ExecutableBody {
                         | crate::toolbox::PromptDomain::Color { .. }
                         | crate::toolbox::PromptDomain::CardType { .. }
                         | crate::toolbox::PromptDomain::Subtype { .. }
-                        | crate::toolbox::PromptDomain::CardName { .. }
                         | crate::toolbox::PromptDomain::Artist
                         | crate::toolbox::PromptDomain::ArtistExcluding(_)
                         | crate::toolbox::PromptDomain::Letter { .. }
@@ -11429,7 +11559,7 @@ impl ExecutableBody {
                         ) | (
                             BodyTarget::Object {
                                 zone: TargetZone::OwnGraveyard
-                                    | TargetZone::OwnGraveyardOrExile { .. }
+                                    | TargetZone::OwnGraveyardOrExile
                                     | TargetZone::AnyGraveyard { .. }
                                     | TargetZone::RecentlyDiscardedOrFromLibrary,
                                 ..
@@ -11438,7 +11568,6 @@ impl ExecutableBody {
                         ) | (
                             BodyTarget::Object {
                                 zone: TargetZone::Exile { .. }
-                                    | TargetZone::OwnGraveyardOrExile { .. }
                                     | TargetZone::Ante
                                     | TargetZone::Stack
                                     | TargetZone::Hand { .. },
@@ -12702,6 +12831,8 @@ pub enum PreviousTurnCastCondition {
 pub enum PlayerRelation {
     Controller,
     Opponent,
+    /// Any player other than the source's controller (includes teammates in Two-Headed Giant / team formats).
+    OtherPlayer,
     AnyParticipant,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14218,6 +14349,15 @@ pub struct Program {
     /// CR 407: Remove this card from your deck before playing if you're not playing for ante.
     pub requires_ante: bool,
 }
+/// Immutable characteristics of the selected physical printing. Indexed by card
+/// identity, independently of copied rules text, controller or zone changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PhysicalPrinting {
+    pub border_color: Option<BorderColor>,
+    pub is_acorn: bool,
+    pub is_foil: bool,
+    pub watermarks: Vec<Option<String>>,
+}
 /// Printed border color of a physical card printing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BorderColor {
@@ -14503,6 +14643,22 @@ mod zone_replacement;
 pub use zone_replacement::*;
 
 impl Program {
+    /// All token creation templates emitted by this face's spell, activated, or triggered bodies.
+    #[must_use]
+    pub fn token_creations(&self) -> Vec<&crate::token::TokenCreation> {
+        let mut out = Vec::new();
+        if let ProgramKind::Spell(spell) = &self.kind {
+            out.extend(spell.body.token_creations());
+        }
+        for ability in &self.activated {
+            out.extend(ability.body.token_creations());
+        }
+        for ability in &self.triggered {
+            out.extend(ability.body.token_creations());
+        }
+        out
+    }
+
     /// A sacrifice whose mana value sets the division total, with no X in the price.
     pub fn division_from_sacrificed_mana_value(&self) -> bool {
         self.x_mana_symbols == 0
@@ -14596,6 +14752,86 @@ impl Program {
             .or(self.modal_back.as_deref())
             .or(self.flip_back.as_deref())
     }
+    /// Index a physical definition and its independently nameable faces (CR 201.4).
+    /// Primary cards take precedence over same-named alternatives, e.g. prepared
+    /// spells. Split names already belong to the combined card. Prototypes share
+    /// the primary name, and a token's auxiliary side is unrelated.
+    pub fn register_card_names(&self, catalog: &mut BTreeMap<String, Self>) {
+        for face in [
+            self.back_face(),
+            self.meld_back_face(),
+            self.adventure.as_deref(),
+            self.prepare_spell.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for name in face.names.iter() {
+                catalog
+                    .entry(name.as_str().trim().to_ascii_lowercase())
+                    .or_insert_with(|| face.clone());
+            }
+        }
+        for name in self.names.iter() {
+            catalog.insert(name.as_str().trim().to_ascii_lowercase(), self.clone());
+        }
+    }
+    /// Arc-sharing variant of [`Self::register_card_names`] for shared conjure catalogs.
+    pub fn register_shared_card_names(
+        shared: &std::sync::Arc<Self>,
+        catalog: &mut BTreeMap<String, std::sync::Arc<Self>>,
+    ) {
+        for face in [
+            shared.back_face(),
+            shared.meld_back_face(),
+            shared.adventure.as_deref(),
+            shared.prepare_spell.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let face_arc = std::sync::Arc::new(face.clone());
+            for name in face.names.iter() {
+                let key = name.as_str().trim().to_ascii_lowercase();
+                if !key.is_empty() {
+                    catalog
+                        .entry(key)
+                        .or_insert_with(|| std::sync::Arc::clone(&face_arc));
+                }
+            }
+        }
+        for name in shared.names.iter() {
+            let key = name.as_str().trim().to_ascii_lowercase();
+            if !key.is_empty() {
+                catalog.insert(key, std::sync::Arc::clone(shared));
+            }
+        }
+    }
+    /// Compare the printed symbols of two faces, preserving an absent cost versus
+    /// an explicit zero and ignoring any separately imposed additional costs.
+    #[must_use]
+    pub fn same_printed_mana_cost(&self, other: &Self) -> bool {
+        use crate::activated::ExtraActivationCost as Extra;
+        fn special_symbols(program: &Program) -> impl Iterator<Item = &Extra> {
+            program.extra_cast_costs.iter().filter(|extra| {
+                matches!(
+                    extra,
+                    Extra::PaySnowMana(_)
+                        | Extra::PayLegendaryMana(_)
+                        | Extra::PayLandDrop(_)
+                        | Extra::PayMulticolorSourceMana(_)
+                        | Extra::PayHalfMana { .. }
+                )
+            })
+        }
+        self.printed_mana_cost() == other.printed_mana_cost()
+            && self.x_mana_symbols == other.x_mana_symbols
+            && self.y_mana_symbols == other.y_mana_symbols
+            && self.z_mana_symbols == other.z_mana_symbols
+            && self.hybrid_symbols == other.hybrid_symbols
+            && special_symbols(self).eq(special_symbols(other))
+    }
+
     /// Printed mana cost of this face, including the distinction between an absent and a zero cost.
     pub fn printed_mana_cost(&self) -> Option<&ManaCost> {
         match &self.kind {
@@ -17035,10 +17271,20 @@ impl Program {
                                 count: Some(_),
                                 ..
                             }
+                            | crate::activated::ExtraActivationCost::SacrificePermanent {
+                                count: None,
+                                count_expr: Some(_),
+                                ..
+                            }
                             | crate::activated::ExtraActivationCost::BouncePermanent { .. }
                             | crate::activated::ExtraActivationCost::RevealHand { .. }
                             | crate::activated::ExtraActivationCost::ExileObjects {
                                 count: Some(_),
+                                ..
+                            }
+                            | crate::activated::ExtraActivationCost::ExileObjects {
+                                count: None,
+                                count_expr: Some(_),
                                 ..
                             }
                     );

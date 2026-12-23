@@ -233,6 +233,105 @@ function baseSnapshot(
 }
 
 describe("playerCastOfferSchema and PlayerSnapshot.castOffers", () => {
+  test("distinct ordered slots use one sequential group per pick, including narrower later domains", () => {
+    const targets = [{kind:"seat",seatId:SEAT_A},{kind:"seat",seatId:SEAT_B},{kind:"object",handle:"bear"}];
+    const slots = [0,1,2].map(group => ({ask:"Choose",group,targets,
+      ...(group ? {} : {distinctSlots:true,requireEachOf:[[targets[2]]]})}));
+    const route = {useSlotTargets:true,slots};
+    const parse = (option: object) => playerCastOfferSchema.safeParse({ source: "spell", ...option }).success;
+    expect(parse(route)).toBe(true);
+    expect(parse({...route, slots:[slots[0],slots[1],{...slots[2],targets:[targets[1]]}]})).toBe(true);
+    expect(parse({ xChoices: [{ x: 0, ...route }] })).toBe(true);
+    expect(parse({ costOptions: [{ id: "one", label: "Paid", ...route }] })).toBe(true);
+    for (const invalid of [
+      { ...route, useSlotTargets:false }, { ...route, slots:slots.slice(0,2) },
+      { ...route, slots:[...slots, {...slots[2],group:3}] },
+      { ...route, slots:[slots[0],slots[1],slots[1]] },
+      { ...route, slots:[slots[0],slots[1],{...slots[2],targets:[targets[1],targets[1]]}] },
+      { ...route, slots:[slots[0],slots[1],{...slots[2],distinctSlots:true}] },
+      { ...route, slots:[{...slots[0],tuples:[targets]},slots[1],slots[2]] },
+    ]) expect(parse(invalid)).toBe(false);
+  });
+  test("ordered masks require complete visible rows, columns and one unambiguous route", () => {
+    const targets = [{ kind: "seat", seatId: SEAT_A }, { kind: "seat", seatId: SEAT_B }];
+    const first = { ask: "First", targets, group: 0, secondTargetMasks: [[2], [1]] };
+    const second = { ask: "Second", targets, group: 1 };
+    const route = { useSlotTargets: true, slots: [first, second] };
+    const middle = {...second,secondTargetMasks:[[1],[2]]};
+    const last = {...second,group:2};
+    const parse = (option: object) => playerCastOfferSchema.safeParse({ source: "spell", ...option }).success;
+    expect(parse(route)).toBe(true);
+    expect(parse({...route,slots:[first,middle,last]})).toBe(true);
+    const prefix = {...first, thirdTargetMasks:[0,1,2,0]};
+    const triple = {...route,slots:[prefix,second,last]};
+    expect(parse(triple)).toBe(true);
+    expect(parse({xChoices:[{x:1,...triple}]})).toBe(true);
+    expect(parse({costOptions:[{id:"b",label:"Paid",...triple}]})).toBe(true);
+    for (const thirdTargetMasks of [
+      [], [0,1,2], [0,1,2,0,0], [1,1,2,0], [0,0,3,0], [0,1,1,0], [0,1,6,0], [0,1,-1,0],
+    ]) expect(parse({...route,slots:[{...first,thirdTargetMasks},second,last]})).toBe(false);
+    for (const slots of [
+      [prefix,second], [prefix,middle,last], [prefix,second,{...last,thirdTargetMasks:[1]}],
+      [{...prefix,secondTargetMasks:undefined},second,last],
+      [first,second,last], [first,middle,{...last,secondTargetMasks:[[1],[2]]}],
+      [first,{...middle,secondTargetMasks:[[1],[0]]},last],
+      [first,{...middle,secondTargetMasks:[[1],[1]]},last],
+      [first,{...middle,secondTargetMasks:[[1],[4]]},last],
+      [first,{...middle,secondTargetMasks:[[1],[2]],requireEachOf:[targets]},last],
+    ]) expect(parse({...route,slots})).toBe(false);
+    expect(parse({ xChoices: [{ x: 2, ...route }] })).toBe(true);
+    expect(parse({ costOptions: [{ id: "one", label: "Paid", ...route }] })).toBe(true);
+    for (const secondTargetMasks of [
+      [], [[1]], [[2], [0]], [[1], [1]], [[1], [6]], [[2], [-1]],
+      [[2], [0x100000001]], [[2], [1.5]], [[1, 0], [2]],
+    ]) expect(parse({ ...route, slots: [{ ...first, secondTargetMasks }, second] })).toBe(false);
+    for (const invalid of [
+      { ...route, useSlotTargets: false }, { ...route, targets }, { ...route, targetPlans: [[targets]] },
+      { ...route, slots: [first, first] }, { ...route, slots: [first, second, second] },
+      { ...route, slots: [{ ...first, tuples: [targets] }, second] },
+      { ...route, slots: [first, { ...second, targets: [targets[0], targets[0]] }] },
+    ]) expect(parse(invalid)).toBe(false);
+  });
+
+  test("the complete chain shares one pair's wire budget even when every link fits separately", () => {
+    const targets = Array.from({length:800},(_,i) => ({kind:"object", handle:"target-"+i}));
+    const words = targets.map(() => Array(25).fill(0xffffffff));
+    const slots = [0,1,2].map(group => ({ask:"Choose",group,targets,
+      ...(group < 2 ? {secondTargetMasks:words} : {})}));
+    const route = {source:"spell",useSlotTargets:true};
+    expect(playerCastOfferSchema.safeParse({...route,slots:[slots[0],{...slots[2],group:1}]}).success).toBe(true);
+    expect(playerCastOfferSchema.safeParse({...route,slots}).success).toBe(false);
+    const second = {group:1,ask:"Next",targets:targets.slice(0,40)};
+    const last = {group:2,ask:"Finish",targets:targets.slice(0,1)};
+    const prefix = {group:0,ask:"First",targets,
+      secondTargetMasks:targets.map(() => [0xffffffff,255]),thirdTargetMasks:Array(32000).fill(1)};
+    expect(playerCastOfferSchema.safeParse({...route,slots:[prefix,second,last]}).success).toBe(false);
+  });
+
+  test("a large independent target range belongs to one ungrouped route", () => {
+    const targets = Array.from({ length: 12 }, (_, i) => ({ kind: "object", handle: "unit-" + i }));
+    const slot = { ask: "Pick a creature", targets, group: 0, minimum: 9, maximum: 9 };
+    const valid = { slots: [slot] };
+    const parse = (row: object) => playerCastOfferSchema.safeParse({ source: "spell", ...row }).success;
+    expect(parse(valid)).toBe(true);
+    expect(parse({ xChoices: [{ x: 9, ...valid }] })).toBe(true);
+    expect(parse({ costOptions: [{ id: "a", label: "Face", ...valid }] })).toBe(true);
+    for (const changes of [
+      { minimum: undefined }, { minimum: 10 }, { maximum: 13 }, { maximum: undefined },
+      { maximum: 8, minimum: 0 }, { group: 1 }, { tuples: [[targets[0]]] },
+      { targets: [...targets, targets[0]] }, { division: { total: 9, maximum: 9 } },
+      { targets: [...targets, { kind: "seat", seatId: SEAT_A }] },
+    ]) expect(parse({ slots: [{ ...slot, ...changes }] })).toBe(false);
+    for (const row of [
+      { slots: [slot, slot] }, { ...valid, useSlotTargets: true }, { ...valid, targets },
+      { ...valid, targetPlans: [[targets]] },
+    ]) {
+      expect(parse(row)).toBe(false);
+      expect(parse({ xChoices: [{ x: 9, ...row }] })).toBe(false);
+      expect(parse({ costOptions: [{ id: "a", label: "Face", ...row }] })).toBe(false);
+    }
+  });
+
   test("land offers distinguish no plays from an older snapshot and require unique visible handles", () => {
     const { snapshot, facts } = baseSnapshot([]);
     for (const landPlayOffers of [[], ["obj-mountain"]]) {
@@ -381,12 +480,63 @@ describe("playerCastOfferSchema and PlayerSnapshot.castOffers", () => {
 });
 
 test("public card types and casting keywords survive a projected view", () => {
-  const types = ["stickers", "emblem", "plane", "phenomenon", "scheme", "conspiracy", "dungeon", "helper-card"];
+  const types = ["stickers", "emblem", "plane", "phenomenon", "scheme", "conspiracy", "dungeon", "helper-card"] as const;
   const keywords = [
     "damage-cannot-be-prevented", "protection-from-creature-subtype", "flashback", "escape",
     "foretell", "hexproof-from", "umbra-armor", "myriad", "undaunted", "sunburst",
     "bloodthirst", "any-protection", "any-landwalk",
-  ];
+  ] as const;
   for (const type of types) expect(playerCardTypeSchema.parse(type)).toBe(type);
   for (const keyword of keywords) expect(playerKeywordSchema.parse(keyword)).toBe(keyword);
+});
+
+test("ordered object costs keep repeated reveals but reject hidden or spent handles", () => {
+  const {snapshot, facts} = baseSnapshot();
+  const valid = (first: string, second: string, candidates = ["obj-bolt"]) =>
+    validPlayerSnapshot(playerSnapshotSchema.parse({
+      ...snapshot,
+      actionOffers: [{
+        action: {kind: "turn-face-up", source: "obj-mountain", ability: 0,
+          payment: null, selectedObjects: ["obj-bolt", "obj-bolt"]},
+        objectCostSteps: [
+          {kind:first, count:1, candidates},
+          {kind:second, count:1, candidates:["obj-bolt"]},
+        ],
+      }],
+    }), facts);
+  expect(valid("reveal","discard")).toBe(true);
+  expect(valid("discard","reveal")).toBe(false);
+  expect(valid("reveal","discard",["obj-bolt","unknown"])).toBe(false);
+  expect(valid("reveal","discard",["obj-bolt","obj-bolt"])).toBe(false);
+  expect(valid("reveal","discard",["obj-mountain"])).toBe(false);
+});
+
+test("repeatable pawprint modeSlots accept non-decreasing indices and reject decreasing order", () => {
+  const repeated = playerCastOfferSchema.safeParse({
+    source: "obj-bolt",
+    cost: "{1}",
+    costOptions: [
+      {
+        id: "modes-p-0-0",
+        label: "Mode 1 + Mode 1",
+        cost: "{1}",
+        modeSlots: [[0, false], [0, false]],
+      },
+    ],
+  });
+  expect(repeated.success).toBe(true);
+
+  const decreasing = playerCastOfferSchema.safeParse({
+    source: "obj-bolt",
+    cost: "{1}",
+    costOptions: [
+      {
+        id: "modes-p-1-0",
+        label: "Mode 2 + Mode 1",
+        cost: "{1}",
+        modeSlots: [[1, false], [0, false]],
+      },
+    ],
+  });
+  expect(decreasing.success).toBe(false);
 });

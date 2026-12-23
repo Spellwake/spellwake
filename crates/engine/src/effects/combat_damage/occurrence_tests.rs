@@ -389,3 +389,211 @@ fn zero_power_or_no_recipients_complete_without_assignment_or_batch() {
         assert!(journal.applied.is_empty());
     }
 }
+
+#[test]
+fn trample_over_a_planeswalker_checks_two_distinct_damage_thresholds() {
+    let (state, _) = prepared(7, false);
+    let source = object(&state, 1);
+    let blocker = object(&state, 2);
+    let walker = object(&state, 3);
+    let targets = [
+        DamageRecipient::Creature(blocker),
+        DamageRecipient::Planeswalker(walker),
+        DamageRecipient::Player(B),
+    ];
+    let domain = DamageAssignmentDomain::new(source, 7.into(), targets.to_vec())
+        .with_trample_lethal([(blocker, 2.into()), (walker, 3.into())].into());
+    for blocked in 0_i64..=7 {
+        for loyalty in 0..=7 - blocked {
+            let player = 7 - blocked - loyalty;
+            let rows = targets
+                .into_iter()
+                .zip([blocked, loyalty, player])
+                .filter(|(_, n)| *n > 0)
+                .map(|(target, n)| CombatDamageAssignment {
+                    source,
+                    target,
+                    amount: n.into(),
+                })
+                .collect();
+            let actual = validate_assignments(std::slice::from_ref(&domain), rows);
+            let legal = blocked >= 2 && (player == 0 || loyalty >= 3);
+            if legal {
+                actual.unwrap();
+            } else {
+                assert_eq!(actual, Err(CombatError::InsufficientTrampleAssignment));
+            }
+        }
+    }
+}
+
+#[test]
+fn combat_assignment_preserves_each_point_above_native_integer_widths() {
+    let (state, _) = prepared(7, false);
+    let source = object(&state, 1);
+    let blocker = object(&state, 2);
+    let targets = [
+        DamageRecipient::Creature(blocker),
+        DamageRecipient::Player(B),
+    ];
+    let floor = RulesInteger::try_from("9007199254740993".to_owned()).unwrap();
+    let excess =
+        RulesInteger::try_from("10000000000000000000000000000000000000000".to_owned()).unwrap();
+    let domain = DamageAssignmentDomain::new(source, floor.plus(&excess), targets.to_vec())
+        .with_trample_lethal([(blocker, floor.clone())].into());
+    for (blocked, player, expected) in [
+        (floor.clone(), excess.clone(), None),
+        (floor.plus(&1.into()), excess.minus(&1.into()), None),
+        (
+            floor.minus(&1.into()),
+            excess.plus(&1.into()),
+            Some(CombatError::InsufficientTrampleAssignment),
+        ),
+        (
+            floor.clone(),
+            excess.minus(&1.into()),
+            Some(CombatError::IncorrectDamageTotal),
+        ),
+    ] {
+        let rows = targets
+            .into_iter()
+            .zip([blocked, player])
+            .map(|(target, amount)| CombatDamageAssignment {
+                source,
+                target,
+                amount,
+            })
+            .collect();
+        assert_eq!(
+            validate_assignments(std::slice::from_ref(&domain), rows).err(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn an_animated_defender_is_a_single_damage_recipient_even_with_two_roles() {
+    let (state, _) = prepared(5, false);
+    let source = object(&state, 1);
+    let animated = object(&state, 2);
+    let blocker = object(&state, 3);
+    let creature = DamageRecipient::Creature(animated);
+    let walker = DamageRecipient::Planeswalker(animated);
+    let battle = DamageRecipient::Battle(animated);
+    for (first, second) in [
+        (creature, walker),
+        (walker, creature),
+        (creature, battle),
+        (battle, creature),
+    ] {
+        let domain = DamageAssignmentDomain::new(
+            source,
+            5.into(),
+            vec![first, DamageRecipient::Creature(blocker), second],
+        );
+        assert_eq!(
+            domain.recipients(),
+            &[first, DamageRecipient::Creature(blocker)]
+        );
+        let assignment = |target, amount: i64| CombatDamageAssignment {
+            source,
+            target,
+            amount: amount.into(),
+        };
+        validate_assignments(std::slice::from_ref(&domain), vec![assignment(first, 5)]).unwrap();
+        assert_eq!(
+            validate_assignments(
+                std::slice::from_ref(&domain),
+                vec![assignment(first, 4), assignment(second, 1)]
+            ),
+            Err(CombatError::IllegalDamageRecipient)
+        );
+    }
+    let blockers = DamageAssignmentDomain::new(
+        source,
+        5.into(),
+        vec![creature, DamageRecipient::Creature(blocker)],
+    )
+    .with_trample_lethal([(animated, 1.into()), (blocker, 1.into())].into());
+    assert!(blockers.trample_lethal().is_empty());
+}
+
+#[test]
+fn an_unblocked_alternative_never_combines_incompatible_allocations() {
+    let (state, _) = prepared(5, false);
+    let source = object(&state, 1);
+    let one = object(&state, 2);
+    let two = object(&state, 3);
+    let seat = DamageRecipient::Player(B);
+    let targets = [
+        DamageRecipient::Creature(one),
+        DamageRecipient::Creature(two),
+        seat,
+    ];
+    let bypass = DamageAssignmentDomain::new(source, 5.into(), vec![seat]);
+    for trample in [false, true] {
+        let ordinary = if trample {
+            DamageAssignmentDomain::new(source, 5.into(), targets.to_vec())
+                .with_trample_lethal([(one, 1.into()), (two, 2.into())].into())
+        } else {
+            DamageAssignmentDomain::new(source, 5.into(), targets[..2].to_vec())
+        };
+        let domain = ordinary.with_unblocked(bypass.clone());
+        for a in 0_i64..=5 {
+            for b in 0..=5 - a {
+                let player = 5 - a - b;
+                let rows = targets
+                    .into_iter()
+                    .zip([a, b, player])
+                    .filter(|(_, amount)| *amount > 0)
+                    .map(|(target, n)| CombatDamageAssignment {
+                        source,
+                        target,
+                        amount: n.into(),
+                    })
+                    .collect();
+                let legal = player == 0 || player == 5 || (trample && a >= 1 && b >= 2);
+                assert_eq!(
+                    validate_assignments(std::slice::from_ref(&domain), rows).is_ok(),
+                    legal
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn bypassing_blockers_does_not_bypass_planeswalker_loyalty() {
+    let (state, _) = prepared(5, false);
+    let source = object(&state, 1);
+    let one = object(&state, 2);
+    let two = object(&state, 3);
+    let seat = DamageRecipient::Player(B);
+    let walker = DamageRecipient::Planeswalker(two);
+    let targets = [DamageRecipient::Creature(one), walker, seat];
+    let ordinary = DamageAssignmentDomain::new(source, 5.into(), targets[..2].to_vec())
+        .with_trample_lethal([(one, 3.into())].into());
+    let bypass = DamageAssignmentDomain::new(source, 5.into(), vec![walker, seat])
+        .with_trample_lethal([(two, 3.into())].into());
+    let domain = ordinary.with_unblocked(bypass);
+    for a in 0_i64..=5 {
+        for b in 0..=5 - a {
+            let player = 5 - a - b;
+            let rows = targets
+                .into_iter()
+                .zip([a, b, player])
+                .filter(|(_, amount)| *amount > 0)
+                .map(|(target, n)| CombatDamageAssignment {
+                    source,
+                    target,
+                    amount: n.into(),
+                })
+                .collect();
+            let legal = (a == 0 && b >= 3) || (a >= 3 && player == 0);
+            assert_eq!(
+                validate_assignments(std::slice::from_ref(&domain), rows).is_ok(),
+                legal
+            );
+        }
+    }
+}

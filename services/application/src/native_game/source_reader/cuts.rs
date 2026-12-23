@@ -27,12 +27,9 @@ pub(super) trait HistoryCut {
     fn view_receipt(&self) -> Uuid;
     fn lineage(&self) -> CutLineage<'_>;
 }
-/// Complete ordered cuts from raw event zero for one perspective/disclosure.
-/// Maintained original/archive constructors enforce dense sequence0..frontier,
-/// including silent cuts. Accepted revision is a separate coordinate domain.
-/// The original transition-v1 projector admits one event per checkpoint group;
-/// sparse/pruned sources or a multi-event codec require an explicit new contract.
-/// Page adjacency arithmetic relies on this closed constructor boundary.
+/// One perspective/disclosure. Native walks are dense from raw event zero.
+/// A bounded archive read starts at the cursor or zero and may end with one
+/// separately authenticated snapshot. Never form a delta across that gap.
 pub(super) struct CutSource<'a, C> {
     pub(super) cuts: &'a [C],
     pub(super) disclosure: NativeDisclosure,

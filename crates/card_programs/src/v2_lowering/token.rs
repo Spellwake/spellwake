@@ -219,7 +219,20 @@ fn lower_copy_object_inner(
         None => None,
     };
 
-    let raw_source = if let v2::SubjectRef::OneOfThem(val_expr) = subject {
+    let named_donor = match subject {
+        v2::SubjectRef::Group(filter)
+            if filter.zones.is_empty()
+                && filter.any_card
+                && filter.predicates.as_slice() == [v2::FilterPredicate::OfChosenName] =>
+        {
+            ctx.bindings.last_chosen_card_name_binding
+        }
+        _ => None,
+    };
+    let raw_source = if named_donor.is_some() {
+        // The creating ability owns this mutation. Its name binding supplies the donor.
+        ObjectQuery::Source
+    } else if let v2::SubjectRef::OneOfThem(val_expr) = subject {
         let pool_q = if let Some(slot) = ctx.resolve_one_of_them_binding() {
             ObjectQuery::Bound(slot)
         } else if let Some(slot) = ctx.last_moved_binding {
@@ -314,7 +327,10 @@ fn lower_copy_object_inner(
         extra_supertypes: BTreeSet::new(),
         override_name: None,
         attach_to,
-        mod_ext: TokenCopyModification::default(),
+        mod_ext: TokenCopyModification {
+            named_donor,
+            ..TokenCopyModification::default()
+        },
     };
 
     if let Some((counter_kind, counter_count)) = &modifiers.with_counter {

@@ -257,14 +257,14 @@ export function LibrarySearch({
     <ActionButton disabled={pending} onClick={() => setCasting(true)}>Cast from library</ActionButton>
   );
   if (casting && onCast && castOffers.length) {
-    const price = selectedCast?.payment.spend.map(({ color, amount }) =>
+    const price = selectedCast?.payment?.spend.map(({ color, amount }) =>
       decisionManaCost(color, Number(amount))).join("");
     return (
       <DecisionWorkspace wide title="Cast from library" pending={pending}
-        enabled={!!selectedCast} confirmLabel="Cast"
+        enabled={!!selectedCast} confirmLabel={selectedCast?.payment === null ? "Next" : "Cast"}
         onUndo={undoCast} onBack={() => { resetCast(null); setCasting(false); }}
         onConfirm={() => { if (selectedCast && !pending) onCast(selectedCast); }}>
-        <CardZone title={selectedCast ? <CastPrice cost={price || "{0}"} /> : null}>
+        <CardZone title={selectedCast?.payment ? <CastPrice cost={price || "{0}"} /> : null}>
           {castOffers.map(offer => (
             <DecisionCardChoice key={offer.source}
               face={cardFace?.(offer.source, offer.label) ?? { name: offer.label }}

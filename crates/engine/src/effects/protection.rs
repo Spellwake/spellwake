@@ -297,9 +297,14 @@ impl EffectWindow {
             }
         }
         if (clause.flags & PC::FLAG_CONTROLLER_OPPONENT) != 0
-            && !source
-                .controller
-                .is_some_and(|ctrl| defender_controller.is_some_and(|def| def != ctrl))
+            && !source.controller.is_some_and(|ctrl| {
+                defender_controller.is_some_and(|def| {
+                    window.map_or(def != ctrl, |w| {
+                        w.characteristics
+                            .is_opponent_of(w.window.participants(), def, ctrl)
+                    })
+                })
+            })
         {
             return false;
         }
@@ -682,6 +687,7 @@ impl EffectWindow {
     /// CR 702.16c/d: Whether protection prevents `source` from remaining attached to `host`
     /// (does NOT apply targeting-only restrictions like hexproof, shroud, or `can't be targeted by spells`).
     pub(super) fn protected_from_attachment(
+        &self,
         host: TargetRef,
         source: &ProtectionSource,
         current: &EvaluatedCharacteristics,
@@ -689,7 +695,7 @@ impl EffectWindow {
         match host {
             TargetRef::Object(id) => current.get(id).is_some_and(|object| {
                 object.zone == ObjectZone::Battlefield
-                    && (object.protected_from_source(
+                    && (object.protected_from_source_with_teams(
                         &source.colors,
                         &source.card_types,
                         &source.creature_subtypes,
@@ -697,6 +703,7 @@ impl EffectWindow {
                         source.mana_value.as_ref(),
                         source.is_creature,
                         source.controller,
+                        Some(&self.characteristics.seat_teams),
                     ) || object.keywords.iter().any(|kw| {
                         matches!(
                             kw,
@@ -708,7 +715,7 @@ impl EffectWindow {
                                 object.controller,
                                 Some(object),
                                 current,
-                                None,
+                                Some(self),
                             )
                         ) || matches!(
                             kw,
@@ -725,7 +732,7 @@ impl EffectWindow {
                                 object.controller,
                                 Some(object),
                                 current,
-                                None,
+                                Some(self),
                             )
                         )
                     }))
@@ -741,7 +748,13 @@ impl EffectWindow {
                         .flatten()
                         .any(|kw| {
                             Self::player_keyword_protects_source(
-                                *kw, player, None, source, current, None, false,
+                                *kw,
+                                player,
+                                None,
+                                source,
+                                current,
+                                Some(self),
+                                false,
                             )
                         })
                     || current
@@ -756,7 +769,7 @@ impl EffectWindow {
                                 current.get(grant_id),
                                 source,
                                 current,
-                                None,
+                                Some(self),
                                 false,
                             )
                         })
@@ -773,13 +786,19 @@ impl EffectWindow {
         window: Option<&Self>,
         include_hexproof_shroud: bool,
     ) -> bool {
+        let is_opp = |a: SeatId, b: SeatId| {
+            window.map_or(a != b, |w| {
+                w.characteristics
+                    .is_opponent_of(w.window.participants(), a, b)
+            })
+        };
         match kw {
             KeywordAbility::Shroud if include_hexproof_shroud => true,
             KeywordAbility::Hexproof if include_hexproof_shroud => {
-                source.controller.is_some_and(|ctrl| ctrl != player)
+                source.controller.is_some_and(|ctrl| is_opp(player, ctrl))
             }
             KeywordAbility::HexproofFrom(quality) if include_hexproof_shroud => {
-                source.controller.is_some_and(|ctrl| ctrl != player)
+                source.controller.is_some_and(|ctrl| is_opp(player, ctrl))
                     && match quality {
                         crate::characteristics::HexproofQuality::Color(c) => {
                             source.colors.contains(&c)
@@ -844,7 +863,7 @@ impl EffectWindow {
                             .contains(&crate::program::Supertype::Legendary)
                 }
                 crate::characteristics::ProtectionFromQuality::Opponents => {
-                    source.controller.is_some_and(|ctrl| ctrl != player)
+                    source.controller.is_some_and(|ctrl| is_opp(player, ctrl))
                 }
                 crate::characteristics::ProtectionFromQuality::WithCounter(_) => {
                     source.is_permanent && source.has_any_counter
@@ -870,7 +889,7 @@ impl EffectWindow {
                     )
                 }
                 crate::characteristics::ProtectionFromQuality::OpponentCreatures => {
-                    source.is_creature && source.controller.is_some_and(|ctrl| ctrl != player)
+                    source.is_creature && source.controller.is_some_and(|ctrl| is_opp(player, ctrl))
                 }
             },
             _ => false,
@@ -940,7 +959,11 @@ impl EffectWindow {
                     continue;
                 }
                 if filter == &crate::program::ObjectFilter::any().opposing() {
-                    if src_ctrl != perm_ctrl {
+                    if self.characteristics.is_opponent_of(
+                        self.window.participants(),
+                        perm_ctrl,
+                        src_ctrl,
+                    ) {
                         return true;
                     }
                 } else if filter == &crate::program::ObjectFilter::any() {
@@ -951,72 +974,70 @@ impl EffectWindow {
         false
     }
 
-    pub(super) fn protected_target(
-        target: TargetRef,
-        source: &ProtectionSource,
-        current: &EvaluatedCharacteristics,
-    ) -> bool {
-        Self::protected_target_with_window(target, source, current, None)
-    }
-
     fn protected_target_with_window(
         target: TargetRef,
         source: &ProtectionSource,
         current: &EvaluatedCharacteristics,
         window: Option<&Self>,
     ) -> bool {
+        let is_opp = |owner: SeatId, ctrl: SeatId| {
+            window.map_or(owner != ctrl, |w| {
+                w.characteristics
+                    .is_opponent_of(w.window.participants(), owner, ctrl)
+            })
+        };
+        let seat_teams = window.map(|w| &w.characteristics.seat_teams);
         match target {
             TargetRef::Object(id) => current.get(id).is_some_and(|object| {
                 let hexproof_ignored = source
                     .controller
                     .is_some_and(|ctrl| object.hexproof_ignored_by.contains(&ctrl));
-                let restricted_by_static = ((object.cannot_be_targeted_by_auras
-                    || object.cannot_be_enchanted)
-                    && source.is_aura
-                    && !source.is_ability)
-                    || (source.is_aura
-                        && !source.is_ability
-                        && !object.cannot_be_enchanted_by_other_auras.is_empty())
-                    || (object.cannot_be_targeted_by_spells && !source.is_ability)
-                    || (object.cannot_be_targeted_by_activated_abilities
-                        && source.is_activated_ability)
-                    || (!object.cannot_be_targeted_by_colors.is_empty()
-                        && object
-                            .cannot_be_targeted_by_colors
-                            .matches_any(&source.colors))
-                    || (!source.is_ability
-                        && !object.cannot_be_targeted_by_spells_of_colors.is_empty()
-                        && object
-                            .cannot_be_targeted_by_spells_of_colors
-                            .matches_any(&source.colors))
-                    || source
-                        .controller
-                        .is_some_and(|ctrl| object.cannot_be_targeted_by_players.contains(&ctrl))
-                    || object
-                        .cannot_be_targeted_by_non_colors
-                        .iter()
-                        .any(|mask| !mask.is_empty() && !mask.matches_any(&source.colors))
-                    || (source
-                        .controller
-                        .is_some_and(|ctrl| object.controller.is_some_and(|o| o != ctrl))
-                        && object
+                let restricted_by_static =
+                    ((object.cannot_be_targeted_by_auras || object.cannot_be_enchanted)
+                        && source.is_aura
+                        && !source.is_ability)
+                        || (source.is_aura
+                            && !source.is_ability
+                            && !object.cannot_be_enchanted_by_other_auras.is_empty())
+                        || (object.cannot_be_targeted_by_spells && !source.is_ability)
+                        || (object.cannot_be_targeted_by_activated_abilities
+                            && source.is_activated_ability)
+                        || (!object.cannot_be_targeted_by_colors.is_empty()
+                            && object
+                                .cannot_be_targeted_by_colors
+                                .matches_any(&source.colors))
+                        || (!source.is_ability
+                            && !object.cannot_be_targeted_by_spells_of_colors.is_empty()
+                            && object
+                                .cannot_be_targeted_by_spells_of_colors
+                                .matches_any(&source.colors))
+                        || source.controller.is_some_and(|ctrl| {
+                            object.cannot_be_targeted_by_players.contains(&ctrl)
+                        })
+                        || object
+                            .cannot_be_targeted_by_non_colors
+                            .iter()
+                            .any(|mask| !mask.is_empty() && !mask.matches_any(&source.colors))
+                        || (source.controller.is_some_and(|ctrl| {
+                            object.controller.is_some_and(|o| is_opp(o, ctrl))
+                        }) && object
                             .cannot_be_targeted_by_opponent_non_colors
                             .iter()
                             .any(|mask| !mask.is_empty() && !mask.matches_any(&source.colors)))
-                    || (!source.is_ability
-                        && !object
-                            .cannot_be_targeted_by_opponent_spells_of_colors
-                            .is_empty()
-                        && source
-                            .controller
-                            .is_some_and(|ctrl| object.controller.is_some_and(|o| o != ctrl))
-                        && object
-                            .cannot_be_targeted_by_opponent_spells_of_colors
-                            .matches_any(&source.colors));
+                        || (!source.is_ability
+                            && !object
+                                .cannot_be_targeted_by_opponent_spells_of_colors
+                                .is_empty()
+                            && source.controller.is_some_and(|ctrl| {
+                                object.controller.is_some_and(|o| is_opp(o, ctrl))
+                            })
+                            && object
+                                .cannot_be_targeted_by_opponent_spells_of_colors
+                                .matches_any(&source.colors));
                 window.is_some_and(|w| w.zoned_target_restricted(id, source, current))
                     || (object.zone == ObjectZone::Battlefield
                         && (restricted_by_static
-                            || object.protected_from_source(
+                            || object.protected_from_source_with_teams(
                                 &source.colors,
                                 &source.card_types,
                                 &source.creature_subtypes,
@@ -1024,36 +1045,40 @@ impl EffectWindow {
                                 source.mana_value.as_ref(),
                                 source.is_creature,
                                 source.controller,
-                            ) || object.keywords.iter().any(|kw| {
-                            matches!(
-                                kw,
-                                KeywordAbility::ProtectionFrom(
-                                    crate::characteristics::ProtectionFromQuality::Clause(clause)
-                                ) if Self::protection_clause_matches(
-                                    clause,
-                                    source,
-                                    object.controller,
-                                    Some(object),
-                                    current,
-                                    window,
-                                )
-                            ) || matches!(
-                                kw,
-                                KeywordAbility::ProtectionFrom(
-                                    crate::characteristics::ProtectionFromQuality::Dynamic(dq)
-                                ) if Self::dynamic_protection_matches(
-                                    *dq,
-                                    source,
-                                    object.controller,
-                                    Some(object),
-                                    current,
-                                    window,
-                                )
+                                seat_teams,
                             )
-                        })
+                            || object.keywords.iter().any(|kw| {
+                                matches!(
+                                    kw,
+                                    KeywordAbility::ProtectionFrom(
+                                        crate::characteristics::ProtectionFromQuality::Clause(
+                                            clause
+                                        )
+                                    ) if Self::protection_clause_matches(
+                                        clause,
+                                        source,
+                                        object.controller,
+                                        Some(object),
+                                        current,
+                                        window,
+                                    )
+                                ) || matches!(
+                                    kw,
+                                    KeywordAbility::ProtectionFrom(
+                                        crate::characteristics::ProtectionFromQuality::Dynamic(dq)
+                                    ) if Self::dynamic_protection_matches(
+                                        *dq,
+                                        source,
+                                        object.controller,
+                                        Some(object),
+                                        current,
+                                        window,
+                                    )
+                                )
+                            })
                             || (!hexproof_ignored
                                 && source.controller.is_some_and(|ctrl| {
-                                    object.controller.is_some_and(|owner| owner != ctrl)
+                                    object.controller.is_some_and(|owner| is_opp(owner, ctrl))
                                 })
                                 && object.hexproof_from_source(
                                     &source.colors,
@@ -1096,7 +1121,13 @@ impl EffectWindow {
                         |&(ctrl, rel, any_spell, any_activated_ability)| {
                             let player_matches = match rel {
                                 crate::program::PlayerRelation::Controller => player == ctrl,
-                                crate::program::PlayerRelation::Opponent => player != ctrl,
+                                crate::program::PlayerRelation::Opponent => {
+                                    window.map_or(player != ctrl, |w| {
+                                        w.opponents_of(ctrl)
+                                            .is_ok_and(|opps| opps.contains(&player))
+                                    })
+                                }
+                                crate::program::PlayerRelation::OtherPlayer => player != ctrl,
                                 crate::program::PlayerRelation::AnyParticipant => true,
                             };
                             player_matches
@@ -1333,7 +1364,7 @@ impl EffectWindow {
             source.is_aura = true;
             source.is_permanent = true;
             source.is_spell = false;
-            if Self::protected_from_attachment(host, &source, evaluated) {
+            if self.protected_from_attachment(host, &source, evaluated) {
                 return false;
             }
         }

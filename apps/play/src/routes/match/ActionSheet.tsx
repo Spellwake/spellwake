@@ -223,7 +223,14 @@ export function ActionSheet({
 
   if (request.kind === "target") {
     title = cardTitle(request.object);
-    const optionalTargets = request.multi && /\bup to\b/i.test(subtitle);
+    const optionalTargets =
+      request.multi &&
+      Boolean(
+        request.ability.activation?.slots?.every((slot) => slot.minimum === 0) ||
+          request.ability.activation?.targetPlans?.some((plan) =>
+            plan.every((group) => group.length === 0),
+          ),
+      );
     canConfirm = optionalTargets || selectedTargets.length > 0;
     onConfirm = () => {
       if (!optionalTargets && selectedTargets.length === 0) return;
@@ -292,45 +299,23 @@ export function ActionSheet({
 
   const costObjectCandidates = (() => {
     if (request.kind !== "cost-objects") return [];
-    const costPrefix = subtitle.split(":")[0]?.toLowerCase() ?? "";
     const dedupe = (items: PlayerObject[]) =>
       items.filter(
         (obj, idx, arr) =>
           arr.findIndex((o) => o.handle === obj.handle) === idx,
       );
-    if (/\bdiscard\b/.test(costPrefix)) {
-      const hand = zoneObjects.myHand.filter(
-        (o) => o.handle !== request.object.handle,
-      );
-      if (hand.length > 0) return dedupe(hand);
-    }
-    if (/\bexile\b/.test(costPrefix) && /\bgraveyard\b/.test(costPrefix)) {
-      const gy = zoneObjects.myGraveyard.filter(
-        (o) => o.handle !== request.object.handle,
-      );
-      if (gy.length > 0) return dedupe(gy);
-    }
-    if (/\bsacrifice\b/.test(costPrefix)) {
-      const excludeSelf = /\banother\b/.test(costPrefix);
-      const pool = /\bcreature\b/.test(costPrefix)
-        ? zoneObjects.myCreatures
-        : zoneObjects.myBattlefield;
-      const filtered = excludeSelf
-        ? pool.filter((o) => o.handle !== request.object.handle)
-        : pool;
-      if (filtered.length > 0) return dedupe(filtered);
-    }
-    if (/\btap\b/.test(costPrefix)) {
-      const untapped = zoneObjects.myBattlefield.filter(
-        (o) => !o.tapped && o.handle !== request.object.handle,
-      );
-      if (untapped.length > 0) return dedupe(untapped);
-    }
-    return dedupe([
+    const structuredHandles = new Set(
+      (request.ability.objectCostSteps ?? []).flatMap((step) => step.candidates),
+    );
+    const allOwned = dedupe([
       ...zoneObjects.myBattlefield,
       ...zoneObjects.myHand,
       ...zoneObjects.myGraveyard,
     ]);
+    if (structuredHandles.size > 0) {
+      return allOwned.filter((o) => structuredHandles.has(o.handle));
+    }
+    return allOwned;
   })();
 
   const targetCandidates = request.kind === "target" && request.targets ? request.targets : (

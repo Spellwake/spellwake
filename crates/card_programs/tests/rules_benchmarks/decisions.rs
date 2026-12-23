@@ -5314,6 +5314,7 @@ impl BenchmarkSession {
                     };
                     if let Ok(mana) = self.build_mana_payment(chooser, &req_cost) {
                         DecisionReply::PayAttackCost {
+                            selected_objects: vec![],
                             life_symbols: 0.into(),
                             mana,
                         }
@@ -5795,11 +5796,11 @@ impl BenchmarkSession {
                             o.zone() == ObjectZone::Battlefield
                                 || matches!(o.zone(), ObjectZone::Graveyard(_))
                         }
-                        TargetZone::OwnGraveyardOrExile { .. } => {
-                            matches!(o.zone(), ObjectZone::Graveyard(_))
+                        TargetZone::Exile { .. } => o.zone() == ObjectZone::Exile,
+                        TargetZone::OwnGraveyardOrExile => {
+                            o.zone() == ObjectZone::Graveyard(actor)
                                 || o.zone() == ObjectZone::Exile
                         }
-                        TargetZone::Exile { .. } => o.zone() == ObjectZone::Exile,
                         TargetZone::Stack => o.zone() == ObjectZone::Stack,
                         TargetZone::Hand { .. } => matches!(o.zone(), ObjectZone::Hand(_)),
                         TargetZone::Ante => o.zone() == ObjectZone::Ante,

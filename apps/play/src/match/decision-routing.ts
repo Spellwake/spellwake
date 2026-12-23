@@ -26,7 +26,7 @@ export const decisionOwners = {
   "counter-removal": "workspace",
   prevention: "workspace",
   "trigger-modes": "workspace",
-  "attack-cost": "workspace",
+  "attack-cost": "combat",
   "prompt-choice": "workspace",
   distribution: "workspace",
   payment: "workspace",

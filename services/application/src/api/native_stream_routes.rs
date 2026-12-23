@@ -245,6 +245,7 @@ fn prepare(
         .native_views
         .as_ref()
         .ok_or_else(unavailable_failure)?;
+    let update = matches!(&prior, Previous::Yielded(_));
     let repository = delivery::repository(config, "spellwake-native-stream")?;
     if runtime.is_ram_live_enabled() {
         match &prior {
@@ -404,6 +405,9 @@ fn prepare(
             let (frame, access, roster, cursor) = composed?;
             let match_id = access.match_id();
             let seat_id = access.seat_id();
+            if update {
+                runtime.archive_after_delivery(repository, actor, access.pending_archive());
+            }
             Ok(Prepared {
                 frame,
                 access: Some(access),
@@ -454,7 +458,18 @@ fn renew(
         return Err(unavailable_failure());
     };
     *presentation = appearance?;
-    finish(prepared.frame, prepared.cursor, fresh)
+    let delivered = finish(prepared.frame, prepared.cursor, fresh)?;
+    if let Some(runtime) = &config.native_views {
+        runtime.archive_after_delivery(
+            repository,
+            prepared.actor,
+            prepared
+                .access
+                .as_ref()
+                .and_then(|access| access.pending_archive()),
+        );
+    }
+    Ok(delivered)
 }
 fn finish(
     frame: PlayerStreamFrame,

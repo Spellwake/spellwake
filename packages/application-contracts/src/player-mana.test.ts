@@ -24,6 +24,36 @@ test("payment round-trips selected lots and granted flashback with exact decimal
   expect(playerPaymentSchema.safeParse({ spend, useGrantedFlashback: "yes" }).success).toBe(false);
 });
 
+test("a permission limits one lot without collapsing it into a matching source lot", () => {
+  const own = { color: "red", amount: "1", restriction: "artifact-spell-or-ability" };
+  const borrowed = { ...own, additionalRestriction: { restriction: "predicate", predicate: { allowAnySpell: true } } };
+  const payment = { spend, restrictedMana: [own, borrowed] };
+  expect(playerPaymentSchema.parse(payment)).toEqual(payment);
+  expect(playerPaymentSchema.safeParse({ spend, restrictedMana: [borrowed, borrowed] }).success).toBeFalse();
+  for (const additionalRestriction of [
+    { restriction: "predicate" }, { restriction: "cast-spell", creatureType: "Elf" },
+    { ...borrowed.additionalRestriction, additionalRestriction: borrowed.additionalRestriction },
+    { ...borrowed.additionalRestriction, amount: "2" },
+  ]) expect(playerRestrictedManaSpendSchema.safeParse({ ...borrowed, additionalRestriction }).success).toBeFalse();
+});
+
+test("spell number and source watermark distinguish lots and only apply to the relevant limits", () => {
+  const numbered = { color: "red", amount: "1", restriction: "nth-spell-in-turn" };
+  const marked = { color: "red", amount: "1", restriction: "spell-sharing-watermark-with-source" };
+  for (const restrictedMana of [
+    [1, 2].map(spellNumber => ({ ...numbered, spellNumber })),
+    ["guild", "other"].map(sourceWatermark => ({ ...marked, sourceWatermark })),
+    [marked, { ...marked, restriction: "spell-with-watermark" }],
+    [{ ...marked, restriction: "un-costs", additionalRestriction: { restriction: numbered.restriction, spellNumber: 2 } }],
+  ]) expect(playerPaymentSchema.parse({ spend, restrictedMana })).toEqual({ spend, restrictedMana });
+  for (const lot of [
+    numbered, { ...numbered, spellNumber: 0 }, { ...numbered, spellNumber: 4294967296 },
+    { ...marked, spellNumber: 1 }, { ...marked, restriction: "spell-with-watermark", sourceWatermark: "mark" },
+    { ...marked, additionalRestriction: { restriction: numbered.restriction } },
+    ...["", " mark", "mark ", "a\nb", "é".repeat(65)].map(sourceWatermark => ({ ...marked, sourceWatermark })),
+  ]) expect(playerRestrictedManaSpendSchema.safeParse(lot).success).toBeFalse();
+});
+
 test("restriction clauses and riders survive payment and projected seat parsing", () => {
   const restrictedMana = [
     restricted({ spellClauses: [{ minManaValue: 1, maxManaValue: 2 }],
@@ -52,6 +82,8 @@ test("static keywords, rider counts and predicate limits follow the native comma
     rider({ kind: "cast-draw", amount: 255 }),
     rider({ kind: "commander-cast-count-scry" }),
     restricted({ specialActions: ["turn-face-up"] }),
+    restricted({ specialActions: ["pay-morph-cost"] }),
+    restricted({ specialActions: ["turn-manifested-face-up"] }),
   ]) expect(playerRestrictedManaSpendSchema.parse(row)).toEqual(row);
   for (const row of [
     restricted({}), restricted({ makesSpellUncounterable: true }),

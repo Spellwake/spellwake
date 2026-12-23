@@ -64,7 +64,7 @@ impl SearchEntryWork {
 
 /// Exact augmenting-path bipartite matching checking whether every selected card row in `adj`
 /// can be injectively assigned to a distinct slot index in `0..slot_count`.
-fn has_injective_slot_assignment(adj: &[Vec<bool>], slot_count: usize) -> bool {
+pub(super) fn has_injective_slot_assignment(adj: &[Vec<bool>], slot_count: usize) -> bool {
     if adj.len() > slot_count {
         return false;
     }
@@ -521,6 +521,45 @@ impl EffectWindow {
         }
     }
 
+    pub(super) fn may_choose_self_in_search(&self, id: ObjectId) -> bool {
+        self.copiable_program(id).is_some_and(|program| {
+                    program
+                        .continuous
+                        .iter()
+                        .chain(&program.additional_battlefield_abilities)
+                        .any(|ab| {
+                            matches!(
+                                ab,
+                                crate::characteristics::StaticContinuousAbility::Modifier {
+                                    rule: crate::characteristics::StaticModifierRule::MayChooseSelfWhileSearchingLibrary,
+                                    ..
+                                }
+                            )
+                        })
+                })
+    }
+    pub(super) fn grant_search_exile_permission(
+        &mut self,
+        object: ObjectId,
+        exile_controller: SeatId,
+        spend_as_any_color: bool,
+    ) {
+        self.grant_card_play_permission(CardPlayPermission {
+            zone: CardPlayZone::Exile,
+            object,
+            player: exile_controller,
+            duration: CardPlayDuration::WhileInZone,
+            any_color: spend_as_any_color,
+            any_type: false,
+            free: false,
+            cast_only: false,
+            one_shot_group: None,
+            alt_cost: None,
+            exile_if_would_go_to_graveyard: false,
+            cost_reduction: None,
+        });
+    }
+
     pub(super) fn search_frame(
         &self,
         operation: &Instruction,
@@ -618,21 +657,7 @@ impl EffectWindow {
             };
             if zone_owner == player
                 && current.zone == ObjectZone::Library(zone_owner)
-                && self.copiable_program(id).is_some_and(|program| {
-                    program
-                        .continuous
-                        .iter()
-                        .chain(&program.additional_battlefield_abilities)
-                        .any(|ab| {
-                            matches!(
-                                ab,
-                                crate::characteristics::StaticContinuousAbility::Modifier {
-                                    rule: crate::characteristics::StaticModifierRule::MayChooseSelfWhileSearchingLibrary,
-                                    ..
-                                }
-                            )
-                        })
-                })
+                && self.may_choose_self_in_search(id)
             {
                 eligible.push(id);
                 continue;
@@ -827,7 +852,22 @@ impl EffectWindow {
                 }),
                 battlefield_batch: filter.is_some_and(LibrarySearch::is_battlefield_batch),
                 exile_batch: filter.is_some_and(LibrarySearch::is_exile_batch),
-                hand_limit: match filter {
+                batch_limit: match filter {
+                    Some(search) if search.is_battlefield_batch() => {
+                        let slots = search.conjunctive_slots.len();
+                        let raw = match &search.count {
+                            SearchCount::UpTo(n) if *n <= 1 && slots > 0 => slots,
+                            SearchCount::UpTo(n) => usize::from(*n),
+                            SearchCount::Exact(n) => usize::from(n.get()),
+                            SearchCount::UpToExpr(expr) | SearchCount::ExactExpr(expr) => self
+                                .resolve_value_expr(entry.controller(), expr)?
+                                .max(0.into())
+                                .to_usize()
+                                .unwrap_or(0),
+                            SearchCount::UpToPlayersWithMoreLands => slots,
+                        };
+                        Some(if slots == 0 { raw } else { raw.min(slots) })
+                    }
                     Some(search) if search.count == SearchCount::UpToPlayersWithMoreLands => Some(
                         self.rules_snapshot(None)?
                             .view()
@@ -886,8 +926,6 @@ impl EffectWindow {
         use crate::characteristics::{
             ReplaceableEvent, StaticContinuousAbility, StaticReplacementAction,
         };
-        use crate::program::{AffectedPlayers, ResolvingPlayer};
-        let opponents = self.opponents_of(searcher)?;
         let mut limit: Option<usize> = None;
         let mut inspect = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
             let StaticContinuousAbility::EventReplacement {
@@ -899,21 +937,7 @@ impl EffectWindow {
             else {
                 return;
             };
-            let player_ok = match rel {
-                AffectedPlayers::One(ResolvingPlayer::Controller) => searcher == ctrl,
-                AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
-                    opponents.contains(&ctrl)
-                }
-                AffectedPlayers::YourTeam => {
-                    crate::variants::are_teammates(&self.seat_teams, ctrl, searcher)
-                }
-                AffectedPlayers::StonedPlayers => self.is_player_stoned(searcher),
-                AffectedPlayers::EachPlayer
-                | AffectedPlayers::One(_)
-                | AffectedPlayers::OpponentsOf(_)
-                | AffectedPlayers::EachPlayerExcept(_) => true,
-                AffectedPlayers::BoundSlot(_) => false,
-            };
+            let player_ok = self.affected_players_matches(rel, ctrl, src, searcher);
             if !player_ok {
                 return;
             }
@@ -945,33 +969,6 @@ impl EffectWindow {
         Ok(limit)
     }
 
-    fn search_library_player_matches(
-        &self,
-        opponents: &[SeatId],
-        searcher: SeatId,
-        ctrl: SeatId,
-        rel: &crate::program::AffectedPlayers,
-    ) -> bool {
-        use crate::program::{AffectedPlayers, ResolvingPlayer};
-        match rel {
-            AffectedPlayers::One(ResolvingPlayer::Controller) => searcher == ctrl,
-            AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
-                opponents.contains(&ctrl)
-            }
-            AffectedPlayers::YourTeam => {
-                crate::variants::are_teammates(&self.seat_teams, ctrl, searcher)
-            }
-            AffectedPlayers::StonedPlayers => self.is_player_stoned(searcher),
-            AffectedPlayers::EachPlayer
-            | AffectedPlayers::One(_)
-            | AffectedPlayers::OpponentsOf(_)
-            | AffectedPlayers::EachPlayerExcept(_) => true,
-            AffectedPlayers::BoundSlot(_) => false,
-        }
-    }
-
-    /// Returns the controller of the active CR 718.5 control-while-searching effect
-    /// (such as Opposition Agent) applying to `searcher`, with latest timestamp winning.
     pub(super) fn search_library_controller_override(
         &self,
         evaluated: &EvaluatedCharacteristics,
@@ -980,7 +977,6 @@ impl EffectWindow {
         use crate::characteristics::{
             ReplaceableEvent, StaticContinuousAbility, StaticReplacementAction,
         };
-        let opponents = self.opponents_of(searcher)?;
         let mut best: Option<(u64, SeatId)> = None;
         for perm in evaluated
             .objects
@@ -1004,7 +1000,7 @@ impl EffectWindow {
                 else {
                     continue;
                 };
-                if !self.search_library_player_matches(&opponents, searcher, ctrl, rel) {
+                if !self.affected_players_matches(rel, ctrl, Some(perm.object), searcher) {
                     continue;
                 }
                 let cond_ok = condition.as_deref().is_none_or(|cond| {
@@ -1034,7 +1030,12 @@ impl EffectWindow {
             else {
                 continue;
             };
-            if !self.search_library_player_matches(&opponents, searcher, active.controller, rel) {
+            if !self.affected_players_matches(
+                rel,
+                active.controller,
+                active.source_object,
+                searcher,
+            ) {
                 continue;
             }
             let cond_ok = condition.as_deref().is_none_or(|cond| {
@@ -1063,7 +1064,6 @@ impl EffectWindow {
         use crate::characteristics::{
             ReplaceableEvent, StaticContinuousAbility, StaticReplacementAction,
         };
-        let opponents = self.opponents_of(searcher)?;
         let mut best: Option<(u64, SeatId, bool, bool)> = None;
         for perm in evaluated
             .objects
@@ -1091,7 +1091,7 @@ impl EffectWindow {
                 else {
                     continue;
                 };
-                if !self.search_library_player_matches(&opponents, searcher, ctrl, rel) {
+                if !self.affected_players_matches(rel, ctrl, Some(perm.object), searcher) {
                     continue;
                 }
                 let cond_ok = condition.as_deref().is_none_or(|cond| {
@@ -1125,7 +1125,12 @@ impl EffectWindow {
             else {
                 continue;
             };
-            if !self.search_library_player_matches(&opponents, searcher, active.controller, rel) {
+            if !self.affected_players_matches(
+                rel,
+                active.controller,
+                active.source_object,
+                searcher,
+            ) {
                 continue;
             }
             let cond_ok = condition.as_deref().is_none_or(|cond| {
@@ -1149,7 +1154,7 @@ impl EffectWindow {
         Ok(best.map(|(_, ctrl, play, any_color)| (ctrl, play, any_color)))
     }
 
-    fn current_searcher(&self) -> Result<SeatId, EffectError> {
+    pub(super) fn current_searcher(&self) -> Result<SeatId, EffectError> {
         let entry = self
             .window
             .resolving()
@@ -1203,20 +1208,11 @@ impl EffectWindow {
                 .clone();
             exiled_ids.push(current.id());
             if play_while_exiled {
-                next.grant_card_play_permission(CardPlayPermission {
-                    zone: CardPlayZone::Exile,
-                    object: current.id(),
-                    player: exile_controller,
-                    duration: CardPlayDuration::WhileInZone,
-                    any_color: spend_as_any_color,
-                    any_type: false,
-                    free: false,
-                    cast_only: false,
-                    one_shot_group: None,
-                    alt_cost: None,
-                    exile_if_would_go_to_graveyard: false,
-                    cost_reduction: None,
-                });
+                next.grant_search_exile_permission(
+                    current.id(),
+                    exile_controller,
+                    spend_as_any_color,
+                );
             }
             next.emit_from(
                 EventCause::Instruction {
@@ -2039,41 +2035,7 @@ impl EffectWindow {
         let Instruction::SearchLibrary { filter } = self.current_instruction()? else {
             return Err(EffectError::WrongLibraryTopFrame);
         };
-        let max_selected = if !filter.conjunctive_slots.is_empty() {
-            let slot_cap = filter.conjunctive_slots.len();
-            match &filter.count {
-                SearchCount::UpTo(n) if *n > 1 => usize::from(*n).min(slot_cap),
-                SearchCount::UpToExpr(expr) | SearchCount::ExactExpr(expr) => {
-                    let entry = self
-                        .window
-                        .resolving()
-                        .ok_or(EffectError::WrongLibraryTopFrame)?;
-                    self.resolve_value_expr(entry.controller(), expr)?
-                        .max(0.into())
-                        .to_usize()
-                        .unwrap_or(0)
-                        .min(slot_cap)
-                }
-                SearchCount::Exact(n) => usize::from(n.get()).min(slot_cap),
-                _ => slot_cap,
-            }
-        } else {
-            match &filter.count {
-                SearchCount::UpTo(n) => usize::from(*n),
-                SearchCount::UpToExpr(expr) | SearchCount::ExactExpr(expr) => {
-                    let entry = self
-                        .window
-                        .resolving()
-                        .ok_or(EffectError::WrongLibraryTopFrame)?;
-                    self.resolve_value_expr(entry.controller(), expr)?
-                        .max(0.into())
-                        .to_usize()
-                        .unwrap_or(0)
-                }
-                SearchCount::Exact(n) => usize::from(n.get()),
-                SearchCount::UpToPlayersWithMoreLands => 2,
-            }
-        };
+        let max_selected = bound.search_batch_limit();
         let unique: BTreeSet<_> = selected.iter().copied().collect();
         if (bound.requires_search_result()
             && selected.len() != max_selected.min(bound.eligible_results().len()))

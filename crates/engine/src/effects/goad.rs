@@ -2,6 +2,50 @@
 use super::*;
 use crate::{combat::AttackersDecision, program::AttackRequirement};
 
+impl AttackersDecision {
+    /// A creature unable to attack alone needs a different free attacker.
+    /// Count choices by row and destination to avoid enumerating pairs.
+    fn retain_free_attack_pairs(
+        &self,
+        free: &mut BTreeSet<(ObjectId, TargetRef)>,
+        current: &EvaluatedCharacteristics,
+    ) {
+        use crate::characteristics::BlockingRestriction::{CanOnlyAttackAlone, CannotAttackAlone};
+        let has = |id, rule| {
+            current
+                .get(id)
+                .is_some_and(|v| v.blocking_restrictions.contains(&rule))
+        };
+        if !free.iter().any(|&(id, _)| has(id, CannotAttackAlone)) {
+            return;
+        }
+        let mut choices = 0usize;
+        let mut by_attacker = BTreeMap::new();
+        let mut by_target = BTreeMap::new();
+        for &(id, target) in free.iter() {
+            if !has(id, CanOnlyAttackAlone) {
+                choices += 1;
+                *by_attacker.entry(id).or_insert(0usize) += 1;
+                *by_target.entry(target).or_insert(0usize) += 1;
+            }
+        }
+        free.retain(|&(id, target)| {
+            if !has(id, CannotAttackAlone) {
+                return true;
+            }
+            if has(id, CanOnlyAttackAlone) || self.single_attacker() {
+                return false;
+            }
+            // At a one-attacker destination exclude the other choices in
+            // its column as well as every choice belonging to this attacker.
+            let capped = matches!(target, TargetRef::Player(p) if self.capped_defenders.contains(&p))
+                || self.defender_target_caps.get(&target) == Some(&1);
+            let unavailable = by_attacker[&id] + if capped { by_target[&target] - 1 } else { 0 };
+            choices > unavailable
+        });
+    }
+}
+
 impl EffectWindow {
     pub(super) fn defender_attack_cost(
         &self,
@@ -102,18 +146,47 @@ impl EffectWindow {
             .tax_controller
             .or_else(|| current.get(carrier_id).and_then(|o| o.controller))
             .unwrap_or_else(|| self.window.active_player());
-        let explicit_source = tax.tax_source.or(Some(carrier_id));
+        let source = tax.tax_source.unwrap_or(carrier_id);
+        // Static prices are world expressions. Use the same cut as the
+        // restriction and object filters, including while the cache is open.
+        let amount_at_cut = |expr: &crate::program::ValueExpr| {
+            if let crate::program::ValueExpr::Literal(n) = expr {
+                return Ok(n.clone());
+            }
+            if !expr.is_world_evaluable() {
+                return self.resolve_value_expr_with_source(controller, expr, None, Some(source));
+            }
+            let context = crate::characteristics::WorldEvalCtx {
+                active_player: self.window.active_player(),
+                step: self.current_step,
+                participants: self.window.participants(),
+                life: Some(&self.life),
+                combat: self.combat.as_ref(),
+                cards: self.window.cards(),
+                programs: &self.programs,
+                state: &self.characteristics,
+                objects: &current.objects,
+                source,
+                controller,
+                name_rules: &self.name_rules,
+                trigger_subject: None,
+                related_player: None,
+                defending_player: None,
+                mana: Some(&self.mana),
+            };
+            Ok(crate::characteristics::eval_world_value_expr(
+                &context, expr,
+            ))
+        };
         let mut cost = crate::combat::AttackCost::default();
         if let Some(expr) = tax.generic_mana.as_ref() {
-            let amount =
-                self.resolve_value_expr_with_source(controller, expr, None, explicit_source)?;
+            let amount = amount_at_cut(expr)?;
             if amount.is_positive() {
                 cost.generic = cost.generic.plus(&amount);
             }
         }
         if let Some(expr) = tax.life.as_ref() {
-            let amount =
-                self.resolve_value_expr_with_source(controller, expr, None, explicit_source)?;
+            let amount = amount_at_cut(expr)?;
             if amount.is_positive() {
                 cost.life = cost.life.plus(&amount);
             }
@@ -384,7 +457,31 @@ impl EffectWindow {
         frame: &mut AttackersDecision,
         current: &EvaluatedCharacteristics,
     ) -> Result<(), EffectError> {
-        let _ = self.apply_attack_requirements_inner(frame, current, None)?;
+        self.apply_attack_requirements_inner(frame, current, None)?;
+        // Compare interacting restrictions over the whole team. Only the
+        // acting seat's own candidates belong in the public decision.
+        if self.table_variant.uses_shared_team_turns() && !frame.scores_with_caps.is_empty() {
+            for seat in self.active_team_seats() {
+                if seat == frame.attacking_player() {
+                    continue;
+                }
+                let mut other = self.build_raw_attacker_decision(seat, current)?;
+                self.apply_attack_requirements_inner(&mut other, current, Some(0))?;
+                frame
+                    .team_controllers
+                    .extend(other.scores_with_caps.keys().map(|&id| (id, seat)));
+                frame
+                    .must_attack_with_at_least_one
+                    .extend(other.must_attack_with_at_least_one);
+                frame.attack_resources.extend(other.attack_resources);
+                frame.attack_slots.extend(other.attack_slots);
+                if let Some(odd) = other.forbid_attacker_count_parity {
+                    frame.team_parity.insert(seat, odd);
+                }
+                frame.scores_with_caps.extend(other.scores_with_caps);
+                frame.free_attacks.extend(other.free_attacks);
+            }
+        }
         Ok(())
     }
 
@@ -417,6 +514,7 @@ impl EffectWindow {
         let mut attached_attack_requirements = self.creatures_required_to_attack.clone();
         let mut single_attacker = false;
         let mut scores = BTreeMap::new();
+        let mut free = BTreeSet::new();
         for p in current
             .objects
             .values()
@@ -524,13 +622,10 @@ impl EffectWindow {
                                 .opponents_of(controller)
                                 .is_ok_and(|opps| opps.contains(&frame.attacking_player()))
                         {
-                            frame
-                                .must_attack_with_at_least_one
-                                .push(if must_attack_controller {
-                                    Some(controller)
-                                } else {
-                                    None
-                                });
+                            frame.must_attack_with_at_least_one.push((
+                                frame.attacking_player(),
+                                must_attack_controller.then_some(controller),
+                            ));
                         }
                     }
                     AttackRequirement::CantAttackWithCreatureCountParity { odd, player } => {
@@ -545,11 +640,22 @@ impl EffectWindow {
                                         .is_ok_and(|opps| opps.contains(&active))
                                 })
                             }
+                            crate::program::PlayerRelation::OtherPlayer => {
+                                p.active_rule_controller().is_some_and(|c| c != active)
+                            }
                             crate::program::PlayerRelation::AnyParticipant => {
                                 p.active_rule_controller().is_some()
                             }
                         };
                         if applies {
+                            if frame.forbid_attacker_count_parity == Some(!odd) {
+                                // The restrictions together prohibit every
+                                // nonempty attack by this particular seat.
+                                for id in frame.eligible_attackers().to_vec() {
+                                    frame.exclude_attacker(id);
+                                }
+                                return Ok(0);
+                            }
                             frame.forbid_attacker_count_parity = Some(odd);
                         }
                     }
@@ -696,6 +802,8 @@ impl EffectWindow {
                 .get(attacker)
                 .is_some_and(|p| p.has_keyword(KeywordAbility::Flying));
             let mut scored = Vec::new();
+            let mut needs_resource = self.table_variant.uses_shared_team_turns();
+            let mut resources = BTreeSet::new();
             for &target in &targets {
                 let defending_player = match target {
                     TargetRef::Player(player) => player,
@@ -936,6 +1044,52 @@ impl EffectWindow {
                     frame.forbid_defender(attacker, target);
                     continue;
                 }
+                // Do not let a missing sacrifice, helper or bounce candidate
+                // stand in for a teammate's legal completion. Full declarations
+                // are checked again together after declaration taps.
+                let mut cost = self.attacker_declaration_cost(attacker, target, current)?;
+                if team_floor_override.is_none() && cost != crate::combat::AttackCost::default() {
+                    frame
+                        .attacker_costs
+                        .insert((attacker, target), cost.clone());
+                }
+                if let Some(defender) = frame.defender_costs.get(&target) {
+                    cost.add(defender);
+                }
+                let slots = if !cost.extra_costs.is_empty() {
+                    match self.prepare_combat_objects(
+                        active_seat,
+                        &mut cost,
+                        BTreeSet::from([attacker]),
+                        true,
+                        current,
+                    ) {
+                        Ok(ids) => ids,
+                        Err(EffectError::InvalidCastResource) => {
+                            frame.missing_attack_payment = true;
+                            frame.forbid_defender(attacker, target);
+                            continue;
+                        }
+                        Err(error) => return Err(error),
+                    }
+                } else {
+                    if cost == crate::combat::AttackCost::default()
+                        && frame.defender_target_caps.get(&target) != Some(&0)
+                    {
+                        free.insert((attacker, target));
+                    }
+                    Vec::new()
+                };
+                if self.table_variant.uses_shared_team_turns() {
+                    if let Some(first) = slots.first() {
+                        // The first slot constrains the flow cheaply. Retain
+                        // every slot per destination for joint validation.
+                        resources.extend(first.candidates.iter().copied());
+                        frame.attack_slots.insert((attacker, target), slots);
+                    } else {
+                        needs_resource = false;
+                    }
+                }
                 let score = match (target, goaders) {
                     (TargetRef::Player(player), Some(controllers)) => {
                         controllers.iter().filter(|seat| **seat != player).count()
@@ -1008,16 +1162,15 @@ impl EffectWindow {
                                 let Some(ctrl) = att_ctrl else {
                                     return false;
                                 };
-                                if player == ctrl {
+                                let Ok(opponents) = self.opponents_of(ctrl) else {
+                                    return false;
+                                };
+                                if !opponents.contains(&player) {
                                     return false;
                                 }
-                                let max_life = self
-                                    .window
-                                    .participants()
+                                let max_life = opponents
                                     .iter()
-                                    .copied()
-                                    .filter(|seat| *seat != ctrl)
-                                    .filter_map(|seat| self.life.get(seat))
+                                    .filter_map(|seat| self.life.get(*seat))
                                     .max();
                                 max_life.is_some() && self.life.get(player) == max_life
                             }
@@ -1061,6 +1214,11 @@ impl EffectWindow {
             if scored.is_empty() {
                 frame.exclude_attacker(attacker);
             } else {
+                if needs_resource {
+                    frame
+                        .attack_resources
+                        .insert(attacker, resources.into_iter().collect());
+                }
                 scores.insert(attacker, scored);
             }
         }
@@ -1074,11 +1232,12 @@ impl EffectWindow {
                 .keys()
                 .copied()
                 .filter(|&id| {
-                    current.get(id).is_some_and(|v| {
-                        v.blocking_restrictions.contains(
-                            &crate::characteristics::BlockingRestriction::CannotAttackAlone,
-                        )
-                    })
+                    frame.forbid_attacker_count_parity == Some(true)
+                        || current.get(id).is_some_and(|v| {
+                            v.blocking_restrictions.contains(
+                                &crate::characteristics::BlockingRestriction::CannotAttackAlone,
+                            )
+                        })
                 })
                 .collect();
             for id in infeasible {
@@ -1087,29 +1246,88 @@ impl EffectWindow {
             }
         }
 
-        // A player never has to pay to satisfy a requirement. Voluntary paid declarations
-        // can satisfy at least as many requirements as the best unrestricted free one.
-        // When defender caps OR player-level "must attack with at least one" requirements
-        // coexist with per-creature requirements (e.g. Goad + Trove of Temptation, CR 508.1d),
-        // defer to global requirement maximization instead of independent per-creature pruning.
-        if !frame.capped_defenders.is_empty()
-            || (!frame.must_attack_with_at_least_one.is_empty()
-                && scores.values().flatten().any(|(_, score)| *score > 0))
-        {
-            if single_attacker {
-                frame.limit_to_one_attacker(&BTreeSet::new());
+        // With a table-wide limit of one, every applicable reward belongs
+        // to that single edge. Compare it with every teammate's best edge,
+        // including players whose creatures can only attack alone.
+        if single_attacker {
+            for options in scores.values_mut() {
+                for (target, score) in options {
+                    let owner = match *target {
+                        TargetRef::Player(seat) => Some(seat),
+                        TargetRef::Object(id) if frame.planeswalkers().contains(&id) => {
+                            current.get(id).and_then(|v| v.controller)
+                        }
+                        _ => None,
+                    };
+                    *score += frame
+                        .must_attack_with_at_least_one
+                        .iter()
+                        .filter(|(_, required)| required.is_none() || *required == owner)
+                        .count();
+                }
             }
+        }
+        // CR 508.1d: use the same free alternatives for every requirement scorer.
+        // Keep paid destinations in scores so voluntary attacks can still satisfy a rule.
+        free.retain(|(id, _)| scores.contains_key(id));
+        // Shared declarations may get their partner from another attacking seat.
+        if !self.table_variant.uses_shared_team_turns() {
+            frame.retain_free_attack_pairs(&mut free, current);
+        }
+        // Independent per-creature maxima are only sound when taking one
+        // attack cannot exclude another. Keep all legal destinations in the
+        // coupled case and compare the complete declaration in one place.
+        let coupled = !frame.capped_defenders.is_empty()
+            || !frame.defender_target_caps.is_empty()
+            || frame.max_attackers.is_some()
+            || frame.forbid_attacker_count_parity.is_some()
+            || scores.keys().any(|&id| {
+                current.get(id).is_some_and(|v| {
+                    use crate::characteristics::BlockingRestriction::{
+                        CanOnlyAttackAlone, CannotAttackAlone,
+                    };
+                    v.blocking_restrictions.contains(&CanOnlyAttackAlone)
+                        || v.blocking_restrictions.contains(&CannotAttackAlone)
+                })
+            });
+        let team_restriction = self.table_variant.uses_shared_team_turns()
+            && (coupled
+                || current.objects.values().any(|v| {
+                    v.zone == ObjectZone::Battlefield
+                        && v.abilities.all_attack_requirements().any(|req| {
+                            matches!(
+                                req,
+                                AttackRequirement::CantAttackWithCreatureCountParity { .. }
+                            )
+                        })
+                })
+                || current.objects.values().any(|v| {
+                    v.zone == ObjectZone::Battlefield
+                        && v.controller
+                            .is_some_and(|seat| self.active_team_seats().contains(&seat))
+                        && v.blocking_restrictions.iter().any(|rule| {
+                            matches!(rule,
+                    crate::characteristics::BlockingRestriction::CannotAttackAlone |
+                    crate::characteristics::BlockingRestriction::CanOnlyAttackAlone)
+                        })
+                }));
+        if !single_attacker
+            && (team_restriction
+                || !frame.must_attack_with_at_least_one.is_empty()
+                || (coupled && scores.values().flatten().any(|(_, score)| *score > 0)))
+        {
             frame.scores_with_caps = scores;
+            frame.free_attacks = free;
             return Ok(0);
         }
+        // Independent requirements still need a verified unpaid witness
+        // when more than one defender meets the same obligation.
+        frame.free_attacks = free;
         let mut free_scores = BTreeMap::new();
         for (&id, options) in &scores {
             let mut best = 0;
             for (target, score) in options {
-                if !frame.defender_costs.contains_key(target)
-                    && self.attacker_declaration_cost(id, *target, current)?
-                        == crate::combat::AttackCost::default()
-                {
+                if frame.free_attacks.contains(&(id, *target)) {
                     best = best.max(*score);
                 }
             }

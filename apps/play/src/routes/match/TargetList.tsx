@@ -3,10 +3,12 @@ import { ActionButton } from "@spellwake/ui";
 import { Check } from "@spellwake/ui/icons";
 import {
   playerTargetKey,
+  divisionAmount,
   type PlayerDecision,
 } from "@spellwake/application-contracts";
 import {
   targetListView,
+  setDivisionShare,
   toggleTargetRow,
   type TargetDraft,
 } from "../../match/target-list";
@@ -68,7 +70,7 @@ export function TargetList({
         const compact = dependent && index === 0 && rows.length > 1;
         const full =
           (selected.length >= row.maximum ||
-            (row.divisionTotal !== undefined && divided.length >= total)) &&
+            (row.divisionTotal !== undefined && BigInt(divided.length) >= BigInt(total))) &&
           !(row.maximum === 1 && selected.length === 1);
         const seat = row.perPlayerSeatId && seatNameOf(row.perPlayerSeatId);
         const label = dependent
@@ -122,14 +124,20 @@ export function TargetList({
               label={labelOf(target)}
               value={shares[index] ?? 1}
               most={total}
+              {...(BigInt(total) >= 100n ? {
+                setAmount: (text: string) => {
+                  const next = setDivisionShare(total, shares, index, text);
+                  if (next) setDraft({ chosen, shares: next });
+                },
+              } : {})}
               least={1}
-              canAdd={left > 0}
+              canAdd={BigInt(left) > 0n}
               disabled={pending}
               onStep={(delta) =>
                 setDraft({
                   chosen,
                   shares: shares.map((value, i) =>
-                    i === index ? value + delta : value,
+                    i === index ? divisionAmount(BigInt(value) + BigInt(delta)) : value,
                   ),
                 })
               }

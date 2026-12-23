@@ -450,8 +450,19 @@ impl NativeBinding {
 /// The projector owns visible/interactable issuance; raw registration presence
 /// checks alone are not a player-visibility or authentication proof.
 pub struct NativeScope<'a> {
+    // Set only while building a new surface. An individual probe may skip
+    // invalid proposals, but a host limitation invalidates the whole result.
+    probe_error: Option<Arc<std::sync::OnceLock<NativeBridgeError>>>,
+    // Private continuations exist only during one legal surface computation.
+    target_queries:
+        std::sync::Mutex<Vec<std::sync::Arc<legal_surface::target_search::TargetQuery>>>,
+    price_queries: std::sync::Mutex<legal_surface::prices::Registry>,
     source: &'a GameState,
     binding: NativeBinding,
+    // Recovered states may not carry a sealed engine cache. The scope borrows
+    // exactly one immutable state, so all handle checks can share one evaluation.
+    evaluated:
+        std::sync::OnceLock<Arc<spellwake_engine::characteristics::EvaluatedCharacteristics>>,
     references: Vec<(PlayerHandle, NativeReference)>,
     // Enabled only while verifying a restored View's exact projection registry.
     used_handles: Option<BTreeSet<PlayerHandle>>,
@@ -466,8 +477,12 @@ impl<'a> NativeScope<'a> {
     pub fn new(source: &'a GameState, binding: NativeBinding) -> Result<Self, NativeBridgeError> {
         binding.validate_source(source)?;
         Ok(Self {
+            probe_error: None,
+            target_queries: Default::default(),
+            price_queries: Default::default(),
             source,
             binding,
+            evaluated: std::sync::OnceLock::new(),
             references: Vec::new(),
             used_handles: None,
             identity: Arc::new(()),
@@ -480,6 +495,32 @@ impl<'a> NativeScope<'a> {
     /// Verified application seat supplied by the caller, never selected by a command.
     pub fn viewer_seat_id(&self) -> Uuid {
         self.binding.viewer
+    }
+    fn staged_probe(&self) -> Self {
+        Self {
+            probe_error: Some(Default::default()),
+            target_queries: Default::default(),
+            price_queries: Default::default(),
+            source: self.source,
+            evaluated: self.evaluated.clone(),
+            binding: self.binding.clone(),
+            references: self.references.clone(),
+            used_handles: self.used_handles.clone(),
+            identity: Arc::clone(&self.identity),
+        }
+    }
+    fn checked_probe(&self) -> Result<(), NativeBridgeError> {
+        match self.probe_error.as_ref().and_then(|slot| slot.get()) {
+            Some(error) => Err(error.clone()),
+            None => Ok(()),
+        }
+    }
+    fn observe_fault(&self, cause: &GameError) {
+        if let Some(slot) = &self.probe_error
+            && probe_resource_failure(cause)
+        {
+            slot.get_or_init(|| NativeBridgeError::Native(Box::new(cause.clone())));
+        }
     }
     /// Resolve and propose an actual native transition, leaving the source unchanged.
     /// The complete original intent and translated native input are retained.
@@ -506,6 +547,7 @@ impl<'a> NativeScope<'a> {
         let candidate = self
             .source
             .advance(input.clone())
+            .inspect_err(|cause| self.observe_fault(cause))
             .map_err(|cause| NativeBridgeError::Native(Box::new(cause)))?;
         Ok(PreparedNativeInput {
             identity: Arc::clone(&self.identity),
@@ -568,10 +610,29 @@ pub enum NativeBridgeError {
     WrongReferenceKind,
     WrongDecision,
     Unsupported,
+    /// The complete target domain cannot be represented by the action transport.
+    TargetCapacity,
     Native(Box<GameError>),
     Observation(Box<EffectError>),
 }
+fn probe_resource_failure(cause: &GameError) -> bool {
+    use spellwake_engine::{
+        object_identity::ObjectIdentityError, shuffle::EntropyError, stack_window::StackWindowError,
+    };
+    matches!(
+        cause,
+        GameError::Effect(EffectError::ReplacementWorkExceeded)
+            | GameError::Entropy(EntropyError::Capacity | EntropyError::Exhausted)
+            | GameError::Effect(EffectError::Window(StackWindowError::Objects(
+                ObjectIdentityError::Entropy(EntropyError::Capacity | EntropyError::Exhausted)
+            )))
+    )
+}
 impl NativeBridgeError {
+    pub(crate) fn probe_unavailable(&self) -> bool {
+        matches!(self, Self::TargetCapacity)
+            || self.native_error().is_some_and(probe_resource_failure)
+    }
     /// Inspect the native rejection internally without exposing its Debug output.
     pub fn native_error(&self) -> Option<&GameError> {
         match self {
@@ -597,6 +658,7 @@ impl fmt::Display for NativeBridgeError {
             Self::WrongReferenceKind => "issued reference kind does not match",
             Self::WrongDecision => "native decision is unavailable",
             Self::Unsupported => "native input shape is unsupported",
+            Self::TargetCapacity => "target domain exceeds command transport capacity",
             Self::Native(_) => "native input was rejected",
             Self::Observation(_) => "native observation is unavailable",
         })

@@ -9,16 +9,21 @@ use crate::{
 /// Compiled instruction stream, mode ranges, and bound target choices for a modal selection.
 type ResolvedModeSelection = (Vec<Instruction>, Vec<SelectedMode>, Vec<TargetChoice>);
 
+/// Slot boundaries indexed by announcement position, not printed mode.
+/// Repeated occurrences of one mode can skip different optional slots.
+pub(super) type AnnouncedSlots = BTreeMap<usize, Vec<Vec<TargetRef>>>;
+
 /// Announcement context needed to validate a `BodyTarget::MultiTarget` mode inside
 /// `compose_modes_with_wrap`.
 pub(super) struct ModalMultiTargetContext<'a> {
+    pub(super) mode_slots: Option<&'a AnnouncedSlots>,
     pub(super) actor: SeatId,
     pub(super) source_ctx: TargetSourceContext<'a>,
     pub(super) protection: super::protection::ProtectionSource,
     pub(super) chosen_x: Option<&'a RulesInteger>,
     pub(super) kicker_count: usize,
     pub(super) kicker_counts: &'a BTreeMap<usize, usize>,
-    pub(super) target_division: &'a [u16],
+    pub(super) target_division: &'a [RulesInteger],
     pub(super) evaluated: &'a EvaluatedCharacteristics,
     pub(super) excluding_stack_entry: Option<StackEntryId>,
 }
@@ -30,9 +35,31 @@ pub(super) struct ComposedModeMultiTargets {
     pub(super) slot_bindings: Vec<(TargetClauseId, crate::toolbox::BindingId)>,
     pub(super) slot_clauses: Vec<super::multi_target::ExpandedSlotClause>,
     pub(super) slot_target_lki: BTreeMap<TargetId, super::multi_target::SlotTargetLki>,
-    pub(super) target_division: BTreeMap<TargetId, u16>,
+    pub(super) target_division: BTreeMap<TargetId, RulesInteger>,
     pub(super) target_controllers: BTreeMap<TargetId, SeatId>,
     pub(super) selected_at_random: bool,
+}
+
+impl StackPayload {
+    /// Keep instruction ranges and targeting metadata together for both card casts
+    /// and casts of new card copies (CR 707.12).
+    pub(super) fn from_modal_body(
+        body: ExecutableBody,
+        traits: CopiableSpellTraits,
+        modes: Vec<SelectedMode>,
+        multi: ComposedModeMultiTargets,
+    ) -> Self {
+        let mut payload = Self::from_body(body, Some(traits));
+        if let Self::Instructions(p) = &mut payload {
+            p.modes = modes;
+            p.slot_bindings = multi.slot_bindings;
+            p.slot_clauses = multi.slot_clauses;
+            p.slot_target_lki = multi.slot_target_lki;
+            p.target_division.extend(multi.target_division);
+            p.target_controllers.extend(multi.target_controllers);
+        }
+        payload
+    }
 }
 
 /// The half-open instruction range belongs to one occurrence of one printed mode.
@@ -135,11 +162,12 @@ impl EffectWindow {
         kicker_count: usize,
         kicker_counts: &BTreeMap<usize, usize>,
         chosen_x: Option<&RulesInteger>,
-        target_division: &[u16],
+        target_division: &[RulesInteger],
         current: &EvaluatedCharacteristics,
         source: &ObjectCharacteristics,
         actor: SeatId,
         bonus_max_modes: u8,
+        mode_slots: Option<&AnnouncedSlots>,
     ) -> Result<
         (
             ExecutableBody,
@@ -356,6 +384,11 @@ impl EffectWindow {
             (bounds, spec.allow_repeat)
         };
         let multi_ctx = ModalMultiTargetContext {
+            mode_slots: if is_random && !entwined {
+                None
+            } else {
+                mode_slots
+            },
             actor,
             source_ctx: TargetSourceContext {
                 id: Some(source.object),
@@ -599,10 +632,14 @@ impl EffectWindow {
         if !(bounds.0..=bounds.1).contains(&choices.len()) {
             return Err(EffectError::InvalidCastResource);
         }
-        let mut choices = choices.to_vec();
+        let mut choices = choices.iter().cloned().enumerate().collect::<Vec<_>>();
         // Preserve announcement order between repeated instances of the same mode.
-        choices.sort_by_key(|choice| choice.mode);
-        if !allow_repeat && choices.windows(2).any(|pair| pair[0].mode == pair[1].mode) {
+        choices.sort_by_key(|(_, choice)| choice.mode);
+        if !allow_repeat
+            && choices
+                .windows(2)
+                .any(|pair| pair[0].1.mode == pair[1].1.mode)
+        {
             return Err(EffectError::InvalidCastResource);
         }
         let mut modes = Vec::new();
@@ -623,7 +660,7 @@ impl EffectWindow {
         if let Some(pre) = prefix {
             append_shifted(&pre.instructions, &mut instructions);
         }
-        for choice in choices {
+        for (announcement, choice) in choices {
             let body = *bodies
                 .get(usize::from(choice.mode))
                 .ok_or(EffectError::InvalidCastResource)?;
@@ -690,18 +727,29 @@ impl EffectWindow {
                 } else {
                     choice.targets
                 };
-                let per_slot_targets = self.partition_flat_multi_targets(
-                    multi_spec,
-                    &flat_targets,
-                    ctx.actor,
-                    ctx.source_ctx,
-                    &ctx.protection,
-                    ctx.chosen_x,
-                    ctx.kicker_count,
-                    ctx.kicker_counts,
-                    ctx.evaluated,
-                    ctx.excluding_stack_entry,
-                )?;
+                let repartitioned;
+                let per_slot_targets = if let Some(slots) =
+                    ctx.mode_slots.and_then(|slots| slots.get(&announcement))
+                {
+                    if slots.iter().flatten().ne(flat_targets.iter()) {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    slots.as_slice()
+                } else {
+                    repartitioned = self.partition_flat_multi_targets(
+                        multi_spec,
+                        &flat_targets,
+                        ctx.actor,
+                        ctx.source_ctx,
+                        &ctx.protection,
+                        ctx.chosen_x,
+                        ctx.kicker_count,
+                        ctx.kicker_counts,
+                        ctx.evaluated,
+                        ctx.excluding_stack_entry,
+                    )?;
+                    repartitioned.as_slice()
+                };
                 let mode_division = if multi_spec.division_slot.is_some() {
                     ctx.target_division
                 } else {
@@ -709,7 +757,7 @@ impl EffectWindow {
                 };
                 let captured = self.validate_and_capture_multi_targets(
                     multi_spec,
-                    &per_slot_targets,
+                    per_slot_targets,
                     mode_division,
                     ctx.actor,
                     ctx.source_ctx,
@@ -902,49 +950,43 @@ impl EffectWindow {
                 // CR 601.2d: Record cast-time target division for modal modes that divide counters
                 // or damage across a single non-MultiTarget target clause (e.g. Abzan Charm).
                 if let Some(ctx) = multi_ctx {
-                    let division_total: Option<u16> = body.target_division_total().or_else(|| {
-                        let expr = body.target_division_expr()?;
-                        let val = if expr.is_chosen_x() {
-                            ctx.chosen_x.cloned().unwrap_or_else(|| 0.into())
-                        } else {
-                            let wctx = crate::characteristics::WorldEvalCtx {
-                                active_player: self.window.active_player(),
-                                step: self.current_step,
-                                participants: self.window.participants(),
-                                life: Some(&self.life),
-                                combat: self.combat.as_ref(),
-                                cards: self.window.cards(),
-                                programs: &self.programs,
-                                state: &self.characteristics,
-                                objects: &ctx.evaluated.objects,
-                                source: ctx.source_ctx.id?,
-                                controller: ctx.actor,
-                                name_rules: &self.name_rules,
-                                trigger_subject: None,
-                                related_player: ctx.source_ctx.related_player,
-                                defending_player: None,
-                                mana: Some(&self.mana),
+                    let division_total: Option<RulesInteger> =
+                        body.target_division_total().or_else(|| {
+                            let expr = body.target_division_expr()?;
+                            let val = if expr.is_chosen_x() {
+                                ctx.chosen_x.cloned().unwrap_or_else(|| 0.into())
+                            } else {
+                                let wctx = crate::characteristics::WorldEvalCtx {
+                                    active_player: self.window.active_player(),
+                                    step: self.current_step,
+                                    participants: self.window.participants(),
+                                    life: Some(&self.life),
+                                    combat: self.combat.as_ref(),
+                                    cards: self.window.cards(),
+                                    programs: &self.programs,
+                                    state: &self.characteristics,
+                                    objects: &ctx.evaluated.objects,
+                                    source: ctx.source_ctx.id?,
+                                    controller: ctx.actor,
+                                    name_rules: &self.name_rules,
+                                    trigger_subject: None,
+                                    related_player: ctx.source_ctx.related_player,
+                                    defending_player: None,
+                                    mana: Some(&self.mana),
+                                };
+                                crate::characteristics::eval_world_value_expr(&wctx, expr)
                             };
-                            crate::characteristics::eval_world_value_expr(&wctx, expr)
-                        };
-                        Some(
-                            u16::try_from(val.max(0.into()).to_usize().unwrap_or(0))
-                                .unwrap_or(u16::MAX),
-                        )
-                    });
+                            Some(val.max(0.into()))
+                        });
                     if let Some(total) = division_total {
                         let shares = ctx.target_division;
-                        if shares.is_empty() && bound.len() == 1 && total > 0 {
+                        if shares.is_empty() && bound.len() == 1 && total.is_positive() {
                             multi_targets.target_division.insert(bound[0].0, total);
                         } else {
-                            if shares.len() != bound.len()
-                                || shares.contains(&0)
-                                || shares.iter().map(|&share| u32::from(share)).sum::<u32>()
-                                    != u32::from(total)
-                            {
+                            if !total.is_divided_between(bound.len(), shares) {
                                 return Err(EffectError::InvalidCastResource);
                             }
-                            for ((id, _), &share) in bound.iter().zip(shares.iter()) {
+                            for ((id, _), share) in bound.iter().zip(shares.iter().cloned()) {
                                 multi_targets.target_division.insert(*id, share);
                             }
                         }

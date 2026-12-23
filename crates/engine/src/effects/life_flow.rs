@@ -396,6 +396,7 @@ impl EffectWindow {
                         crate::program::PlayerRelation::Opponent => {
                             self.opponents_of(active.controller)?.contains(&player)
                         }
+                        crate::program::PlayerRelation::OtherPlayer => player != active.controller,
                         crate::program::PlayerRelation::AnyParticipant => {
                             self.seats_within_range_of_influence(active.controller, player)
                         }
@@ -579,6 +580,7 @@ impl EffectWindow {
                             crate::program::PlayerRelation::Opponent => {
                                 self.opponents_of(source_ctrl)?.contains(&player)
                             }
+                            crate::program::PlayerRelation::OtherPlayer => player != source_ctrl,
                             crate::program::PlayerRelation::AnyParticipant => {
                                 self.seats_within_range_of_influence(source_ctrl, player)
                             }
@@ -622,6 +624,7 @@ impl EffectWindow {
                             crate::program::PlayerRelation::Opponent => {
                                 self.opponents_of(source_ctrl)?.contains(&player)
                             }
+                            crate::program::PlayerRelation::OtherPlayer => player != source_ctrl,
                             crate::program::PlayerRelation::AnyParticipant => {
                                 self.seats_within_range_of_influence(source_ctrl, player)
                             }
@@ -1329,6 +1332,7 @@ impl EffectWindow {
                 crate::program::PlayerRelation::Opponent => {
                     self.opponents_of(source_ctrl)?.contains(&player)
                 }
+                crate::program::PlayerRelation::OtherPlayer => player != source_ctrl,
                 crate::program::PlayerRelation::AnyParticipant => {
                     self.seats_within_range_of_influence(source_ctrl, player)
                 }

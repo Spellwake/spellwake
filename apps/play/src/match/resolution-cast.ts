@@ -88,7 +88,7 @@ export function resolutionTargets(
   };
   function update(
     picks: PlayerTarget[][],
-    targetDivision: number[],
+    targetDivision: ResolutionCastDraft["targetDivision"],
   ): ResolutionCastDraft {
     if (face.targetSlots)
       return { ...draft, slotTargets: picks, targetDivision };

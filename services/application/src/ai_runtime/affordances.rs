@@ -44,6 +44,27 @@ pub struct PriorityAffordances {
     pub has_any_legal_non_pass: bool,
 }
 
+/// The player projection already retains the verified activation quote.
+/// Read it by both handles on this cut instead of copying the entire domain.
+pub(super) fn activation_quote<'a>(
+    snapshot: &'a PlayerSnapshot,
+    source: &PlayerHandle,
+    ability: &PlayerHandle,
+) -> Option<&'a crate::player_wire::PlayerCastOffer> {
+    snapshot
+        .visible_objects
+        .iter()
+        .find(|o| &o.handle == source)?
+        .abilities
+        .iter()
+        .find(|a| {
+            &a.handle == ability && a.can_activate == Some(true) && a.object_cost_steps.is_empty()
+        })?
+        .activation
+        .as_ref()
+        .filter(|offer| &offer.source == source)
+}
+
 impl PriorityAffordances {
     /// Project an authoritative `LegalActionSurface` into `PriorityAffordances` without re-probing.
     pub fn from_legal_surface(surface: &LegalActionSurface) -> Self {
@@ -107,11 +128,13 @@ impl From<LegalActionSurface> for PriorityAffordances {
 
 /// Probe every verified legal priority affordance on the exact current `NativeScope`
 /// via the authoritative full-zone `probe_legal_surface` prober.
+/// # Errors
+/// Propagates unavailable native work or entropy resources to the controller.
 pub fn probe_priority_affordances(
     scope: &NativeScope<'_>,
     snapshot: &PlayerSnapshot,
-) -> PriorityAffordances {
-    PriorityAffordances::from(probe_legal_surface(scope, snapshot))
+) -> Result<PriorityAffordances, crate::native_game::NativeBridgeError> {
+    probe_legal_surface(scope, snapshot).map(PriorityAffordances::from)
 }
 
 /// Order untapped mana sources to prefer tapping lands whose colors are NOT needed
@@ -211,6 +234,56 @@ pub fn auto_tap_plan_with_affordances(
             None,
         );
     };
+    if let PlayerAction::ActivatePermanentTargets {
+        source,
+        ability,
+        targets,
+        slot_targets,
+        payment,
+    } = &mut cmd.action
+    {
+        if affordances
+            .activatable_abilities
+            .iter()
+            .any(|(s, a)| s == source && a == ability)
+            && let Some(offer) = activation_quote(snapshot, source, ability)
+            && (payment.is_none() || *payment == offer.payment)
+            && if offer.target_plans.is_empty() {
+                slot_targets.is_empty()
+                    && !offer.use_slot_targets
+                    && offer
+                        .slots
+                        .as_deref()
+                        .is_some_and(|slots| independent_picks(slots, targets))
+            } else if offer.use_slot_targets {
+                targets.is_empty() && offer.target_plans.contains(slot_targets)
+            } else {
+                slot_targets.is_empty()
+                    && offer
+                        .target_plans
+                        .iter()
+                        .any(|groups| matches!(groups.as_slice(), [group] if group == targets))
+            }
+        {
+            payment.clone_from(&offer.payment);
+            return verified_cast_plan(cmd, &offer.taps, basis);
+        }
+        return (AiActionPlan::Single(cmd), None);
+    }
+    // A complex quote already fixes X, modes, objects and the exact
+    // post-tap price. Never use a printed-cost estimate for that action.
+    if let PlayerAction::CastWithResources { source, .. } = &cmd.action {
+        if let Some(spell) = affordances
+            .castable_spells
+            .iter()
+            .find(|sp| &sp.source == source)
+            && let Some((verified, taps)) = match_resource_sample(spell, &cmd.action)
+        {
+            cmd.action = verified;
+            return verified_cast_plan(cmd, taps, basis);
+        }
+        return (AiActionPlan::Single(cmd), None);
+    }
     let (source_handle, existing_empty_payment) = match &cmd.action {
         PlayerAction::CastUntargeted {
             source, payment, ..
@@ -226,11 +299,47 @@ pub fn auto_tap_plan_with_affordances(
     let Some(source_handle) = source_handle else {
         return (AiActionPlan::Single(cmd), None);
     };
+    // Two ordinary target sets can have different mandatory prices.
+    // Never replace either one with the printed cost or the other's taps.
+    if let PlayerAction::CastTargeted {
+        target, payment, ..
+    } = &mut cmd.action
+        && let Some(spell) = affordances
+            .castable_spells
+            .iter()
+            .find(|sp| sp.source == source_handle)
+        && matches!(spell.sample_action, Some(PlayerAction::CastTargeted { .. }))
+        && let Some(options) = spell.target_prices()
+    {
+        if let Some(price) = options.iter().find(|option| {
+            option
+                .targets
+                .as_ref()
+                .is_some_and(|ts| ts.contains(target))
+        }) && (payment.is_none() || *payment == price.payment)
+        {
+            payment.clone_from(&price.payment);
+            return verified_cast_plan(cmd, &price.taps, basis);
+        }
+        return (AiActionPlan::Single(cmd), None);
+    }
+    // An action missing ordered slots cannot use the sample's payment or
+    // open a color-selection decision on its behalf.
+    if affordances.castable_spells.iter().any(|s| {
+        s.source == source_handle
+            && !s.untargeted
+            && s.legal_targets.is_empty()
+            && !s.ordered_prices().is_empty()
+    }) {
+        return (AiActionPlan::Single(cmd), None);
+    }
     let ordered_sources =
         order_mana_sources_preserving_instants(snapshot, &affordances.mana_sources, &source_handle);
 
     // If holding instant-speed spells in hand, try a color-preserving tap plan first
-    // when the printed cost matches the verified castable cost (same total mana spent).
+    // when the printed cost matches the verified castable payment colors/amounts (so
+    // non-default mana-spend policies like Celestial Dawn are never overwritten with
+    // illegal raw-color taps).
     if existing_empty_payment
         && let Some(obj) = snapshot
             .visible_objects
@@ -238,22 +347,40 @@ pub fn auto_tap_plan_with_affordances(
             .find(|o| o.handle == source_handle)
     {
         let cost = object_mana_cost(&obj.identity);
-        let verified_total = affordances
+        let verified_payment = affordances
             .castable_spells
             .iter()
             .find(|s| s.source == source_handle)
-            .and_then(|s| s.payment.as_ref())
-            .map(|p| {
-                p.spend
-                    .iter()
-                    .filter_map(|sp| String::from(sp.amount.clone()).parse::<u32>().ok())
-                    .sum::<u32>()
-            });
+            .and_then(|s| s.payment.as_ref());
+        let verified_spend_map = verified_payment.map(|p| {
+            let mut m = std::collections::BTreeMap::<crate::player_wire::ManaColor, u32>::new();
+            for sp in &p.spend {
+                if let Ok(n) = String::from(sp.amount.clone()).parse::<u32>()
+                    && n > 0
+                {
+                    *m.entry(sp.color).or_insert(0) += n;
+                }
+            }
+            m
+        });
+        let verified_total: Option<u32> = verified_spend_map.as_ref().map(|m| m.values().sum());
         let printed_matches_verified = verified_total.is_none_or(|t| t == cost.total());
         if printed_matches_verified
             && (cost.total() > 0 || !cost.hybrid.is_empty())
             && let Some(mana_plan) = solve_mana_plan(&cost, snapshot, &ordered_sources)
             && !mana_plan.requires_color_choice
+            && verified_spend_map.as_ref().is_none_or(|expected| {
+                let mut cand =
+                    std::collections::BTreeMap::<crate::player_wire::ManaColor, u32>::new();
+                for sp in &mana_plan.payment.spend {
+                    if let Ok(n) = String::from(sp.amount.clone()).parse::<u32>()
+                        && n > 0
+                    {
+                        *cand.entry(sp.color).or_insert(0) += n;
+                    }
+                }
+                &cand == expected
+            })
         {
             match &mut cmd.action {
                 PlayerAction::CastUntargeted { payment: p, .. }
@@ -286,46 +413,22 @@ pub fn auto_tap_plan_with_affordances(
             .castable_spells
             .iter()
             .find(|s| s.source == source_handle)
+        && let Some(verified_payment) = spell.payment.clone()
     {
-        if let Some(color_tap) = spell.taps.iter().find(|t| t.chosen_color.is_some()) {
-            let tap_cmd = PlayerCommand {
-                request_id: Uuid::new_v4(),
-                basis: basis.clone(),
-                action: PlayerAction::ActivateMana {
-                    source: color_tap.source.clone(),
-                    ability: color_tap.ability.clone(),
-                },
-            };
-            return (
-                AiActionPlan::Single(Box::new(tap_cmd)),
-                color_tap.chosen_color,
-            );
+        match &mut cmd.action {
+            PlayerAction::CastUntargeted { payment: p, .. }
+            | PlayerAction::CastTargeted { payment: p, .. } => {
+                *p = Some(verified_payment);
+            }
+            _ => {}
         }
-        if let Some(verified_payment) = spell.payment.clone() {
-            match &mut cmd.action {
-                PlayerAction::CastUntargeted { payment: p, .. }
-                | PlayerAction::CastTargeted { payment: p, .. } => {
-                    *p = Some(verified_payment);
-                }
-                _ => {}
-            }
-            if spell.taps.is_empty() {
-                return (AiActionPlan::Single(cmd), None);
-            }
-            let mut cmds = Vec::with_capacity(spell.taps.len() + 1);
-            for tap in &spell.taps {
-                cmds.push(PlayerCommand {
-                    request_id: Uuid::new_v4(),
-                    basis: basis.clone(),
-                    action: PlayerAction::ActivateMana {
-                        source: tap.source.clone(),
-                        ability: tap.ability.clone(),
-                    },
-                });
-            }
-            cmds.push(*cmd);
-            return (AiActionPlan::CastBatch(cmds), None);
-        }
+        return verified_cast_plan(cmd, &spell.taps, basis);
+    }
+
+    // Never overwrite or hijack an explicit non-empty spend (e.g. converted mana under
+    // Celestial Dawn / Chromatic Orrery) with printed-cost taps or ActivateMana.
+    if !existing_empty_payment {
+        return (AiActionPlan::Single(cmd), None);
     }
 
     // Fallback to printed-cost solver when no verified `CastableSpell` matched.
@@ -361,6 +464,260 @@ pub fn auto_tap_plan_with_affordances(
     )
 }
 
+fn verified_cast_plan(
+    cmd: Box<PlayerCommand>,
+    taps: &[PlannedTap],
+    basis: &PlayerBasis,
+) -> (AiActionPlan, Option<ManaColor>) {
+    if taps.is_empty() {
+        return (AiActionPlan::Single(cmd), None);
+    }
+    let activate = |tap: &PlannedTap| PlayerCommand {
+        request_id: Uuid::new_v4(),
+        basis: basis.clone(),
+        action: PlayerAction::ActivateMana {
+            source: tap.source.clone(),
+            ability: tap.ability.clone(),
+        },
+    };
+    if let Some(tap) = taps.iter().find(|t| t.chosen_color.is_some()) {
+        return (
+            AiActionPlan::Single(Box::new(activate(tap))),
+            tap.chosen_color,
+        );
+    }
+    let mut cmds = taps.iter().map(activate).collect::<Vec<_>>();
+    cmds.push(*cmd);
+    (AiActionPlan::CastBatch(cmds), None)
+}
+
+fn independent_picks(
+    slots: &[crate::player_wire::PlayerCastSlotOffer],
+    picks: &[PlayerTarget],
+) -> bool {
+    let Some(first) = slots.first() else {
+        return false;
+    };
+    let max = first.maximum.map_or(slots.len(), usize::from);
+    let min = first.minimum.map_or(max, usize::from);
+    first.group.is_some()
+        && slots.iter().all(|slot| {
+            slot.group == first.group
+                && slot.targets == first.targets
+                && slot.division.is_none()
+                && slot.tuples.is_empty()
+                && slot.second_target_masks.is_empty()
+                && slot.third_target_masks.is_empty()
+        })
+        && (min..=max).contains(&picks.len())
+        && picks.iter().collect::<BTreeSet<_>>().len() == picks.len()
+        && picks.iter().all(|t| first.targets.contains(t))
+        && (picks.is_empty()
+            || first
+                .require_each_of
+                .iter()
+                .all(|set| set.iter().any(|t| picks.contains(t))))
+}
+
+fn match_resource_sample<'a>(
+    spell: &'a CastableSpell,
+    action: &PlayerAction,
+) -> Option<(PlayerAction, &'a [PlannedTap])> {
+    use crate::player_wire::PlayerCastResource;
+    let PlayerAction::CastWithResources {
+        slot_targets,
+        permanent_targets,
+        resources,
+        ..
+    } = action
+    else {
+        return None;
+    };
+    let compare = |verified: PlayerAction| {
+        let mut requested = action.clone();
+        if let (
+            PlayerAction::CastWithResources { payment, .. },
+            PlayerAction::CastWithResources { payment: price, .. },
+        ) = (&mut requested, &verified)
+            && payment.is_none()
+        {
+            payment.clone_from(price);
+        }
+        (verified == requested).then_some(verified)
+    };
+    if let Some(prices) = spell.scalar_x_prices() {
+        let PlayerAction::CastWithResources {
+            target: Some(recipient),
+            chosen_x: Some(x),
+            ..
+        } = action
+        else {
+            return None;
+        };
+        let selected = String::from(x.clone()).parse::<u32>().ok()?;
+        let price = prices
+            .into_iter()
+            .find(|p| p.x == selected && p.targets.contains(recipient))?;
+        let mut sample = spell.sample_action.clone()?;
+        let PlayerAction::CastWithResources {
+            target,
+            chosen_x,
+            payment,
+            ..
+        } = &mut sample
+        else {
+            return None;
+        };
+        *target = Some(recipient.clone());
+        *chosen_x = Some(x.clone());
+        payment.clone_from(price.payment);
+        return compare(sample).map(|command| (command, price.taps));
+    }
+    if let Some(options) = spell.target_prices() {
+        let mut sample = spell.sample_action.clone()?;
+        let PlayerAction::CastWithResources {
+            permanent_targets: picks,
+            payment,
+            ..
+        } = &mut sample
+        else {
+            return None;
+        };
+        let price = options.iter().find(|price| {
+            price
+                .slots
+                .as_deref()
+                .is_some_and(|slots| independent_picks(slots, permanent_targets))
+        })?;
+        picks.clone_from(permanent_targets);
+        payment.clone_from(&price.payment);
+        return compare(sample).map(|verified| (verified, price.taps.as_slice()));
+    }
+    let prices = spell.ordered_prices();
+    if let Some(found) = prices.into_iter().find_map(|price| {
+        let mut sample = price.action;
+        let PlayerAction::CastWithResources {
+            slot_targets: groups,
+            resources: priced,
+            ..
+        } = &mut sample
+        else {
+            return None;
+        };
+        let slots = price.slots;
+        if slot_targets.len() != slots.len() || slot_targets.iter().any(|g| g.len() != 1) {
+            return None;
+        }
+        groups.clone_from(slot_targets);
+        if !price.candidates.is_empty() || !price.x_resources.is_empty() {
+            let mut used = std::collections::BTreeSet::new();
+            if priced.len() != resources.len()
+                || !resources.iter().zip(priced.iter()).all(|(r, original)| {
+                    used.insert(r.source())
+                        && (price.x_resources.contains(r)
+                            || (matches!(
+                                (r, original),
+                                (
+                                    PlayerCastResource::ExtraCost { .. },
+                                    PlayerCastResource::ExtraCost { .. }
+                                )
+                            ) && price.candidates.contains(r.source()))
+                            || r == original)
+                })
+            {
+                return None;
+            }
+            priced.clone_from(resources);
+        }
+        let verified = compare(sample)?;
+        let picks = slot_targets.iter().flatten().cloned().collect::<Vec<_>>();
+        let first = &slots[0];
+        if picks.iter().enumerate().any(|(i, t)| {
+            !slots[i].targets.contains(t) || (first.distinct_slots && picks[..i].contains(t))
+        }) || first
+            .require_each_of
+            .iter()
+            .any(|set| !picks.iter().any(|t| set.contains(t)))
+            || (!first.tuples.is_empty() && !first.tuples.contains(&picks))
+        {
+            return None;
+        }
+        if !first.third_target_masks.is_empty() {
+            let [_, second, third] = slots else {
+                return None;
+            };
+            let i = first.targets.iter().position(|t| t == &picks[0])?;
+            let j = second.targets.iter().position(|t| t == &picks[1])?;
+            let k = third.targets.iter().position(|t| t == &picks[2])?;
+            let offset = (i * second.targets.len() + j) * third.targets.len().div_ceil(32);
+            if first.second_target_masks.get(i)?.get(j / 32)? & (1 << (j % 32)) == 0
+                || first.third_target_masks.get(offset + k / 32)? & (1 << (k % 32)) == 0
+            {
+                return None;
+            }
+        } else if !first.second_target_masks.is_empty() {
+            for (link, selected) in slots.windows(2).zip(picks.windows(2)) {
+                let i = link[0].targets.iter().position(|t| t == &selected[0])?;
+                let j = link[1].targets.iter().position(|t| t == &selected[1])?;
+                if link[0].second_target_masks.get(i)?.get(j / 32)? & (1 << (j % 32)) == 0 {
+                    return None;
+                }
+            }
+        }
+        Some((verified, price.taps))
+    }) {
+        return Some(found);
+    }
+    if let Some(options) = spell.cost_options.as_deref() {
+        let PlayerAction::CastWithResources { target, .. } = action else {
+            return None;
+        };
+        if let Some(found) = options.iter().find_map(|price| {
+            if price.slots.is_some()
+                || !price.target_plans.is_empty()
+                || !price.mode_slots.is_empty()
+                || !price.candidates.is_empty()
+            {
+                return None;
+            }
+            let valid_target = match (&price.targets, target) {
+                (Some(allowed), Some(chosen)) => allowed.contains(chosen),
+                (None, None) => true,
+                _ => false,
+            };
+            if !valid_target {
+                return None;
+            }
+            let sample = PlayerAction::CastWithResources {
+                source: spell.source.clone(),
+                target: target.clone(),
+                face: price.face,
+                adventure: price.adventure,
+                payment: price.payment.clone(),
+                additional: price.additional.clone(),
+                intent: price.intent.clone(),
+                chosen_x: price
+                    .x
+                    .and_then(|x| RulesCount::try_from(x.to_string()).ok()),
+                resources: price.resources.clone(),
+                hybrid_choices: price.hybrid_choices.clone(),
+                fixed_targets: vec![],
+                permanent_targets: vec![],
+                slot_targets: vec![],
+                target_division: vec![],
+                modes: vec![],
+                use_alternative: price.use_alternative,
+                gift_recipient_seat_id: price.gift_recipient_seat_id,
+                sticker_kicker: false,
+            };
+            compare(sample).map(|verified| (verified, price.taps.as_slice()))
+        }) {
+            return Some(found);
+        }
+    }
+    compare(spell.sample_action.clone()?).map(|a| (a, spell.taps.as_slice()))
+}
+
 /// Automatically tap lands/mana sources and populate `PlayerPayment` when the AI emits
 /// a `CastUntargeted` / `CastTargeted` (or a `CastBatch` missing `payment`) without
 /// having pre-tapped enough mana into `mana_pool`.
@@ -372,11 +729,21 @@ pub fn auto_tap_plan(
 ) -> AiActionPlan {
     match plan {
         AiActionPlan::Single(mut cmd) => {
-            let source_handle = match &cmd.action {
-                PlayerAction::CastUntargeted { source, .. }
-                | PlayerAction::CastTargeted { source, .. } => Some(source.clone()),
-                _ => None,
+            let (source_handle, has_explicit_spend) = match &cmd.action {
+                PlayerAction::CastUntargeted {
+                    source, payment, ..
+                }
+                | PlayerAction::CastTargeted {
+                    source, payment, ..
+                } => (
+                    Some(source.clone()),
+                    payment.as_ref().is_some_and(|p| !p.spend.is_empty()),
+                ),
+                _ => (None, false),
             };
+            if has_explicit_spend {
+                return AiActionPlan::Single(cmd);
+            }
             let Some(source_handle) = source_handle else {
                 return AiActionPlan::Single(cmd);
             };
@@ -403,7 +770,11 @@ pub fn auto_tap_plan(
                 PlayerAction::CastUntargeted { payment: p, .. }
                 | PlayerAction::CastTargeted { payment: p, .. } => {
                     if let Some(existing) = p.as_mut() {
-                        existing.spend = mana_plan.payment.spend.clone();
+                        // Preserve an already-verified or explicit non-empty payment (e.g.
+                        // converted mana under Celestial Dawn / Chromatic Orrery).
+                        if existing.spend.is_empty() {
+                            existing.spend = mana_plan.payment.spend.clone();
+                        }
                     } else {
                         *p = Some(mana_plan.payment.clone());
                     }
@@ -498,6 +869,16 @@ pub fn diagnose_rejection(
             None => return format!("native engine rejected empty batch ({raw_err})"),
         },
     };
+    if let PlayerAction::CastTargeted { source, .. }
+    | PlayerAction::CastUntargeted { source, .. }
+    | PlayerAction::CastWithResources { source, .. } = final_action
+        && affordances
+            .castable_spells
+            .iter()
+            .any(|s| &s.source == source && !s.ordered_prices().is_empty())
+    {
+        return "Use cast-with-resources. Choose one ordered_targets price and set slotTargets in printed order using its own continuations.".to_owned();
+    }
     if let PlayerAction::CastTargeted { source, target, .. } = final_action {
         let short_src = codec.short_of(source.as_str()).unwrap_or(source.as_str());
         if let Some(sp) = affordances
@@ -575,7 +956,10 @@ pub fn fallback_command(snapshot: &PlayerSnapshot) -> Option<PlayerCommand> {
 }
 
 #[allow(clippy::too_many_lines)]
-fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Option<PlayerChoice> {
+pub(crate) fn fallback_choice_for_domain(
+    domain: &PlayerDomain,
+    kind: DecisionKind,
+) -> Option<PlayerChoice> {
     match domain {
         PlayerDomain::SplitCast { .. }
         | PlayerDomain::AdventureCast { .. }
@@ -618,6 +1002,7 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
         PlayerDomain::LibrarySearch {
             mode,
             required,
+            maximum,
             eligible,
             entry_color_offers,
             entry_reveal_offers,
@@ -643,11 +1028,20 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
             | PlayerSearchMode::BattlefieldTimestampOrder
             | PlayerSearchMode::HandBatch
             | PlayerSearchMode::ExileBatch => {
-                let objects = if *required {
-                    vec![eligible.first()?.handle.clone()]
-                } else {
-                    Vec::new()
-                };
+                let (needed, max) = crate::player_wire::search_selection_bounds(
+                    eligible.len(),
+                    *required,
+                    *mode,
+                    *maximum,
+                );
+                if needed > max || needed > eligible.len() {
+                    return None;
+                }
+                let objects: Vec<_> = eligible
+                    .iter()
+                    .take(needed)
+                    .map(|o| o.handle.clone())
+                    .collect();
                 if !objects.is_empty()
                     && (!entry_color_offers.is_empty() || !entry_reveal_offers.is_empty())
                 {
@@ -739,33 +1133,36 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
         } => {
             if let Some(slots) = target_slots {
                 let mut slot_targets = Vec::with_capacity(slots.len());
-                let mut target_division = Vec::new();
+                let mut divided = 0;
+                let mut division = None;
                 for slot in slots {
                     let min = usize::from(slot.minimum);
                     if slot.targets.len() < min {
                         return None;
                     }
-                    let count = if let Some(total) = slot.division_total {
-                        if min == 0 && total > 0 && !slot.targets.is_empty() {
-                            1
-                        } else {
-                            min.min(usize::from(total))
-                        }
-                    } else {
-                        min
-                    };
-                    if slot.targets.len() < count {
-                        return None;
+                    if let Some(total) = slot.division_total.as_ref() {
+                        division = Some(total);
+                        divided += min;
                     }
-                    slot_targets.push(slot.targets.iter().take(count).cloned().collect());
-                    if let Some(total) = slot.division_total
-                        && count > 0
+                    slot_targets.push(slot.targets.iter().take(min).cloned().collect::<Vec<_>>());
+                }
+                // Per-player expansions divide one total across all copies of the slot.
+                let mut target_division = Vec::new();
+                if let Some(total) = division {
+                    if divided == 0
+                        && total.is_positive()
+                        && let Some((slot, picks)) =
+                            slots.iter().zip(&mut slot_targets).find(|(row, _)| {
+                                row.division_total.is_some()
+                                    && row.maximum > 0
+                                    && !row.targets.is_empty()
+                            })
                     {
-                        let count_u16 = u16::try_from(count).unwrap_or(1);
-                        if total >= count_u16 {
-                            target_division.push(total - (count_u16 - 1));
-                            target_division.extend(std::iter::repeat_n(1, count - 1));
-                        }
+                        picks.push(slot.targets[0].clone());
+                        divided = 1;
+                    }
+                    if divided > 0 {
+                        target_division = total.positive_shares(divided)?;
                     }
                 }
                 return Some(PlayerChoice::TargetList {
@@ -825,22 +1222,120 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
         }
 
         PlayerDomain::Payment {
+            payer_seat_id: _,
             minimum_spend,
             maximum_spend,
             total,
             allow_decline,
             up_to,
+            mana_spend,
         } => {
             if *allow_decline {
                 return Some(PlayerChoice::Decline {});
             }
             let mut alloc: BTreeMap<ManaColor, RulesInteger> = BTreeMap::new();
             let mut current_sum: RulesInteger = 0.into();
-            for entry in minimum_spend {
-                let amt = entry.amount.as_rules_integer().clone();
-                if amt.is_positive() {
-                    current_sum = current_sum.plus(&amt);
-                    alloc.insert(entry.color, amt);
+            if let Some(policy) = mana_spend {
+                // Under a non-default ManaSpendPolicy, route required pips from `maximum_spend`
+                // using exact 14-node Edmonds-Karp (`policy.can_pay_pip`) instead of copying
+                // `minimum_spend` verbatim (which can exceed `maximum_spend`).
+                const ALL: [ManaColor; 6] = [
+                    ManaColor::White,
+                    ManaColor::Blue,
+                    ManaColor::Black,
+                    ManaColor::Red,
+                    ManaColor::Green,
+                    ManaColor::Colourless,
+                ];
+                let mut supply: [RulesInteger; 6] = std::array::from_fn(|_| 0.into());
+                for entry in maximum_spend {
+                    let i = ALL.iter().position(|&c| c == entry.color).unwrap();
+                    supply[i] = supply[i].plus(entry.amount.as_rules_integer());
+                }
+                let mut demand: [RulesInteger; 6] = std::array::from_fn(|_| 0.into());
+                for entry in minimum_spend {
+                    let i = ALL.iter().position(|&c| c == entry.color).unwrap();
+                    demand[i] = demand[i].plus(entry.amount.as_rules_integer());
+                }
+                let total_demand = demand
+                    .iter()
+                    .fold(RulesInteger::from(0), |acc, d| acc.plus(d));
+                if total_demand.is_positive() {
+                    const N: usize = 14;
+                    const SRC: usize = 0;
+                    const SINK: usize = 13;
+                    let mut cap: [[RulesInteger; N]; N] =
+                        std::array::from_fn(|_| std::array::from_fn(|_| 0.into()));
+                    let mut flow: [[RulesInteger; N]; N] =
+                        std::array::from_fn(|_| std::array::from_fn(|_| 0.into()));
+                    for i in 0..6 {
+                        cap[SRC][1 + i] = supply[i].clone();
+                        cap[7 + i][SINK] = demand[i].clone();
+                        for j in 0..6 {
+                            if policy.can_pay_pip(ALL[i], ALL[j]) {
+                                cap[1 + i][7 + j] = supply[i].clone().min(demand[j].clone());
+                            }
+                        }
+                    }
+                    let mut pushed = RulesInteger::from(0);
+                    while pushed < total_demand {
+                        let mut parent = [None; N];
+                        let mut queue = std::collections::VecDeque::new();
+                        parent[SRC] = Some(SRC);
+                        queue.push_back(SRC);
+                        while let Some(u) = queue.pop_front() {
+                            if u == SINK {
+                                break;
+                            }
+                            for v in 0..N {
+                                if parent[v].is_none() && cap[u][v] > flow[u][v] {
+                                    parent[v] = Some(u);
+                                    queue.push_back(v);
+                                }
+                            }
+                        }
+                        if parent[SINK].is_none() {
+                            break;
+                        }
+                        let mut aug: Option<RulesInteger> = None;
+                        let mut v = SINK;
+                        while v != SRC {
+                            let u = parent[v].unwrap();
+                            let res = cap[u][v].minus(&flow[u][v]);
+                            aug = Some(match aug {
+                                None => res,
+                                Some(cur) if res < cur => res,
+                                Some(cur) => cur,
+                            });
+                            v = u;
+                        }
+                        let step = aug.unwrap();
+                        let mut v = SINK;
+                        while v != SRC {
+                            let u = parent[v].unwrap();
+                            flow[u][v] = flow[u][v].plus(&step);
+                            flow[v][u] = flow[v][u].minus(&step);
+                            v = u;
+                        }
+                        pushed = pushed.plus(&step);
+                    }
+                    if pushed < total_demand {
+                        return None;
+                    }
+                    for (i, &color) in ALL.iter().enumerate() {
+                        if flow[SRC][1 + i].is_positive() {
+                            current_sum = current_sum.plus(&flow[SRC][1 + i]);
+                            alloc.insert(color, flow[SRC][1 + i].clone());
+                        }
+                    }
+                }
+            } else {
+                for entry in minimum_spend {
+                    let amt = entry.amount.as_rules_integer().clone();
+                    if amt.is_positive() {
+                        current_sum = current_sum.plus(&amt);
+                        alloc.insert(entry.color, amt);
+                    }
                 }
             }
             if !*up_to && current_sum < *total.as_rules_integer() {
@@ -910,23 +1405,31 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
             choices,
             required,
             single_attacker,
+            max_attackers,
+            attack_limits,
+            forbid_odd_attack_count,
+            requires_attack,
+            staged_plan,
             capped_defenders,
             prices,
             ..
         } => {
-            if required.is_empty() {
+            if !staged_plan.is_empty() && domain.permits_attacks(staged_plan) {
+                return Some(PlayerChoice::Attackers {
+                    assignments: staged_plan.clone(),
+                });
+            }
+            if required.is_empty() && !requires_attack {
                 return Some(PlayerChoice::Attackers {
                     assignments: Vec::new(),
                 });
             }
-            let is_priced = |d: &PlayerTarget| {
-                prices.iter().any(|p| {
-                    &p.defender == d
-                        && (p.generic.as_rules_integer().is_positive()
-                            || p.white_phyrexian.as_rules_integer().is_positive())
-                })
+            let collective = required.is_empty() && *requires_attack;
+            let mut to_assign: Vec<&PlayerHandle> = if collective {
+                choices.iter().map(|c| &c.attacker).collect()
+            } else {
+                required.iter().collect()
             };
-            let mut to_assign: Vec<&PlayerHandle> = required.iter().collect();
             // Assign attackers with fewest legal defenders first so constrained attackers
             // (e.g. only able to attack a capped defender) are not starved by flexible ones.
             to_assign.sort_by_key(|req| {
@@ -936,9 +1439,14 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
                     .map_or(usize::MAX, |c| c.defenders.len())
             });
             let mut used_capped: BTreeSet<Uuid> = BTreeSet::new();
-            let mut assignments = Vec::with_capacity(to_assign.len());
+            let mut assignments: Vec<AttackerAssignment> = Vec::with_capacity(to_assign.len());
             for req in to_assign {
-                if *single_attacker && !assignments.is_empty() {
+                if max_attackers.is_some_and(|max| assignments.len() >= usize::from(max))
+                    || (!assignments.is_empty()
+                        && (*single_attacker
+                            || (collective
+                                && *forbid_odd_attack_count != Some(assignments.len() % 2 == 1))))
+                {
                     break;
                 }
                 let Some(dom) = choices.iter().find(|c| &c.attacker == req) else {
@@ -947,7 +1455,16 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
                 // CR 508.1d: a player is never forced to pay a cost to satisfy an attack
                 // requirement, and cannot violate a capped-defender restriction.
                 let legal_free = |d: &&PlayerTarget| -> bool {
-                    if is_priced(d) {
+                    if prices.iter().chain(&dom.prices).any(|p| &p.defender == *d)
+                        || attack_limits.iter().any(|limit| {
+                            &limit.defender == *d
+                                && assignments
+                                    .iter()
+                                    .filter(|a| a.defender == limit.defender)
+                                    .count()
+                                    >= usize::from(limit.maximum)
+                        })
+                    {
                         return false;
                     }
                     match d {
@@ -987,15 +1504,49 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
             required,
             minimum_if_blocked,
             single_blocker,
+            max_blockers,
+            staged_plan,
+            requires_block,
+            allow_restart,
             ..
         } => {
-            if required.is_empty() {
+            let capacity = usize::from(max_blockers.unwrap_or(u16::MAX)).min(if *single_blocker {
+                1
+            } else {
+                choices.len()
+            });
+            if !staged_plan.is_empty() && domain.permits_blocks(staged_plan) {
+                return Some(PlayerChoice::Blockers {
+                    assignments: staged_plan.clone(),
+                });
+            }
+            if required.is_empty() && !requires_block {
                 return Some(PlayerChoice::Blockers {
                     assignments: Vec::new(),
                 });
             }
-            let required_iter: Vec<&PlayerHandle> = if *single_blocker {
-                required.iter().take(1).collect()
+            let required_iter: Vec<&PlayerHandle> = if required.is_empty() {
+                if let Some(row) = choices.iter().find_map(|c| {
+                    Some(BlockerAssignment {
+                        blocker: c.blocker.clone(),
+                        attackers: vec![c.free_single_block.clone()?],
+                    })
+                }) && domain.permits_blocks(std::slice::from_ref(&row))
+                {
+                    return Some(PlayerChoice::Blockers {
+                        assignments: vec![row],
+                    });
+                }
+                // A partially staged menace group may need multiple
+                // blockers. Start a feasible group and recruit below.
+                let initial = choices
+                    .iter()
+                    .find(|c| rules_count_to_usize(&c.maximum) > 0 && !c.attackers.is_empty());
+                match initial {
+                    Some(blocker) => vec![&blocker.blocker],
+                    None if *allow_restart => return Some(PlayerChoice::Decline {}),
+                    None => return None,
+                }
             } else {
                 required.iter().collect()
             };
@@ -1025,8 +1576,9 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
             // Fixed-point loop to satisfy every `minimum_if_blocked` constraint triggered by
             // required or recruited blockers (including already-assigned blockers with spare
             // blocking capacity and cascading recruits with `dom.minimum > 1`).
-            let max_iters = choices.len().saturating_mul(2).saturating_add(1);
-            for _ in 0..max_iters {
+            // Each change adds a previously absent link. The finite offered
+            // edge set bounds this loop even for multi-blockers.
+            loop {
                 let mut changed = false;
                 for group in minimum_if_blocked {
                     let mut count = assignments
@@ -1055,10 +1607,10 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
                             changed = true;
                         }
                     }
-                    // Next recruit unassigned blockers if permitted (`!single_blocker`).
-                    if !*single_blocker {
+                    // The shared limit counts creatures, not links.
+                    if assignments.len() < capacity {
                         for dom in choices {
-                            if count >= group_min {
+                            if count >= group_min || assignments.len() >= capacity {
                                 break;
                             }
                             if assigned_blockers.contains(&dom.blocker)
@@ -1112,7 +1664,11 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
                 }
             }
             assignments.retain(|row| !row.attackers.is_empty());
-            Some(PlayerChoice::Blockers { assignments })
+            if domain.permits_blocks(&assignments) {
+                Some(PlayerChoice::Blockers { assignments })
+            } else {
+                allow_restart.then_some(PlayerChoice::Decline {})
+            }
         }
 
         PlayerDomain::CombatDamage { sources } => {
@@ -1121,12 +1677,20 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
                 if !src.total.as_rules_integer().is_positive() {
                     continue;
                 }
-                if src.trample_lethal.is_empty() {
-                    assignments.push(CombatAllocation {
-                        source: src.source.clone(),
-                        target: src.targets.first()?.clone(),
-                        amount: src.total.clone(),
-                    });
+                if src.trample_lethal.is_empty()
+                    || src.single_recipient_only
+                    || src.alternative.is_some()
+                {
+                    let allocation = src
+                        .targets
+                        .iter()
+                        .map(|target| CombatAllocation {
+                            source: src.source.clone(),
+                            target: target.clone(),
+                            amount: src.total.clone(),
+                        })
+                        .find(|row| src.permits_trample(std::slice::from_ref(row)))?;
+                    assignments.push(allocation);
                     continue;
                 }
                 let mut remaining = src.total.as_rules_integer().clone();
@@ -1155,7 +1719,8 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
                         .targets
                         .iter()
                         .find(|t| matches!(t, PlayerTarget::Seat { .. }))
-                        .or_else(|| src.targets.first())?
+                        .or_else(|| src.targets.iter().find(|target|
+                            matches!(target, PlayerTarget::Object { handle } if Some(handle) == src.defending_object.as_ref())))?
                         .clone();
                     assignments.push(CombatAllocation {
                         source: src.source.clone(),
@@ -1205,14 +1770,42 @@ fn fallback_prompt_reply(prompt: &PlayerPromptDomain) -> Option<PlayerPromptRepl
         PlayerPromptDomain::Objects {
             candidates,
             minimum,
+            hidden,
+            rules,
             ..
         } => {
-            let min = rules_count_to_usize(minimum);
+            use crate::player_wire::PlayerSelectionRule;
+            let min = minimum.as_rules_integer().to_usize()?;
             if candidates.len() < min {
                 return None;
             }
+            // Use only values explicitly disclosed by the engine. Among the same
+            // number of picks, the cheapest first maximizes room under a ceiling.
+            let mut indices: Vec<_> = (0..candidates.len()).collect();
+            if !hidden {
+                for rule in rules {
+                    if let PlayerSelectionRule::MaxTotalManaValue { values, .. } = rule
+                        && values.len() == candidates.len()
+                    {
+                        indices.sort_by_key(|&i| &values[i]);
+                    }
+                }
+                for rule in rules {
+                    if let PlayerSelectionRule::DistinctManaValues { values } = rule
+                        && values.len() == candidates.len()
+                    {
+                        let mut seen = BTreeSet::new();
+                        indices.retain(|&i| seen.insert(&values[i]));
+                    }
+                }
+            }
+            if indices.len() < min {
+                return None;
+            }
+            indices.truncate(min);
+            indices.sort_unstable();
             Some(PlayerPromptReply::Objects {
-                objects: candidates.iter().take(min).cloned().collect(),
+                objects: indices.into_iter().map(|i| candidates[i].clone()).collect(),
             })
         }
         PlayerPromptDomain::Players { seats, minimum, .. } => {
@@ -1251,9 +1844,9 @@ fn fallback_prompt_reply(prompt: &PlayerPromptDomain) -> Option<PlayerPromptRepl
         PlayerPromptDomain::Number { minimum, .. } => Some(PlayerPromptReply::Number {
             value: minimum.clone(),
         }),
-        PlayerPromptDomain::CardName { .. } => Some(PlayerPromptReply::CardName {
-            name: "Lightning Bolt".to_owned(),
-        }),
+        PlayerPromptDomain::CardName { suggested_name, .. } => suggested_name
+            .as_ref()
+            .map(|name| PlayerPromptReply::CardName { name: name.clone() }),
         PlayerPromptDomain::Partition {
             candidates,
             pile_count,
@@ -1516,6 +2109,35 @@ mod tests {
     }
 
     #[test]
+    fn fallback_observes_disclosed_mana_value_constraints_without_hidden_lookups() {
+        use crate::player_wire::PlayerSelectionRule;
+        let ids = ["a", "b", "c"].map(|s| PlayerHandle::try_from(s.to_string()).unwrap());
+        let run = |rule| {
+            let domain = PlayerPromptDomain::Objects {
+                candidates: ids.to_vec(),
+                minimum: RulesCount::try_from("2".to_owned()).unwrap(),
+                maximum: RulesCount::try_from("2".to_owned()).unwrap(),
+                hidden: false,
+                rules: vec![rule],
+            };
+            let Some(PlayerPromptReply::Objects { objects }) = fallback_prompt_reply(&domain)
+            else {
+                panic!("expected an object selection");
+            };
+            objects
+        };
+        let values = vec![3.into(), 3.into(), 1.into()];
+        let pair = vec![ids[0].clone(), ids[2].clone()];
+        assert!(
+            run(PlayerSelectionRule::DistinctManaValues {
+                values: values.clone()
+            }) == pair
+        );
+        assert!(run(PlayerSelectionRule::MaxTotalManaValue { values, maximum: 4 }) == pair);
+        assert!(run(PlayerSelectionRule::DistinctManaValues { values: vec![] }) == ids[..2]);
+    }
+
+    #[test]
     fn fallback_command_satisfies_every_player_domain_and_prompt_subdomain() {
         use crate::player_wire::{
             AttackerDomain, BlockMinimum, BlockerDomain, CombatDamageDomain, DecisionVisibility,
@@ -1633,7 +2255,10 @@ mod tests {
                     x_mana_symbols: None,
                     spell: h(1101),
                     generic: rc("1"),
+                    generic_offset: None,
+                    minimum_total: None,
                     required: vec![],
+                    mana_spend: None,
                     target_required: false,
                     targets: vec![],
                 },
@@ -1654,7 +2279,10 @@ mod tests {
                     fixed_targets: None,
                     target_slots: None,
                     generic: rc("0"),
+                    generic_offset: None,
+                    minimum_total: None,
                     required: vec![],
+                    mana_spend: None,
                     target_required: false,
                     targets: vec![],
                 },
@@ -1707,6 +2335,23 @@ mod tests {
                     required: true,
                     inspected: vec!["Card A".into()],
                     eligible: vec![opt1.clone()],
+                },
+            ),
+            (
+                "library-search-required-timestamp-order",
+                DecisionKind::LibrarySearch,
+                PlayerDomain::LibrarySearch {
+                    shared_land_type: false,
+                    restriction: None,
+                    forest_and_plains: false,
+                    mode: PlayerSearchMode::BattlefieldTimestampOrder,
+                    maximum: Some(4),
+                    cast_offers: vec![],
+                    entry_color_offers: vec![],
+                    entry_reveal_offers: vec![],
+                    required: true,
+                    inspected: vec!["Card A".into(), "Card B".into()],
+                    eligible: vec![opt1.clone(), opt2.clone()],
                 },
             ),
             (
@@ -1781,6 +2426,7 @@ mod tests {
                 "ordering",
                 DecisionKind::OrderTriggers,
                 PlayerDomain::Ordering {
+                    oldest_first: false,
                     objects: vec![h(1101), h(1102)],
                     labels: vec![opt1.clone().into(), opt2.clone().into()],
                 },
@@ -1845,6 +2491,7 @@ mod tests {
                 "payment-optional",
                 DecisionKind::ResolutionPayment,
                 PlayerDomain::Payment {
+                    payer_seat_id: None,
                     minimum_spend: vec![],
                     maximum_spend: vec![ManaSpend {
                         color: ManaColor::Red,
@@ -1853,12 +2500,14 @@ mod tests {
                     total: rc("2"),
                     allow_decline: true,
                     up_to: false,
+                    mana_spend: None,
                 },
             ),
             (
                 "payment-mandatory",
                 DecisionKind::ResolutionPayment,
                 PlayerDomain::Payment {
+                    payer_seat_id: None,
                     minimum_spend: vec![ManaSpend {
                         color: ManaColor::Red,
                         amount: rc("1"),
@@ -1876,6 +2525,7 @@ mod tests {
                     total: rc("3"),
                     allow_decline: false,
                     up_to: false,
+                    mana_spend: None,
                 },
             ),
             (
@@ -1893,20 +2543,28 @@ mod tests {
                 PlayerDomain::AttackCost {
                     generic: rc("2"),
                     white_phyrexian: rc("0"),
+                    life_budget: None,
                     life: None,
                     extra_costs: vec![],
                     activations: vec![],
+                    mana_spend: None,
                 },
             ),
             (
                 "attackers-required",
                 DecisionKind::DeclareAttackers,
                 PlayerDomain::Attackers {
+                    staged_plan: vec![],
                     capped_defenders: vec![],
                     prices: vec![],
                     single_attacker: false,
+                    attack_limits: vec![],
+                    max_attackers: None,
+                    forbid_odd_attack_count: None,
+                    requires_attack: false,
                     allow_restart: false,
                     choices: vec![AttackerDomain {
+                        prices: vec![],
                         band_qualities: vec![],
                         bands_with_other: vec![],
                         banding: false,
@@ -1922,15 +2580,20 @@ mod tests {
                 PlayerDomain::Blockers {
                     defending_seat_id: Some(viewer),
                     single_blocker: false,
+                    max_blockers: None,
+                    staged_attackers: vec![],
+                    staged_plan: vec![],
                     allow_restart: false,
                     choices: vec![
                         BlockerDomain {
+                            free_single_block: None,
                             blocker: h(1103),
                             attackers: vec![h(1105)],
                             minimum: rc("1"),
                             maximum: rc("1"),
                         },
                         BlockerDomain {
+                            free_single_block: None,
                             blocker: h(1104),
                             attackers: vec![h(1105)],
                             minimum: rc("0"),
@@ -1938,6 +2601,9 @@ mod tests {
                         },
                     ],
                     required: vec![h(1103)],
+                    at_most_one_blocker: vec![],
+                    block_limits: vec![],
+                    requires_block: false,
                     minimum_if_blocked: vec![BlockMinimum {
                         attacker: h(1105),
                         minimum: rc("2"),
@@ -1953,7 +2619,26 @@ mod tests {
                         targets: vec![t_obj2.clone(), t_opp.clone()],
                         total: rc("5"),
                         single_recipient_only: false,
+                        alternative: None,
                         defending_object: None,
+                        trample_lethal: vec![TrampleMinimum {
+                            blocker: h(1104),
+                            amount: rc("2"),
+                        }],
+                    }],
+                },
+            ),
+            (
+                "combat-damage-trample-to-permanent",
+                DecisionKind::AssignCombatDamage,
+                PlayerDomain::CombatDamage {
+                    sources: vec![CombatDamageDomain {
+                        source: h(1103),
+                        targets: vec![t_obj2.clone(), PlayerTarget::Object { handle: h(1105) }],
+                        total: rc("5"),
+                        single_recipient_only: false,
+                        alternative: None,
+                        defending_object: Some(h(1105)),
                         trample_lethal: vec![TrampleMinimum {
                             blocker: h(1104),
                             amount: rc("2"),
@@ -2013,6 +2698,7 @@ mod tests {
                 PlayerDomain::PromptChoice {
                     category: PlayerPromptCategory::Modal,
                     prompt: PlayerPromptDomain::Options {
+                        per_player_seat_id: None,
                         options: vec![opt1.clone()],
                         minimum: 2,
                         maximum: 2,
@@ -2036,7 +2722,12 @@ mod tests {
                 DecisionKind::PromptChoice,
                 PlayerDomain::PromptChoice {
                     category: PlayerPromptCategory::Generic,
-                    prompt: PlayerPromptDomain::CardName { nonland_only: true },
+                    prompt: PlayerPromptDomain::CardName {
+                        nonland_only: true,
+                        creature_only: false,
+                        name_filter: None,
+                        suggested_name: Some("Lightning Bolt".into()),
+                    },
                 },
             ),
             (
@@ -2111,12 +2802,18 @@ mod tests {
                 "attackers-capped-defenders-ordering",
                 DecisionKind::DeclareAttackers,
                 PlayerDomain::Attackers {
+                    staged_plan: vec![],
                     capped_defenders: vec![opp],
                     prices: vec![],
                     single_attacker: false,
+                    attack_limits: vec![],
+                    max_attackers: None,
+                    forbid_odd_attack_count: None,
+                    requires_attack: false,
                     allow_restart: false,
                     choices: vec![
                         AttackerDomain {
+                            prices: vec![],
                             band_qualities: vec![],
                             bands_with_other: vec![],
                             banding: false,
@@ -2124,6 +2821,7 @@ mod tests {
                             defenders: vec![t_opp.clone(), t_obj1.clone()],
                         },
                         AttackerDomain {
+                            prices: vec![],
                             band_qualities: vec![],
                             bands_with_other: vec![],
                             banding: false,
@@ -2140,15 +2838,20 @@ mod tests {
                 PlayerDomain::Blockers {
                     defending_seat_id: Some(viewer),
                     single_blocker: false,
+                    max_blockers: None,
+                    staged_attackers: vec![],
+                    staged_plan: vec![],
                     allow_restart: false,
                     choices: vec![
                         BlockerDomain {
+                            free_single_block: None,
                             blocker: h(1103),
                             attackers: vec![h(1105)],
                             minimum: rc("1"),
                             maximum: rc("1"),
                         },
                         BlockerDomain {
+                            free_single_block: None,
                             blocker: h(1104),
                             attackers: vec![h(1106), h(1105)],
                             minimum: rc("1"),
@@ -2156,6 +2859,9 @@ mod tests {
                         },
                     ],
                     required: vec![h(1103), h(1104)],
+                    at_most_one_blocker: vec![],
+                    block_limits: vec![],
+                    requires_block: false,
                     minimum_if_blocked: vec![BlockMinimum {
                         attacker: h(1105),
                         minimum: rc("2"),

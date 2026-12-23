@@ -6,6 +6,7 @@ import {
 } from "@spellwake/application-contracts";
 import {
   adjustShare,
+  setShareAmount,
   backCast,
   beginCast,
   canAddShare,
@@ -880,6 +881,30 @@ describe("a divided amount (DC-00 to DC-11)", () => {
     );
   const amounts = (draft: CastDraft) =>
     draft.shares.map((share) => share.amount);
+
+  test("exact assignments can be typed, moved and submitted above Number.MAX_SAFE_INTEGER", () => {
+    const total = "90071992547409930000000001";
+    const large: CastOffer[] = [{
+      ...arc,
+      slots: [{ ask: "Divide", targets: [elf, grizzly], division: { total, maximum: 2 } }],
+    }];
+    const start = draftOf(beginCast(large, "arc"));
+    const one = draftOf(toggleShare(large, start, elf));
+    const both = draftOf(toggleShare(large, one, grizzly));
+    expect(canConfirmShares(large, both)).toBe(false);
+    for (const invalid of ["", "0", "01", "-1", total])
+      expect(setShareAmount(large, both, elf, invalid)).toEqual({ kind: "ignored" });
+    const loaded = draftOf(setShareAmount(large, both, elf, "90071992547409930000000000"));
+    const shifted = draftOf(adjustShare(large, loaded, grizzly, 1));
+    expect(amounts(shifted)).toEqual(["90071992547409929999999999", 2]);
+    expect(sharedOut(shifted)).toBe(total);
+    const moved = draftOf(setShareAmount(large, shifted, grizzly, "90071992547409929999999998"));
+    expect(canConfirmShares(large, moved)).toBe(true);
+    expect(castAction(large[0]!, moved)).toMatchObject({
+      permanentTargets: [elf, grizzly],
+      targetDivision: [3, "90071992547409929999999998"],
+    });
+  });
 
   test("starts with nothing given out and cannot be confirmed (DC-01)", () => {
     expect(zero).toMatchObject({ stage: "divide", shares: [] });

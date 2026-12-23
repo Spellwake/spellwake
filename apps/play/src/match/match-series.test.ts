@@ -231,6 +231,25 @@ describe("where a match stands after one of its games", () => {
     ).toEqual({ kind: "started", gameId: G2, contextId: id(101) });
   });
 
+  test("a historical win without series winner IDs is unresolved for both seats", () => {
+    const record = detail("completed", "bo3", [ME]);
+    const games = gameRows([
+      game(G1, 0, "completed", ME),
+      game(G2, 1, "completed", ME),
+    ]);
+    for (const ownSeatId of [ME, THEM]) {
+      const missing = matchDetailSchema.parse({
+        ...record,
+        ownSeatId,
+        result: { ...record.result, winnerSeatIds: null },
+      });
+      expect(seriesStanding(missing, games, [], G2, 2)?.next).toEqual({
+        kind: "over",
+        outcome: "no-result",
+      });
+    }
+  });
+
   test("counts games won up to the finished game", () => {
     const games = gameRows([
       game(G1, 0, "completed", ME),

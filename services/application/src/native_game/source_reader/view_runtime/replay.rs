@@ -27,7 +27,196 @@ pub(crate) enum NativeReplayRead {
     /// Unknown, foreign, snapshot-purpose or other-disclosure history cursor.
     CursorUnavailable,
 }
+impl NativeHumanAccess {
+    pub(crate) fn pending_archive(&self) -> Option<(Uuid, Uuid)> {
+        if self.replay().0.is_some()
+            || (self.completed_disclosure().is_none() && !self.operational_no_contest())
+        {
+            return None;
+        }
+        let basis = self.basis();
+        Some((basis.game_id, basis.context_id))
+    }
+}
+
+#[test]
+fn only_unpublished_finished_views_start_private_archival() {
+    assert!(
+        NativeHumanAccess::fixture_for_outcome_test(1)
+            .pending_archive()
+            .is_none()
+    );
+    assert!(
+        NativeHumanAccess::fixture_for_publication_test(1, false)
+            .pending_archive()
+            .is_some()
+    );
+    assert!(
+        NativeHumanAccess::fixture_for_publication_test(1, true)
+            .pending_archive()
+            .is_none()
+    );
+}
+
+enum ArchiveAttempt {
+    Waiting,
+    Finished,
+}
+
+pub(super) struct ArchiveWorker {
+    runtime: std::sync::Weak<NativeGameRuntime>,
+    permit: std::sync::Arc<tokio::sync::Mutex<()>>,
+}
+
 impl NativeGameRuntime {
+    /// Enable background work on a server runtime, including a replacement router.
+    pub(crate) fn enable_archive_worker(self: &std::sync::Arc<Self>) {
+        self.archive_worker.get_or_init(|| ArchiveWorker {
+            runtime: std::sync::Arc::downgrade(self),
+            permit: Default::default(),
+        });
+    }
+
+    // The final result can reach every participant before any of them
+    // requests a terminal snapshot. A successful human commit is enough
+    // to schedule a check. Only freshly verified SQL access can publish.
+    pub(super) fn archive_after_commit(
+        &self,
+        repository: &NativeSourceRepository,
+        authority: crate::native_game::source_reader::command::NativePlayerAuthority<'_>,
+        terminal: bool,
+    ) {
+        use crate::native_game::source_reader::command::NativePlayerAuthority;
+        if terminal
+            && let NativePlayerAuthority::Human(actor, access) = authority
+            && let Some(runtime) = self.archive_worker.get().and_then(|w| w.runtime.upgrade())
+        {
+            let basis = access.basis();
+            tracing::info!(game = %basis.game_id, "terminal human command committed");
+            runtime.archive_after_delivery(
+                NativeSourceRepository::new(repository.backend.clone()),
+                actor.clone(),
+                Some((basis.game_id, basis.context_id)),
+            );
+        }
+    }
+
+    /// Start portable retention while the exact source is still installed.
+    /// No delivery or disclosure occurs here. A replay read remains able to
+    /// publish synchronously after a restart, overload, or failed attempt.
+    pub(crate) fn archive_after_delivery(
+        self: &std::sync::Arc<Self>,
+        repository: NativeSourceRepository,
+        actor: RequestActor,
+        pending: Option<(Uuid, Uuid)>,
+    ) {
+        let Some((game, context)) = pending else {
+            return;
+        };
+        let Some(worker) = self.archive_worker.get().map(|w| w.permit.clone()) else {
+            return;
+        };
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            tracing::warn!(%game, "no runtime for replay retention");
+            return;
+        };
+        let key = (game.as_u128(), context.as_u128());
+        let Some(job) = self
+            .replay_publications
+            .reserve(key.0, key.1, actor.retention_key())
+        else {
+            return;
+        };
+        let runtime = self.clone();
+        tracing::info!(%game, "queued background replay");
+        handle.spawn(async move {
+            let _reservation = job;
+            // Game and match results arrive in separate transactions. Wait
+            // outside the permit and never infer disclosure from elapsed time.
+            for delay in [1, 2, 4, 8, 16] {
+                tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+                let permit = worker.clone().lock_owned().await;
+                let client = NativeSourceRepository::new(repository.backend.clone());
+                let viewer = actor.clone();
+                let server = runtime.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    let _guard = permit;
+                    server.retain_completed_replay(&client, &viewer, game, context)
+                })
+                .await;
+                match result {
+                    Ok(Ok(ArchiveAttempt::Waiting)) => {
+                        tracing::info!(%game, "awaiting terminal replay disclosure");
+                    }
+                    Ok(Ok(ArchiveAttempt::Finished)) => return,
+                    Ok(Err(error)) => {
+                        tracing::warn!(%game, ?error, "background replay publication failed");
+                        return;
+                    }
+                    Err(_) => {
+                        tracing::warn!(%game, "background replay worker stopped");
+                        return;
+                    }
+                }
+            }
+            tracing::warn!(%game, "terminal replay disclosure still pending");
+        });
+    }
+
+    fn retain_completed_replay(
+        &self,
+        repository: &NativeSourceRepository,
+        actor: &RequestActor,
+        game: Uuid,
+        context: Uuid,
+    ) -> Result<ArchiveAttempt, NativeSourceError> {
+        use ArchiveAttempt::{Finished, Waiting};
+        if actor.ensure_unexpired().is_err() {
+            tracing::info!(%game, "replay retention session expired");
+            return Ok(Finished);
+        }
+        let NativeHumanAccessOutcome::Granted(access) =
+            repository.human_access(actor, game, context)?
+        else {
+            tracing::info!(%game, "replay retention access unavailable");
+            return Ok(Finished);
+        };
+        if access.replay().0.is_some() || actor.ensure_unexpired().is_err() {
+            return Ok(Finished);
+        }
+        if access.pending_archive() != Some((game, context)) {
+            return Ok(Waiting);
+        }
+        // Recheck after claiming. A foreground reader may have published
+        // between the access check and the claim.
+        let Some(mut publisher) = self
+            .replay_publications
+            .background_claim((game.as_u128(), context.as_u128()))
+        else {
+            return Ok(Waiting);
+        };
+        publisher.abandoned_background = true;
+        let NativeHumanAccessOutcome::Granted(current) =
+            repository.human_access(actor, game, context)?
+        else {
+            return Ok(Finished);
+        };
+        if !access.same_delivery_source(&current) || actor.ensure_unexpired().is_err() {
+            return Ok(Finished);
+        }
+        repository
+            .publish_portable_replay_cached(
+                &self.store,
+                &self.programs,
+                &access,
+                &self.recovery,
+                Some((&self.views, self.programs.identity().hex())),
+            )?
+            .ok_or_else(invalid)?;
+        publisher.abandoned_background = false;
+        Ok(Finished)
+    }
+
     /// Compose one replay frame: the exact snapshot at the requested coordinate
     /// plus a history page that never scans past it. Historical-seat mode is the
     /// caller's own seat; completed-full-information may select any retained
@@ -52,14 +241,22 @@ impl NativeGameRuntime {
         scope.validate().map_err(|_| invalid())?;
         let account = actor.account().ok_or_else(invalid)?;
         let refused = |reason| Ok(NativeReadOutcome::Refused(reason));
-        let mut access = match repository.human_access(actor, scope.game_id, scope.context_id)? {
-            NativeHumanAccessOutcome::Granted(access) => access,
-            NativeHumanAccessOutcome::Unauthorized => {
-                return refused(NativeReadRefusal::Unauthorized);
-            }
-            NativeHumanAccessOutcome::Unavailable => {
-                return refused(NativeReadRefusal::Unavailable);
-            }
+        let read_access = || -> Result<_, NativeSourceError> {
+            Ok(
+                match repository.human_access(actor, scope.game_id, scope.context_id)? {
+                    NativeHumanAccessOutcome::Granted(access) => NativeReadOutcome::Ready(access),
+                    NativeHumanAccessOutcome::Unauthorized => {
+                        NativeReadOutcome::Refused(NativeReadRefusal::Unauthorized)
+                    }
+                    NativeHumanAccessOutcome::Unavailable => {
+                        NativeReadOutcome::Refused(NativeReadRefusal::Unavailable)
+                    }
+                },
+            )
+        };
+        let mut access = match read_access()? {
+            NativeReadOutcome::Ready(access) => access,
+            NativeReadOutcome::Refused(reason) => return refused(reason),
         };
         let full = request.mode == PlayerReplayMode::CompletedFullInformation;
         let completed = access.completed_disclosure().is_some();
@@ -76,41 +273,60 @@ impl NativeGameRuntime {
         let manifest = match access.replay().0 {
             Some(manifest) => manifest,
             None => {
-                let published = match repository.publish_portable_replay_cached(
-                    &self.store,
-                    &self.programs,
-                    &access,
-                    &self.recovery,
-                    Some((&self.views, self.programs.identity().hex())),
-                ) {
-                    Ok(Some(manifest)) => manifest,
-                    Ok(None) => return refused(NativeReadRefusal::Unavailable),
-                    Err(error) => {
-                        if let Some(outcome) =
-                            Self::refresh(repository, actor, &scope, &access, None)?
-                        {
-                            return refused(outcome);
-                        }
-                        return Err(error);
-                    }
+                let mut publisher = self
+                    .replay_publications
+                    .enter(scope.game_id.as_u128(), scope.context_id.as_u128());
+                // Mark as abandoned until `publish_portable_replay_cached` is actually
+                // entered so a healthy concurrent waiter takes over if this caller
+                // loses auth during the post-claim access check.
+                if let Some(claim) = publisher.as_mut() {
+                    claim.abandoned_background = true;
+                }
+                // Renew every waiter's own authority. Even a publisher may
+                // have raced a completed publication since the first read.
+                let mut renewed = match read_access()? {
+                    NativeReadOutcome::Ready(current) => current,
+                    NativeReadOutcome::Refused(reason) => return refused(reason),
                 };
-                let renewed =
-                    match repository.human_access(actor, scope.game_id, scope.context_id)? {
-                        NativeHumanAccessOutcome::Granted(renewed) => renewed,
-                        NativeHumanAccessOutcome::Unauthorized => {
-                            return refused(NativeReadRefusal::Unauthorized);
-                        }
-                        NativeHumanAccessOutcome::Unavailable => {
-                            return refused(NativeReadRefusal::Unavailable);
+                if access.same_delivery_source(&renewed) {
+                    // No manifest after waiting: the prior publisher failed operationally
+                    // while this caller still has unchanged Granted access. Surface 503
+                    // rather than misclassifying the operational failure as 404.
+                    let Some(mut publisher) = publisher else {
+                        return Err(invalid());
+                    };
+                    publisher.abandoned_background = false;
+                    let published = match repository.publish_portable_replay_cached(
+                        &self.store,
+                        &self.programs,
+                        &access,
+                        &self.recovery,
+                        Some((&self.views, self.programs.identity().hex())),
+                    ) {
+                        Ok(Some(manifest)) => manifest,
+                        Ok(None) => return refused(NativeReadRefusal::Unavailable),
+                        Err(error) => {
+                            if let Some(outcome) =
+                                Self::refresh(repository, actor, &scope, &access, None)?
+                            {
+                                return refused(outcome);
+                            }
+                            return Err(error);
                         }
                     };
-                if !access.same_except_publication(&renewed)
-                    || renewed.replay().0 != Some(published)
-                {
+                    renewed = match read_access()? {
+                        NativeReadOutcome::Ready(current) => current,
+                        NativeReadOutcome::Refused(reason) => return refused(reason),
+                    };
+                    if renewed.replay().0 != Some(published) {
+                        return refused(NativeReadRefusal::Stale);
+                    }
+                }
+                if !access.same_except_publication(&renewed) {
                     return refused(NativeReadRefusal::Stale);
                 }
                 access = renewed;
-                published
+                access.replay().0.ok_or_else(invalid)?
             }
         };
         let disclosure = if full {
@@ -120,7 +336,7 @@ impl NativeGameRuntime {
         };
         let mut budget = self.recovery.clone();
         let composed = (|| {
-            let Some(archive) = repository.read_portable_replay(
+            let Some(archive) = repository.read_portable_selection(
                 &self.store,
                 ReplayTarget {
                     game: scope.game_id,
@@ -130,6 +346,7 @@ impl NativeGameRuntime {
                 request.perspective_seat_id,
                 disclosure,
                 Some(&request.at_event_sequence),
+                Some(&request.history),
                 &mut budget,
             )?
             else {
@@ -220,7 +437,7 @@ impl NativeGameRuntime {
     }
 }
 /// The game's current release, read for its exact context.
-fn current_release(
+pub(super) fn current_release(
     repository: &NativeSourceRepository,
     scope: &PlayerViewRequest,
 ) -> Result<Uuid, NativeSourceError> {

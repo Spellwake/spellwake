@@ -18,8 +18,7 @@ export function priorityWaitLabel(
     : snapshot.turn.prioritySeatIds;
   if (seats.includes(snapshot.viewerSeatId)) return null;
   const name = seats.length === 1 && seats[0] && seatNames.get(seats[0])?.trim();
-  if (name) return `${name} is thinking…`;
-  if (seats.length === 1) return "Opponent is thinking…";
+  if (name) return `Waiting for ${name}…`;
   return seats.length > 1 ? "Waiting for players…" : "Waiting for play…";
 }
 
@@ -93,23 +92,7 @@ export type ViewerEmblem = NonNullable<
   PlayerSnapshot["players"][number]["emblems"]
 >[number];
 
-const GRAVEYARD_CAST_KEYWORDS = new Set(["retrace", "jump-start"]);
-
-const GRAVEYARD_CAST_TEXT_RE =
-  /\b(flashback|escape|disturb|retrace|jump-start|aftermath|harmonize|mayhem)\b|cast\b[^.\n]*\bfrom your graveyard/i;
-
-// Legacy snapshots without an offer list only identify printed keywords.
-const MORPH_TEXT_RE = /(?:^|,\s*)(?:morph|megamorph)(?=\s*[{\u2014])/im;
-const DISGUISE_TEXT_RE = /(?:^|,\s*)disguise(?=\s*[{\u2014])/im;
-const FORETELL_TEXT_RE = /(?:^|,\s*)foretell(?=\s*[{\u2014])/im;
-const PLOT_TEXT_RE = /(?:^|,\s*)plot(?=\s*[{\u2014])/im;
-const SUSPEND_TEXT_RE = /(?:^|,\s*)suspend\s+(?:\d+|X)\b/im;
-const DISCARD_SPECIAL_RE =
-  /\byou may discard [^.\n]+ any time you could cast an instant\b/i;
-const LAND_ENTRY_COLOR_RE =
-  /as\s+[^.\n]+\s+enters[^.\n]*,\s*choose\s+a\s+color/i;
-const LAND_ENTRY_REVEAL_RE =
-  /as\s+[^.\n]+\s+enters[^.\n]*,\s*you\s+may\s+reveal\b/i;
+const GRAVEYARD_CAST_KEYWORDS = new Set(["retrace", "jump-start", "escape"]);
 
 /** Look up the zoneType of an object from the current snapshot. */
 export function resolveObjectZoneType(
@@ -197,20 +180,11 @@ export function isPlayableFromZone(
 
   if (zoneType === "graveyard") {
     if (object.ownerSeatId !== viewerSeatId) return false;
-    if (
+    return (
       object.publicProperties?.keywords.some((kw) =>
         GRAVEYARD_CAST_KEYWORDS.has(kw),
-      )
-    ) {
-      return true;
-    }
-    if (
-      object.identity.kind === "known" &&
-      GRAVEYARD_CAST_TEXT_RE.test(object.identity.characteristics.rulesText)
-    ) {
-      return true;
-    }
-    return false;
+      ) ?? false
+    );
   }
 
   if (zoneType === "library") {
@@ -287,12 +261,21 @@ export function offeredSpecialActionLabel(
     kind: "cast-face-down" | "turn-face-up" | "foretell" | "plot" | "suspend" | "discard-special-action";
   }>,
   source?: PlayerObject,
+  objects?: ReadonlyMap<string, PlayerObject>,
 ): string {
   switch (action.kind) {
     case "cast-face-down":
       return action.appearance === "morph" ? "Morph {3}" : "Disguise {3}";
     case "turn-face-up": {
       const cost = source?.faceUpOptions?.find(option => option.ability === action.ability);
+      if (action.selectedObjects?.length) {
+        const base = cost && formatFaceUpCost(cost);
+        const names = action.selectedObjects.map(handle => {
+          const card = objects?.get(handle);
+          return card?.identity.kind === "known" ? card.identity.characteristics.name : "card";
+        });
+        return "Turn face up" + (base && base !== "{0}" ? " " + base : "") + " · Reveal " + names.join(", ");
+      }
       if (!cost) return "Turn face up";
       const base = formatFaceUpCost(cost);
       if (!cost.xCount) return "Turn face up " + base;
@@ -305,7 +288,7 @@ export function offeredSpecialActionLabel(
   }
 }
 
-/** Preserve land entry choices and compatibility with snapshots predating action offers. */
+/** Fallback face-up actions only for snapshots predating actionOffers; never parse rulesText. */
 export function detectSpecialActions(
   object: PlayerObject,
   zoneType: PlayerZone["zoneType"] | null,
@@ -314,11 +297,6 @@ export function detectSpecialActions(
 ): SpecialActionItem[] {
   const items: SpecialActionItem[] = [];
   const legacy = snapshot?.actionOffers === undefined;
-  const rulesText =
-    object.identity.kind === "known"
-      ? object.identity.characteristics.rulesText
-      : "";
-  const isOwner = object.ownerSeatId === viewerSeatId;
   const isController =
     (object.controllerSeatId ?? object.ownerSeatId) === viewerSeatId;
 
@@ -339,73 +317,6 @@ export function detectSpecialActions(
     }
   }
 
-  // Current games request entry choices after PlayLand, including replacements
-  // and modal faces. Text detection is only for views predating land offers.
-  if (snapshot?.landPlayOffers === undefined && isLandObject(object) && ((zoneType === "hand" && isOwner) ||
-      zoneType === "graveyard" || zoneType === "library" || zoneType === "exile" ||
-      zoneType === "command")) {
-    if (LAND_ENTRY_COLOR_RE.test(rulesText)) {
-      items.push({
-        id: "play-land-with-entry-color",
-        kind: "play-land-with-entry-color",
-        label: "Play land (choose color)",
-      });
-    }
-    if (LAND_ENTRY_REVEAL_RE.test(rulesText)) {
-      items.push({
-        id: "play-land-with-entry-reveal",
-        kind: "play-land-with-entry-reveal",
-        label: "Play land (reveal choice)",
-      });
-    }
-  } else if (zoneType === "hand" && isOwner) {
-    if (legacy) {
-      if (DISGUISE_TEXT_RE.test(rulesText)) {
-        items.push({
-          id: "cast-face-down:disguise",
-          kind: "cast-face-down",
-          label: "Cast face down (Disguise)",
-          appearance: "disguise",
-        });
-      } else if (MORPH_TEXT_RE.test(rulesText)) {
-        items.push({
-          id: "cast-face-down:morph",
-          kind: "cast-face-down",
-          label: "Cast face down (Morph)",
-          appearance: "morph",
-        });
-      }
-      if (FORETELL_TEXT_RE.test(rulesText)) {
-        items.push({
-          id: "foretell",
-          kind: "foretell",
-          label: "Foretell ({2})",
-        });
-      }
-      if (PLOT_TEXT_RE.test(rulesText)) {
-        items.push({
-          id: "plot",
-          kind: "plot",
-          label: "Plot",
-        });
-      }
-      if (SUSPEND_TEXT_RE.test(rulesText)) {
-        items.push({
-          id: "suspend",
-          kind: "suspend",
-          label: "Suspend",
-        });
-      }
-      if (DISCARD_SPECIAL_RE.test(rulesText)) {
-        items.push({
-          id: "discard-special-action",
-          kind: "discard-special-action",
-          label: "Discard special action",
-        });
-      }
-    }
-  }
-
   return items;
 }
 
@@ -415,7 +326,9 @@ export function classifyAbility(
   ability: PlayerObject["abilities"][number],
 ): AbilityActivationMode {
   if (ability.canActivate === false || ability.exhausted) return { kind: "non-activatable" };
-  if (ability.activation?.targetPlans?.length) return { kind: "target", multi: true };
+  if (ability.activation?.targetPlans?.length ||
+      (!ability.objectCostSteps && ability.activation?.slots?.length))
+    return { kind: "target", multi: true };
   const choices = ability.activation?.xChoices;
   if (choices?.length) {
     if (ability.kind === "cycling") return { kind: "cycle-x" };
@@ -500,8 +413,9 @@ export function inspectionAbilities(
     if (ability.canActivate === false || exhausted || kind === "triggered" || kind === "continuous") return false;
     // Some permanents explicitly allow any player or only opponents to act.
     // The viewer-specific positive probe is required for those exceptions.
-    if (!controlled && (zone !== "battlefield" || ability.canActivate !== true ||
-        (kind !== "activated" && kind !== "activated-untargeted"))) return false;
+    const castMana = kind === "mana" && Boolean(ability.castMana?.length);
+    if (!controlled && (zone !== "battlefield" || (ability.canActivate !== true && !castMana) ||
+        (kind !== "mana" && kind !== "activated" && kind !== "activated-untargeted"))) return false;
     if (priced && input && !input.multipleTargets && !input.selectedCost &&
         (kind === "activated" || kind === "activated-untargeted") &&
         !isOfferedAbility(ability)) return false;
@@ -524,10 +438,22 @@ export function requiresSourceTap(ability: Ability): boolean {
   return ability.input?.tapsSource ?? false;
 }
 
+type SearchOffer = NonNullable<Extract<PlayerDecision["domain"], {kind: "library-search"}>["castOffers"]>[number];
+export function searchCastAction(offer: SearchOffer) {
+  return offer.payment === null ? {
+    kind: "cast-with-resources" as const, source: offer.source, target: null, payment: null,
+    resources: [], intent: { openManaWindow: true },
+  } : { kind: "cast-untargeted" as const, source: offer.source, payment: offer.payment };
+}
+
+export function decisionPayer(snapshot: Pick<PlayerSnapshot, "players" | "viewerSeatId">, decision?: PlayerDecision | null) {
+  const id = decision?.domain.kind === "payment" ? decision.domain.payerSeatId : undefined;
+  return snapshot.players.find(p => p.seatId === (id ?? snapshot.viewerSeatId));
+}
+
 const MANA_DURING_DECISION_KINDS = new Set<PlayerDecision["domain"]["kind"]>([
   "payment",
   "attack-cost",
-  "library-top",
 ]);
 
 /** True when the engine permits activating mana abilities while answering this decision. */
@@ -537,7 +463,7 @@ export function canActivateManaDuringDecision(
   return decision !== null && MANA_DURING_DECISION_KINDS.has(decision.domain.kind);
 }
 
-/** Mana abilities on a battlefield permanent controlled by the viewer. */
+/** Battlefield mana abilities available to the viewer, including explicit grants. */
 export function manaAbilitiesOnPermanent(
   object: PlayerObject,
   snapshot: PlayerSnapshot,
@@ -555,11 +481,54 @@ export function manaAbilitiesOnPermanent(
 }
 
 export interface DecisionManaSource {
+  offer?: Extract<SpecialActionItem, { kind: "offered" }>;
   castMana?: PlayerObject["abilities"][number]["castMana"];
   source: string;
   ability: string;
   name: string;
   label: string;
+}
+
+/** An explicit mana price always uses its offered command. Keep the same
+ * object reference for the shared inspection and pending-decision picker. */
+export function offeredManaSources(
+  offers: NonNullable<PlayerSnapshot["actionOffers"]>,
+  objects: ReadonlyMap<string, PlayerObject>,
+  seatNames: ReadonlyMap<string, string>,
+): DecisionManaSource[] {
+  const result: DecisionManaSource[] = [];
+  for (const [index, { action }] of offers.entries()) {
+    if (action.kind !== "activate-mana-with-cost-objects" &&
+        action.kind !== "activate-mana-for-player" &&
+        action.kind !== "activate-hybrid-mana" &&
+        action.kind !== "activate-mana-with-payment" &&
+        action.kind !== "activate-mana-with-bundle") continue;
+    const object = objects.get(action.source);
+    const ability = object?.abilities.find(ab => ab.handle === action.ability);
+    if (!object || !ability) continue;
+    const name = object.identity.kind === "known" ? object.identity.characteristics.name : "Mana source";
+    let label: string;
+    if (action.kind === "activate-mana-for-player") {
+      label = "Give mana to " + (seatNames.get(action.recipientSeatId) ?? "player");
+    } else if (action.kind === "activate-mana-with-cost-objects") {
+      label = ability.oracleText || ability.label || "Add mana";
+    } else {
+      const pay = offers[index]?.manaInputs ? "Choose payment" : "payment" in action
+        ? "Pay " + formatFaceUpCost({ generic: "0", required: action.payment.spend }) : "";
+      const range = offers[index]?.manaBundle;
+      const add = offers[index]?.quoteManaOutput ? "Choose output" : range ? (range.minimum === range.maximum
+        ? "Allocate " + range.maximum + " mana" : "Choose mana amount")
+        : "bundle" in action
+        ? "Add " + formatFaceUpCost({ generic: "0", required: action.bundle.spend })
+        : ability.oracleText?.split(": ").at(-1);
+      label = [pay, add].filter(Boolean).join(" → ") || ability.label || "Add mana";
+    }
+    result.push({
+      source: action.source, ability: action.ability, name, label: name + " · " + label,
+      offer: { id: "offered-" + index, kind: "offered", label, action },
+    });
+  }
+  return result;
 }
 
 /** Untapped/usable battlefield mana abilities the viewer can tap during a payment decision. */

@@ -539,6 +539,104 @@ fn find_hand_card_by_name(game: &GameState, owner: SeatId, expected: &str) -> Ob
 // ---------------------------------------------------------------------------
 
 #[test]
+fn random_card_name_uses_public_faces_and_recorded_entropy() {
+    use spellwake_engine::{
+        shuffle::EntropyTape,
+        toolbox::{
+            BindingId, MutatePlayerSpec, PlayerMutation, PlayerSelector, choice::CardNameVocabulary,
+        },
+    };
+    let vocabulary = vocabulary();
+    let names = Arc::new(CardNameVocabulary::from_faces([
+        ("Island", "Basic Land — Island"),
+        ("First Option", "Instant"),
+        ("Second Option", "Instant"),
+    ]));
+    let binding = BindingId(5);
+    let op = |choice| {
+        Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+            PlayerSelector::Fixed(P0),
+            choice,
+        )))
+    };
+    let spell = Program::sorcery(
+        ManaCost::free(),
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![
+                op(PlayerMutation::ChooseRandomCardName {
+                    nonland_only: true,
+                    bind_to: binding,
+                }),
+                op(PlayerMutation::GrantCastCopyOfNamedCard {
+                    card_name_binding: binding,
+                    duration: ResolvedDuration::UntilEndOfTurn,
+                    any_type_mana: true,
+                }),
+            ],
+        ),
+    );
+    for (private, word, expected) in [
+        ("Hidden", 0, "First Option"),
+        ("Different", 0, "First Option"),
+        ("Hidden", 1, "Second Option"),
+    ] {
+        let game = world(
+            vocabulary.clone(),
+            vec![
+                card(1, spell.clone(), false),
+                opp_hand(2, named(gain_life_instant(1), private)),
+            ],
+            vec![],
+        )
+        .with_entropy(EntropyTape::new(vec![word]));
+        let mut cast = submit(
+            &game,
+            P0,
+            GameCommand::CastUntargeted {
+                spell: object(&game, 1),
+                payment: Some(ManaPayment::default()),
+            },
+        );
+        cast.set_card_name_vocabulary(Arc::clone(&names));
+        let mut public = std::collections::BTreeMap::new();
+        for name in ["First Option", "Second Option"] {
+            Program::register_shared_card_names(
+                &Arc::new(named(gain_life_instant(1), name)),
+                &mut public,
+            );
+        }
+        cast.set_conjure_catalog(Arc::new(public));
+        let resolved = pass_pair(cast.state());
+        let result = resolved.state();
+        assert_eq!(result.entropy().unwrap().position(), 1);
+        let exiled = result
+            .execution()
+            .window()
+            .cards()
+            .iter()
+            .filter(|c| c.zone() == ObjectZone::Exile)
+            .collect::<Vec<_>>();
+        assert_eq!(exiled.len(), 1);
+        let copy = exiled[0].id();
+        assert!(
+            current(result, copy)
+                .current_names
+                .iter()
+                .any(|n| n.as_str() == expected)
+        );
+        let _paid = submit(
+            result,
+            P0,
+            GameCommand::CastUntargeted {
+                spell: copy,
+                payment: Some(ManaPayment::default()),
+            },
+        );
+    }
+}
+
+#[test]
 fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
     let vocab = vocabulary();
 
@@ -597,7 +695,10 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
     });
     let mage = validated(mage, &vocab);
 
-    let blue_spell = validated(with_color(gain_life_instant(1), Color::Blue), &vocab);
+    let blue_spell = validated(
+        named(with_color(gain_life_instant(1), Color::Blue), "A Decoy"),
+        &vocab,
+    );
     let red_bolt = validated(
         named(
             with_color(gain_life_instant(2), Color::Red),
@@ -614,7 +715,7 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
         vocab.clone(),
         vec![
             card(1, iona, false),
-            card(2, mage, false),
+            card(2, mage.clone(), false),
             opp_hand(3, blue_spell),
             opp_hand(4, red_bolt),
             opp_hand(5, red_other),
@@ -644,6 +745,100 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
     else {
         panic!("expected EntryChoice frame for Meddling Mage");
     };
+    // The chosen name has a different ordinal in the public list and in
+    // the two-name literal table. Treating either index as global bans both.
+    let growth = mage_frame
+        .card_names()
+        .iter()
+        .position(|n| n.as_str() == "Giant Growth")
+        .unwrap();
+    assert_eq!(growth, 1);
+    let named_growth = reply(
+        mage_prompt.state(),
+        P0,
+        DecisionReply::EntryChoice(EntryChoice::CardName(CardNameIndex(growth))),
+    );
+    let priority = submit(named_growth.state(), P0, GameCommand::Pass);
+    for (id, legal) in [(4, true), (5, false)] {
+        assert_eq!(
+            attempt(
+                priority.state(),
+                P1,
+                GameCommand::CastUntargeted {
+                    spell: object(priority.state(), id),
+                    payment: Some(ManaPayment::default()),
+                }
+            )
+            .is_ok(),
+            legal
+        );
+    }
+
+    // A token receives the same frozen domain even with no literal name for
+    // the selected card. A forged ordinal must leave the choice available.
+    let token = TokenDefinition::new(
+        mage,
+        TokenName::Specified(EnglishCardName::new("Test Mage".into()).unwrap()),
+        &vocab,
+    )
+    .unwrap();
+    let maker = Program::sorcery(
+        ManaCost::free(),
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::CreateTokens {
+                creations: vec![TokenCreation::one(token)],
+            }],
+        ),
+    );
+    let tokens = world(
+        vocab.clone(),
+        vec![
+            card(1, validated(maker, &vocab), false),
+            opp_hand(2, named(gain_life_instant(1), "Apple")),
+            opp_hand(3, named(gain_life_instant(1), "Giant Growth")),
+        ],
+        vec![],
+    );
+    let pending = cast_untargeted(&tokens, 1);
+    let decision = pending.state().pending_decision().unwrap();
+    let RuleFrame::TokenEntryChoice(frame) = decision.frame() else {
+        panic!("expected token naming")
+    };
+    let apple = frame
+        .card_names()
+        .iter()
+        .position(|n| n.as_str() == "Apple")
+        .unwrap();
+    let answer = |i| DecisionReply::TokenEntryChoice(EntryChoice::CardName(CardNameIndex(i)));
+    assert!(
+        attempt(
+            pending.state(),
+            P0,
+            GameCommand::Reply {
+                decision: decision.id(),
+                choice: answer(frame.card_names().len()),
+            }
+        )
+        .is_err()
+    );
+    let born = reply(pending.state(), P0, answer(apple));
+    let priority = submit(born.state(), P0, GameCommand::Pass);
+    for (id, legal) in [(2, false), (3, true)] {
+        assert_eq!(
+            attempt(
+                priority.state(),
+                P1,
+                GameCommand::CastUntargeted {
+                    spell: object(priority.state(), id),
+                    payment: Some(ManaPayment::default()),
+                }
+            )
+            .is_ok(),
+            legal
+        );
+    }
+
     let bolt_idx = mage_frame
         .card_names()
         .iter()

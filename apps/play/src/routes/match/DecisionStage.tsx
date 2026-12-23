@@ -228,9 +228,7 @@ export function DecisionWorkspace({
             </ActionButton>
           )}
           {connection === "ended" ? (
-            <ActionButton className={s.next} onClick={() => window.location.reload()}>
-              Reconnect
-            </ActionButton>
+            <span role="status">Table connection ended</span>
           ) : (
             <ActionButton
               className={s.next}
@@ -378,6 +376,18 @@ export function DecisionStage({
       }}
     >
       {details}
+      <DecisionChoiceRows choices={choices} picked={picked} pending={pending}
+        onChoose={next ? onChoose : setSingle} onRemove={onRemove} />
+    </DecisionWorkspace>
+  );
+}
+
+/** Both in-place casting and blocking decisions use the same selectable rows. */
+export function DecisionChoiceRows({
+  choices, picked, onChoose, onRemove, pending = false,
+}: Pick<StageProps, "choices" | "onChoose" | "onRemove" | "pending"> & { picked: readonly string[] }) {
+  return (
+    <>
       {choices.map(({ id, label, cost, disabled, unavailableReason }) => {
         const count = picked.filter((pick) => pick === id).length;
         const inactive = pending || disabled || !!unavailableReason;
@@ -394,7 +404,7 @@ export function DecisionStage({
               className={s.effect}
               disabled={inactive}
               aria-pressed={!onRemove ? count > 0 : undefined}
-              onClick={() => (next ? onChoose(id) : setSingle(id))}
+              onClick={() => onChoose(id)}
             >
               <span>
                 <ChoiceText cost={cost} label={label} />
@@ -429,6 +439,6 @@ export function DecisionStage({
           </div>
         );
       })}
-    </DecisionWorkspace>
+    </>
   );
 }

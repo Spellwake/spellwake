@@ -662,6 +662,7 @@ impl JevTriageGate {
                     ),
                     effort_override: Some(config.effort),
                     model_override: Some(config.model.clone()),
+                    images: Vec::new(),
                 };
                 let Ok(resp) = provider.decide(&req) else {
                     return JevEvalOutcome {

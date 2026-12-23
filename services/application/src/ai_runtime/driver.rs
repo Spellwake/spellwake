@@ -28,8 +28,9 @@ use super::{
     lifecycle::{ActiveAiGameRow, ActiveAiSeatRow, AiControllerRegistry, AiLifecycleClient},
     limited_driver::{decide_draft_pick, decide_limited_deckbuild, decide_sideboarding},
     opening::{forced_opening_command, opening_command},
-    provider::{AiDecisionProvider, AiModelRequest, AiTierCatalog},
+    provider::{AiDecisionProvider, AiModelImage, AiModelRequest, AiScreenshotMode, AiTierCatalog},
     scheduler::{AiScheduler, ScheduleDecision, StateSummary, WakeCondition},
+    screenshot::render_board_screenshot,
     triage::{
         DecisionComplexity, JevTriageGate, TriageDecision, classify_boundary_complexity,
         dynamic_effort_enabled, effort_for_complexity,
@@ -78,6 +79,7 @@ pub struct AiRuntimeService {
     chat_guard: Arc<ChatGuard>,
     match_chats: Mutex<HashMap<Uuid, MatchChatInbox>>,
     tier_catalog: AiTierCatalog,
+    screenshot_mode: AiScreenshotMode,
     dynamic_effort: bool,
     local_mulligan: bool,
     lifecycle_backend: Option<BackendClient>,
@@ -100,6 +102,7 @@ impl AiRuntimeService {
         let triage_gate = JevTriageGate::from_env(Arc::clone(&provider));
         let chat_guard = Arc::new(ChatGuard::from_env(Some(Arc::clone(&provider))));
         let tier_catalog = AiTierCatalog::from_env();
+        let screenshot_mode = AiScreenshotMode::from_env();
         let dynamic_effort = dynamic_effort_enabled();
         let local_mulligan = matches!(
             std::env::var("SPELLWAKE_AI_LOCAL_MULLIGAN")
@@ -125,6 +128,7 @@ impl AiRuntimeService {
             chat_guard,
             match_chats: Mutex::new(HashMap::new()),
             tier_catalog,
+            screenshot_mode,
             dynamic_effort,
             local_mulligan,
             lifecycle_backend,
@@ -236,7 +240,7 @@ impl AiRuntimeService {
         let secret = std::env::var("SPELLWAKE_SUPABASE_SECRET_KEY")
             .map_err(|_| "SPELLWAKE_SUPABASE_SECRET_KEY is required".to_owned())?;
         let host_owner_raw = std::env::var("SPELLWAKE_NATIVE_HOST_OWNER")
-            .unwrap_or_else(|_| "spellwake-ai-worker".to_owned());
+            .unwrap_or_else(|_| "spellwake-ai-runtime".to_owned());
         let host_owner = NativeHostOwner::new(&host_owner_raw)
             .map_err(|_| "SPELLWAKE_NATIVE_HOST_OWNER is invalid".to_owned())?;
         let runner_label = std::env::var("SPELLWAKE_AI_RUNNER_LABEL")
@@ -1407,13 +1411,18 @@ impl AiRuntimeService {
         let mut feedback: Option<String> = None;
 
         let base_effort = self.tier_catalog.for_tier(seat.ai_tier).effort;
+        let boundary_complexity =
+            complexity_hint.unwrap_or_else(|| classify_boundary_complexity(snapshot, affordances));
         let effective_effort = if self.dynamic_effort {
-            let complexity = complexity_hint
-                .unwrap_or_else(|| classify_boundary_complexity(snapshot, affordances));
-            Some(effort_for_complexity(seat.ai_tier, base_effort, complexity))
+            Some(effort_for_complexity(
+                seat.ai_tier,
+                base_effort,
+                boundary_complexity,
+            ))
         } else {
             None
         };
+        let mut cached_board_image: Option<AiModelImage> = None;
 
         let boundary_started = std::time::Instant::now();
         for attempt in 0..MAX_RETRIES_PER_BOUNDARY {
@@ -1434,6 +1443,24 @@ impl AiRuntimeService {
             } else {
                 Some(base_effort)
             };
+            let images = if self
+                .screenshot_mode
+                .should_attach_gameplay(boundary_complexity, attempt)
+            {
+                let img = cached_board_image.get_or_insert_with(|| {
+                    AiModelImage::from_screenshot(render_board_screenshot(
+                        snapshot,
+                        knowledge,
+                        None,
+                        snapshot.players.len() > 2,
+                        None,
+                        None,
+                    ))
+                });
+                vec![img.clone()]
+            } else {
+                Vec::new()
+            };
             let req = AiModelRequest {
                 tier: seat.ai_tier,
                 game_id: snapshot.basis.game_id,
@@ -1444,6 +1471,7 @@ impl AiRuntimeService {
                 cache_key: cache_key.clone(),
                 effort_override: attempt_effort,
                 model_override: None,
+                images,
             };
             let response = match self.provider.decide(&req) {
                 Ok(resp) => resp,

@@ -404,8 +404,12 @@ pub fn reply(value: &DecisionReply) -> Value {
         DecisionReply::OrderTriggers(values) => {
             json!({"tag":"OrderTriggers","items":values.iter().map(|id|id.sequence().to_string()).collect::<Vec<_>>()})
         }
-        DecisionReply::PayAttackCost { life_symbols, mana } => {
-            json!({"tag":"PayAttackCost","life_symbols":life_symbols,"mana":mana.spend.iter().map(|s|json!([format!("{:?}",s.mana_type),s.amount])).collect::<Vec<_>>()})
+        DecisionReply::PayAttackCost {
+            life_symbols,
+            mana,
+            selected_objects,
+        } => {
+            json!({"tag":"PayAttackCost","selected_objects":selected_objects.iter().map(opaque).collect::<Vec<_>>(),"life_symbols":life_symbols,"mana":mana.spend.iter().map(|s|json!([format!("{:?}",s.mana_type),s.amount])).collect::<Vec<_>>()})
         }
         DecisionReply::RedeclareReversingMana(ids) => {
             json!({"tag":"RedeclareReversingMana", "ids":ids.iter().map(|id|id.0).collect::<Vec<_>>()})
@@ -565,13 +569,18 @@ pub fn input(value: &GameInput) -> Value {
             json!({"tag":"ActivateManaWithCostObjects","source":opaque(source),"ability":mana_ref::view(*ability),"objects":objects.iter().map(opaque).collect::<Vec<_>>()})
         }
         GameCommand::ActivateManaWithRestrictedPayment {
+            cost_objects,
             source,
             ability,
             payment,
             restricted_mana,
             bundle,
         } => {
-            json!({"tag":"ActivateManaWithRestrictedPayment","source":opaque(source),"ability":mana_ref::view(*ability),"payment":spend(payment),"restricted_mana":format!("{restricted_mana:?}"),"bundle":format!("{bundle:?}")})
+            let mut result = json!({"tag":"ActivateManaWithRestrictedPayment","source":opaque(source),"ability":mana_ref::view(*ability),"payment":spend(payment),"restricted_mana":format!("{restricted_mana:?}"),"bundle":format!("{bundle:?}")});
+            if !cost_objects.is_empty() {
+                result["cost_objects"] = json!(cost_objects.iter().map(opaque).collect::<Vec<_>>());
+            }
+            result
         }
         GameCommand::ActivateWithRestrictedMana {
             source,
@@ -620,8 +629,13 @@ pub fn input(value: &GameInput) -> Value {
             spell,
             kind,
             payment,
+            restricted_mana,
         } => {
-            json!({"tag":"CastFaceDown","spell":opaque(spell),"kind":format!("{kind:?}"),"payment":payment.as_ref().map(spend)})
+            let mut row = json!({"tag":"CastFaceDown","spell":opaque(spell),"kind":format!("{kind:?}"),"payment":payment.as_ref().map(spend)});
+            if !restricted_mana.is_empty() {
+                row["restricted_mana"] = json!(restricted_mana.iter().map(|lot| json!({"type":opaque(lot.mana_type),"restriction":format!("{:?}",lot.restriction),"amount":lot.amount})).collect::<Vec<_>>());
+            }
+            row
         }
         GameCommand::TurnFaceUp {
             permanent,
@@ -2022,7 +2036,7 @@ fn related(value: &TriggerRelated) -> Value {
         } => {
             json!({"tag":"CombatDamageToPlayer","player":player.0,"attempt":opaque(attempt)})
         }
-        TriggerRelated::DamageSource(source) => {
+        TriggerRelated::DamageSource(source) | TriggerRelated::NonObjectDamage { source, .. } => {
             use spellwake_engine::damage::DamageSourceId;
             let source = match source {
                 DamageSourceId::Object(object) => json!({"tag":"Object","object":opaque(object)}),
@@ -2031,7 +2045,14 @@ fn related(value: &TriggerRelated) -> Value {
                 }
                 DamageSourceId::Emblem(emblem) => json!({"tag":"Emblem","emblem":opaque(emblem)}),
             };
-            json!({"tag":"DamageSource","source":source})
+            if let TriggerRelated::NonObjectDamage {
+                attempt, amount, ..
+            } = value
+            {
+                json!({"tag":"NonObjectDamage","source":source,"attempt":opaque(attempt),"amount":amount})
+            } else {
+                json!({"tag":"DamageSource","source":source})
+            }
         }
         TriggerRelated::TargetedPermanent(object) => {
             json!({"tag":"TargetedPermanent","object":opaque(object)})

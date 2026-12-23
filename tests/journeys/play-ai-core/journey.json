@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "slug": "play-ai-core",
   "label": "Journey 1: Play & AI Match",
-  "summary": "Real Postgres 17 role/RLS/GRANT isolation + deck/event/room/AI-runner RPCs + start_room_match replay + active-match guards (trigger/room/queue) + native opening/access/view-immutability/win + post-open restore guard + silent Basic cooldown + Rust/Worker contracts.",
+  "summary": "Real Postgres 17 role/RLS/GRANT isolation + deck/event/room/AI-runner RPCs + start_room_match replay + active-match guards (trigger/room/queue) + native opening/access/view-immutability/win + post-open restore guard + silent Basic cooldown + Rust/UI AI runtime contracts.",
   "requiresDb": true,
   "requiresBrowser": false,
   "liveOnly": false,
@@ -15,7 +15,7 @@
     },
     {
       "kind": "cargo",
-      "label": "Rust contracts: NativeGameRuntime probe, player screenshot, and worker wire protocol",
+      "label": "Rust contracts: NativeGameRuntime probe, player screenshot, hybrid providers, and limited AI",
       "args": [
         "cargo",
         "test",
@@ -25,25 +25,26 @@
         "--lib",
         "--",
         "ai_runtime::quota",
-        "ai_runtime::worker_provider",
+        "ai_runtime::probe",
+        "ai_runtime::provider",
+        "ai_runtime::codex_app_server",
         "ai_runtime::screenshot",
-        "api::native_ai_probe_routes"
+        "ai_runtime::limited_driver"
       ],
       "cwd": ".",
       "expectedMinPasses": 14
     },
     {
       "kind": "bun",
-      "label": "Worker & UI contracts: Cloudflare Dynamic Worker Code Mode and AI quota/lineup",
+      "label": "UI contracts: AI tier quota and table lineup",
       "args": [
         "bun",
         "test",
-        "services/ai-worker/src/worker.test.ts",
         "apps/play/src/data/ai-tier-quota.test.ts",
         "apps/play/src/routes/events/table-lineup.test.ts"
       ],
       "cwd": ".",
-      "expectedMinPasses": 24
+      "expectedMinPasses": 8
     }
   ]
 }

@@ -87,7 +87,7 @@ pub(super) struct ChoiceEventMeta {
 }
 
 impl EffectWindow {
-    pub(super) fn satisfies_selection_constraint(
+    pub(in crate::effects) fn satisfies_selection_constraint(
         &self,
         ids: &[ObjectId],
         constraint: SelectionConstraint,
@@ -216,6 +216,15 @@ impl EffectWindow {
             self.resolution_cursor(),
             self.entry_source_object(Some(entry)),
         )?;
+        Ok(self
+            .selection_total_power(ids)?
+            .is_some_and(|total| total <= limit))
+    }
+
+    pub(in crate::effects) fn selection_total_power(
+        &self,
+        ids: &[ObjectId],
+    ) -> Result<Option<RulesInteger>, EffectError> {
         let evaluated = self.evaluated_characteristics()?;
         let mut total = RulesInteger::from(0);
         for &id in ids {
@@ -230,11 +239,11 @@ impl EffectWindow {
                             .map(|pt| pt.baseline().power)
                     })
             }) else {
-                return Ok(false);
+                return Ok(None);
             };
             total = total.plus(&power);
         }
-        Ok(total <= limit)
+        Ok(Some(total))
     }
 
     pub(super) fn satisfies_min_total_power(
@@ -249,25 +258,9 @@ impl EffectWindow {
             self.resolution_cursor(),
             self.entry_source_object(Some(entry)),
         )?;
-        let evaluated = self.evaluated_characteristics()?;
-        let mut total = RulesInteger::from(0);
-        for &id in ids {
-            let Some(power) = evaluated.get(id).and_then(|obj| {
-                obj.power_toughness
-                    .as_ref()
-                    .map(|pt| pt.derived.power.clone())
-                    .or_else(|| {
-                        obj.defined
-                            .printed_pt
-                            .as_ref()
-                            .map(|pt| pt.baseline().power)
-                    })
-            }) else {
-                return Ok(false);
-            };
-            total = total.plus(&power);
-        }
-        Ok(total >= limit)
+        Ok(self
+            .selection_total_power(ids)?
+            .is_some_and(|total| total >= limit))
     }
 
     pub(super) fn can_satisfy_min_total_power(
@@ -283,6 +276,15 @@ impl EffectWindow {
             self.resolution_cursor(),
             self.entry_source_object(Some(entry)),
         )?;
+        self.power_threshold_possible(candidates, max, &limit)
+    }
+
+    pub(in crate::effects) fn power_threshold_possible(
+        &self,
+        candidates: &[ObjectId],
+        max: usize,
+        limit: &RulesInteger,
+    ) -> Result<bool, EffectError> {
         let evaluated = self.evaluated_characteristics()?;
         let mut powers: Vec<RulesInteger> = candidates
             .iter()
@@ -306,7 +308,7 @@ impl EffectWindow {
         for p in powers.into_iter().take(max) {
             max_sum = max_sum.plus(&p);
         }
-        Ok(max_sum >= limit)
+        Ok(&max_sum >= limit)
     }
 
     pub(super) fn record_choice_and_emit(
@@ -354,7 +356,53 @@ impl EffectWindow {
         )
     }
 
-    pub(super) fn available_option_indices(
+    pub(in crate::effects) fn option_prompt_domain(
+        labels: Vec<String>,
+        min: u8,
+        max: u8,
+        allow_repeat: bool,
+        dynamic: Option<&crate::program::DynamicModalCount>,
+        resolve: impl Fn(&crate::program::ValueExpr) -> Result<RulesInteger, EffectError>,
+    ) -> Result<ResolvedPromptDomain, EffectError> {
+        use crate::program::DynamicModalCount;
+        let count = |expr: &crate::program::ValueExpr| -> Result<u8, EffectError> {
+            let n = resolve(expr)?.max(0.into());
+            Ok(u8::try_from(n.to_usize().unwrap_or(usize::MAX)).unwrap_or(u8::MAX))
+        };
+        let (lo, hi) = match dynamic {
+            None | Some(DynamicModalCount::EachModeDifferentPlayer) => (min, max),
+            Some(DynamicModalCount::ExactExpr(expr)) => {
+                let n = count(expr)?;
+                (n, n)
+            }
+            Some(DynamicModalCount::UpToExpr(expr)) => (0, count(expr)?),
+            Some(DynamicModalCount::RangeExpr { min, max }) => (count(min)?, count(max)?),
+            Some(DynamicModalCount::Random(n)) => (*n, *n),
+        };
+        let max = if allow_repeat {
+            hi
+        } else {
+            hi.min(u8::try_from(labels.len()).unwrap_or(u8::MAX))
+        };
+        Ok(ResolvedPromptDomain::Options {
+            labels,
+            min: lo.min(max),
+            max,
+            allow_repeat,
+        })
+    }
+
+    pub(in crate::effects) fn mark_used_options(&mut self, source: ObjectId, indices: &[u8]) {
+        for &idx in indices {
+            self.object_tags.set(
+                source,
+                TagKey::Label(format!("used_option:{idx}")),
+                TagValue::Flag(true),
+            );
+        }
+    }
+
+    pub(in crate::effects) fn available_option_indices(
         &self,
         source_id: Option<ObjectId>,
         labels: &[String],
@@ -610,7 +658,10 @@ impl EffectWindow {
         Ok(Some(resolved))
     }
 
-    fn distinct_power_count(&self, ids: &[ObjectId]) -> Result<usize, EffectError> {
+    pub(in crate::effects) fn distinct_power_count(
+        &self,
+        ids: &[ObjectId],
+    ) -> Result<usize, EffectError> {
         if ids.is_empty() {
             return Ok(0);
         }
@@ -636,6 +687,116 @@ impl EffectWindow {
             seen.insert(power);
         }
         Ok(seen.len())
+    }
+
+    /// Type vocabularies are public rules data. Never infer the allowed
+    /// land or planeswalker labels from the players' submitted decks.
+    pub(in crate::effects) fn public_type_prompt(
+        &self,
+        domain: &PromptDomain,
+        target_obj: Option<ObjectId>,
+        entry: Option<&StackEntry>,
+    ) -> Result<ResolvedPromptDomain, EffectError> {
+        Ok(match domain {
+            PromptDomain::Color { allowed } => ResolvedPromptDomain::Color {
+                allowed: color_mask_to_mana_set(*allowed),
+            },
+            PromptDomain::CardType {
+                allowed,
+                shared_among_linked_min,
+            } => {
+                let base_types = if allowed.is_empty() {
+                    vec![
+                        CardType::Artifact,
+                        CardType::Battle,
+                        CardType::Creature,
+                        CardType::Enchantment,
+                        CardType::Instant,
+                        CardType::Kindred,
+                        CardType::Land,
+                        CardType::Planeswalker,
+                        CardType::Sorcery,
+                    ]
+                } else {
+                    allowed.clone()
+                };
+                let types = if let Some(min_cards) = shared_among_linked_min {
+                    let mut exiled_ids: Vec<ObjectId> = target_obj
+                        .and_then(|src| {
+                            self.independent_exile_links
+                                .get(&(src, crate::program::LinkedExileGroup::SourceLinked))
+                        })
+                        .map(|ids| ids.iter().copied().collect())
+                        .unwrap_or_default();
+                    if exiled_ids.is_empty()
+                        && let Some(entry) = entry
+                        && let Some(crate::effects::StackPayload::Instructions(payload)) =
+                            self.payloads.get(&entry.id())
+                    {
+                        exiled_ids.extend(payload.exiled_cost_objects.iter().copied());
+                    }
+                    let evaluated = self.evaluated_characteristics()?;
+                    let mut counts: BTreeMap<CardType, usize> = BTreeMap::new();
+                    for id in exiled_ids {
+                        let card_types: BTreeSet<CardType> = evaluated
+                            .get(id)
+                            .map(|v| v.current_types.iter().copied().collect())
+                            .or_else(|| {
+                                self.copiable_program(id)
+                                    .map(|p| p.card_types.iter().copied().collect())
+                            })
+                            .unwrap_or_default();
+                        for ct in card_types {
+                            *counts.entry(ct).or_default() += 1;
+                        }
+                    }
+                    base_types
+                        .into_iter()
+                        .filter(|ct| {
+                            counts.get(ct).copied().unwrap_or(0) >= usize::from(*min_cards)
+                        })
+                        .collect()
+                } else {
+                    base_types
+                };
+                ResolvedPromptDomain::CardType { allowed: types }
+            }
+            PromptDomain::Subtype {
+                kind, excluding, ..
+            } => match kind {
+                SubtypeChoiceKind::Creature => ResolvedPromptDomain::CreatureType {
+                    allowed: self
+                        .creature_vocabulary
+                        .members()
+                        .iter()
+                        .filter_map(|m| self.creature_vocabulary.resolve_label(m))
+                        .filter(|id| !excluding.contains(id))
+                        .collect(),
+                },
+                SubtypeChoiceKind::BasicLand => ResolvedPromptDomain::BasicLandType {
+                    allowed: vec![
+                        LandType::Plains,
+                        LandType::Island,
+                        LandType::Swamp,
+                        LandType::Mountain,
+                        LandType::Forest,
+                    ],
+                },
+                SubtypeChoiceKind::NonbasicLand => ResolvedPromptDomain::BasicLandType {
+                    allowed: LandType::ALL
+                        .into_iter()
+                        .filter(|lt| lt.basic().is_none())
+                        .collect(),
+                },
+                SubtypeChoiceKind::Land => ResolvedPromptDomain::BasicLandType {
+                    allowed: LandType::ALL.to_vec(),
+                },
+                SubtypeChoiceKind::Planeswalker => ResolvedPromptDomain::PlaneswalkerType {
+                    allowed: PlaneswalkerSubtype::ALL.to_vec(),
+                },
+            },
+            _ => return Err(EffectError::WrongDecisionKind),
+        })
     }
 
     pub(super) fn resolve_prompt_domain(
@@ -741,60 +902,14 @@ impl EffectWindow {
                         Some(raw.clone())
                     })
                     .collect();
-                let cap = u8::try_from(offered.len()).unwrap_or(u8::MAX);
-                let (raw_min, raw_max) = match dynamic_count.as_deref() {
-                    None => (*min, *max),
-                    Some(crate::program::DynamicModalCount::ExactExpr(expr)) => {
-                        let n = self
-                            .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
-                            .max(0.into())
-                            .to_usize()
-                            .unwrap_or(0);
-                        let n = u8::try_from(n).unwrap_or(u8::MAX);
-                        (n, n)
-                    }
-                    Some(crate::program::DynamicModalCount::UpToExpr(expr)) => {
-                        let n = self
-                            .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
-                            .max(0.into())
-                            .to_usize()
-                            .unwrap_or(0);
-                        let n = u8::try_from(n).unwrap_or(u8::MAX);
-                        (0, n)
-                    }
-                    Some(crate::program::DynamicModalCount::RangeExpr { min, max }) => {
-                        let min_n = self
-                            .resolve_value_expr_with_source(controller, min, cursor, source_id)?
-                            .max(0.into())
-                            .to_usize()
-                            .unwrap_or(0);
-                        let max_n = self
-                            .resolve_value_expr_with_source(controller, max, cursor, source_id)?
-                            .max(0.into())
-                            .to_usize()
-                            .unwrap_or(0);
-                        (
-                            u8::try_from(min_n).unwrap_or(u8::MAX),
-                            u8::try_from(max_n).unwrap_or(u8::MAX),
-                        )
-                    }
-                    Some(crate::program::DynamicModalCount::Random(n)) => (*n, *n),
-                    Some(crate::program::DynamicModalCount::EachModeDifferentPlayer) => {
-                        (*min, *max)
-                    }
-                };
-                let eff_max = if *allow_repeat {
-                    raw_max
-                } else {
-                    raw_max.min(cap)
-                };
-                let eff_min = raw_min.min(eff_max);
-                ResolvedPromptDomain::Options {
-                    labels: offered,
-                    min: eff_min,
-                    max: eff_max,
-                    allow_repeat: *allow_repeat,
-                }
+                Self::option_prompt_domain(
+                    offered,
+                    *min,
+                    *max,
+                    *allow_repeat,
+                    dynamic_count.as_deref(),
+                    |expr| self.resolve_value_expr_with_source(controller, expr, cursor, source_id),
+                )?
             }
             PromptDomain::Number { min, max } => {
                 let lo = self.resolve_value_expr_with_source(controller, min, cursor, source_id)?;
@@ -802,107 +917,23 @@ impl EffectWindow {
                 let hi = if hi < lo { lo.clone() } else { hi };
                 ResolvedPromptDomain::Number { min: lo, max: hi }
             }
-            PromptDomain::Color { allowed } => ResolvedPromptDomain::Color {
-                allowed: color_mask_to_mana_set(*allowed),
-            },
-            PromptDomain::CardType {
-                allowed,
-                shared_among_linked_min,
-            } => {
-                let base_types = if allowed.is_empty() {
-                    vec![
-                        CardType::Artifact,
-                        CardType::Battle,
-                        CardType::Creature,
-                        CardType::Enchantment,
-                        CardType::Instant,
-                        CardType::Kindred,
-                        CardType::Land,
-                        CardType::Planeswalker,
-                        CardType::Sorcery,
-                    ]
-                } else {
-                    allowed.clone()
-                };
-                let types = if let Some(min_cards) = shared_among_linked_min {
-                    let target_obj = cursor
-                        .and_then(|c| c.results.as_enters_target)
-                        .or(source_id);
-                    let mut exiled_ids: Vec<ObjectId> = target_obj
-                        .and_then(|src| {
-                            self.independent_exile_links
-                                .get(&(src, crate::program::LinkedExileGroup::SourceLinked))
-                        })
-                        .map(|ids| ids.iter().copied().collect())
-                        .unwrap_or_default();
-                    if exiled_ids.is_empty()
-                        && let Some(crate::effects::StackPayload::Instructions(payload)) =
-                            self.payloads.get(&entry.id())
-                    {
-                        exiled_ids.extend(payload.exiled_cost_objects.iter().copied());
-                    }
-                    let evaluated = self.evaluated_characteristics()?;
-                    let mut counts: BTreeMap<CardType, usize> = BTreeMap::new();
-                    for id in exiled_ids {
-                        let card_types: BTreeSet<CardType> = evaluated
-                            .get(id)
-                            .map(|v| v.current_types.iter().copied().collect())
-                            .or_else(|| {
-                                self.copiable_program(id)
-                                    .map(|p| p.card_types.iter().copied().collect())
-                            })
-                            .unwrap_or_default();
-                        for ct in card_types {
-                            *counts.entry(ct).or_default() += 1;
-                        }
-                    }
-                    base_types
-                        .into_iter()
-                        .filter(|ct| {
-                            counts.get(ct).copied().unwrap_or(0) >= usize::from(*min_cards)
-                        })
-                        .collect()
-                } else {
-                    base_types
-                };
-                ResolvedPromptDomain::CardType { allowed: types }
-            }
-            PromptDomain::Subtype {
-                kind, excluding, ..
-            } => match kind {
-                SubtypeChoiceKind::Creature => ResolvedPromptDomain::CreatureType {
-                    allowed: self
-                        .creature_vocabulary
-                        .members()
-                        .iter()
-                        .filter_map(|m| self.creature_vocabulary.resolve_label(m))
-                        .filter(|id| !excluding.contains(id))
-                        .collect(),
-                },
-                SubtypeChoiceKind::BasicLand => ResolvedPromptDomain::BasicLandType {
-                    allowed: vec![
-                        LandType::Plains,
-                        LandType::Island,
-                        LandType::Swamp,
-                        LandType::Mountain,
-                        LandType::Forest,
-                    ],
-                },
-                SubtypeChoiceKind::NonbasicLand => ResolvedPromptDomain::BasicLandType {
-                    allowed: LandType::ALL
-                        .into_iter()
-                        .filter(|lt| lt.basic().is_none())
-                        .collect(),
-                },
-                SubtypeChoiceKind::Land => ResolvedPromptDomain::BasicLandType {
-                    allowed: LandType::ALL.to_vec(),
-                },
-                SubtypeChoiceKind::Planeswalker => ResolvedPromptDomain::PlaneswalkerType {
-                    allowed: PlaneswalkerSubtype::ALL.to_vec(),
-                },
-            },
-            PromptDomain::CardName { nonland_only } => ResolvedPromptDomain::CardName {
+            PromptDomain::Color { .. }
+            | PromptDomain::CardType { .. }
+            | PromptDomain::Subtype { .. } => self.public_type_prompt(
+                domain,
+                cursor
+                    .and_then(|c| c.results.as_enters_target)
+                    .or(source_id),
+                Some(entry),
+            )?,
+            PromptDomain::CardName {
+                nonland_only,
+                filter,
+            } => ResolvedPromptDomain::CardName {
                 nonland_only: *nonland_only,
+                vocabulary: self.name_prompt_vocabulary(source_id, filter.as_deref(), |value| {
+                    self.resolve_value_expr_with_source(controller, value, cursor, source_id)
+                })?,
             },
             PromptDomain::Artist => ResolvedPromptDomain::Artist,
             PromptDomain::ArtistExcluding(excluded) => {
@@ -1029,7 +1060,9 @@ impl EffectWindow {
         })
     }
 
-    pub(super) fn trivial_prompt_reply(domain: &ResolvedPromptDomain) -> Option<PromptChoiceReply> {
+    pub(in crate::effects) fn trivial_prompt_reply(
+        domain: &ResolvedPromptDomain,
+    ) -> Option<PromptChoiceReply> {
         match domain {
             ResolvedPromptDomain::Objects {
                 candidates, min, ..
@@ -1423,13 +1456,7 @@ impl EffectWindow {
                         indices
                     };
                     if exclude_used && let Some(src) = source_id {
-                        for &orig_idx in &mapped_indices {
-                            self.object_tags.set(
-                                src,
-                                TagKey::Label(format!("used_option:{orig_idx}")),
-                                TagValue::Flag(true),
-                            );
-                        }
+                        self.mark_used_options(src, &mapped_indices);
                     }
                     chosen_count = mapped_indices.len();
                     if !is_secret {

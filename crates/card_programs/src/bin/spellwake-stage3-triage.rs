@@ -407,6 +407,187 @@ fn has_additional_cast_cost_ir(program: &Program) -> bool {
         || program.conditional_cost.is_some()
 }
 
+/// Both branches can apply the same operation to a different number of
+/// targets. Only exempt the matching payment check and a direct target use.
+fn branch_changes_target_count(
+    body: &spellwake_engine::program::ExecutableBody,
+    condition: &spellwake_engine::toolbox::ConditionExpr,
+    arm: &[spellwake_engine::program::Instruction],
+) -> bool {
+    use spellwake_engine::program::{
+        Comparison, EventValueKind, Instruction, SourceStateExpr, TargetPayment, ValueExpr,
+    };
+    use spellwake_engine::toolbox::{ConditionExpr, ObjectQuery};
+    let (
+        Some((payment, _, _)),
+        ConditionExpr::Compare {
+            left,
+            op: Comparison::GreaterOrEqual,
+            right,
+        },
+    ) = (body.unpaid_target_bounds, condition)
+    else {
+        return false;
+    };
+    let gate = match left.as_ref() {
+        ValueExpr::SourceState(SourceStateExpr::GiftPromised) => TargetPayment::Gift,
+        ValueExpr::EventValue(EventValueKind::KickerCount(i)) => TargetPayment::Kicker(*i),
+        _ => return false,
+    };
+    gate == payment
+        && **right == ValueExpr::Literal(1.into())
+        && body.permanent_target_bounds()
+            != body.for_target_payment(|_| false).permanent_target_bounds()
+        && match arm.first() {
+            Some(Instruction::ZoneOp(op)) => op.source == ObjectQuery::Targets,
+            Some(Instruction::ApplyContinuous(op)) => op.selector == Some(ObjectQuery::Targets),
+            _ => false,
+        }
+}
+
+// The first instruction in a trigger can receive a count before any local action.
+// Object matches additionally need the pre-move objects, not just the number.
+#[derive(Clone, Copy, Default)]
+struct CountInputs {
+    amount: bool,
+    objects: bool,
+}
+
+fn trigger_count_inputs(event: &TriggerEvent, devour: bool) -> CountInputs {
+    use spellwake_engine::program::{DamageTriggerRecipient, ObjectFilter, PlayerTriggerAction};
+    let amount = CountInputs {
+        amount: true,
+        objects: false,
+    };
+    match event {
+        TriggerEvent::AnyOf(events) if !events.is_empty() => events
+            .iter()
+            .map(|event| trigger_count_inputs(event, devour))
+            .fold(
+                CountInputs {
+                    amount: true,
+                    objects: true,
+                },
+                |a, b| CountInputs {
+                    amount: a.amount && b.amount,
+                    objects: a.objects && b.objects,
+                },
+            ),
+        TriggerEvent::Enters { subject, .. }
+            if devour && *subject == ObjectFilter::self_object() =>
+        {
+            CountInputs {
+                amount: true,
+                objects: true,
+            }
+        }
+        TriggerEvent::PlayerAction { action, .. }
+        | TriggerEvent::ScopedPlayerAction { action, .. }
+            if matches!(
+                action,
+                PlayerTriggerAction::Discovered
+                    | PlayerTriggerAction::ScryToBottom
+                    | PlayerTriggerAction::RolledDie { .. }
+            ) =>
+        {
+            amount
+        }
+        TriggerEvent::DealsDamage {
+            recipient: DamageTriggerRecipient::Controller,
+            ..
+        }
+        | TriggerEvent::DealsDamage {
+            recipient: DamageTriggerRecipient::AnyPlayer,
+            combat_only: true,
+            ..
+        } => amount,
+        TriggerEvent::DealtDamage { subject, .. } if *subject == ObjectFilter::self_object() => {
+            amount
+        }
+        _ => CountInputs::default(),
+    }
+}
+
+// Inspect reads at body entry. An embedded effect executes in its own context,
+// so later operations inside it must not be attributed to the outer instruction.
+fn unseeded_first_read(
+    body: &spellwake_engine::program::ExecutableBody,
+    inputs: CountInputs,
+) -> bool {
+    use spellwake_engine::characteristics::{
+        DamagePreventFollowup, ResolvedPartSpec, StaticContinuousAbility, StaticDamageOp,
+        StaticDamageRule,
+    };
+    use spellwake_engine::toolbox::ContinuousPayload;
+    let Some(first) = body.instructions.first() else {
+        return false;
+    };
+    let missing = |fields: String| {
+        (!inputs.objects && fields.contains("LastActionMatchingCount("))
+            || (!inputs.amount && fields.contains("EventValue(LastActionCount)"))
+    };
+    match first {
+        Instruction::ForEachPlayerQuery { selector, body, .. } => {
+            missing(format!("{selector:?}")) || unseeded_first_read(body, inputs)
+        }
+        Instruction::ForEach { query, body, .. } => {
+            missing(format!("{query:?}")) || unseeded_first_read(body, inputs)
+        }
+        Instruction::PromptChoice(spec) => {
+            missing(format!("{:?} {:?}", spec.chooser, spec.domain))
+                || spec
+                    .option_branches
+                    .iter()
+                    .any(|branch| unseeded_first_read(branch, inputs))
+        }
+        Instruction::ApplyContinuous(spec) => {
+            let mut outer = spec.clone();
+            if let ContinuousPayload::ResolvedParts(parts) = &mut outer.payload {
+                for part in &mut parts.0 {
+                    let (child, seed) = match part {
+                        ResolvedPartSpec::GrantTrigger(trigger) => (
+                            &mut trigger.body,
+                            trigger_count_inputs(&trigger.condition.event, false),
+                        ),
+                        ResolvedPartSpec::GrantStatic(ability) => {
+                            let StaticContinuousAbility::DamageRule {
+                                rule:
+                                    StaticDamageRule::ModifyDamage {
+                                        op:
+                                            StaticDamageOp::PreventAndFollowup {
+                                                followup:
+                                                    DamagePreventFollowup::InlineBody(followup),
+                                                ..
+                                            },
+                                        ..
+                                    },
+                                ..
+                            } = ability.as_mut()
+                            else {
+                                continue;
+                            };
+                            (
+                                followup.as_mut(),
+                                CountInputs {
+                                    amount: true,
+                                    objects: false,
+                                },
+                            )
+                        }
+                        _ => continue,
+                    };
+                    if unseeded_first_read(child, seed) {
+                        return true;
+                    }
+                    child.instructions.clear();
+                }
+            }
+            missing(format!("{outer:?}"))
+        }
+        _ => missing(format!("{first:?}")),
+    }
+}
+
 fn run_static_ir_lints(
     card: &InventoryCard,
     program: &Program,
@@ -2590,7 +2771,7 @@ fn run_static_ir_lints(
     }
 
     // Helper: visit every ExecutableBody across all programs (spell, modes, triggered, activated).
-    fn collect_bodies(p: &Program) -> Vec<&spellwake_engine::program::ExecutableBody> {
+    fn action_bodies(p: &Program) -> Vec<&spellwake_engine::program::ExecutableBody> {
         let mut out = Vec::new();
         if let ProgramKind::Spell(sp) = &p.kind {
             out.push(&sp.body);
@@ -2606,12 +2787,14 @@ fn run_static_ir_lints(
                 }
             }
         }
-        for t in &p.triggered {
-            out.push(&t.body);
-        }
         for a in &p.activated {
             out.push(&a.body);
         }
+        out
+    }
+    fn collect_bodies(p: &Program) -> Vec<&spellwake_engine::program::ExecutableBody> {
+        let mut out = action_bodies(p);
+        out.extend(p.triggered.iter().map(|t| &t.body));
         out
     }
     let normalize_arm = |arm: &[spellwake_engine::program::Instruction]| -> String {
@@ -2929,77 +3112,21 @@ fn run_static_ir_lints(
             || !p.activation_tables.extra_costs.is_empty()
     });
     if !card_has_object_cost {
-        let mut dead_last_action_read = false;
-        let check_body = |body: &spellwake_engine::program::ExecutableBody| -> bool {
-            let Some(first) = body.instructions.first() else {
-                return false;
-            };
-            // Continuous grants (e.g. granting a trigger/replacement that reads
-            // damage/life event amounts) and compound loops/choices (whose nested
-            // sub-bodies execute a prior action before reading LastActionCount)
-            // do not read uninitialized top-level state at instruction[0].
-            if matches!(
-                first,
-                spellwake_engine::program::Instruction::ApplyContinuous(_)
-                    | spellwake_engine::program::Instruction::ForEachPlayerQuery { .. }
-                    | spellwake_engine::program::Instruction::PromptChoice(_)
-            ) {
-                return false;
-            }
-            let fd = format!("{first:?}");
-            fd.contains("LastActionMatchingCount(") || fd.contains("EventValue(LastActionCount)")
-        };
-        for p in &all_programs {
-            let has_devour = p.entry_counter_abilities.iter().any(|rule| {
+        let dead_last_action_read = all_programs.iter().any(|p| {
+            use spellwake_engine::program::EntryCounterAbility;
+            let devour = p.entry_counter_abilities.iter().any(|ability| {
                 matches!(
-                    rule,
-                    spellwake_engine::program::EntryCounterAbility::Devour(_)
-                        | spellwake_engine::program::EntryCounterAbility::DevourFiltered { .. }
+                    ability,
+                    EntryCounterAbility::Devour(_) | EntryCounterAbility::DevourFiltered { .. }
                 )
             });
-            if let ProgramKind::Spell(sp) = &p.kind {
-                if check_body(&sp.body) {
-                    dead_last_action_read = true;
-                }
-                if let Some(m) = &sp.modes {
-                    if let Some(pre) = m.prefix.as_deref()
-                        && check_body(pre)
-                    {
-                        dead_last_action_read = true;
-                    }
-                    for b in &m.additional {
-                        if check_body(b) {
-                            dead_last_action_read = true;
-                        }
-                    }
-                    if let Some(suf) = m.suffix.as_deref()
-                        && check_body(suf)
-                    {
-                        dead_last_action_read = true;
-                    }
-                }
-            }
-            for a in &p.activated {
-                if check_body(&a.body) {
-                    dead_last_action_read = true;
-                }
-            }
-            for t in &p.triggered {
-                // `initial_action_results` in the engine pre-populates
-                // `last_action_count` / `last_action_lki` for die rolls,
-                // action-amount triggers (discover/scry/life), damage triggers,
-                // and Devour ETB triggers before instruction[0] runs.
-                let ev_dbg = format!("{:?}", t.condition.event);
-                let trigger_populates_action_count = ev_dbg.contains("RolledDie")
-                    || ev_dbg.contains("Discovered")
-                    || ev_dbg.contains("Scry")
-                    || ev_dbg.contains("Damage")
-                    || (has_devour && ev_dbg.contains("EntersBattlefield"));
-                if !trigger_populates_action_count && check_body(&t.body) {
-                    dead_last_action_read = true;
-                }
-            }
-        }
+            action_bodies(p)
+                .into_iter()
+                .any(|body| unseeded_first_read(body, CountInputs::default()))
+                || p.triggered.iter().any(|t| {
+                    unseeded_first_read(&t.body, trigger_count_inputs(&t.condition.event, devour))
+                })
+        });
         if dead_last_action_read {
             hits.push(LintHit {
                 bug_tag: "uninitialized_last_action_count_read",
@@ -3009,7 +3136,7 @@ fn run_static_ir_lints(
         }
     }
 
-    // Lint 81 (Zero-FP Identical Branch Arms): Any two-armed BranchCondition whose normalized
+    // Lint 81 (Identical Branch Arms): Any two-armed BranchCondition whose normalized
     // then-arm and else-arm are structurally identical — indicates a silently dropped bonus
     // (kicker, bargain, collect evidence, dungeon, threshold, metalcraft, delirium, "instead").
     {
@@ -3017,12 +3144,10 @@ fn run_static_ir_lints(
         for p in &all_programs {
             for body in collect_bodies(p) {
                 // Skip bodies whose target spec itself carries a kicker/gift widening (e.g.
-                // Bloodchief's Thirst, Tear Asunder, Dewdrop Cure, Wear Down, Blood Beckoning,
-                // Peerless Recycling, Divine Resilience) where both branch arms intentionally
-                // apply the same effect to the already-widened target slot or unpaid bounds.
+                // Bloodchief's Thirst, Tear Asunder) where both branch arms
+                // intentionally apply the same effect to the already-widened target slot.
                 let target_dbg = format!("{:?}", body.target);
-                if body.unpaid_target_bounds.is_some()
-                    || target_dbg.contains("kicker_widened_kind: Some(")
+                if target_dbg.contains("kicker_widened_kind: Some(")
                     || target_dbg.contains("kicker_widened_max: Some(")
                 {
                     continue;
@@ -3030,8 +3155,8 @@ fn run_static_ir_lints(
                 let insns = &body.instructions;
                 for (idx, ins) in insns.iter().enumerate() {
                     if let spellwake_engine::program::Instruction::BranchCondition {
+                        condition,
                         destination: else_start,
-                        ..
                     } = ins
                         && *else_start > idx + 1
                         && *else_start < insns.len()
@@ -3046,6 +3171,7 @@ fn run_static_ir_lints(
                         if !then_arm.is_empty()
                             && then_arm.len() == else_arm.len()
                             && normalize_arm(then_arm) == normalize_arm(else_arm)
+                            && !branch_changes_target_count(body, condition, then_arm)
                         {
                             identical_branch = true;
                         }
@@ -3762,6 +3888,78 @@ mod lint_negative_controls {
     }
 
     #[test]
+    fn lint_81_only_exempts_the_payment_that_changes_a_used_target_range() {
+        use spellwake_engine::program::{
+            Comparison, EventValueKind, SourceStateExpr, TargetPayment, ValueExpr,
+        };
+        use spellwake_engine::toolbox::{
+            ConditionExpr, GraveyardSemantics, ObjectQuery, ZoneDest, ZoneOpSpec, ZoneSelection,
+        };
+        let card = dummy_card("Target bonus", "Sorcery", "Destroy target creature.");
+        let vocab = dummy_vocab();
+        let flagged = |payment, count, left, source| {
+            let destroy = Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
+                source,
+                ZoneSelection::All,
+                ZoneDest::Graveyard {
+                    semantics: GraveyardSemantics::Destroy {
+                        allow_regenerate: true,
+                    },
+                },
+            )));
+            let mut body = ExecutableBody::new(
+                BodyTarget::SINGLE_CREATURE,
+                vec![
+                    Instruction::BranchCondition {
+                        condition: Box::new(ConditionExpr::Compare {
+                            left: Box::new(left),
+                            op: Comparison::GreaterOrEqual,
+                            right: Box::new(ValueExpr::Literal(1.into())),
+                        }),
+                        destination: 3,
+                    },
+                    destroy.clone(),
+                    Instruction::Jump { destination: 4 },
+                    destroy,
+                ],
+            )
+            .with_permanent_target_bounds(count, count);
+            body.unpaid_target_bounds = Some((payment, 1, 1));
+            let program = base_spell_program(body);
+            run_static_ir_lints(&card, &program, &format!("{program:?}"), &vocab)
+                .iter()
+                .any(|hit| hit.bug_tag == "branch_arms_identical")
+        };
+        let gift = ValueExpr::SourceState(SourceStateExpr::GiftPromised);
+        let kicker = ValueExpr::EventValue(EventValueKind::KickerCount(0));
+        assert!(!flagged(
+            TargetPayment::Gift,
+            2,
+            gift.clone(),
+            ObjectQuery::Targets
+        ));
+        assert!(!flagged(
+            TargetPayment::Kicker(0),
+            2,
+            kicker.clone(),
+            ObjectQuery::Targets
+        ));
+        assert!(flagged(
+            TargetPayment::Kicker(1),
+            2,
+            kicker,
+            ObjectQuery::Targets
+        ));
+        assert!(flagged(
+            TargetPayment::Gift,
+            1,
+            gift.clone(),
+            ObjectQuery::Targets
+        ));
+        assert!(flagged(TargetPayment::Gift, 2, gift, ObjectQuery::Source));
+    }
+
+    #[test]
     fn lint_79_and_81_negative_controls_fire_and_clear_accurately() {
         use spellwake_engine::program::{
             Instruction, PlayerRelation, SpellFilter, SpellTargetShape,
@@ -3945,6 +4143,54 @@ mod lint_negative_controls {
                 .any(|h| h.bug_tag == "uninitialized_last_action_count_read"),
             "Lint 80 must fire when instruction[0] reads EventValue(LastActionCount) with no cost"
         );
+        let ProgramKind::Spell(spell) = &bad_l80.kind else {
+            unreachable!()
+        };
+        let nested = |body| {
+            ExecutableBody::new(
+                BodyTarget::None,
+                vec![Instruction::ForEachPlayerQuery {
+                    selector: Box::new(PlayerSelector::Resolving(ResolvingPlayer::Controller)),
+                    bind_player: BindingId(1),
+                    body: Box::new(body),
+                }],
+            )
+        };
+        use spellwake_engine::program::PlayerTriggerAction;
+        let discovery = TriggerEvent::PlayerAction {
+            player: PlayerRelation::Controller,
+            action: PlayerTriggerAction::Discovered,
+        };
+        let seeded = trigger_count_inputs(&discovery, false);
+        assert!(!unseeded_first_read(&spell.body, seeded));
+        let attached = TriggerEvent::DealtDamage {
+            subject: spellwake_engine::program::ObjectFilter::any().attached_to_self(),
+            linked_player: false,
+        };
+        assert!(unseeded_first_read(
+            &spell.body,
+            trigger_count_inputs(&attached, false)
+        ));
+        let mixed = TriggerEvent::AnyOf(vec![discovery, attached]);
+        assert!(unseeded_first_read(
+            &spell.body,
+            trigger_count_inputs(&mixed, false)
+        ));
+        assert!(unseeded_first_read(
+            &nested(spell.body.clone()),
+            CountInputs::default()
+        ));
+        let mut after_draw = spell.body.clone();
+        let mut draw = after_draw.instructions[0].clone();
+        let Instruction::DrawCards(ref mut spec) = draw else {
+            unreachable!()
+        };
+        spec.amount = ValueExpr::literal(1);
+        after_draw.instructions.insert(0, draw);
+        assert!(!unseeded_first_read(
+            &nested(after_draw),
+            CountInputs::default()
+        ));
 
         // Lint 82: MultiTarget body (>= 2 slots) still containing raw ObjectQuery::Targets
         let l82_card = dummy_card(

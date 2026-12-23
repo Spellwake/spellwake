@@ -36,7 +36,7 @@ pub const MAX_SCREENSHOT_WIDTH: u32 = 1600;
 pub const MIN_SCREENSHOT_HEIGHT: u32 = 320;
 pub const MAX_SCREENSHOT_HEIGHT: u32 = 1080;
 
-/// Rendered screenshot image payload ready for `AiWorkerScreenshotResponse`.
+/// Rendered screenshot image payload ready for multimodal [`super::provider::AiModelImage`] attachment.
 #[derive(Debug, Clone)]
 pub struct RenderedScreenshot {
     pub width: u32,

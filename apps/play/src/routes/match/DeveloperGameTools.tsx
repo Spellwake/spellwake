@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ActionButton, SelectMenu, TextField, toast } from "@spellwake/ui";
 import {
@@ -29,27 +29,23 @@ export default function DeveloperGameTools({ source }: { source: ReadyMatch }) {
   const [counter, setCounter] = useState("poison");
   const [quantity, setQuantity] = useState("1");
   const [drawing, setDrawing] = useState(false);
-  const key = ["developer-cards", source.gameId, snapshot.viewerSeatId];
+  const key = ["developer-cards", source.developerScope];
+  const pendingDraw = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => pendingDraw.current?.abort(), []);
 
   useEffect(() => {
     const timer = setTimeout(() => setTerm(query.trim()), 200);
     return () => clearTimeout(timer);
   }, [query]);
 
-  const available = useQuery({
-    queryKey: key,
-    queryFn: ({ signal }) => developerCards?.("", false, signal) ?? null,
-    retry: false,
-    staleTime: Infinity,
-    gcTime: 0,
-  });
   const search = useQuery({
     queryKey: [...key, term],
     queryFn: ({ signal }) => developerCards?.(term, false, signal) ?? null,
-    enabled: !!available.data && !!term,
+    enabled: !!developerCards && !!term,
+    gcTime: 0,
     retry: false,
   });
-  if (!available.data || !player || player.eliminated || !developerCards)
+  if (!player || player.eliminated || !developerCards)
     return null;
 
   const priority =
@@ -95,18 +91,22 @@ export default function DeveloperGameTools({ source }: { source: ReadyMatch }) {
 
   async function randomCard() {
     if (disabled) return;
+    const controller = new AbortController();
+    pendingDraw.current = controller;
     setDrawing(true);
     try {
-      const card = (await developerCards?.("", true))?.[0];
+      const card = (await developerCards?.("", true, controller.signal))?.[0];
+      if (controller.signal.aborted) return;
       if (!card) {
         toast.error("No supported card found. Try again.");
         return;
       }
       submit({ kind: "give-card", ...card });
     } catch {
-      toast.error("Couldn’t load a random card.");
+      if (!controller.signal.aborted) toast.error("Couldn’t load a random card.");
     } finally {
-      setDrawing(false);
+      pendingDraw.current = null;
+      if (!controller.signal.aborted) setDrawing(false);
     }
   }
 

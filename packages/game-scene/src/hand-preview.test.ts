@@ -16,15 +16,17 @@ test("the hand and dragged face share a reading size and respect narrow screens"
   expect(handPreviewWidth(100, 800, 650, 151)).toBeLessThanOrEqual(115);
 });
 
-test("the lift settles in a tenth of a second independent of refresh rate", () => {
+test("lifting starts gently and settles consistently across refresh rates", () => {
   for (const fps of [30, 60, 120]) {
     let remaining = 1;
-    for (let i = 0; i < fps / 10; i++) {
+    for (let i = 0; i / fps < .19; i++) {
       remaining *= 1 - handLiftAlpha(i / fps, 1 / fps, true, false);
+      if ((i + 1) / fps < .09) expect(remaining).toBeGreaterThan(.5);
     }
     expect(remaining).toBeCloseTo(0);
   }
-  expect(handLiftAlpha(0, 1 / 30, true, false)).toBeCloseTo(.704);
-  expect(handLiftAlpha(.05, .025, false, false)).toBeCloseTo(1);
-  expect(handLiftAlpha(0, .07, true, true)).toBeCloseTo(1);
+  expect(handLiftAlpha(0, 1 / 60, true, false)).toBeLessThan(.04);
+  expect(handLiftAlpha(0, .095, true, false)).toBeCloseTo(.5);
+  expect(handLiftAlpha(.11, .026, false, false)).toBe(1);
+  expect(handLiftAlpha(0, .14, true, true)).toBe(1);
 });

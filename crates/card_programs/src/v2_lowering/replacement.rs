@@ -3777,6 +3777,7 @@ fn lower_as_enters(
                         v2::CharacteristicKind::BasicLandTypes(_)
                         | v2::CharacteristicKind::Number
                         | v2::CharacteristicKind::NonbasicLandCardName
+                        | v2::CharacteristicKind::CardNameExceptBasicLand
                         | v2::CharacteristicKind::CreatureCardName
                         | v2::CharacteristicKind::PlaneswalkerType
                         | v2::CharacteristicKind::ArtifactCardName
@@ -9680,158 +9681,14 @@ fn extract_plain_controlled_creature_subtype(
     }
 }
 
-fn is_supported_inline_player_selector(sel: &spellwake_engine::toolbox::PlayerSelector) -> bool {
-    use spellwake_engine::{program::AffectedPlayers, toolbox::PlayerSelector};
-    matches!(
-        sel,
-        PlayerSelector::Resolving(_)
-            | PlayerSelector::Fixed(_)
-            | PlayerSelector::Bound(_)
-            | PlayerSelector::Group(
-                AffectedPlayers::One(_)
-                    | AffectedPlayers::EachPlayer
-                    | AffectedPlayers::EachOpponent
-                    | AffectedPlayers::EachOtherPlayer
-            )
-            | PlayerSelector::EachOtherOpponent
-    )
-}
-
-fn is_supported_inline_query_zone(zone: &spellwake_engine::toolbox::QueryZone) -> bool {
-    use spellwake_engine::toolbox::QueryZone;
-    match zone {
-        QueryZone::Battlefield | QueryZone::Exile => true,
-        QueryZone::BattlefieldControlledBy(p)
-        | QueryZone::Library(p)
-        | QueryZone::Graveyard(p)
-        | QueryZone::Hand(p)
-        | QueryZone::ExileOwnedBy(p)
-        | QueryZone::OutsideTheGame(p) => is_supported_inline_player_selector(p),
-        _ => false,
-    }
-}
-
-fn is_supported_inline_object_query_with(
-    query: &spellwake_engine::toolbox::ObjectQuery,
-    allow_trigger_subject: bool,
-) -> bool {
-    use spellwake_engine::toolbox::{ObjectQuery, QuerySlice};
-    match query {
-        ObjectQuery::Empty
-        | ObjectQuery::Fixed(_)
-        | ObjectQuery::Source
-        | ObjectQuery::LastMoved
-        | ObjectQuery::CreatedTokens
-        | ObjectQuery::Revealed
-        | ObjectQuery::Bound(_)
-        | ObjectQuery::BoundFiltered { .. }
-        | ObjectQuery::LinkedExile { .. } => true,
-        ObjectQuery::TriggerSubject => allow_trigger_subject,
-        ObjectQuery::EffectSubject(subject) => {
-            matches!(
-                subject.as_ref(),
-                EffectSubject::AbilitySource | EffectSubject::Matching(_)
-            ) || (allow_trigger_subject
-                && matches!(subject.as_ref(), EffectSubject::TriggerSubject))
-        }
-        ObjectQuery::ZoneScan { zone, slice, .. } => {
-            is_supported_inline_query_zone(zone)
-                && matches!(
-                    slice,
-                    QuerySlice::All | QuerySlice::Top(_) | QuerySlice::Bottom(_)
-                )
-        }
-        ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
-            is_supported_inline_object_query_with(source, allow_trigger_subject)
-        }
-        ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
-            is_supported_inline_object_query_with(a, allow_trigger_subject)
-                && is_supported_inline_object_query_with(b, allow_trigger_subject)
-        }
-        ObjectQuery::Union(qs) => qs
-            .iter()
-            .all(|q| is_supported_inline_object_query_with(q, allow_trigger_subject)),
-        _ => false,
-    }
-}
-
-fn is_supported_inline_condition_with(
-    cond: &spellwake_engine::toolbox::ConditionExpr,
-    allow_trigger_subject: bool,
-) -> bool {
-    use spellwake_engine::toolbox::ConditionExpr as Ce;
-    match cond {
-        Ce::Always(_) | Ce::BoundBool(_) | Ce::Resolution(_) | Ce::Compare { .. } => true,
-        Ce::NonEmpty(q) | Ce::AllMatch { query: q, .. } | Ce::AnyMatch { query: q, .. } => {
-            is_supported_inline_object_query_with(q, allow_trigger_subject)
-        }
-        Ce::Not(inner) => is_supported_inline_condition_with(inner, allow_trigger_subject),
-        Ce::And(cs) | Ce::Or(cs) => cs
-            .iter()
-            .all(|c| is_supported_inline_condition_with(c, allow_trigger_subject)),
-        Ce::RoomDoorUnlocked(_)
-        | Ce::ClassLevel { .. }
-        | Ce::SelectorCount { .. }
-        | Ce::AttachedHostMatches(_)
-        | Ce::PreviousTurnCasts(_)
-        | Ce::TriggeringAbilityNotMana
-        | Ce::ControlsMeldPair
-        | Ce::TurnDamageSources { .. }
-        | Ce::ControlsSameNameCount { .. }
-        | Ce::AnyOpponentLostLifeAtLeast(_) => true,
-        Ce::TargetIsPlayer => true,
-        Ce::HasTag { .. }
-        | Ce::ObjectHasBoundCounterKind { .. }
-        | Ce::PlayerCount { .. }
-        | Ce::EachCouldExchangeBlockers { .. }
-        | Ce::SpellWouldDestroy { .. }
-        | Ce::AllShareCardType { .. }
-        | Ce::AnyObjectHasActivatedAbility { .. } => false,
-    }
-}
-
 /// Normalize deterministic top-of-library `ZoneOp`s (`ZoneScan { Library, any, All }` paired
 /// with an exact-count unconstrained `Prompt { min == max }`) into `QuerySlice::Top(max)` +
 /// `ZoneSelection::All` so inline replacement bodies execute without a spurious selection prompt.
 fn normalize_inline_replacement_body(body: &mut ExecutableBody) {
-    use spellwake_engine::program::{
-        SearchCardMatcher, SearchCount, SearchDestination, SearchSource,
-    };
-    use spellwake_engine::toolbox::{
-        ChoiceCategory, ObjectQuery, PlayerSelector, QuerySlice, QueryZone, ZoneDest, ZoneOpSpec,
-        ZoneSelection,
-    };
+    use spellwake_engine::toolbox::{ObjectQuery, QuerySlice, QueryZone, ZoneDest, ZoneSelection};
     for ins in &mut body.instructions {
-        if let Instruction::SearchLibrary { filter } = ins
-            && filter.source == SearchSource::OwnLibrary
-            && filter.matcher == SearchCardMatcher::Any
-            && filter.mana_value.is_none()
-            && filter.pair_constraint.is_none()
-            && filter.destination == SearchDestination::Hand
-            && matches!(
-                filter.count,
-                SearchCount::UpTo(1) | SearchCount::Exact(std::num::NonZeroU8::MIN)
-            )
-        {
-            let searcher = PlayerSelector::Resolving(filter.searcher);
-            let src = ObjectQuery::ZoneScan {
-                zone: QueryZone::Library(Box::new(searcher.clone())),
-                filter: Box::new(ObjectFilter::any()),
-                slice: QuerySlice::All,
-            };
-            let selection = ZoneSelection::Prompt {
-                chooser: searcher.clone(),
-                min: Box::new(EngineValueExpr::literal(0)),
-                max: Box::new(EngineValueExpr::literal(1)),
-                constraint: None,
-                category: ChoiceCategory::Generic,
-                hidden: false,
-            };
-            let mut spec = ZoneOpSpec::simple(src, selection, ZoneDest::Hand);
-            spec.shuffle_library = Some(searcher);
-            *ins = Instruction::ZoneOp(Box::new(spec));
-            continue;
-        }
+        // A search is a private choice, even for an exact unrestricted count.
+        // Preserve its typed reveal, chooser and shuffle settings.
         let Instruction::ZoneOp(spec) = ins else {
             continue;
         };
@@ -9853,8 +9710,10 @@ fn normalize_inline_replacement_body(body: &mut ExecutableBody) {
                 min,
                 max,
                 constraint: None,
+                category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                hidden: false,
                 ..
-            } if min == max => Some(max.clone()),
+            } if min == max && spec.shuffle_library.is_none() => Some(max.clone()),
             _ => None,
         };
         if let Some(count) = exact_count
@@ -9910,69 +9769,6 @@ fn rewrite_its_controller_to_you_in_effect(eff: &mut v2::Effect) {
     }
 }
 
-fn is_supported_inline_zone_selection(
-    selection: &spellwake_engine::toolbox::ZoneSelection,
-) -> bool {
-    match selection {
-        spellwake_engine::toolbox::ZoneSelection::All => true,
-        spellwake_engine::toolbox::ZoneSelection::Random { chooser, .. }
-        | spellwake_engine::toolbox::ZoneSelection::Prompt { chooser, .. } => {
-            is_supported_inline_player_selector(chooser)
-        }
-    }
-}
-
-fn is_supported_inline_damage_recipients_with(
-    recipients: &spellwake_engine::toolbox::DamageTargetQuery,
-    allow_trigger_subject: bool,
-) -> bool {
-    match recipients {
-        spellwake_engine::toolbox::DamageTargetQuery::Objects(q) => {
-            is_supported_inline_object_query_with(q, allow_trigger_subject)
-        }
-        spellwake_engine::toolbox::DamageTargetQuery::Players(p) => {
-            is_supported_inline_player_selector(p)
-        }
-        spellwake_engine::toolbox::DamageTargetQuery::Both { objects, players } => {
-            is_supported_inline_object_query_with(objects, allow_trigger_subject)
-                && is_supported_inline_player_selector(players)
-        }
-        spellwake_engine::toolbox::DamageTargetQuery::BoundTargets(_) => true,
-        spellwake_engine::toolbox::DamageTargetQuery::Relative(rel) => {
-            (allow_trigger_subject
-                && matches!(
-                    rel.as_ref(),
-                    spellwake_engine::program::DamageRecipientsRef::TriggeringObject
-                ))
-                || matches!(
-                    rel.as_ref(),
-                    spellwake_engine::program::DamageRecipientsRef::AbilitySource
-                | spellwake_engine::program::DamageRecipientsRef::LastMoved
-                | spellwake_engine::program::DamageRecipientsRef::EachOtherPlayer
-                | spellwake_engine::program::DamageRecipientsRef::EachOtherOpponent
-                | spellwake_engine::program::DamageRecipientsRef::EachSourceToItself
-                | spellwake_engine::program::DamageRecipientsRef::EachSourceController
-                | spellwake_engine::program::DamageRecipientsRef::OtherCreaturesAndEachPlayer
-                | spellwake_engine::program::DamageRecipientsRef::Group(
-                    spellwake_engine::program::DamageGroup::Controller
-                        | spellwake_engine::program::DamageGroup::RelatedPlayer
-                        | spellwake_engine::program::DamageGroup::AbilitySource
-                        | spellwake_engine::program::DamageGroup::Opponents
-                        | spellwake_engine::program::DamageGroup::Creatures
-                        | spellwake_engine::program::DamageGroup::Players
-                        | spellwake_engine::program::DamageGroup::CreaturesWithoutFlying
-                        | spellwake_engine::program::DamageGroup::CreaturesExcept(_)
-                        | spellwake_engine::program::DamageGroup::CreaturesOfSubtype(_)
-                        | spellwake_engine::program::DamageGroup::Filtered(_)
-                        | spellwake_engine::program::DamageGroup::FilteredAndPlayers { .. }
-                        | spellwake_engine::program::DamageGroup::AffectedPlayers(_)
-                )
-        )
-        }
-        _ => false,
-    }
-}
-
 fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
     is_supported_inline_replacement_body_with(body, false)
 }
@@ -9981,298 +9777,7 @@ fn is_supported_inline_replacement_body_with(
     body: &ExecutableBody,
     allow_trigger_subject: bool,
 ) -> bool {
-    use spellwake_engine::{
-        characteristics::StaticContinuousAbility as Sca,
-        program::TemporaryRuleKind as Trk,
-        token::{TokenRecipients, TokenSize},
-        toolbox::{
-            ContinuousPayload, CounterOp, DamageSourceQuery, ObjectMutation, PromptDomain,
-            TapStateOp, ZoneController, ZoneDest,
-        },
-    };
-    let query_ok = |q: &spellwake_engine::toolbox::ObjectQuery| {
-        is_supported_inline_object_query_with(q, allow_trigger_subject)
-    };
-    if body.target != BodyTarget::None || body.instructions.is_empty() {
-        return false;
-    }
-    body.instructions.iter().all(|ins| match ins {
-        Instruction::BranchCondition { condition, .. } => {
-            is_supported_inline_condition_with(condition, allow_trigger_subject)
-        }
-        Instruction::Jump { .. }
-        | Instruction::OptionalSequence { .. }
-        | Instruction::DrawCards(_)
-        | Instruction::AdjustLife(_)
-        | Instruction::MutatePlayer(_)
-        | Instruction::UpdateStateTrack { .. }
-        | Instruction::EmitReflexiveTrigger { .. } => true,
-        Instruction::SetObjectTag { query, .. } => query_ok(query),
-        Instruction::RepeatLoop(spec) => {
-            spec.continue_if.is_none()
-                && spec.optional_repeat_by.is_none()
-                && is_supported_inline_replacement_body_with(&spec.body, allow_trigger_subject)
-        }
-        Instruction::BindEnv { value, .. } => !matches!(
-            value.as_ref(),
-            spellwake_engine::toolbox::ExecValue::ObjectSnapshots(_)
-                | spellwake_engine::toolbox::ExecValue::Piles(_)
-                | spellwake_engine::toolbox::ExecValue::Targets(_)
-        ),
-        Instruction::ForEach { query, body, .. } => {
-            query_ok(query) && is_supported_inline_replacement_body_with(body, allow_trigger_subject)
-        }
-        Instruction::ForEachPlayerQuery { selector, body, .. } => {
-            is_supported_inline_player_selector(selector)
-                && is_supported_inline_replacement_body_with(body, allow_trigger_subject)
-        }
-        Instruction::PromptChoice(spec) => {
-            is_supported_inline_player_selector(&spec.chooser)
-                && spec
-                    .option_branches
-                    .iter()
-                    .all(|b| is_supported_inline_replacement_body_with(b, allow_trigger_subject))
-                && match &spec.domain {
-                    PromptDomain::Objects { query, .. } => query_ok(query),
-                    PromptDomain::Players { selector, .. } => {
-                        is_supported_inline_player_selector(selector)
-                    }
-                    PromptDomain::Options { .. }
-                    | PromptDomain::Number { .. }
-                    | PromptDomain::Color { .. }
-                    | PromptDomain::CardType { .. }
-                    | PromptDomain::Subtype { .. }
-                    | PromptDomain::CardName { .. }
-                    | PromptDomain::YesNo { .. }
-                    | PromptDomain::Text { .. }
-                    | PromptDomain::Letter { .. }
-                    | PromptDomain::Artist
-                    | PromptDomain::PrintedCounterKind => true,
-                    _ => false,
-                }
-        }
-        Instruction::DealDamage(spec) => {
-            let source_ok = match &spec.source {
-                DamageSourceQuery::EntrySource => true,
-                DamageSourceQuery::Objects(q) => query_ok(q),
-            };
-            source_ok
-                && is_supported_inline_damage_recipients_with(
-                    &spec.recipients,
-                    allow_trigger_subject,
-                )
-        }
-        Instruction::ZoneOp(spec) => {
-            is_supported_inline_zone_selection(&spec.selection)
-                && query_ok(&spec.source)
-                && spec
-                    .shuffle_library
-                    .as_ref()
-                    .is_none_or(is_supported_inline_player_selector)
-                && match &spec.destination {
-                    ZoneDest::None
-                    | ZoneDest::RevealOnly
-                    | ZoneDest::Graveyard { .. }
-                    | ZoneDest::Hand => true,
-                    ZoneDest::Battlefield {
-                        controller,
-                        attacking: false,
-                        face_down: None,
-                        attach_to,
-                        ..
-                    } => {
-                        let ctrl_ok = match controller {
-                            ZoneController::Owner => true,
-                            ZoneController::Player(p) => is_supported_inline_player_selector(p),
-                        };
-                        ctrl_ok && attach_to.as_deref().is_none_or(query_ok)
-                    }
-                    ZoneDest::LookOnly { viewer } => is_supported_inline_player_selector(viewer),
-                    ZoneDest::Exile {
-                        delayed_return: None,
-                        viewer,
-                        ..
-                    } => viewer
-                        .as_ref()
-                        .is_none_or(is_supported_inline_player_selector),
-                    ZoneDest::Library { position } => matches!(
-                        position,
-                        LibraryOrderPos::Top
-                            | LibraryOrderPos::Bottom
-                            | LibraryOrderPos::BottomRandom
-                            | LibraryOrderPos::ShuffleInto
-                            | LibraryOrderPos::ShuffleIntoTransformed
-                            | LibraryOrderPos::NthFromTop(_)
-                    ),
-                    _ => false,
-                }
-        }
-        Instruction::MutateObject(spec) => {
-            is_supported_inline_zone_selection(&spec.selection)
-                && query_ok(&spec.source)
-                && matches!(
-                    &spec.op,
-                    ObjectMutation::Counters(
-                        CounterOp::Add { .. } | CounterOp::Remove { .. } | CounterOp::Clear { .. }
-                    ) | ObjectMutation::TapState(TapStateOp::Set(_))
-                        | ObjectMutation::Orientation(
-                            spellwake_engine::toolbox::OrientationOp::TurnFaceDown
-                                | spellwake_engine::toolbox::OrientationOp::Transform
-                        )
-                        | ObjectMutation::Regenerate
-                        | ObjectMutation::RemoveAllMarkedDamage
-                        | ObjectMutation::Attach(
-                            spellwake_engine::toolbox::AttachOp::ToObject { ability: None, .. }
-                                | spellwake_engine::toolbox::AttachOp::ToPlayer { .. }
-                        )
-                        | ObjectMutation::Control(
-                            spellwake_engine::toolbox::ControlOp::Gain { .. }
-                        )
-                        | ObjectMutation::StateMarker(
-                            spellwake_engine::toolbox::ObjectStateMarkerOp::PutSticker {
-                                kind: spellwake_engine::toolbox::StickerKind::Name
-                                    | spellwake_engine::toolbox::StickerKind::Art
-                                    | spellwake_engine::toolbox::StickerKind::Ability
-                                    | spellwake_engine::toolbox::StickerKind::PowerToughness,
-                                ..
-                            }
-                            | spellwake_engine::toolbox::ObjectStateMarkerOp::StoreChosenDieResults {
-                                ..
-                            }
-                            | spellwake_engine::toolbox::ObjectStateMarkerOp::SetBackFaceFromExiled {
-                                ..
-                            }
-                        )
-                ) && match &spec.op {
-                    ObjectMutation::Control(
-                        spellwake_engine::toolbox::ControlOp::Gain { controller, duration },
-                    ) => {
-                        is_supported_inline_player_selector(controller)
-                            && matches!(
-                                duration,
-                                spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn
-                                    | spellwake_engine::characteristics::ResolvedDuration::UntilEndOfCombat
-                                    | spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration
-                                    | spellwake_engine::characteristics::ResolvedDuration::WhileControllingAbilitySource
-                            )
-                    }
-                    ObjectMutation::StateMarker(
-                        spellwake_engine::toolbox::ObjectStateMarkerOp::SetBackFaceFromExiled {
-                            source,
-                            ..
-                        },
-                    ) => query_ok(source),
-                    _ => true,
-                }
-        }
-        Instruction::SearchLibrary { .. } => true,
-        Instruction::ApplyContinuous(spec) => {
-            if let Some(emblem_players) = &spec.as_emblem {
-                return is_supported_inline_player_selector(emblem_players)
-                    && matches!(
-                        &spec.payload,
-                        ContinuousPayload::Emblem(_) | ContinuousPayload::Static(_)
-                    );
-            }
-            match &spec.payload {
-                ContinuousPayload::TemporaryRule(rule) => {
-                    matches!(
-                        rule.as_ref(),
-                        Trk::DamageCantBePrevented | Trk::ZoneCastPermission { .. }
-                    ) || matches!(
-                        rule.as_ref(),
-                        Trk::TemporaryStatic {
-                            ability,
-                            condition: None,
-                            ..
-                        } if matches!(
-                            ability.as_ref(),
-                            Sca::DrawRule { .. } | Sca::EventReplacement { .. }
-                        )
-                    )
-                }
-                ContinuousPayload::PlayPermission { player, .. } => {
-                    spec.condition.is_none()
-                        && spec.as_emblem.is_none()
-                        && is_supported_inline_player_selector(player)
-                        && spec.selector.as_ref().is_some_and(query_ok)
-                }
-                ContinuousPayload::BecomeCopy { donor, .. } => query_ok(donor),
-                ContinuousPayload::ExchangeTextBox { other } => {
-                    spec.condition.is_none()
-                        && spec.as_emblem.is_none()
-                        && !spec.one_shot
-                        && spec.selector.as_ref().is_some_and(query_ok)
-                        && other.as_deref().is_none_or(query_ok)
-                }
-                ContinuousPayload::ResolvedParts(parts_spec) => {
-                    spec.condition.is_none()
-                        && spec.as_emblem.is_none()
-                        && !spec.one_shot
-                        && matches!(
-                            spec.duration,
-                            spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn
-                                | spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration
-                                | spellwake_engine::characteristics::ResolvedDuration::WhileControllingAbilitySource
-                        )
-                        && spec.selector.as_ref().is_some_and(query_ok)
-                        && !parts_spec.0.is_empty()
-                        && parts_spec.0.iter().all(|part| {
-                            matches!(
-                                part,
-                                spellwake_engine::characteristics::ResolvedPartSpec::Abilities(_)
-                                    | spellwake_engine::characteristics::ResolvedPartSpec::Type(_)
-                                    | spellwake_engine::characteristics::ResolvedPartSpec::SetPT(_)
-                                    | spellwake_engine::characteristics::ResolvedPartSpec::SetPTExpr { .. }
-                                    | spellwake_engine::characteristics::ResolvedPartSpec::SetPower(_)
-                                    | spellwake_engine::characteristics::ResolvedPartSpec::SetToughness(_)
-                                    | spellwake_engine::characteristics::ResolvedPartSpec::ModifyPT(_)
-                                    | spellwake_engine::characteristics::ResolvedPartSpec::Color(_)
-                                    | spellwake_engine::characteristics::ResolvedPartSpec::BlockingRestriction(_)
-                            )
-                        })
-                }
-                _ => false,
-            }
-        }
-        Instruction::CreateTokens { creations } => creations.iter().all(|c| {
-            matches!(
-                c.base_size,
-                None | Some(
-                    TokenSize::AtCreation(_)
-                        | TokenSize::AtCreationPair { .. }
-                        | TokenSize::AbilitySourceCounters(_)
-                )
-            ) && matches!(
-                c.recipients,
-                TokenRecipients::Controller
-                    | TokenRecipients::EachPlayer
-                    | TokenRecipients::EachOpponent
-                    | TokenRecipients::Player(_)
-            )
-        }),
-        Instruction::ScheduleDelayedEventTrigger {
-            expires,
-            bind_target,
-            bind_player_target,
-            bind_objects,
-            bind_env_objects,
-            ..
-        } => {
-            !*bind_target
-                && !*bind_player_target
-                && bind_objects.as_deref().is_none_or(query_ok)
-                && bind_env_objects.iter().all(|(_, q)| query_ok(q))
-                && matches!(
-                    expires,
-                    spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration
-                        | spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn
-                        | spellwake_engine::characteristics::ResolvedDuration::UntilEndOfCombat
-                        | spellwake_engine::characteristics::ResolvedDuration::WhileObjectInZone { .. }
-                )
-        }
-        _ => false,
-    })
+    spellwake_engine::effects::supports_inline_replacement(body, allow_trigger_subject)
 }
 
 fn is_exile_that_many_top_library_rider(rider: &[v2::Effect]) -> bool {
@@ -12261,11 +11766,10 @@ pub(super) fn lower_damage_source_filter(
     let ctrl = match flt.controller {
         None => PlayerRelation::AnyParticipant,
         Some(ControllerRelation::You) => PlayerRelation::Controller,
-        Some(
-            ControllerRelation::Opponent
-            | ControllerRelation::Opponents
-            | ControllerRelation::NotYou,
-        ) => PlayerRelation::Opponent,
+        Some(ControllerRelation::Opponent | ControllerRelation::Opponents) => {
+            PlayerRelation::Opponent
+        }
+        Some(ControllerRelation::NotYou) => PlayerRelation::OtherPlayer,
         Some(_) => {
             return Err(LoweringError::Unsupported(
                 "v2:replacement-damage-source-controller",
@@ -12299,8 +11803,8 @@ pub(super) fn lower_damage_recipient(
             v2::PlayerRef::EnchantedPlayer => Ok(StaticDamageRecipient::AttachedHost),
             v2::PlayerRef::AnyOpponent
             | v2::PlayerRef::EachOpponent
-            | v2::PlayerRef::EachOtherPlayer
             | v2::PlayerRef::EachOtherOpponent => Ok(StaticDamageRecipient::Opponents),
+            v2::PlayerRef::EachOtherPlayer => Ok(StaticDamageRecipient::OtherPlayers),
             v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
                 Ok(StaticDamageRecipient::Players)
             }
@@ -13333,4 +12837,45 @@ pub(super) fn replacement_has_anaphora_exile_event(repl: &v2::Replacement) -> bo
         ),
         _ => false,
     }
+}
+
+#[test]
+fn replacement_support_checks_nested_context_and_retains_exact_search() {
+    use spellwake_engine::{
+        program::LibrarySearch,
+        toolbox::{ObjectQuery, PlayerSelector, PromptChoiceSpec},
+    };
+    let search = LibrarySearch::any_to_hand(std::num::NonZeroU8::MIN);
+    let mut body = ExecutableBody::new(
+        BodyTarget::None,
+        vec![Instruction::SearchLibrary {
+            filter: Box::new(search.clone()),
+        }],
+    );
+    normalize_inline_replacement_body(&mut body);
+    assert!(
+        matches!(&body.instructions[..],[Instruction::SearchLibrary{filter}] if **filter==search)
+    );
+    assert!(is_supported_inline_replacement_body(&body));
+    let objects = PromptChoiceSpec::choose_objects(
+        PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller),
+        ObjectQuery::TriggerSubject,
+        EngineValueExpr::literal(0),
+        EngineValueExpr::literal(1),
+        false,
+        None,
+        None,
+    );
+    body.instructions
+        .push(Instruction::PromptChoice(Box::new(objects)));
+    let mode = PromptChoiceSpec::choose_option(
+        spellwake_engine::program::ResolvingPlayer::Controller,
+        vec![("Choose".into(), body)],
+    );
+    let outer = ExecutableBody::new(
+        BodyTarget::None,
+        vec![Instruction::PromptChoice(Box::new(mode))],
+    );
+    assert!(!is_supported_inline_replacement_body(&outer));
+    assert!(is_supported_inline_replacement_body_with(&outer, true));
 }

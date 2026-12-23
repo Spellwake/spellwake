@@ -32,9 +32,9 @@ pub enum NativeControllerViewOutcome {
     Stale,
 }
 
-/// Outcome of a strictly read-only AI worker dry-run probe against `NativeGameRuntime`.
+/// Outcome of a strictly read-only AI dry-run probe against `NativeGameRuntime`.
 pub enum NativeProbeOutcome {
-    Results(Vec<crate::ai_runtime::worker_provider::AiWorkerProbeResult>),
+    Results(Vec<crate::ai_runtime::probe::AiProbeResult>),
     NotFound,
     StaleBasis,
 }
@@ -51,11 +51,12 @@ pub enum NativeScreenshotViewOutcome {
 
 /// Dry-run each candidate `PlayerAction` against a read-only `NativeScope` without
 /// mutating game state, retaining artifacts, or writing to any journal.
-#[must_use]
+/// # Errors
+/// Returns host resource errors instead of marking those candidates illegal.
 pub fn probe_candidates_on_scope(
     scope: &NativeScope<'_>,
     candidates: &[PlayerAction],
-) -> Vec<crate::ai_runtime::worker_provider::AiWorkerProbeResult> {
+) -> Result<Vec<crate::ai_runtime::probe::AiProbeResult>, NativeBridgeError> {
     candidates
         .iter()
         .enumerate()
@@ -66,18 +67,19 @@ pub fn probe_candidates_on_scope(
                 basis: scope.basis().clone(),
                 action: candidate.clone(),
             };
-            match scope.propose(&command) {
-                Ok(_prepared) => crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+            Ok(match scope.propose(&command) {
+                Err(error) if error.probe_unavailable() => return Err(error),
+                Ok(_prepared) => crate::ai_runtime::probe::AiProbeResult {
                     index,
                     legal: true,
                     reason: None,
                 },
-                Err(error) => crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                Err(error) => crate::ai_runtime::probe::AiProbeResult {
                     index,
                     legal: false,
                     reason: Some(probe_rejection_reason(&error)),
                 },
-            }
+            })
         })
         .collect()
 }
@@ -327,7 +329,8 @@ impl NativeGameRuntime {
             return Ok(None);
         }
         if snapshot.decisions.is_empty() && !should_skip_probe(&snapshot) {
-            let surface = crate::native_game::legal_surface::probe_legal_surface(&scope, &snapshot);
+            let surface = crate::native_game::legal_surface::probe_legal_surface(&scope, &snapshot)
+                .map_err(|error| NativeSourceError(Failure::Bridge(error)))?;
             if !surface.has_any_legal_non_pass {
                 return Ok(Some(ControllerStepPreview::FastPass(Box::new(snapshot))));
             }
@@ -685,7 +688,7 @@ impl NativeGameRuntime {
     pub fn probe_candidates(
         &self,
         repository: &NativeSourceRepository,
-        request: &crate::ai_runtime::worker_provider::AiWorkerProbeRequest,
+        request: &crate::ai_runtime::probe::AiProbeRequest,
     ) -> Result<NativeProbeOutcome, NativeSourceError> {
         request.validate().map_err(|_| invalid())?;
         let Some(recovered) = repository.recover_cached(
@@ -730,19 +733,20 @@ impl NativeGameRuntime {
             let scope = NativeScope::new(recovered.checkpoint().state(), binding)
                 .map_err(|e| NativeSourceError(Failure::Bridge(e)))?;
             probe_candidates_on_scope(&scope, &request.candidates)
-        };
+        }
+        .map_err(|error| NativeSourceError(Failure::Bridge(error)))?;
         Ok(NativeProbeOutcome::Results(results))
     }
 
     /// Strictly read-only dry-run probe accepting raw JSON candidates with either compact
-    /// Dynamic Worker handles (`"h1"`, `"b1"`, `"opp"`, `"cast-batch"`) or native `n1.*`
+    /// handles (`"h1"`, `"b1"`, `"opp"`, `"cast-batch"`) or native `n1.*`
     /// handles. Translates compact handles via the exact same `HandleCodec` as `compact_state`.
     /// # Errors
     /// Returns `NativeSourceError` if authoritative source recovery or artifact loading fails.
     pub fn probe_candidates_json(
         &self,
         repository: &NativeSourceRepository,
-        request: &crate::ai_runtime::worker_provider::AiWorkerRawProbeRequest,
+        request: &crate::ai_runtime::probe::AiRawProbeRequest,
     ) -> Result<NativeProbeOutcome, NativeSourceError> {
         request.validate().map_err(|_| invalid())?;
         let Some(recovered) = repository.recover_cached(
@@ -804,7 +808,7 @@ impl NativeGameRuntime {
                                 )
                             })
                     };
-                    match plan {
+                    Ok(match plan {
                         Ok(crate::ai_runtime::compact::ProbeCandidatePlan::Single(action)) => {
                             let command = PlayerCommand {
                                 request_id: Uuid::new_v4(),
@@ -812,47 +816,46 @@ impl NativeGameRuntime {
                                 action,
                             };
                             if command.validate().is_err() {
-                                return crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                                return Ok(crate::ai_runtime::probe::AiProbeResult {
                                     index,
                                     legal: false,
                                     reason: Some("invalid candidate action".to_owned()),
-                                };
+                                });
                             }
                             match scope.propose(&command) {
-                                Ok(_) => crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                                Err(error) if error.probe_unavailable() => return Err(error),
+                                Ok(_) => crate::ai_runtime::probe::AiProbeResult {
                                     index,
                                     legal: true,
                                     reason: None,
                                 },
-                                Err(error) => {
-                                    crate::ai_runtime::worker_provider::AiWorkerProbeResult {
-                                        index,
-                                        legal: false,
-                                        reason: Some(probe_rejection_reason(&error)),
-                                    }
-                                }
+                                Err(error) => crate::ai_runtime::probe::AiProbeResult {
+                                    index,
+                                    legal: false,
+                                    reason: Some(probe_rejection_reason(&error)),
+                                },
                             }
                         }
                         Ok(crate::ai_runtime::compact::ProbeCandidatePlan::CastBatch {
                             taps,
                             cast,
                         }) => {
-                            let legal = !scope.probe_cast_candidates(&taps, &[cast]).is_empty();
-                            crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                            let legal = !scope.probe_cast_candidates(&taps, &[cast])?.is_empty();
+                            crate::ai_runtime::probe::AiProbeResult {
                                 index,
                                 legal,
                                 reason: (!legal)
                                     .then(|| "cast-batch rejected by rules engine".to_owned()),
                             }
                         }
-                        Err(err) => crate::ai_runtime::worker_provider::AiWorkerProbeResult {
+                        Err(err) => crate::ai_runtime::probe::AiProbeResult {
                             index,
                             legal: false,
                             reason: Some(err.to_string()),
                         },
-                    }
+                    })
                 })
-                .collect::<Vec<_>>()
+                .collect::<Result<Vec<_>, NativeBridgeError>>()
         };
 
         let results = if let Some(view) = repository.read_existing_live_view(
@@ -874,7 +877,8 @@ impl NativeGameRuntime {
                 .project_lightweight(&metadata, &display)
                 .map_err(|_| invalid())?;
             probe_with_codec(&scope, &snapshot)
-        };
+        }
+        .map_err(|error| NativeSourceError(Failure::Bridge(error)))?;
         Ok(NativeProbeOutcome::Results(results))
     }
 

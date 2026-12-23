@@ -766,6 +766,163 @@ fn instant_custom_card_partition_sectors_dilemma_trigger_and_atomic_rejection() 
 }
 
 #[test]
+fn filtered_name_rejection_is_atomic_and_empty_domains_do_not_block_resolution() {
+    use spellwake_engine::toolbox::choice::{CardNameFilter, CardNameVocabulary};
+    use std::sync::Arc;
+    let vocab = vocabulary();
+    let mut filter = CardNameFilter::types(&["Legendary", "Creature"], &[], &[]);
+    filter.mana_value = Some(ValueExpr::Count {
+        zone: spellwake_engine::program::ValueZone::Battlefield,
+        filter: Box::new(ObjectFilter::creature()),
+        controller_scope: None,
+    });
+    let spell = sorcery(
+        vec![
+            Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::filtered_card_name(filter),
+                category: ChoiceCategory::Generic,
+                bind_to: BindingId(1),
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })),
+            Instruction::ApplyContinuous(Box::new(ApplyContinuousSpec {
+                selector: Some(ObjectQuery::zone(
+                    QueryZone::Battlefield,
+                    ObjectFilter::creature(),
+                )),
+                payload: ContinuousPayload::BecomeCopyOfChosenName {
+                    name_binding: Some(BindingId(1)),
+                    exceptions: Box::default(),
+                },
+                duration: ResolvedDuration::UntilEndOfTurn,
+                condition: None,
+                one_shot: false,
+                as_emblem: None,
+                emblem_label: None,
+                record_chosen_player: None,
+            })),
+            Instruction::AdjustLife(Box::new(AdjustLifeSpec::gain(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                ValueExpr::literal(4),
+            ))),
+        ],
+        &vocab,
+    );
+    let names = Arc::new(CardNameVocabulary::from_priced_faces([
+        ("Outsider", "Legendary Creature", 1),
+        ("Too Expensive", "Legendary Creature", 2),
+        ("Not Legendary", "Creature", 1),
+    ]));
+    let mut game = init_world(
+        vocab.clone(),
+        vec![
+            in_hand(1, P0, spell.clone()),
+            bf(2, P1, bear(2, 2, BTreeSet::new(), &vocab)),
+        ],
+    );
+    game.set_card_name_vocabulary(names.clone());
+    let mut outsider = bear(7, 6, BTreeSet::new(), &vocab);
+    outsider.names = spellwake_contracts::names::ObjectNames::single(
+        spellwake_contracts::names::EnglishCardName::new("Outsider".into()).unwrap(),
+    );
+    let mut public = std::collections::BTreeMap::new();
+    spellwake_engine::program::Program::register_shared_card_names(
+        &Arc::new(outsider.clone()),
+        &mut public,
+    );
+    game.set_conjure_catalog(Arc::new(public));
+    let paused = cast_untargeted(&game, 1);
+    let state = paused.state();
+    let decision = state.pending_decision().unwrap();
+    let answer = |name: &str| GameCommand::Reply {
+        decision: decision.id(),
+        choice: DecisionReply::PromptChoice(PromptChoiceReply::CardName(name.into())),
+    };
+    for rejected in ["Too Expensive", "Not Legendary", "Fabricated"] {
+        assert!(attempt(state, P0, answer(rejected)).is_err());
+        assert_eq!(state.execution().life_total(P0), Some(&20.into()));
+        assert!(state.execution().choice_history().is_empty());
+        assert_eq!(state.pending_decision().unwrap().id(), decision.id());
+    }
+    let result = submit(state, P0, answer("Outsider"));
+    assert_eq!(result.state().execution().life_total(P0), Some(&24.into()));
+    assert_eq!(result.state().execution().choice_history().len(), 1);
+
+    let receiver = object(result.state(), 2);
+    let actual = result
+        .state()
+        .execution()
+        .copiable_program(receiver)
+        .unwrap();
+    assert_eq!(actual.names, outsider.names);
+    let evaluated = result
+        .state()
+        .execution()
+        .evaluated_characteristics()
+        .unwrap();
+    let current = evaluated.get(receiver).unwrap();
+    assert_eq!(current.current_names, outsider.names);
+    assert_eq!(
+        current.power_toughness.as_ref().unwrap().derived.power,
+        RulesInteger::from(7)
+    );
+
+    // With a release vocabulary, a private matching card cannot substitute
+    // for a missing public definition, even when the chooser knows the name.
+    let mut private = init_world(
+        vocab.clone(),
+        vec![
+            in_hand(1, P0, spell.clone()),
+            bf(2, P1, bear(2, 2, BTreeSet::new(), &vocab)),
+            in_hand(3, P1, outsider.clone()),
+        ],
+    );
+    private.set_card_name_vocabulary(names.clone());
+    assert!(!private.execution().has_conjure_program("Outsider"));
+    // A match-local overlay remains available to explicit conjures but cannot
+    // supply a missing public definition for a name chosen from the catalogue.
+    private.register_conjure_program(outsider).unwrap();
+    assert!(private.execution().has_conjure_program("Outsider"));
+    let pending = cast_untargeted(&private, 1);
+    let d = pending.state().pending_decision().unwrap();
+    let unchanged = submit(
+        pending.state(),
+        P0,
+        GameCommand::Reply {
+            decision: d.id(),
+            choice: DecisionReply::PromptChoice(PromptChoiceReply::CardName("Outsider".into())),
+        },
+    );
+    let id = object(unchanged.state(), 2);
+    let evaluated = unchanged
+        .state()
+        .execution()
+        .evaluated_characteristics()
+        .unwrap();
+    assert_eq!(
+        evaluated
+            .get(id)
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        RulesInteger::from(2)
+    );
+
+    let mut empty = init_world(vocab, vec![in_hand(1, P0, spell)]);
+    empty.set_card_name_vocabulary(names);
+    let result = cast_untargeted(&empty, 1);
+    assert!(result.state().pending_decision().is_none());
+    assert!(result.state().execution().choice_history().is_empty());
+    assert_eq!(result.state().execution().life_total(P0), Some(&24.into()));
+}
+
+#[test]
 fn for_each_suspends_and_resumes_prompt_choice_per_item() {
     let vocab = vocabulary();
     let spell = sorcery(
@@ -4253,6 +4410,670 @@ fn phase16_surveil_populates_last_moved_objects_when_milled_to_graveyard() {
         ObjectZone::Hand(P0),
         "Surveil into graveyard must populate last_moved_objects for follow-up LastMoved move"
     );
+}
+
+#[test]
+fn modal_card_copy_keeps_empty_slots_and_owns_its_mana_payment() {
+    use spellwake_engine::{
+        mana::ManaType,
+        program::{
+            DamageAmountSpec, ModalUniqueness, MultiTargetSpec, ProgramKind, SingleTargetKind,
+            SourceStateExpr, SpellModes, TargetBound, TargetSlotSpec,
+        },
+        toolbox::{ImmediateCastSpec, StackOpSpec},
+    };
+    let vocab = vocabulary();
+    let slot = |id| {
+        TargetSlotSpec::new(
+            SingleTargetKind::Player {
+                opponents_only: false,
+            },
+            TargetBound::Fixed(0),
+            TargetBound::Fixed(1),
+            BindingId(id),
+        )
+    };
+    let damage = |id, amount| {
+        Instruction::DealDamage(Box::new(DealDamageSpec::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::BoundTargets(BindingId(id)),
+            DamageAmountSpec::Expr(ValueExpr::literal(amount)),
+        )))
+    };
+    let body = ExecutableBody::new(
+        BodyTarget::MultiTarget(Box::new(MultiTargetSpec::new(vec![slot(10), slot(11)]))),
+        vec![damage(10, 5), damage(11, 2)],
+    );
+    let gain = ExecutableBody::new(
+        BodyTarget::None,
+        vec![Instruction::AdjustLife(Box::new(AdjustLifeSpec::gain(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            ValueExpr::SourceState(SourceStateExpr::ManaSpentToCast),
+        )))],
+    );
+    let reply = |state: &GameState, choice| {
+        submit(
+            state,
+            P0,
+            GameCommand::Reply {
+                decision: state.pending_decision().expect("announcement").id(),
+                choice: DecisionReply::PromptChoice(choice),
+            },
+        )
+    };
+    for (modal, copy) in [(true, true), (false, true), (true, false)] {
+        let mut cast = ImmediateCastSpec::new(
+            ObjectQuery::zone(QueryZone::Exile, ObjectFilter::any()),
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            false,
+            true,
+            false,
+        );
+        cast.copy_card = copy;
+        let parent = sorcery(
+            vec![
+                Instruction::MutatePlayer(Box::new(MutatePlayerSpec::add_mana(
+                    ResolvingPlayer::Controller,
+                    spellwake_engine::program::EffectManaYield::Fixed(
+                        [(ManaType::Green, 2.into())].into_iter().collect(),
+                    ),
+                ))),
+                Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(cast))),
+            ],
+            &vocab,
+        );
+        let mut card = Program::sorcery(
+            ManaCost::generic(4.into()),
+            if modal { gain.clone() } else { body.clone() },
+        );
+        if modal {
+            let ProgramKind::Spell(spell) = &mut card.kind else {
+                unreachable!()
+            };
+            spell.modes = Some(SpellModes {
+                minimum: 1,
+                maximum: 2,
+                allow_repeat: false,
+                distinct_targets: false,
+                uniqueness: ModalUniqueness::None,
+                additional: vec![body.clone()],
+                conditional_maximum: None,
+                mode_costs: vec![ManaCost::free(), ManaCost::generic(2.into())],
+                escalate_mana: None,
+                escalate_extra_costs: vec![],
+                pawprint_budget: None,
+                mode_pawprint_costs: vec![],
+                prefix: None,
+                suffix: None,
+                dynamic_count: None,
+                random: false,
+                up_to_x: false,
+                kicked_count: None,
+            });
+        }
+        let game = init_world(
+            vocab.clone(),
+            vec![
+                in_hand(1, P0, parent),
+                SeedCard {
+                    card: CardId(2),
+                    owner: P0,
+                    destination: ObjectDestination::Exile,
+                    program: validated(card, &vocab),
+                },
+            ],
+        );
+        let mut first = cast_untargeted(&game, 1).into_state();
+        if modal {
+            // Announce in reverse order so sorting by printed mode must carry
+            // the selected slots along with the correct occurrence.
+            first = reply(&first, PromptChoiceReply::Options(vec![1, 0])).into_state();
+        }
+        let second = reply(&first, PromptChoiceReply::Targets(vec![])).into_state();
+        let ready = reply(
+            &second,
+            PromptChoiceReply::Targets(vec![TargetRef::Player(P1)]),
+        );
+        let [spell] = ready.state().execution().window().entries() else {
+            panic!("one announced spell")
+        };
+        let selected = spell.targets().targets();
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].choice().target, TargetRef::Player(P1));
+        assert_eq!(selected[0].choice().clause.0, 1);
+        if modal {
+            assert_eq!(
+                ready.state().execution().mana(P0, ManaType::Green),
+                0.into()
+            );
+            let events = all_occurrences(&ready);
+            assert!(events.iter().any(|o|matches!(o,RulesOccurrence::ManaDebited{payment,..} if payment.source==spell.id() && payment.payer==P0)));
+            assert!(events.iter().any(|o|matches!(o,RulesOccurrence::CastCompleted(cast) if cast.entry()==spell.id() && cast.total_mana_spent()==&2.into())));
+        }
+        let resolved = pass_pair(ready.state()).into_state();
+        assert_eq!(
+            resolved.execution().life_total(P1),
+            Some(&18.into()),
+            "only second slot deals damage"
+        );
+        assert_eq!(
+            resolved.execution().life_total(P0),
+            Some(&if modal { 22.into() } else { 20.into() }),
+            "the child sees its own payment"
+        );
+    }
+}
+
+#[test]
+fn modal_card_copy_prompts_each_slot_and_pays_escalate_after_targets() {
+    use spellwake_engine::{
+        activated::ExtraActivationCost,
+        program::{
+            AnyTargetKind, DamageAmountSpec, ModalUniqueness, MultiTargetSpec, ProgramKind,
+            SingleTargetKind, SpellModes, TargetSlotSpec,
+        },
+        toolbox::{ImmediateCastSpec, StackOpSpec},
+    };
+    let vocab = vocabulary();
+    let mut cast = ImmediateCastSpec::new(
+        ObjectQuery::zone(QueryZone::Exile, ObjectFilter::any()),
+        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        false,
+        true,
+        false,
+    );
+    cast.copy_card = true;
+    let copier = sorcery(
+        vec![Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
+            cast,
+        )))],
+        &vocab,
+    );
+    let life = ExecutableBody::new(
+        BodyTarget::None,
+        vec![Instruction::AdjustLife(Box::new(AdjustLifeSpec::gain(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            ValueExpr::literal(2),
+        )))],
+    );
+    let two_slots = ExecutableBody::new(
+        BodyTarget::MultiTarget(Box::new(MultiTargetSpec::new(vec![
+            TargetSlotSpec::single(
+                SingleTargetKind::AnyTarget(AnyTargetKind::Any),
+                BindingId(10),
+            ),
+            {
+                let mut slot = TargetSlotSpec::single(
+                    SingleTargetKind::Player {
+                        opponents_only: false,
+                    },
+                    BindingId(11),
+                );
+                slot.relations
+                    .push(spellwake_engine::program::TargetSlotRelation::DistinctFromSlot(0));
+                slot
+            },
+        ]))),
+        vec![
+            Instruction::DealDamage(Box::new(DealDamageSpec::new(
+                DamageSourceQuery::EntrySource,
+                DamageTargetQuery::BoundTargets(BindingId(10)),
+                DamageAmountSpec::Expr(ValueExpr::literal(3)),
+            ))),
+            Instruction::AdjustLife(Box::new(AdjustLifeSpec::gain(
+                PlayerSelector::Bound(BindingId(11)),
+                ValueExpr::literal(3),
+            ))),
+        ],
+    );
+    let reply = |state: &GameState, choice| GameCommand::Reply {
+        decision: state
+            .pending_decision()
+            .expect("pending copy announcement")
+            .id(),
+        choice: DecisionReply::PromptChoice(choice),
+    };
+    let answer = |state: &GameState, choice| submit(state, P0, reply(state, choice)).into_state();
+    for discard in [false, true] {
+        let mut card = Program::sorcery(ManaCost::generic(4.into()), life.clone());
+        let ProgramKind::Spell(spell) = &mut card.kind else {
+            unreachable!()
+        };
+        let cost = if discard {
+            ExtraActivationCost::DiscardCards {
+                filter: ObjectFilter::any(),
+                count: std::num::NonZeroU8::new(1),
+                whole_hand: false,
+                random: false,
+                distinct_names: false,
+            }
+        } else {
+            ExtraActivationCost::TapPermanent {
+                filter: ObjectFilter::creature(),
+                count: std::num::NonZeroU8::new(1),
+                exclude_source: false,
+                min_total_power: None,
+            }
+        };
+        spell.modes = Some(SpellModes {
+            minimum: 1,
+            maximum: 3,
+            allow_repeat: false,
+            distinct_targets: false,
+            uniqueness: ModalUniqueness::None,
+            additional: vec![two_slots.clone(), life.clone()],
+            conditional_maximum: None,
+            mode_costs: vec![],
+            escalate_mana: None,
+            escalate_extra_costs: vec![cost],
+            pawprint_budget: None,
+            mode_pawprint_costs: vec![],
+            prefix: None,
+            suffix: None,
+            dynamic_count: None,
+            random: false,
+            up_to_x: false,
+            kicked_count: None,
+        });
+        let game = init_world(
+            vocab.clone(),
+            vec![
+                in_hand(1, P0, copier.clone()),
+                SeedCard {
+                    card: CardId(2),
+                    owner: P0,
+                    destination: ObjectDestination::Exile,
+                    program: validated(card, &vocab),
+                },
+                in_hand(3, P0, bear(2, 2, BTreeSet::new(), &vocab)),
+                bf(4, P0, bear(2, 2, BTreeSet::new(), &vocab)),
+                bf(5, P1, bear(2, 2, BTreeSet::new(), &vocab)),
+            ],
+        );
+        let prompt = cast_untargeted(&game, 1).into_state();
+        // Only one payment is available. The third mode cannot be added.
+        let RuleFrame::PromptChoice(frame) = prompt.pending_decision().unwrap().frame() else {
+            panic!("missing mode prompt")
+        };
+        assert!(matches!(
+            frame.domain,
+            ResolvedPromptDomain::Options { min: 1, max: 2, .. }
+        ));
+        let first = answer(&prompt, PromptChoiceReply::Options(vec![0, 1]));
+        let second = answer(
+            &first,
+            PromptChoiceReply::Targets(vec![TargetRef::Player(P1)]),
+        );
+        let RuleFrame::PromptChoice(second_prompt) = second.pending_decision().unwrap().frame()
+        else {
+            panic!("missing second slot")
+        };
+        assert_eq!(
+            second_prompt.domain,
+            ResolvedPromptDomain::Targets {
+                candidates: vec![TargetRef::Player(P0)],
+                min: 1,
+                max: 1
+            }
+        );
+        let costs = answer(
+            &second,
+            PromptChoiceReply::Targets(vec![TargetRef::Player(P0)]),
+        );
+        let RuleFrame::PromptChoice(frame) = costs.pending_decision().unwrap().frame() else {
+            panic!("no payment prompt")
+        };
+        let valid = object(&game, if discard { 3 } else { 4 });
+        assert_eq!(
+            frame.domain,
+            ResolvedPromptDomain::Objects {
+                candidates: vec![valid],
+                min: 1,
+                max: 1,
+                hidden: false
+            }
+        );
+        let basis = costs.basis().clone();
+        for invalid in [vec![], vec![valid, valid], vec![object(&game, 5)]] {
+            assert!(
+                attempt(
+                    &costs,
+                    P0,
+                    reply(&costs, PromptChoiceReply::Objects(invalid))
+                )
+                .is_err()
+            );
+            assert_eq!(costs.basis(), &basis);
+        }
+        let ready = answer(&costs, PromptChoiceReply::Objects(vec![valid]));
+        let [copy] = ready.execution().window().entries() else {
+            panic!("one copy")
+        };
+        assert_eq!(
+            copy.targets()
+                .targets()
+                .iter()
+                .map(|t| t.choice().target)
+                .collect::<Vec<_>>(),
+            vec![TargetRef::Player(P1), TargetRef::Player(P0)]
+        );
+        let current = ready.execution().window().cards();
+        assert_eq!(
+            current.get(object(&ready, 3)).unwrap().zone(),
+            if discard {
+                ObjectZone::Graveyard(P0)
+            } else {
+                ObjectZone::Hand(P0)
+            }
+        );
+        assert_eq!(
+            current.get(object(&ready, 4)).unwrap().tapped(),
+            Some(!discard)
+        );
+        assert_eq!(
+            current.get(object(&ready, 5)).unwrap().tapped(),
+            Some(false)
+        );
+        assert_eq!(object(&ready, 2), object(&game, 2));
+        let resolved = pass_pair(&ready).into_state();
+        assert_eq!(resolved.execution().life_total(P0), Some(&25.into()));
+        assert_eq!(resolved.execution().life_total(P1), Some(&17.into()));
+    }
+}
+
+#[test]
+fn modal_card_copy_preserves_repetitions_and_per_mode_targets() {
+    use spellwake_engine::{
+        program::{DamageAmountSpec, ModalUniqueness, ProgramKind, SpellModes},
+        toolbox::{ImmediateCastSpec, StackOpSpec},
+    };
+    let vocab = vocabulary();
+    let mut cast = ImmediateCastSpec::new(
+        ObjectQuery::zone(QueryZone::Exile, ObjectFilter::any()),
+        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        false,
+        true,
+        false,
+    );
+    cast.copy_card = true;
+    let copier = sorcery(
+        vec![Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
+            cast,
+        )))],
+        &vocab,
+    );
+    // Fiery Confluence's repeated opponent damage, with a targeted third mode
+    // to exercise independent target binding on the same starting state.
+    let damage = |target, recipients, amount| {
+        ExecutableBody::new(
+            target,
+            vec![Instruction::DealDamage(Box::new(DealDamageSpec::new(
+                DamageSourceQuery::EntrySource,
+                recipients,
+                DamageAmountSpec::Expr(ValueExpr::literal(amount)),
+            )))],
+        )
+    };
+    let mut card = Program::sorcery(
+        ManaCost::generic(4.into()),
+        damage(
+            BodyTarget::None,
+            DamageTargetQuery::Objects(ObjectQuery::zone(
+                QueryZone::Battlefield,
+                ObjectFilter::creature(),
+            )),
+            1,
+        ),
+    );
+    let ProgramKind::Spell(spell) = &mut card.kind else {
+        unreachable!()
+    };
+    spell.modes = Some(SpellModes {
+        minimum: 3,
+        maximum: 3,
+        allow_repeat: true,
+        distinct_targets: false,
+        uniqueness: ModalUniqueness::None,
+        additional: vec![
+            damage(
+                BodyTarget::None,
+                DamageTargetQuery::Players(PlayerSelector::Group(AffectedPlayers::EachOpponent)),
+                2,
+            ),
+            damage(BodyTarget::SINGLE_PLAYER, DamageTargetQuery::Targets, 1),
+        ],
+        conditional_maximum: None,
+        mode_costs: vec![],
+        escalate_mana: None,
+        escalate_extra_costs: vec![],
+        pawprint_budget: None,
+        mode_pawprint_costs: vec![],
+        prefix: None,
+        suffix: None,
+        dynamic_count: None,
+        random: false,
+        up_to_x: false,
+        kicked_count: None,
+    });
+    let game = init_world(
+        vocab.clone(),
+        vec![
+            in_hand(1, P0, copier),
+            SeedCard {
+                card: CardId(2),
+                owner: P0,
+                destination: ObjectDestination::Exile,
+                program: validated(card, &vocab),
+            },
+        ],
+    );
+    let original = object(&game, 2);
+    let paused = cast_untargeted(&game, 1).into_state();
+    let answer = |state: &GameState, choice| {
+        submit(
+            state,
+            P0,
+            GameCommand::Reply {
+                decision: state.pending_decision().expect("copy cast prompt").id(),
+                choice: DecisionReply::PromptChoice(choice),
+            },
+        )
+        .into_state()
+    };
+    for (announced, expected, players, life) in [
+        ([1, 1, 1], [1, 1, 1], vec![], [20, 14]),
+        ([2, 1, 2], [1, 2, 2], vec![P1, P0], [19, 17]),
+    ] {
+        let mut state = answer(&paused, PromptChoiceReply::Options(announced.to_vec()));
+        let targets = players
+            .into_iter()
+            .map(TargetRef::Player)
+            .collect::<Vec<_>>();
+        for target in &targets {
+            state = answer(&state, PromptChoiceReply::Targets(vec![*target]));
+        }
+        let [copy] = state.execution().window().entries() else {
+            panic!("expected one copy")
+        };
+        assert_eq!(
+            state
+                .execution()
+                .chosen_spell_modes(copy.id())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(
+            copy.targets()
+                .targets()
+                .iter()
+                .map(|t| t.choice().target)
+                .collect::<Vec<_>>(),
+            targets
+        );
+        let resolved = pass_pair(&state).into_state();
+        for (seat, expected) in [P0, P1].into_iter().zip(life) {
+            assert_eq!(
+                resolved.execution().life_total(seat),
+                Some(&RulesInteger::from(i64::from(expected)))
+            );
+        }
+        assert_eq!(object(&resolved, 2), original);
+        assert_eq!(
+            resolved
+                .execution()
+                .window()
+                .cards()
+                .get(original)
+                .unwrap()
+                .zone(),
+            ObjectZone::Exile
+        );
+    }
+}
+
+#[test]
+fn modal_card_copy_offers_later_modes_and_preserves_bounded_targets_and_costs() {
+    use spellwake_engine::{
+        program::{DamageAmountSpec, ModalUniqueness, ProgramKind, SpellModes},
+        toolbox::{ImmediateCastSpec, StackOpSpec},
+    };
+    let vocab = vocabulary();
+    let mut cast = ImmediateCastSpec::new(
+        ObjectQuery::zone(QueryZone::Exile, ObjectFilter::any()),
+        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        true,
+        true,
+        false,
+    );
+    cast.copy_card = true;
+    let copier = sorcery(
+        vec![Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
+            cast,
+        )))],
+        &vocab,
+    );
+    let damage = ExecutableBody::new(
+        BodyTarget::filtered_permanent(ObjectFilter::creature()),
+        vec![Instruction::DealDamage(Box::new(DealDamageSpec::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::Targets,
+            DamageAmountSpec::Expr(ValueExpr::literal(1)),
+        )))],
+    );
+    let gain = ExecutableBody::new(
+        BodyTarget::None,
+        vec![Instruction::AdjustLife(Box::new(AdjustLifeSpec::gain(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            ValueExpr::literal(2),
+        )))],
+    );
+    let mut card = Program::sorcery(ManaCost::generic(4.into()), damage.clone());
+    let ProgramKind::Spell(spell) = &mut card.kind else {
+        unreachable!()
+    };
+    spell.modes = Some(SpellModes {
+        minimum: 1,
+        maximum: 2,
+        allow_repeat: false,
+        distinct_targets: false,
+        uniqueness: ModalUniqueness::None,
+        additional: vec![
+            gain.clone(),
+            damage.with_permanent_target_bounds(0, 2),
+            gain,
+        ],
+        conditional_maximum: None,
+        mode_costs: vec![
+            ManaCost::free(),
+            ManaCost::free(),
+            ManaCost::free(),
+            ManaCost::generic(1.into()),
+        ],
+        escalate_mana: Some(ManaCost::generic(1.into())),
+        escalate_extra_costs: vec![],
+        pawprint_budget: None,
+        mode_pawprint_costs: vec![],
+        prefix: None,
+        suffix: None,
+        dynamic_count: None,
+        random: false,
+        up_to_x: false,
+        kicked_count: None,
+    });
+    let mut cards = vec![
+        in_hand(1, P0, copier),
+        SeedCard {
+            card: CardId(2),
+            owner: P0,
+            destination: ObjectDestination::Exile,
+            program: validated(card, &vocab),
+        },
+    ];
+    let reply = |state: &GameState, choice| GameCommand::Reply {
+        decision: state.pending_decision().expect("copy prompt").id(),
+        choice: DecisionReply::PromptChoice(choice),
+    };
+    let answer = |state: &GameState, choice| submit(state, P0, reply(state, choice)).into_state();
+    let choose_card = |game: &GameState| {
+        let offer = cast_untargeted(game, 1).into_state();
+        answer(&offer, PromptChoiceReply::Objects(vec![object(game, 2)]))
+    };
+    let empty = init_world(vocab.clone(), cards.clone());
+    let modes = choose_card(&empty);
+    let RuleFrame::PromptChoice(prompt) = modes.pending_decision().unwrap().frame() else {
+        panic!("expected modes")
+    };
+    let ResolvedPromptDomain::Options {
+        labels, min, max, ..
+    } = &prompt.domain
+    else {
+        panic!("expected options")
+    };
+    assert_eq!(labels, &["Mode 2", "Mode 3"]);
+    assert_eq!((*min, *max), (1, 1));
+    let basis = modes.basis().clone();
+    for picks in [vec![2], vec![0, 1]] {
+        assert!(attempt(&modes, P0, reply(&modes, PromptChoiceReply::Options(picks))).is_err());
+        assert_eq!(modes.basis(), &basis);
+    }
+    // The first visible choice still addresses the second printed mode.
+    let copy = answer(&modes, PromptChoiceReply::Options(vec![0]));
+    let resolved = pass_pair(&copy).into_state();
+    assert_eq!(resolved.execution().life_total(P0), Some(&22.into()));
+
+    cards.extend([
+        bf(3, P0, bear(2, 2, BTreeSet::new(), &vocab)),
+        bf(4, P1, bear(2, 2, BTreeSet::new(), &vocab)),
+    ]);
+    let board = init_world(vocab, cards);
+    let targets = answer(&choose_card(&board), PromptChoiceReply::Options(vec![2]));
+    let creatures = [object(&board, 4), object(&board, 3)];
+    for selected in [vec![], creatures.map(TargetRef::Object).to_vec()] {
+        let copy = answer(&targets, PromptChoiceReply::Targets(selected.clone()));
+        let [entry] = copy.execution().window().entries() else {
+            panic!("expected one copy")
+        };
+        assert_eq!(
+            entry
+                .targets()
+                .targets()
+                .iter()
+                .map(|t| t.choice().target)
+                .collect::<Vec<_>>(),
+            selected
+        );
+        let resolved = pass_pair(&copy).into_state();
+        for creature in creatures {
+            assert_eq!(
+                resolved.execution().battlefield_marked_damage(creature),
+                Some(if selected.is_empty() {
+                    0.into()
+                } else {
+                    1.into()
+                })
+            );
+        }
+    }
 }
 
 #[test]

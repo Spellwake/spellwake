@@ -214,6 +214,11 @@ pub struct RequestActor {
     verified_bearer_expiry: u64,
 }
 impl RequestActor {
+    /// Distinguish a refreshed bearer from an earlier queued access check.
+    /// This key never authorizes work and carries no credential.
+    pub(crate) fn retention_key(&self) -> (u128, u64) {
+        (self.session.as_u128(), self.verified_bearer_expiry)
+    }
     /// Observe an already authenticated original deadline in owned fixture tests.
     /// This cannot construct or extend a caller proof and is absent in production.
     #[cfg(test)]

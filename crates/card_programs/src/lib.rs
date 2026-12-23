@@ -19,6 +19,32 @@ use spellwake_engine::{
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod audit;
+
+/// A release-wide name domain independent of successful program compilation and deck contents.
+#[must_use]
+pub fn card_name_vocabulary(
+    cards: &[InventoryCard],
+) -> spellwake_engine::toolbox::choice::CardNameVocabulary {
+    spellwake_engine::toolbox::choice::CardNameVocabulary::from_priced_faces(
+        cards
+            .iter()
+            .filter(|card| {
+                !card.is_token_or_emblem()
+                    && !matches!(card.layout.as_str(), "art_series" | "minigame")
+            })
+            .flat_map(|card| &card.faces)
+            .filter_map(|face| {
+                Some((
+                    face.name.as_str(),
+                    face.type_line.as_deref()?,
+                    face.mana_cost
+                        .as_deref()
+                        .map_or(0, spellwake_content::mana_cost_value),
+                ))
+            }),
+    )
+}
+
 pub mod catalog_support;
 pub mod commander;
 pub mod custom_card;
@@ -274,6 +300,7 @@ pub struct Coverage {
 /// alter a resolved binding through this registry.
 #[derive(Debug, Clone)]
 pub struct BoundProgram {
+    is_template: bool,
     key: ProgramKey,
     scope: Scope,
     instruction: std::sync::Arc<Program>,
@@ -1021,6 +1048,7 @@ impl Registry {
                         bindings.insert(
                             id,
                             BoundProgram {
+                                is_template: card.is_token_or_emblem(),
                                 key: def.key,
                                 scope: def.scope,
                                 instruction: std::sync::Arc::new(def.program),
@@ -1075,12 +1103,18 @@ impl Registry {
     /// Shared printed-name lookup for named-card conjures in matches and audits.
     pub fn conjure_catalog(&self) -> BTreeMap<String, std::sync::Arc<Program>> {
         let mut catalog = BTreeMap::new();
-        for bound in self.bindings.values() {
+        for bound in self.bindings.values().filter(|b| !b.is_template) {
+            Program::register_shared_card_names(&bound.shared_program(), &mut catalog);
+        }
+        // Templates have their own identities and never replace physical faces.
+        for bound in self.bindings.values().filter(|b| b.is_template) {
             let shared = bound.shared_program();
             for name in shared.names.iter() {
                 let key = name.as_str().trim().to_ascii_lowercase();
                 if !key.is_empty() {
-                    catalog.insert(key, std::sync::Arc::clone(&shared));
+                    catalog
+                        .entry(key)
+                        .or_insert_with(|| std::sync::Arc::clone(&shared));
                 }
             }
         }

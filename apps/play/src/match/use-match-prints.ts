@@ -3,7 +3,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
-import { matchPrint, type MatchPrints } from "./match-prints";
+import { matchPrint, matchesPrintCardName, missingCopyNames, visibleMatchPrints, type MatchPrints } from "./match-prints";
 
 /** Request only printings visible in this live, spectator or replay snapshot. */
 export function useMatchPrints(objects?: readonly PlayerObject[]): MatchPrints {
@@ -115,18 +115,6 @@ export function useMatchPrints(objects?: readonly PlayerObject[]): MatchPrints {
             });
             entries.push([p.id, print]);
             entries.push(["def:" + p.definitionId, print]);
-            const nameKey = card?.name?.trim().toLowerCase();
-            if (nameKey) {
-              entries.push(["name:" + nameKey, print]);
-              // Also index individual face names for DFC/MDFC/Split/Adventure cards so Clones
-              // copying a single face resolve the copied printing cleanly.
-              if (nameKey.includes("//")) {
-                for (const faceName of nameKey.split(/\s*\/\/\s*/)) {
-                  const trimmed = faceName.trim();
-                  if (trimmed) entries.push(["name:" + trimmed, print]);
-                }
-              }
-            }
           }
           return entries;
         },
@@ -158,7 +146,15 @@ export function useMatchPrints(objects?: readonly PlayerObject[]): MatchPrints {
           const preferred =
             res.data.items.find((item) => item.finish === "nonfoil") ??
             res.data.items[0]!;
-          const print = matchPrint(preferred);
+          const labels = await services.api.catalogue(
+            await ownerBearer(services, owner),
+            { definitionIds: [definitionId], printingIds: [] },
+            signal,
+          );
+          const card = labels.status === "success"
+            ? labels.data.cards.find((c) => c.id === definitionId)
+            : undefined;
+          const print = matchPrint({ ...preferred, name: card?.name, typeLine: card?.typeLine });
           return [["def:" + definitionId, print]] as [
             string,
             ReturnType<typeof matchPrint>,
@@ -168,11 +164,46 @@ export function useMatchPrints(objects?: readonly PlayerObject[]): MatchPrints {
     ],
     combine: (results) => results.flatMap((r) => r.data ?? []),
   });
-  return useMemo(() => {
+  const visible = useMemo(() => {
     const resolved = stableRef.current.resolved;
-    for (const [key, value] of entries) {
-      resolved.set(key, value);
+    for (const [key, value] of entries) resolved.set(key, value);
+    return visibleMatchPrints(resolved, objects ?? []);
+  }, [entries, objects, sessionKey]);
+
+  const missing = useMemo(() => missingCopyNames(visible, objects ?? []), [visible, objects]);
+  const copies = useQueries({
+    // The deck-import resolver indexes only front names. The catalogue also
+    // searches reverse faces. Require an exact face before using a result.
+    queries: missing.map((name) => ({
+      queryKey: ["match-copy-print", owner?.accountId, owner?.sessionId, name],
+      enabled: !!owner && !!services,
+      gcTime: 0,
+      staleTime: Infinity,
+      retry: 1,
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        if (!owner || !services) return null;
+        const result = await services.api.searchCardsRich(
+          await ownerBearer(services, owner),
+          { query: name, uniqueCards: true, limit: 50 },
+          signal,
+        );
+        if (result.status !== "success") throw new Error("Could not load a copied face.");
+        const card = result.data.items.find((item) => matchesPrintCardName(item.name, name));
+        if (!card) return null;
+        return matchPrint({ ...card, set: { code: card.setCode } });
+      },
+    })),
+    combine: (results) => results.map((r) => r.data),
+  });
+  return useMemo(() => {
+    if (!copies.length) return visible;
+    const now = new Map(visible);
+    for (const [index, name] of missing.entries()) {
+      const print = copies[index];
+      if (print?.cardName && matchesPrintCardName(print.cardName, name)) {
+        now.set("name:" + name.trim().toLowerCase(), print);
+      }
     }
-    return new Map(resolved);
-  }, [entries, sessionKey]);
+    return now;
+  }, [visible, copies, missing]);
 }

@@ -31,7 +31,8 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidCastResource);
         }
-        let spend = self.prepare_mana_payment(&cost, payment, actor)?;
+        let spend_policy = self.general_mana_spend_policy(actor);
+        let spend = self.prepare_mana_payment_with_policy(&cost, &spend_policy, payment, actor)?;
         let (window, entry) =
             self.window
                 .record_emblem_activation(self.window.revision(), actor, emblem)?;

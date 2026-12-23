@@ -879,13 +879,13 @@ fn avacyn_rules_blessings_of_nature_enforces_and_applies_the_announced_shares() 
     );
     let first = physical(&initial, 2).id();
     let second = physical(&initial, 3).id();
-    let cast = |shares| GameCommand::CastWithResources {
+    let cast = |shares: Vec<i64>| GameCommand::CastWithResources {
         spell: physical(&initial, 1).id(),
         target: None,
         payment: CastingPayment {
             mana: Some(spend(&price)),
             permanent_targets: vec![TargetRef::Object(first), TargetRef::Object(second)],
-            target_division: shares,
+            target_division: shares.into_iter().map(Into::into).collect(),
             ..Default::default()
         },
     };

@@ -85,6 +85,11 @@ test("seat mana retains the pool total, restriction details and spend effects se
     manaPool: [{ color: "red", amount: "1234567890123456789" }, { color: "blue", amount: "1" }],
     restrictedMana: [
       { color: "red", amount: "1", restriction: "creature-spell-of-type", creatureType: "Elf" },
+      { color: "red", amount: "1", restriction: "nth-spell-in-turn", spellNumber: 2 },
+      { color: "red", amount: "1", restriction: "un-costs" },
+      { color: "red", amount: "1", restriction: "spell-sharing-watermark-with-source", sourceWatermark: "guild" },
+      { color: "red", amount: "1", restriction: "artifact-spell-or-ability",
+        additionalRestriction: { restriction: "predicate", predicate: { allowAnySpell: true } } },
       { color: "red", amount: "2", restriction: "predicate", predicate: {
         spellClauses: [{ cardType: "creature", maxManaValue: 3 }],
         spendRider: { kind: { kind: "grant-keyword", keyword: { kind: "simple", keyword: "haste" }, untilEndOfTurn: true } },
@@ -95,6 +100,10 @@ test("seat mana retains the pool total, restriction details and spend effects se
   expect(mana.map((entry) => entry.count)).toEqual(["1234567890123456789", "1"]);
   expect(mana[0]?.restricted).toBe(true);
   expect(mana[0]?.detail).toContain("Elf");
+  expect(mana[0]?.detail).toContain("spell number 2 this turn");
+  expect(mana[0]?.detail).toContain("silver-bordered or acorn costs");
+  expect(mana[0]?.detail).toContain("spell with the guild watermark");
+  expect(mana[0]?.detail).toContain("(artifact spell or ability) and (any spell)");
   expect(mana[0]?.detail).toContain("mana value ≤ 3");
   expect(mana[0]?.detail).toContain("haste until end of turn");
   expect(mana[1]?.detail).toContain("retain until cleanup");

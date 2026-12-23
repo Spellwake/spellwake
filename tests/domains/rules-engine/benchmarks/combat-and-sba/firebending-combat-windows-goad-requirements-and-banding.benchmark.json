@@ -317,7 +317,7 @@
         {
           "step": 1,
           "action": {
-            "kind": "declare-attackers",
+            "kind": "attempt-illegal-attack",
             "actor": "A",
             "source": "zhao",
             "description": "Player A attempts to declare Zhao, Ruthless Admiral attacking Player B without tapping lands, intending to pay Propaganda's {2} with Firebending 2."
@@ -352,10 +352,41 @@
         {
           "step": 2,
           "action": {
-            "kind": "activate-mana-ability",
+            "kind": "declare-attackers",
             "actor": "A",
-            "source": "mountain_1",
-            "description": "Player A taps Mountain 1 for {R} during CR 508.1i."
+            "source": "zhao",
+            "target": "B",
+            "description": "Player A declares Zhao attacking B again, opening the Propaganda payment window before any attack trigger."
+          },
+          "checkpoint": {
+            "id": "propaganda-payment-window-0",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "mountain_1",
+                "tapped": false
+              },
+              {
+                "kind": "object-tapped",
+                "object": "mountain_2",
+                "tapped": false
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 0
+                }
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "zhao",
+                "ability": "firebending-2"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
           }
         },
         {
@@ -363,16 +394,84 @@
           "action": {
             "kind": "activate-mana-ability",
             "actor": "A",
-            "source": "mountain_2",
-            "description": "Player A taps Mountain 2 for {R} during CR 508.1i."
+            "source": "mountain_1",
+            "description": "Player A taps Mountain 1 for {R} during CR 508.1i."
+          },
+          "checkpoint": {
+            "id": "propaganda-payment-window-1",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "mountain_1",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "mountain_2",
+                "tapped": false
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "zhao",
+                "ability": "firebending-2"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
           }
         },
         {
           "step": 4,
           "action": {
-            "kind": "declare-attackers",
+            "kind": "activate-mana-ability",
             "actor": "A",
-            "source": "zhao",
+            "source": "mountain_2",
+            "description": "Player A taps Mountain 2 for {R} during CR 508.1i."
+          },
+          "checkpoint": {
+            "id": "propaganda-payment-window-2",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "mountain_1",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "mountain_2",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 2
+                }
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "zhao",
+                "ability": "firebending-2"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pay-attack-cost",
+            "actor": "A",
             "description": "Player A pays {R}{R} for Propaganda's {2} cost in CR 508.1j and declares Zhao attacking Player B; Firebending 2 triggers in CR 508.1m and goes on the stack in CR 508.2b."
           },
           "checkpoint": {
@@ -399,7 +498,7 @@
           }
         },
         {
-          "step": 5,
+          "step": 6,
           "action": {
             "kind": "resolve-top",
             "actor": "game",

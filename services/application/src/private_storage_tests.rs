@@ -17,6 +17,36 @@ fn backend(mock: &Mock) -> BackendClient {
 }
 
 #[test]
+fn a_reused_mock_port_must_verify_the_new_bucket_policy() {
+    // Keep the listener open so both providers receive exactly the same address.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let provider = |public| {
+        Mock::on_listener(
+            listener.try_clone().unwrap(),
+            vec![Step::get(
+                "/storage/v1/bucket/evidence".into(),
+                200,
+                serde_json::to_vec(&json!({"id":"evidence", "public":public})).unwrap(),
+            )],
+            |_| {},
+            Duration::from_secs(2),
+        )
+    };
+    let first = provider(false);
+    let client = backend(&first);
+    private_bucket(&client, "evidence").unwrap();
+    private_bucket(&client, "evidence").unwrap();
+    assert_eq!(first.finish().len(), 1);
+
+    let second = provider(true);
+    assert!(matches!(
+        private_bucket(&backend(&second), "evidence"),
+        Err(StorageError::Contract)
+    ));
+    assert_eq!(second.finish().len(), 1);
+}
+
+#[test]
 fn source_objects_bucket_authority_rejects_arrays_and_duplicate_consumed_keys() {
     for (raw, valid) in [
         (

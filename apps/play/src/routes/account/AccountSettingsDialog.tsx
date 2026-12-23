@@ -9,16 +9,20 @@ import {
 } from "react";
 import {
   ArrowUpRight,
+  AudioLines,
   Check,
   ChevronLeft,
   ChevronRight,
   CreditCard,
   LogOut,
+  Music,
   Patreon,
   ReceiptText,
   Settings,
   ShieldAlert,
+  Volume2,
 } from "@spellwake/ui/icons";
+import { useAtom } from "jotai";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
   PATREON_TIER_PALETTES,
@@ -32,6 +36,7 @@ import {
   Dialog,
   LoadingShape,
   LoadingState,
+  RangeSlider,
   SplitStageBackdrop,
 } from "@spellwake/ui";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
@@ -44,6 +49,12 @@ import { Portrait } from "../../account/Portrait";
 import { useShellLayout } from "../../lib/display-scale";
 import { useDefaultPortraitArt } from "../../account/default-portrait";
 import { MatchControlsPanel } from "../match/MatchControlsPanel";
+import { playMatchOneShot } from "../../match/match-audio";
+import {
+  matchPreferences,
+  readPreferences,
+  type MatchPreferences,
+} from "../../match/table-panels";
 import { ArtworkPane } from "./ArtworkPane";
 import { DangerPane } from "./DangerPane";
 import { useCommand, useNotice } from "./operation";
@@ -59,7 +70,56 @@ export const ACCOUNT_SECTIONS = [
 export type AccountSection = (typeof ACCOUNT_SECTIONS)[number];
 
 type Ready = Extract<AccountSettingsSource, { status: "ready" }>;
-type RightView = "controls" | "overview" | "artwork" | "purchases" | "danger" | "requested";
+type RightView = "audio" | "controls" | "overview" | "artwork" | "purchases" | "danger" | "requested";
+
+const AUDIO_CHANNELS = [
+  { key: "master", name: "Master volume", Icon: Volume2 },
+  { key: "music", name: "Music", Icon: Music },
+  { key: "effects", name: "Sound effects", Icon: AudioLines },
+] as const;
+
+function AudioPreferencesPane(): ReactElement {
+  const [stored, store] = useAtom(matchPreferences);
+  const preferences = readPreferences(stored);
+  const lastPreviewAt = useRef(0);
+  const change = (next: Partial<MatchPreferences>) => {
+    const merged = { ...preferences, ...next };
+    store(merged);
+    if (next.effects !== undefined || next.master !== undefined) {
+      const now = performance.now();
+      if (now - lastPreviewAt.current >= 160) {
+        lastPreviewAt.current = now;
+        playMatchOneShot({ kind: "tap" }, (merged.master * merged.effects) / 10000);
+      }
+    }
+  };
+
+  return (
+    <div className={s.audioGroup}>
+      {AUDIO_CHANNELS.map(({ key, name, Icon }) => (
+        <div key={key} className={s.staticRow}>
+          <span className={s.rowLeft}>
+            <span className={s.rowIcon} aria-hidden="true">
+              <Icon size={20} strokeWidth={1.7} />
+            </span>
+            <span className={s.rowTitle}>{name}</span>
+          </span>
+          <span className={s.audioControl}>
+            <RangeSlider
+              label={name}
+              value={preferences[key]}
+              min={0}
+              max={100}
+              step={1}
+              valueText={`${preferences[key]}%`}
+              onValueChange={(value) => change({ [key]: value })}
+            />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 type FrameOption = {
   readonly value: BadgeChoice;
@@ -274,6 +334,7 @@ function OverviewPane({
   effectiveBadge,
   isSavingBadge,
   onSelectBadge,
+  onOpenAudio,
   onOpenControls,
   onOpenPurchases,
   onOpenDanger,
@@ -286,6 +347,7 @@ function OverviewPane({
   effectiveBadge: BadgeChoice;
   isSavingBadge: boolean;
   onSelectBadge: (next: BadgeChoice) => void;
+  onOpenAudio: () => void;
   onOpenControls: () => void;
   onOpenPurchases: () => void;
   onOpenDanger: () => void;
@@ -414,6 +476,16 @@ function OverviewPane({
             </button>
           </div>
 
+          <button type="button" className={s.interactiveRow} onClick={onOpenAudio}>
+            <span className={s.rowLeft}>
+              <span className={s.rowIcon} aria-hidden="true">
+                <Volume2 size={20} strokeWidth={1.7} />
+              </span>
+              <span className={s.rowTitle}>Audio</span>
+            </span>
+            <ChevronRight aria-hidden="true" size={18} strokeWidth={1.8} className={s.chevronIcon} />
+          </button>
+
           <button type="button" className={s.interactiveRow} onClick={onOpenControls}>
             <span className={s.rowLeft}>
               <span className={s.rowIcon} aria-hidden="true">
@@ -512,6 +584,7 @@ export function AccountSettingsDialog({
   const notice = useNotice();
   useToastFeedback(notice.items);
   const badgeCommand = useCommand();
+  const [isAudioOpen, setIsAudioOpen] = useState(false);
   const [isControlsOpen, setIsControlsOpen] = useState(false);
   const [isArtworkOpen, setIsArtworkOpen] = useState(false);
   const [previewPortrait, setPreviewPortrait] = useState<PortraitData | null>(
@@ -534,6 +607,7 @@ export function AccountSettingsDialog({
   useEffect(() => {
     if (section === "billing" || section === "account" || isDeleting) {
       setIsArtworkOpen(false);
+      setIsAudioOpen(false);
       setIsControlsOpen(false);
     }
   }, [section, isDeleting]);
@@ -546,7 +620,11 @@ export function AccountSettingsDialog({
         ? "purchases"
         : section === "account"
           ? "danger"
-          : isControlsOpen ? "controls" : "overview";
+          : isAudioOpen
+            ? "audio"
+            : isControlsOpen
+              ? "controls"
+              : "overview";
 
   const hasEarnedRank =
     ready?.badges?.highestRank !== null &&
@@ -582,6 +660,7 @@ export function AccountSettingsDialog({
   const openArtwork = useCallback((): void => {
     if (!canEditPicture) return;
     if (section !== "profile") onSectionChange("profile");
+    setIsAudioOpen(false);
     setIsControlsOpen(false);
     setIsArtworkOpen(true);
   }, [canEditPicture, section, onSectionChange]);
@@ -663,6 +742,19 @@ export function AccountSettingsDialog({
         clear={clear}
       />
     );
+  } else if (activeView === "audio") {
+    rightContent = (
+      <>
+        <header className={s.viewHeader}>
+          <button type="button" className={s.backButton} aria-label="Back to account"
+            onClick={() => setIsAudioOpen(false)}>
+            <ChevronLeft aria-hidden="true" size={18} strokeWidth={1.8} />
+          </button>
+          <h3 className={s.viewTitle}>Audio</h3>
+        </header>
+        <AudioPreferencesPane />
+      </>
+    );
   } else if (activeView === "controls") {
     rightContent = (
       <>
@@ -702,7 +794,14 @@ export function AccountSettingsDialog({
         effectiveBadge={effectiveBadge}
         isSavingBadge={badgeCommand.isBusy}
         onSelectBadge={handleSelectBadge}
-        onOpenControls={() => setIsControlsOpen(true)}
+        onOpenAudio={() => {
+          setIsControlsOpen(false);
+          setIsAudioOpen(true);
+        }}
+        onOpenControls={() => {
+          setIsAudioOpen(false);
+          setIsControlsOpen(true);
+        }}
         onOpenPurchases={() => {
           setIsArtworkOpen(false);
           onSectionChange("billing");

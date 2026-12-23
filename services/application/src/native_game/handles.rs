@@ -1,10 +1,11 @@
 //! Typed references issued within one borrowed native source/viewer scope.
 use super::*;
 use spellwake_contracts::creature_types::CreatureTypeId;
-use spellwake_engine::program::TriggeredAbilityId;
 use spellwake_engine::{
-    activated::ActivatedAbilityId,
-    characteristics::{EvaluatedCharacteristics, ObjectCharacteristics, StaticAbilityId},
+    characteristics::{
+        ActivatedAbilityKey, EffectiveAbilityId, EvaluatedCharacteristics, ObjectCharacteristics,
+        StaticAbilityId, TriggeredAbilityKey,
+    },
     checks::{CheckDecision, LegendConflictId},
     damage::{DamageApplication, DamageAttemptId, DamageSourceId},
     effects::{CopyTargetChoice, DamageDecision, OptionalEffectChoice},
@@ -25,13 +26,9 @@ pub enum NativeReference {
     Object(ObjectId),
     Zone(ObjectZone),
     Stack(StackEntryId),
-    GrantedAbility {
-        source: ObjectId,
-        effect: spellwake_engine::characteristics::EffectInstanceKey,
-    },
     ActivatedAbility {
         source: ObjectId,
-        ability: ActivatedAbilityId,
+        ability: ActivatedAbilityKey,
     },
     ManaAbility {
         source: ObjectId,
@@ -39,7 +36,7 @@ pub enum NativeReference {
     },
     TriggeredAbility {
         source: ObjectId,
-        ability: TriggeredAbilityId,
+        ability: TriggeredAbilityKey,
     },
     ContinuousAbility {
         source: ObjectId,
@@ -66,6 +63,18 @@ pub enum NativeReference {
     CardName(spellwake_engine::land::CardNameIndex),
 }
 impl NativeScope<'_> {
+    pub(super) fn evaluated_source(&self) -> Result<&EvaluatedCharacteristics, NativeBridgeError> {
+        if let Some(value) = self.evaluated.get() {
+            return Ok(value);
+        }
+        let value = self
+            .source
+            .execution()
+            .evaluated_characteristics_shared()
+            .map_err(|cause| NativeBridgeError::Observation(Box::new(cause)))?;
+        Ok(self.evaluated.get_or_init(|| value))
+    }
+
     /// Issue an opaque handle only after current native identity/frame checks.
     /// Repeated issuance of the same typed value in this scope preserves its token.
     /// # Errors
@@ -93,8 +102,7 @@ impl NativeScope<'_> {
         evaluated: &EvaluatedCharacteristics,
     ) -> Result<PlayerHandle, NativeBridgeError> {
         match reference {
-            NativeReference::GrantedAbility { source, .. }
-            | NativeReference::ActivatedAbility { source, .. }
+            NativeReference::ActivatedAbility { source, .. }
             | NativeReference::ManaAbility { source, .. }
             | NativeReference::TriggeredAbility { source, .. }
             | NativeReference::ContinuousAbility { source, .. } => {
@@ -240,15 +248,11 @@ impl NativeScope<'_> {
                 .iter()
                 .chain(self.source.execution().window().resolving())
                 .any(|entry| entry.id() == id),
-            NativeReference::GrantedAbility { source, .. }
-            | NativeReference::ActivatedAbility { source, .. }
+            NativeReference::ActivatedAbility { source, .. }
             | NativeReference::ManaAbility { source, .. }
             | NativeReference::TriggeredAbility { source, .. }
             | NativeReference::ContinuousAbility { source, .. } => self
-                .source
-                .execution()
-                .evaluated_characteristics_shared()
-                .map_err(|cause| NativeBridgeError::Observation(Box::new(cause)))?
+                .evaluated_source()?
                 .objects
                 .get(&source)
                 .is_some_and(|current| ability_matches(value, current)),
@@ -400,28 +404,41 @@ impl NativeScope<'_> {
     }
 }
 
-fn ability_matches(reference: NativeReference, current: &ObjectCharacteristics) -> bool {
-    match reference {
-        NativeReference::GrantedAbility { source, effect } => {
-            current.object == source && current.granted_activated.contains_key(&effect)
+impl NativeReference {
+    /// Build a `NativeReference` from a unified engine `EffectiveAbilityId`.
+    #[must_use]
+    pub const fn from_effective_ability(source: ObjectId, id: EffectiveAbilityId) -> Self {
+        match id {
+            EffectiveAbilityId::Mana(ability) => Self::ManaAbility { source, ability },
+            EffectiveAbilityId::Activated(ability) => Self::ActivatedAbility { source, ability },
+            EffectiveAbilityId::Triggered(ability) => Self::TriggeredAbility { source, ability },
+            EffectiveAbilityId::Continuous(ability) => Self::ContinuousAbility { source, ability },
         }
-        NativeReference::ActivatedAbility { source, ability } => {
-            current.object == source && current.abilities.activated.contains(&ability)
-        }
-        NativeReference::ManaAbility { source, ability } => {
-            current.object == source && current.mana_abilities().contains(&ability)
-        }
-        NativeReference::TriggeredAbility { source, ability } => {
-            current.object == source && current.abilities.triggered.contains(&ability)
-        }
-        NativeReference::ContinuousAbility { source, ability } => {
-            current.object == source
-                && (current.abilities.continuous == Some(ability)
-                    || current
-                        .abilities
-                        .additional_battlefield_abilities
-                        .contains(&ability))
-        }
-        _ => false,
     }
+
+    /// Extract `(source, EffectiveAbilityId)` when this reference names an effective ability.
+    #[must_use]
+    pub const fn as_effective_ability(self) -> Option<(ObjectId, EffectiveAbilityId)> {
+        match self {
+            Self::ManaAbility { source, ability } => {
+                Some((source, EffectiveAbilityId::Mana(ability)))
+            }
+            Self::ActivatedAbility { source, ability } => {
+                Some((source, EffectiveAbilityId::Activated(ability)))
+            }
+            Self::TriggeredAbility { source, ability } => {
+                Some((source, EffectiveAbilityId::Triggered(ability)))
+            }
+            Self::ContinuousAbility { source, ability } => {
+                Some((source, EffectiveAbilityId::Continuous(ability)))
+            }
+            _ => None,
+        }
+    }
+}
+
+fn ability_matches(reference: NativeReference, current: &ObjectCharacteristics) -> bool {
+    reference
+        .as_effective_ability()
+        .is_some_and(|(source, id)| current.object == source && current.has_effective_ability(id))
 }

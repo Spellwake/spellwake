@@ -3,7 +3,7 @@ import type { PlayerObject } from "@spellwake/application-contracts";
 import { previewSnapshot } from "./preview-table";
 import { seatBoard } from "./table-model";
 import { FOIL_ONLY_FINISHES } from "../cosmetics/card-foils";
-import { customMatchPrint, matchPrint, visiblePrint } from "./match-prints";
+import { customMatchPrint, matchPrint, missingCopyNames, visibleMatchPrints, visiblePrint } from "./match-prints";
 
 const print = (finish: string, promoTypes?: string[]) =>
   matchPrint({
@@ -190,6 +190,77 @@ describe("match printings", () => {
       },
     };
     expect(visiblePrint(prints, transformedDfc)).toBe(dfcPrint);
+  });
+});
+
+describe("copied public faces", () => {
+  const { identity } = card("host");
+  if (identity.kind !== "known") throw Error("Expected revealed host");
+  const host: ReturnType<typeof matchPrint> = { ...print("nonfoil"), cardName: identity.characteristics.name };
+  const bird = "Hakka, Whispering Raven";
+  const donor = matchPrint({
+    name: "Alrund, God of the Cosmos // " + bird,
+    layout: "modal_dfc",
+    externalPrintingRef: "33333333-3333-3333-3333-333333333333",
+    finish: "nonfoil",
+  });
+  const copy = {
+    identity: { ...identity, characteristics: { ...identity.characteristics, name: bird } },
+  };
+  const alias = "name:" + bird.toLowerCase();
+
+  test("reverse face on a single-faced host uses the copied side, then reverts", () => {
+    const prints = new Map([["host", host]]);
+    expect(missingCopyNames(prints, [copy, copy])).toEqual([bird]);
+    expect(visiblePrint(prints, copy)).toBeUndefined();
+    prints.set(alias, donor);
+    expect(missingCopyNames(prints, [copy])).toEqual([]);
+    const result = visiblePrint(prints, copy);
+    expect(result?.url).toContain("/normal/back/");
+    expect(result?.artCropUrl).toContain("/art_crop/back/");
+    expect(result?.backUrl).toBeNull();
+    expect(visiblePrint(prints, { identity })).toBe(host);
+    expect(missingCopyNames(prints, [{ identity }])).toEqual([]);
+    prints.set(alias, { ...host, cardName: bird + " alternate" });
+    expect(visiblePrint(prints, copy)).toBeUndefined();
+  });
+
+  test("copy lookup respects visibility and does not infer missing physical labels", () => {
+    const prints = new Map([["host", host]]);
+    const hidden = [
+      { identity: { kind: "concealed" } },
+      { ...copy, faceDown: "manifest" },
+      { ...copy, exiledFaceDown: true },
+      { ...copy, foretoldOnTurn: "1" },
+      { identity: { ...copy.identity, customCardRevisionId: "rev" } },
+    ] as const;
+    expect(missingCopyNames(prints, hidden)).toEqual([]);
+    expect(missingCopyNames(new Map(), [copy])).toEqual([]);
+    prints.set(alias, donor);
+    for (const object of hidden) expect(visiblePrint(prints, object)).toBeUndefined();
+  });
+
+  test("a previous replay frame cannot supply aliases for a revoked face", () => {
+    const cached = new Map([["donor", donor]]);
+    const visible = card("donor");
+    expect(visibleMatchPrints(cached, [visible]).get(alias)).toBe(donor);
+    const concealed = { identity: { kind: "concealed" } } as const;
+    expect(visibleMatchPrints(cached, [concealed]).size).toBe(0);
+    expect(visibleMatchPrints(cached, []).size).toBe(0);
+    const inspected = visibleMatchPrints(cached, [{ ...visible, faceDown: "morph" }]);
+    expect(inspected.get("donor")).toBe(donor);
+    expect(inspected.has(alias)).toBe(false);
+  });
+
+  test("prints for definition-only hosts and rules-created copies resolve independently", () => {
+    const gameObject = (definitionId: string | null) => ({
+      identity: { ...copy.identity, definitionId, printingId: null },
+    });
+    const prints = new Map([["def:physical", host]]);
+    const objects = [gameObject("physical"), gameObject(null)];
+    expect(missingCopyNames(prints, objects)).toEqual([bird]);
+    prints.set(alias, donor);
+    for (const object of objects) expect(visiblePrint(prints, object)?.url).toBe(donor.backUrl);
   });
 });
 
