@@ -3046,18 +3046,12 @@ fn probe_with_registry(scope: &NativeScope<'_>, snapshot: &PlayerSnapshot) -> Le
                     .reference(&ability.handle)
                     .ok()
                     .and_then(|r| match r {
-                        NativeReference::ActivatedAbility { ability: id, .. } => native_char
-                            .and_then(|c| c.printed_text.activation_tables.restrictions.get(&id)),
-                        NativeReference::GrantedAbility { effect, .. } => native_char
-                            .and_then(|c| c.inherited_activation_terms.get(&effect))
-                            .and_then(|terms| terms.restriction.as_ref()),
+                        NativeReference::ActivatedAbility { ability: key, .. } => {
+                            native_char.map(|c| c.effective_activated_allows_non_controller(key))
+                        }
                         _ => None,
                     })
-                    .is_some_and(|restriction| {
-                        restriction.is_any_player()
-                            || restriction.is_only_opponents()
-                            || restriction.only_player().is_some()
-                    });
+                    .unwrap_or(false);
                 if !allow_opponent {
                     continue;
                 }
@@ -8702,19 +8696,15 @@ fn probe_activated_ability(
     action_offers: &mut Vec<crate::player_wire::PlayerActionOffer>,
     special_actions: &mut Vec<PlayerAction>,
 ) {
-    // Keep the granting effect through pricing. Its ability ID is local to the
-    // grant and can also name a completely different printed ability.
-    let (native_ability, grant) = match scope.reference(&ability.handle) {
-        Ok(NativeReference::ActivatedAbility { ability: id, .. }) => (
-            native_char.and_then(|c| c.printed_text.activated.iter().find(|a| a.id == id)),
-            None,
-        ),
-        Ok(NativeReference::GrantedAbility { effect, .. }) => (
-            native_char.and_then(|c| c.granted_activated.get(&effect)),
-            Some(effect),
-        ),
-        _ => (None, None),
+    // Resolve printed and granted activated abilities uniformly via the engine's
+    // EffectiveAbility lookup without special-casing printed vs granted paths.
+    let effective_activated = match scope.reference(&ability.handle) {
+        Ok(NativeReference::ActivatedAbility { ability: key, .. }) => {
+            native_char.and_then(|c| c.effective_activated(key).map(|(ab, terms)| (c, ab, terms)))
+        }
+        _ => None,
     };
+    let native_ability = effective_activated.as_ref().map(|(_, ab, _)| *ab);
     // Sound pre-check: a tapped permanent cannot pay `{T}` (`SourceCost::Tap`).
     // Never pre-skip `{Q}` (`SourceCost::Untap`) or summoning sickness.
     if object.tapped
@@ -8726,10 +8716,7 @@ fn probe_activated_ability(
     }
     // Deployment has no printed definition and costs only a tap. Text is
     // presentation and must never supply mana symbols or X multiplicity.
-    let activation_data = native_char.zip(native_ability).map(|(current, ab)| {
-        let terms = current.activation_terms(ab.id, grant);
-        (current, ab, terms)
-    });
+    let activation_data = effective_activated;
     let x_syms = activation_data.as_ref().map_or(0, |(_, ab, terms)| {
         ab.source_cost
             .generic_x_symbols()

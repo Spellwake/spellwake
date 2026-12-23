@@ -5530,6 +5530,28 @@ impl EffectWindow {
     pub fn stack_body(&self, entry: StackEntryId) -> Option<&ExecutableBody> {
         self.payloads.get(&entry).and_then(StackPayload::body)
     }
+
+    pub(crate) fn characteristic_state(&self) -> &CharacteristicState {
+        &self.characteristics
+    }
+
+    /// Return any pair constraint carried by the `SearchLibrary` instruction at
+    /// `(entry, instruction)` without exposing raw instruction sequences downstream.
+    #[must_use]
+    pub fn search_pair_constraint(
+        &self,
+        entry: StackEntryId,
+        instruction: usize,
+    ) -> Option<&crate::program::SearchPairConstraint> {
+        self.stack_body(entry)
+            .and_then(|body| body.instructions.get(instruction))
+            .and_then(|op| match op {
+                crate::program::Instruction::SearchLibrary { filter } => {
+                    filter.pair_constraint.as_ref()
+                }
+                _ => None,
+            })
+    }
     /// Copiable names on a live spell entry. `Some(empty)` is a nameless spell;
     /// `None` is an ability or missing entry. Noncard copies own captured names,
     /// independent of the original entry's later lifetime. This is not a general

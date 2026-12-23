@@ -212,7 +212,9 @@ fn native_actions_preserve_input_source_ability_payment_and_foreign_scope_bounda
     let ability = view
         .issue(NativeReference::ActivatedAbility {
             source: object(&state, 4),
-            ability: ActivatedAbilityId(7),
+            ability: spellwake_engine::characteristics::ActivatedAbilityKey::Printed(
+                ActivatedAbilityId(7),
+            ),
         })
         .unwrap();
     assert!(printed != intrinsic);

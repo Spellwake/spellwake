@@ -5,59 +5,35 @@ use crate::{amount::Amount, player_wire::*, source_protocol::parse_utc_microseco
 use serde::{Deserialize, Serialize};
 use spellwake_contracts::creature_types::{CreatureTypeVocabulary, CreatureVocabularyId};
 use spellwake_engine::{
-    activated::ActivatedAbilityId,
-    characteristics::{EvaluatedCharacteristics, ObjectCharacteristics, StaticAbilityId},
+    characteristics::{
+        ActivatedAbilityKey, DerivedTriggeredKeyword, EffectiveAbilityId, EffectiveAbilityKind,
+        EffectiveAbilityOrigin, EvaluatedCharacteristics, ObjectCharacteristics,
+        TriggeredAbilityKey,
+    },
     effects::Program,
-    mana::{ManaAbilityRef, ManaType},
+    mana::ManaType,
     object_identity::{GameObject, ObjectId, ObjectZone},
     occurrence::{ExecutionBindings, WaitingInstance},
     priority::PriorityPhase,
-    program::{ExecutableBody, TriggeredAbilityId},
+    program::ExecutableBody,
     stack_window::{StackEntry, StackKind, WindowPhase},
     token::TokenEntryPreview,
 };
 use std::collections::BTreeSet;
-fn activated_kind(
-    ability: Option<&spellwake_engine::activated::ActivatedAbility>,
-) -> PlayerAbilityKind {
-    use spellwake_engine::{
-        activated::{HandDiscardKeyword, PowerAbility, SourceCost},
-        program::BodyTarget,
-    };
-    match ability.map(|a| (a.source_cost, &a.body.target)) {
-        Some((
-            SourceCost::Power {
-                kind: PowerAbility::Crew,
-                ..
-            },
-            _,
-        )) => PlayerAbilityKind::Crew,
-        Some((cost, _)) if cost.uses_contributors_origin() && cost.power_cost().is_none() => {
-            PlayerAbilityKind::TapChosenPermanent
-        }
-        Some((
-            SourceCost::Power {
-                kind: PowerAbility::Station,
-                ..
-            },
-            _,
-        )) => PlayerAbilityKind::Station,
-        Some((
-            SourceCost::Power {
-                kind: PowerAbility::Saddle,
-                ..
-            },
-            _,
-        )) => PlayerAbilityKind::Saddle,
-        Some((SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling), _)) => {
-            PlayerAbilityKind::Cycling
-        }
-        Some((SourceCost::Ninjutsu { .. }, _)) => PlayerAbilityKind::Ninjutsu,
-        Some((SourceCost::HandDiscardSelf(HandDiscardKeyword::Transmute), _)) => {
-            PlayerAbilityKind::Transmute
-        }
-        Some((_, BodyTarget::None)) => PlayerAbilityKind::ActivatedUntargeted,
-        _ => PlayerAbilityKind::Activated,
+fn effective_ability_kind(kind: EffectiveAbilityKind) -> PlayerAbilityKind {
+    match kind {
+        EffectiveAbilityKind::Mana => PlayerAbilityKind::Mana,
+        EffectiveAbilityKind::Activated => PlayerAbilityKind::Activated,
+        EffectiveAbilityKind::ActivatedUntargeted => PlayerAbilityKind::ActivatedUntargeted,
+        EffectiveAbilityKind::Crew => PlayerAbilityKind::Crew,
+        EffectiveAbilityKind::TapChosenPermanent => PlayerAbilityKind::TapChosenPermanent,
+        EffectiveAbilityKind::Station => PlayerAbilityKind::Station,
+        EffectiveAbilityKind::Saddle => PlayerAbilityKind::Saddle,
+        EffectiveAbilityKind::Cycling => PlayerAbilityKind::Cycling,
+        EffectiveAbilityKind::Ninjutsu => PlayerAbilityKind::Ninjutsu,
+        EffectiveAbilityKind::Transmute => PlayerAbilityKind::Transmute,
+        EffectiveAbilityKind::Triggered => PlayerAbilityKind::Triggered,
+        EffectiveAbilityKind::Continuous => PlayerAbilityKind::Continuous,
     }
 }
 mod ability_text;
@@ -330,13 +306,7 @@ pub struct NativeObjectDisplay {
     pub characteristics: PlayerCharacteristics,
 }
 /// Typed description role; not a serializable native ID or action permission.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum NativeAbilityReference {
-    Mana(ManaAbilityRef),
-    Activated(ActivatedAbilityId),
-    Triggered(TriggeredAbilityId),
-    Continuous(StaticAbilityId),
-}
+pub type NativeAbilityReference = EffectiveAbilityId;
 /// Scope of immutable descriptions, separate from participant authorization.
 /// A rules context alone cannot identify selected physical cards across games.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -793,9 +763,6 @@ fn populate_cast_offers(
             if let Some(price) = surface.object_cost_offers.get(&ability.handle) {
                 ability.object_cost_steps.clone_from(&price.steps);
                 ability.object_cost_on_target = price.on_target;
-                if let Some(input) = &mut ability.input {
-                    input.selected_cost = true;
-                }
             }
             ability.power_cost = surface
                 .power_offers
@@ -1826,291 +1793,61 @@ impl Projection<'_, '_> {
         };
         let handle = self.issue(NativeReference::Object(id))?;
         let mut abilities = vec![];
-        let describe_activation = |label: String,
-                                   definition: &spellwake_engine::activated::ActivatedAbility,
-                                   terms: &spellwake_engine::characteristics::ActivationTerms|
-         -> Result<_, NativeProjectionError> {
-            let label = match terms.loyalty {
-                _ if terms.variable_loyalty => format!("−X: {label}"),
-                Some(n) if n > 0 => format!("+{n}: {label}"),
-                Some(n) => format!("{n}: {label}"),
-                None => label,
-            };
-            let power = if current.zone == ObjectZone::Battlefield
-                && terms.restriction
-                    == Some(spellwake_engine::activated::ActivationRestriction::PowerUp)
-            {
-                let price = source
-                    .execution()
-                    .power_up_mana_cost(id, &definition.mana_cost);
-                Some(PlayerPowerUpCost {
-                    generic: quantity(&price.generic)?,
-                    required: price
-                        .required
-                        .iter()
-                        .filter(|(_, n)| n.is_positive())
-                        .map(|(color, amount)| {
-                            Ok(ManaSpend {
-                                color: mana(*color),
-                                amount: quantity(amount)?,
-                            })
-                        })
-                        .collect::<Result<_, NativeProjectionError>>()?,
-                })
-            } else {
-                None
-            };
-            Ok((label, power))
-        };
-        for ability in current
-            .mana_abilities()
-            .into_iter()
-            .map(NativeAbilityReference::Mana)
-            .chain(
-                current
-                    .abilities
-                    .activated
-                    .iter()
-                    .copied()
-                    .map(NativeAbilityReference::Activated),
-            )
-            .chain(
-                current
-                    .abilities
-                    .triggered
-                    .iter()
-                    .copied()
-                    .map(NativeAbilityReference::Triggered),
-            )
-            .chain(
-                current
-                    .abilities
-                    .continuous
-                    .into_iter()
-                    .chain(
-                        current
-                            .abilities
-                            .additional_battlefield_abilities
-                            .iter()
-                            .copied(),
-                    )
-                    .map(NativeAbilityReference::Continuous),
-            )
-        {
-            if foretold.is_some() || exiled_face_down_viewer.is_some() {
-                break;
-            }
-            let (reference, kind) = match ability {
-                NativeAbilityReference::Mana(ability) => (
-                    NativeReference::ManaAbility {
-                        source: id,
-                        ability,
-                    },
-                    PlayerAbilityKind::Mana,
-                ),
-                NativeAbilityReference::Activated(ability) => (
-                    NativeReference::ActivatedAbility {
-                        source: id,
-                        ability,
-                    },
-                    activated_kind(
-                        current
-                            .printed_text
-                            .activated
-                            .iter()
-                            .find(|instance| instance.id == ability),
-                    ),
-                ),
-                NativeAbilityReference::Triggered(ability) => (
-                    NativeReference::TriggeredAbility {
-                        source: id,
-                        ability,
-                    },
-                    PlayerAbilityKind::Triggered,
-                ),
-                NativeAbilityReference::Continuous(ability) => (
-                    NativeReference::ContinuousAbility {
-                        source: id,
-                        ability,
-                    },
-                    PlayerAbilityKind::Continuous,
-                ),
-            };
-            let label = if matches!(
-                ability,
-                NativeAbilityReference::Activated(spellwake_engine::variants::DEPLOY_CREATURE)
-            ) {
-                "{T}: Deploy to teammate".into()
-            } else if face_down.is_some() {
-                match ability {
-                    NativeAbilityReference::Triggered(_) => "Triggered ability",
-                    NativeAbilityReference::Activated(_) => "Activated ability",
-                    NativeAbilityReference::Continuous(_) => "Static ability",
-                    NativeAbilityReference::Mana(_) => "Mana ability",
-                }
-                .into()
-            } else {
-                self.display.ability(physical, &current, ability)?
-            };
-            let issued = self.issue(reference)?;
-            self.abilities.push(PlayerAbilityBinding {
-                source: handle.clone(),
-                handle: issued.clone(),
-                kind,
-            });
-            let (label, power_up_cost) = match ability {
-                NativeAbilityReference::Activated(number)
-                    if let Some(definition) = current
-                        .printed_text
-                        .activated
-                        .iter()
-                        .find(|a| a.id == number) =>
-                {
-                    describe_activation(label, definition, &current.activation_terms(number, None))?
-                }
-                _ => (label, None),
-            };
-            let (oracle_text, input) =
-                ability_text::printed(&current, ability, face_down.is_none());
-            let class_level_unavailable = matches!(
-                ability,
-                NativeAbilityReference::Activated(number)
-                    if current.zone == ObjectZone::Battlefield
-                        && current.printed_text.activated.iter().any(|ab| {
-                            ab.id == number
-                                && matches!(
-                                    ab.body.instructions.as_slice(),
-                                    [spellwake_engine::program::Instruction::MutateObject(spec)]
-                                        if matches!(
-                                            spec.op,
-                                            spellwake_engine::toolbox::ObjectMutation::StateMarker(
-                                                spellwake_engine::toolbox::ObjectStateMarkerOp::AdvanceClassLevel(target)
-                                            ) if target
-                                                != self
-                                                    .scope
-                                                    .source
-                                                    .execution()
-                                                    .class_level(id)
-                                                    .saturating_add(1)
-                                        )
-                                )
-                        })
-            );
-            abilities.push(PlayerAbilityView {
-                object_cost_on_target: false,
-                object_cost_steps: Vec::new(),
-                power_cost: None,
-                oracle_text,
-                input,
-                can_activate: None,
-                activation: None,
-                mana_color: None,
-                cast_mana: Vec::new(),
-                power_up_cost,
-                exhausted: class_level_unavailable
-                    || matches!(ability,NativeAbilityReference::Activated(number) if self.scope.source.execution().ability_exhausted(id,number)),
-                stable_key: Some(ability_stable_key(
-                    self.scope.binding.public_basis.game_id,
-                    self.scope.binding.viewer,
-                    reference,
-                )),
-                handle: issued,
-                kind,
-                label,
-            });
-        }
         if foretold.is_none() && exiled_face_down_viewer.is_none() {
-            for (effect, granted) in &current.granted_activated {
-                let kind = activated_kind(Some(granted));
-                let reference = NativeReference::GrantedAbility {
-                    source: id,
-                    effect: *effect,
+            let effective_list = source.execution().effective_abilities(
+                &self.evaluated,
+                &current,
+                Some(self.scope.binding.actor),
+                face_down.is_some(),
+            );
+            for effective in effective_list {
+                let reference = NativeReference::from_effective_ability(id, effective.id);
+                let kind = effective_ability_kind(effective.kind);
+                let base_label = if effective.origin == EffectiveAbilityOrigin::VariantRule
+                    || face_down.is_some()
+                {
+                    effective.display.base_label.clone()
+                } else {
+                    self.display.ability(physical, &current, effective.id)?
                 };
+                let label = effective.display.format_label(Some(base_label));
                 let issued = self.issue(reference)?;
                 self.abilities.push(PlayerAbilityBinding {
                     source: handle.clone(),
                     handle: issued.clone(),
                     kind,
                 });
-                let label = match granted.body.instructions.as_slice() {
-                    [spellwake_engine::program::Instruction::StackOp(spec)]
-                        if matches!(spec.op, spellwake_engine::toolbox::StackOpKind::Encore) =>
-                    {
-                        "Encore"
-                    }
-                    [spellwake_engine::program::Instruction::MutateObject(spec)]
-                        if matches!(
-                            spec.op,
-                            spellwake_engine::toolbox::ObjectMutation::Regenerate
-                        ) && (matches!(
-                            spec.source,
-                            spellwake_engine::toolbox::ObjectQuery::Source
-                        ) || matches!(
-                            &spec.source,
-                            spellwake_engine::toolbox::ObjectQuery::EffectSubject(s)
-                                if matches!(
-                                    s.as_ref(),
-                                    spellwake_engine::program::EffectSubject::AbilitySource
-                                )
-                        )) =>
-                    {
-                        "Regenerate this permanent"
-                    }
-                    [spellwake_engine::program::Instruction::MutateObject(spec)]
-                        if matches!(
-                            spec.op,
-                            spellwake_engine::toolbox::ObjectMutation::Regenerate
-                        ) && (matches!(
-                            spec.source,
-                            spellwake_engine::toolbox::ObjectQuery::Targets
-                        ) || matches!(
-                            &spec.source,
-                            spellwake_engine::toolbox::ObjectQuery::EffectSubject(s)
-                                if matches!(
-                                    s.as_ref(),
-                                    spellwake_engine::program::EffectSubject::TargetObject
-                                )
-                        )) =>
-                    {
-                        "Regenerate target permanent"
-                    }
-                    [spellwake_engine::program::Instruction::ZoneOp(spec)]
-                        if matches!(
-                            (&spec.source, &spec.destination),
-                            (
-                                spellwake_engine::toolbox::ObjectQuery::Targets,
-                                spellwake_engine::toolbox::ZoneDest::Graveyard {
-                                    semantics:
-                                        spellwake_engine::toolbox::GraveyardSemantics::Destroy { .. },
-                                },
-                            )
-                        ) =>
-                    {
-                        "Destroy target permanent"
-                    }
-                    _ => "Granted activated ability",
-                };
-                let terms = current.activation_terms(granted.id, Some(*effect));
-                let (label, power_up_cost) = describe_activation(label.into(), granted, &terms)?;
-                let exhausted = source
-                    .execution()
-                    .activation_exhausted(&current, granted.id, &terms);
+                let power_up_cost = effective
+                    .power_up_cost()
+                    .map(|price| {
+                        Ok::<_, NativeProjectionError>(PlayerPowerUpCost {
+                            generic: quantity(&price.generic)?,
+                            required: price
+                                .required
+                                .iter()
+                                .filter(|(_, n)| n.is_positive())
+                                .map(|(color, amount)| {
+                                    Ok(ManaSpend {
+                                        color: mana(*color),
+                                        amount: quantity(amount)?,
+                                    })
+                                })
+                                .collect::<Result<_, NativeProjectionError>>()?,
+                        })
+                    })
+                    .transpose()?;
                 abilities.push(PlayerAbilityView {
                     object_cost_on_target: false,
                     object_cost_steps: Vec::new(),
                     power_cost: None,
-                    oracle_text: terms
-                        .oracle_text
-                        .as_deref()
-                        .filter(|_| face_down.is_none())
-                        .map(str::to_owned),
-                    input: Some(ability_text::activation(granted, &terms)),
+                    oracle_text: effective.display.oracle_text,
+                    input: effective.input.as_ref().map(ability_text::from_effective),
                     can_activate: None,
                     activation: None,
                     mana_color: None,
                     cast_mana: Vec::new(),
                     power_up_cost,
-                    exhausted,
+                    exhausted: effective.exhausted,
                     stable_key: Some(ability_stable_key(
                         self.scope.binding.public_basis.game_id,
                         self.scope.binding.viewer,
@@ -2242,125 +1979,27 @@ impl Projection<'_, '_> {
                 )
                 .chain(
                     current
-                        .printed_text
-                        .triggered
-                        .iter()
-                        .filter(|a| current.abilities.triggered.contains(&a.id))
-                        .filter_map(|a| {
-                            match &a.condition.event {
-                            spellwake_engine::program::TriggerEvent::Attacks {
-                                subject,
-                                mode:
-                                    spellwake_engine::program::AttackTriggerMode::Individual {
-                                        capture_defender: true,
-                                    },
-                            } if *subject
-                                == spellwake_engine::program::ObjectFilter::self_object() =>
-                            {
-                                if a.body.instructions.iter().any(|op| {
-                                    matches!(
-                                        op,
-                                        spellwake_engine::program::Instruction::MutateObject(spec)
-                                            if matches!(
-                                                spec.op,
-                                                spellwake_engine::toolbox::ObjectMutation::Myriad
-                                            )
-                                    )
-                                }) {
-                                    Some(PlayerKeyword::Myriad)
-                                } else if a.body.instructions.iter().any(|op| {
-                                    matches!(
-                                        op,
-                                        spellwake_engine::program::Instruction::ZoneOp(spec)
-                                            if spec.as_group_sacrifice().is_some()
-                                    )
-                                }) {
-                                    Some(PlayerKeyword::Annihilator)
-                                } else {
-                                    None
-                                }
+                        .derived_triggered_keywords()
+                        .into_iter()
+                        .map(|kw| match kw {
+                            DerivedTriggeredKeyword::Myriad => PlayerKeyword::Myriad,
+                            DerivedTriggeredKeyword::Annihilator => PlayerKeyword::Annihilator,
+                            DerivedTriggeredKeyword::Fading => PlayerKeyword::Fading,
+                            DerivedTriggeredKeyword::Vanishing => PlayerKeyword::Vanishing,
+                            DerivedTriggeredKeyword::Persist => PlayerKeyword::Persist,
+                            DerivedTriggeredKeyword::Undying => PlayerKeyword::Undying,
+                            DerivedTriggeredKeyword::Echo => PlayerKeyword::Echo,
+                            DerivedTriggeredKeyword::CumulativeUpkeep => {
+                                PlayerKeyword::CumulativeUpkeep
                             }
-                            spellwake_engine::program::TriggerEvent::Keyword(
-                                spellwake_engine::program::TriggerKeywordEvent::Counter(k),
-                            ) => match k {
-                                spellwake_engine::program::CounterKeyword::Fading(_) => {
-                                    Some(PlayerKeyword::Fading)
-                                }
-                                spellwake_engine::program::CounterKeyword::Vanishing(_) => {
-                                    Some(PlayerKeyword::Vanishing)
-                                }
-                                spellwake_engine::program::CounterKeyword::Persist => {
-                                    Some(PlayerKeyword::Persist)
-                                }
-                                spellwake_engine::program::CounterKeyword::Undying => {
-                                    Some(PlayerKeyword::Undying)
-                                }
-                                _ => None,
-                            },
-                            spellwake_engine::program::TriggerEvent::Keyword(
-                                spellwake_engine::program::TriggerKeywordEvent::Upkeep(
-                                    spellwake_engine::program::UpkeepKeyword::Echo,
-                                ),
-                            ) => Some(PlayerKeyword::Echo),
-                            spellwake_engine::program::TriggerEvent::Keyword(
-                                spellwake_engine::program::TriggerKeywordEvent::Upkeep(
-                                    spellwake_engine::program::UpkeepKeyword::CumulativeUpkeep,
-                                ),
-                            ) => Some(PlayerKeyword::CumulativeUpkeep),
-                            _ => match a.body.instructions.as_slice() {
-                                [
-                                    _,
-                                    spellwake_engine::program::Instruction::MutatePlayer(spec),
-                                ] if matches!(
-                                    spec.op,
-                                    spellwake_engine::toolbox::PlayerMutation::KeywordAction(
-                                        spellwake_engine::toolbox::PlayerKeywordAction::ExtortDrain
-                                    )
-                                ) =>
-                                {
-                                    Some(PlayerKeyword::Extort)
-                                }
-                                [
-                                    _,
-                                    spellwake_engine::program::Instruction::MutateObject(spec),
-                                ] => match &spec.op {
-                                    spellwake_engine::toolbox::ObjectMutation::ResolveTransfer(
-                                        key,
-                                    ) => {
-                                        use spellwake_engine::program::TransferKeyword;
-                                        Some(match key {
-                                            TransferKeyword::Graft(_) => PlayerKeyword::Graft,
-                                            TransferKeyword::Modular(_) => PlayerKeyword::Modular,
-                                            TransferKeyword::Soulshift(_) => {
-                                                PlayerKeyword::Soulshift
-                                            }
-                                        })
-                                    }
-                                    _ => None,
-                                },
-                                [spellwake_engine::program::Instruction::MutateObject(spec)] => {
-                                    match &spec.op {
-                                        spellwake_engine::toolbox::ObjectMutation::ResolveGrowth(
-                                            key,
-                                        ) => {
-                                            use spellwake_engine::program::GrowthKeyword;
-                                            Some(match key {
-                                                GrowthKeyword::Mentor => PlayerKeyword::Mentor,
-                                                GrowthKeyword::Increment => {
-                                                    PlayerKeyword::Increment
-                                                }
-                                                GrowthKeyword::Evolve => PlayerKeyword::Evolve,
-                                                GrowthKeyword::Backup { .. } => {
-                                                    PlayerKeyword::Backup
-                                                }
-                                            })
-                                        }
-                                        _ => None,
-                                    }
-                                }
-                                _ => None,
-                            },
-                        }
+                            DerivedTriggeredKeyword::Extort => PlayerKeyword::Extort,
+                            DerivedTriggeredKeyword::Graft => PlayerKeyword::Graft,
+                            DerivedTriggeredKeyword::Modular => PlayerKeyword::Modular,
+                            DerivedTriggeredKeyword::Soulshift => PlayerKeyword::Soulshift,
+                            DerivedTriggeredKeyword::Mentor => PlayerKeyword::Mentor,
+                            DerivedTriggeredKeyword::Increment => PlayerKeyword::Increment,
+                            DerivedTriggeredKeyword::Evolve => PlayerKeyword::Evolve,
+                            DerivedTriggeredKeyword::Backup => PlayerKeyword::Backup,
                         }),
                 )
                 .chain((current.exalted_instances() > 0).then_some(PlayerKeyword::Exalted))
@@ -3622,21 +3261,40 @@ fn ability_stable_key(game_id: Uuid, viewer: Uuid, reference: NativeReference) -
             hasher.update(b"mana:");
             hasher.update(format!("{source:?}:{ability:?}").as_bytes());
         }
-        NativeReference::ActivatedAbility { source, ability } => {
+        NativeReference::ActivatedAbility {
+            source,
+            ability: ActivatedAbilityKey::Printed(ability),
+        } => {
             hasher.update(b"activated:");
             hasher.update(format!("{source:?}:{ability:?}").as_bytes());
         }
-        NativeReference::TriggeredAbility { source, ability } => {
+        NativeReference::ActivatedAbility {
+            source,
+            ability: ActivatedAbilityKey::Granted { effect, .. },
+        } => {
+            hasher.update(b"granted:");
+            hasher.update(format!("{source:?}:{effect:?}").as_bytes());
+        }
+        NativeReference::TriggeredAbility {
+            source,
+            ability: TriggeredAbilityKey::Printed(ability),
+        } => {
             hasher.update(b"triggered:");
             hasher.update(format!("{source:?}:{ability:?}").as_bytes());
+        }
+        NativeReference::TriggeredAbility {
+            source,
+            ability:
+                TriggeredAbilityKey::Granted {
+                    effect, ordinal, ..
+                },
+        } => {
+            hasher.update(b"triggered-granted:");
+            hasher.update(format!("{source:?}:{effect:?}:{ordinal}").as_bytes());
         }
         NativeReference::ContinuousAbility { source, ability } => {
             hasher.update(b"continuous:");
             hasher.update(format!("{source:?}:{ability:?}").as_bytes());
-        }
-        NativeReference::GrantedAbility { source, effect } => {
-            hasher.update(b"granted:");
-            hasher.update(format!("{source:?}:{effect:?}").as_bytes());
         }
         _ => {
             hasher.update(b"other");

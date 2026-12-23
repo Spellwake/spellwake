@@ -64,7 +64,7 @@ fn battlefield_search_projects_and_enters_in_timestamp_order() {
         let mut land = Program::land(BTreeSet::from([LandType::Forest]), vec![]);
         land.supertypes.insert(Supertype::Basic);
         let pending = start(
-            spell.body.instructions,
+            spell.body.into_instructions(),
             (2..=5)
                 .map(|id| card(id, A, ObjectDestination::LibraryTop, land.clone()))
                 .collect(),
@@ -3335,7 +3335,9 @@ fn damage_source_choice_projects_public_labels_round_trips_wire_and_rejects_inva
         ability: v
             .issue(NativeReference::ActivatedAbility {
                 source: object(&pass_a, 3),
-                ability: ActivatedAbilityId(1),
+                ability: spellwake_engine::characteristics::ActivatedAbilityKey::Printed(
+                    ActivatedAbilityId(1),
+                ),
             })
             .unwrap(),
         target: PlayerTarget::Seat {
@@ -3354,7 +3356,9 @@ fn damage_source_choice_projects_public_labels_round_trips_wire_and_rejects_inva
         ability: v
             .issue(NativeReference::ActivatedAbility {
                 source: object(&after_c3, 2),
-                ability: ActivatedAbilityId(1),
+                ability: spellwake_engine::characteristics::ActivatedAbilityKey::Printed(
+                    ActivatedAbilityId(1),
+                ),
             })
             .unwrap(),
         target: PlayerTarget::Seat {

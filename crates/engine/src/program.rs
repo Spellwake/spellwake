@@ -5278,6 +5278,100 @@ pub struct ExecutableBody {
 }
 
 impl ExecutableBody {
+    /// Consume this body and return its instruction sequence.
+    #[must_use]
+    pub fn into_instructions(self) -> Vec<Instruction> {
+        self.instructions
+    }
+
+    /// All token creation templates emitted directly by this body.
+    #[must_use]
+    pub fn token_creations(&self) -> Vec<&crate::token::TokenCreation> {
+        self.instructions
+            .iter()
+            .filter_map(|instruction| match instruction {
+                Instruction::CreateTokens { creations } => Some(creations.as_slice()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// Collect all counter kinds referenced anywhere inside this executable body
+    /// (including nested clauses, delayed triggers, prompt branches, and modes).
+    pub fn collect_referenced_counter_kinds(&self, out: &mut Vec<crate::effects::CounterKind>) {
+        for op in &self.instructions {
+            match op {
+                Instruction::MutateObject(spec) => match &spec.op {
+                    crate::toolbox::ObjectMutation::Counters(crate::toolbox::CounterOp::Add {
+                        kind,
+                        ..
+                    }) => {
+                        out.push(*kind);
+                    }
+                    crate::toolbox::ObjectMutation::Counters(
+                        crate::toolbox::CounterOp::Remove {
+                            kind: Some(kind), ..
+                        }
+                        | crate::toolbox::CounterOp::Clear { kind: Some(kind) }
+                        | crate::toolbox::CounterOp::Double { kind: Some(kind) }
+                        | crate::toolbox::CounterOp::Move {
+                            kind: Some(kind), ..
+                        },
+                    ) => out.push(*kind),
+                    _ => {}
+                },
+                Instruction::ZoneOp(spec) => {
+                    if let crate::toolbox::ZoneDest::Battlefield {
+                        entering_counters, ..
+                    } = &spec.destination
+                    {
+                        for (kind, _) in entering_counters {
+                            out.push(*kind);
+                        }
+                    }
+                }
+                Instruction::FixedTargetClause(inner)
+                | Instruction::EmitReflexiveTrigger { body: inner }
+                | Instruction::ScheduleDelayedStepTrigger { body: inner, .. }
+                | Instruction::ScheduleDelayedEventTrigger { body: inner, .. }
+                | Instruction::ForEach { body: inner, .. }
+                | Instruction::ForEachPlayerQuery { body: inner, .. } => {
+                    inner.collect_referenced_counter_kinds(out);
+                }
+                Instruction::PromptChoice(spec) => {
+                    for branch in &spec.option_branches {
+                        branch.collect_referenced_counter_kinds(out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(modes) = self.triggered_modes() {
+            for opt in &modes.options {
+                opt.collect_referenced_counter_kinds(out);
+            }
+        }
+    }
+
+    /// True if any top-level instruction in this body performs a scry or surveil action.
+    #[must_use]
+    pub fn has_scry_or_surveil(&self) -> bool {
+        self.instructions.iter().any(|op| {
+            matches!(
+                op,
+                Instruction::MutatePlayer(spec)
+                    if matches!(
+                        spec.op,
+                        crate::toolbox::PlayerMutation::LibraryTop(
+                            crate::toolbox::LibraryTopAction::Scry(_)
+                                | crate::toolbox::LibraryTopAction::Surveil(_)
+                        )
+                    )
+            )
+        })
+    }
+
     /// Defer a shared-type predicate until the first fixed target is known.
     /// Domain enumeration uses the types permitted for that first choice.
     pub(crate) fn shares_first_target_type(&self) -> bool {
@@ -14549,6 +14643,22 @@ mod zone_replacement;
 pub use zone_replacement::*;
 
 impl Program {
+    /// All token creation templates emitted by this face's spell, activated, or triggered bodies.
+    #[must_use]
+    pub fn token_creations(&self) -> Vec<&crate::token::TokenCreation> {
+        let mut out = Vec::new();
+        if let ProgramKind::Spell(spell) = &self.kind {
+            out.extend(spell.body.token_creations());
+        }
+        for ability in &self.activated {
+            out.extend(ability.body.token_creations());
+        }
+        for ability in &self.triggered {
+            out.extend(ability.body.token_creations());
+        }
+        out
+    }
+
     /// A sacrifice whose mana value sets the division total, with no X in the price.
     pub fn division_from_sacrificed_mana_value(&self) -> bool {
         self.x_mana_symbols == 0

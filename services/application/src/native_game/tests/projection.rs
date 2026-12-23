@@ -1650,7 +1650,9 @@ fn projected_current_control_counters_damage_tap_and_copy_use_actual_native_owne
         ability: view
             .issue(NativeReference::ActivatedAbility {
                 source: object(&current, 2),
-                ability: ActivatedAbilityId(7),
+                ability: spellwake_engine::characteristics::ActivatedAbilityKey::Printed(
+                    ActivatedAbilityId(7),
+                ),
             })
             .unwrap(),
         target: PlayerTarget::Object {

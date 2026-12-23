@@ -3493,11 +3493,22 @@ impl GameState {
                     crate::activated::ActivationOrigin::Untargeted,
                     crate::activated::ActivationOrigin::Targeted,
                 );
+                let ability = next
+                    .execution
+                    .evaluated_characteristics_shared()
+                    .ok()
+                    .and_then(|world| {
+                        world
+                            .get(source)
+                            .and_then(|c| c.granted_activated.get(&effect))
+                            .map(|ab| ab.id)
+                    })
+                    .unwrap_or(ActivatedAbilityId(0));
                 next.activate_for_input(
                     input.actor,
                     crate::activated::ActivationRequest {
                         source,
-                        ability: ActivatedAbilityId(0),
+                        ability,
                         chosen_x: None,
                         granting_effect: Some(effect),
                         origin,

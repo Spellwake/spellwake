@@ -4454,6 +4454,8 @@ pub struct ObjectCharacteristics {
     pub granted_triggers: BTreeMap<EffectInstanceKey, Vec<TriggeredAbility>>,
     pub inherited_activation_terms: BTreeMap<EffectInstanceKey, super::ActivationTerms>,
     pub inherited_mana: BTreeMap<EffectInstanceKey, crate::mana::ManaOutput>,
+    /// Granting effect key for each Layer 6 granted static ability (`GRANTED_STATIC_ID_FLAG`).
+    pub granted_static_origins: BTreeMap<StaticAbilityId, EffectInstanceKey>,
     pub granted_activated: BTreeMap<EffectInstanceKey, crate::activated::ActivatedAbility>,
     /// Surviving independent grants of the tap-for-any-color mana ability.
     pub granted_any_color_mana: BTreeSet<EffectInstanceKey>,

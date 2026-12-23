@@ -866,25 +866,14 @@ impl NativeScope<'_> {
             |seat_id| self.seat(seat_id),
         )
     }
-    fn granted_activation(
+    fn restricted_ability_command(
         &self,
-        source: &PlayerHandle,
-        ability: &PlayerHandle,
+        source: ObjectId,
+        key: spellwake_engine::characteristics::ActivatedAbilityKey,
         origin: spellwake_engine::activated::ActivationOrigin,
         chosen_x: Option<spellwake_contracts::RulesInteger>,
         allocation: Option<&PlayerPayment>,
-    ) -> Result<Option<GameCommand>, NativeBridgeError> {
-        let NativeReference::GrantedAbility {
-            source: bound,
-            effect,
-        } = self.reference(ability)?
-        else {
-            return Ok(None);
-        };
-        let source = self.object(source)?;
-        if bound != source {
-            return Err(NativeBridgeError::InvalidReference);
-        }
+    ) -> Result<GameCommand, NativeBridgeError> {
         if allocation.is_some_and(|p| {
             p.exile_cast_type.is_some()
                 || p.graveyard_permission.is_some()
@@ -892,10 +881,10 @@ impl NativeScope<'_> {
         }) {
             return Err(NativeBridgeError::InvalidIntent);
         }
-        Ok(Some(GameCommand::ActivateWithRestrictedMana {
+        Ok(GameCommand::ActivateWithRestrictedMana {
             source,
-            ability: spellwake_engine::activated::ActivatedAbilityId(0),
-            granting_effect: Some(effect),
+            ability: key.ability_id(),
+            granting_effect: key.granting_effect(),
             origin,
             chosen_x,
             payment: allocation.map(payment),
@@ -903,7 +892,7 @@ impl NativeScope<'_> {
                 .map(|p| self.restricted_payment(p))
                 .transpose()?
                 .unwrap_or_default(),
-        }))
+        })
     }
     fn restricted_ability(
         &self,
@@ -914,27 +903,7 @@ impl NativeScope<'_> {
         chosen_x: Option<spellwake_contracts::RulesInteger>,
         allocation: &PlayerPayment,
     ) -> Result<GameCommand, NativeBridgeError> {
-        if allocation.exile_cast_type.is_some()
-            || allocation.graveyard_permission.is_some()
-            || allocation.alternative_cost_source.is_some()
-        {
-            return Err(NativeBridgeError::InvalidIntent);
-        }
-        let source_id = self.object(source)?;
-        let (ability_id, granting_effect) = match self.reference(ability)? {
-            NativeReference::GrantedAbility {
-                source: bound,
-                effect,
-            } if bound == source_id => (
-                spellwake_engine::activated::ActivatedAbilityId(0),
-                Some(effect),
-            ),
-            NativeReference::ActivatedAbility {
-                source: bound,
-                ability,
-            } if bound == source_id => (ability, None),
-            _ => return Err(NativeBridgeError::WrongReferenceKind),
-        };
+        let (source_id, key) = self.activated_source(source, ability)?;
         let target = target.map(|value| self.target(value)).transpose()?;
         let origin = match objects {
             Some(values) => spellwake_engine::activated::ActivationOrigin::SelectedCost {
@@ -946,31 +915,7 @@ impl NativeScope<'_> {
                 spellwake_engine::activated::ActivationOrigin::Targeted,
             ),
         };
-        Ok(GameCommand::ActivateWithRestrictedMana {
-            source: source_id,
-            ability: ability_id,
-            granting_effect,
-            origin,
-            chosen_x,
-            payment: Some(payment(allocation)),
-            restricted_mana: self.restricted_payment(allocation)?,
-        })
-    }
-    fn restricted_special_ability(
-        &self,
-        source: &PlayerHandle,
-        ability: &PlayerHandle,
-        origin: spellwake_engine::activated::ActivationOrigin,
-        chosen_x: Option<spellwake_contracts::RulesInteger>,
-        allocation: &PlayerPayment,
-    ) -> Result<GameCommand, NativeBridgeError> {
-        let mut command =
-            self.restricted_ability(source, ability, None, None, chosen_x, allocation)?;
-        let GameCommand::ActivateWithRestrictedMana { origin: actual, .. } = &mut command else {
-            return Err(NativeBridgeError::InvalidIntent);
-        };
-        *actual = origin;
-        Ok(command)
+        self.restricted_ability_command(source_id, key, origin, chosen_x, Some(allocation))
     }
     fn mana_ability(
         &self,
@@ -1258,6 +1203,7 @@ impl NativeScope<'_> {
                 use_counter,
             } => {
                 use spellwake_engine::activated::ActivationOrigin;
+                let (source_id, key) = self.activated_source(source, ability)?;
                 let origin = if *use_counter {
                     let [member] = creatures.as_slice() else {
                         return Err(NativeBridgeError::InvalidIntent);
@@ -1266,26 +1212,12 @@ impl NativeScope<'_> {
                 } else {
                     ActivationOrigin::Contributors(self.objects(creatures)?)
                 };
-                if let Some(command) =
-                    self.granted_activation(source, ability, origin.clone(), None, None)?
-                {
-                    return Ok(command);
-                }
-                let (source, ability) = self.activated_source(source, ability)?;
-                if *use_counter {
-                    return Ok(GameCommand::ActivateWithRestrictedMana {
-                        source,
-                        ability,
-                        granting_effect: None,
-                        origin,
-                        chosen_x: None,
-                        payment: None,
-                        restricted_mana: vec![],
-                    });
+                if key.is_granted() || *use_counter {
+                    return self.restricted_ability_command(source_id, key, origin, None, None);
                 }
                 GameCommand::ActivateWithCreatures {
-                    source,
-                    ability,
+                    source: source_id,
+                    ability: key.ability_id(),
                     creatures: creatures
                         .iter()
                         .map(|handle| self.object(handle))
@@ -1312,25 +1244,11 @@ impl NativeScope<'_> {
                         allocation,
                     );
                 }
-                let source_id = self.object(source)?;
-                let (ability_id, granting_effect) = match self.reference(ability)? {
-                    NativeReference::GrantedAbility {
-                        source: bound,
-                        effect,
-                    } if bound == source_id => (
-                        spellwake_engine::activated::ActivatedAbilityId(0),
-                        Some(effect),
-                    ),
-                    NativeReference::ActivatedAbility {
-                        source: bound,
-                        ability,
-                    } if bound == source_id => (ability, None),
-                    _ => return Err(NativeBridgeError::WrongReferenceKind),
-                };
+                let (source_id, key) = self.activated_source(source, ability)?;
                 GameCommand::ActivateWithCostObjects {
                     source: source_id,
-                    ability: ability_id,
-                    granting_effect,
+                    ability: key.ability_id(),
+                    granting_effect: key.granting_effect(),
                     target: target
                         .as_ref()
                         .map(|value| self.target(value))
@@ -1350,26 +1268,18 @@ impl NativeScope<'_> {
                 {
                     return self.restricted_ability(source, ability, None, None, None, allocation);
                 }
-                if let NativeReference::GrantedAbility {
-                    source: bound,
-                    effect,
-                } = self.reference(ability)?
-                {
-                    let source = self.object(source)?;
-                    if bound != source {
-                        return Err(NativeBridgeError::InvalidReference);
-                    }
+                let (source_id, key) = self.activated_source(source, ability)?;
+                if let Some(effect) = key.granting_effect() {
                     return Ok(GameCommand::ActivateGranted {
-                        source,
+                        source: source_id,
                         effect,
                         target: None,
                         payment: allocation.as_ref().map(plain_payment).transpose()?,
                     });
                 }
-                let (source, ability) = self.activated_source(source, ability)?;
                 GameCommand::ActivateUntargetedAbility {
-                    source,
-                    ability,
+                    source: source_id,
+                    ability: key.ability_id(),
                     payment: allocation.as_ref().map(plain_payment).transpose()?,
                 }
             }
@@ -1379,31 +1289,32 @@ impl NativeScope<'_> {
                 chosen_x,
                 payment: allocation,
             } => {
-                if let Some(allocation) = allocation
-                    .as_ref()
-                    .filter(|value| !value.restricted_mana.is_empty())
+                let (source_id, key) = self.activated_source(source, ability)?;
+                if key.is_granted()
+                    || allocation
+                        .as_ref()
+                        .is_some_and(|value| !value.restricted_mana.is_empty())
                 {
-                    return self.restricted_special_ability(
-                        source,
-                        ability,
+                    return self.restricted_ability_command(
+                        source_id,
+                        key,
                         spellwake_engine::activated::ActivationOrigin::Cycling,
                         chosen_x.as_ref().map(|x| x.as_rules_integer().clone()),
-                        allocation,
+                        allocation.as_ref(),
                     );
                 }
-                let (source, ability) = self.activated_source(source, ability)?;
                 let payment = allocation.as_ref().map(plain_payment).transpose()?;
                 if let Some(chosen_x) = chosen_x {
                     GameCommand::CycleWithX {
-                        source,
-                        ability,
+                        source: source_id,
+                        ability: key.ability_id(),
                         chosen_x: chosen_x.as_rules_integer().clone(),
                         payment,
                     }
                 } else {
                     GameCommand::Cycle {
-                        source,
-                        ability,
+                        source: source_id,
+                        ability: key.ability_id(),
                         payment,
                     }
                 }
@@ -1434,6 +1345,7 @@ impl NativeScope<'_> {
                 slot_targets,
                 payment: allocation,
             } => {
+                let (source_id, key) = self.activated_source(source, ability)?;
                 if !slot_targets.is_empty() {
                     let announced_slots = slot_targets
                         .iter()
@@ -1443,35 +1355,24 @@ impl NativeScope<'_> {
                                 .collect::<Result<Vec<_>, _>>()
                         })
                         .collect::<Result<Vec<_>, _>>()?;
-                    if let Some(command) = self.granted_activation(
-                        source,
-                        ability,
-                        spellwake_engine::activated::ActivationOrigin::slot_targets(
-                            announced_slots.clone(),
-                        ),
-                        None,
-                        allocation.as_ref(),
-                    )? {
-                        return Ok(command);
-                    }
-                    if let Some(allocation) = allocation
-                        .as_ref()
-                        .filter(|value| !value.restricted_mana.is_empty())
+                    if key.is_granted()
+                        || allocation
+                            .as_ref()
+                            .is_some_and(|value| !value.restricted_mana.is_empty())
                     {
-                        return self.restricted_special_ability(
-                            source,
-                            ability,
+                        return self.restricted_ability_command(
+                            source_id,
+                            key,
                             spellwake_engine::activated::ActivationOrigin::slot_targets(
                                 announced_slots,
                             ),
                             None,
-                            allocation,
+                            allocation.as_ref(),
                         );
                     }
-                    let (source, ability) = self.activated_source(source, ability)?;
                     GameCommand::ActivateSlotTargets {
-                        source,
-                        ability,
+                        source: source_id,
+                        ability: key.ability_id(),
                         slot_targets: announced_slots,
                         payment: allocation.as_ref().map(plain_payment).transpose()?,
                     }
@@ -1480,35 +1381,24 @@ impl NativeScope<'_> {
                         .iter()
                         .map(|target| self.target(target))
                         .collect::<Result<Vec<_>, _>>()?;
-                    if let Some(command) = self.granted_activation(
-                        source,
-                        ability,
-                        spellwake_engine::activated::ActivationOrigin::PermanentTargets(
-                            announced.clone(),
-                        ),
-                        None,
-                        allocation.as_ref(),
-                    )? {
-                        return Ok(command);
-                    }
-                    if let Some(allocation) = allocation
-                        .as_ref()
-                        .filter(|value| !value.restricted_mana.is_empty())
+                    if key.is_granted()
+                        || allocation
+                            .as_ref()
+                            .is_some_and(|value| !value.restricted_mana.is_empty())
                     {
-                        return self.restricted_special_ability(
-                            source,
-                            ability,
+                        return self.restricted_ability_command(
+                            source_id,
+                            key,
                             spellwake_engine::activated::ActivationOrigin::PermanentTargets(
                                 announced,
                             ),
                             None,
-                            allocation,
+                            allocation.as_ref(),
                         );
                     }
-                    let (source, ability) = self.activated_source(source, ability)?;
                     GameCommand::ActivatePermanentTargets {
-                        source,
-                        ability,
+                        source: source_id,
+                        ability: key.ability_id(),
                         targets: announced,
                         payment: allocation.as_ref().map(plain_payment).transpose()?,
                     }
@@ -1520,25 +1410,25 @@ impl NativeScope<'_> {
                 attacker,
                 payment: allocation,
             } => {
-                if let Some(allocation) = allocation
-                    .as_ref()
-                    .filter(|value| !value.restricted_mana.is_empty())
+                let (source_id, key) = self.activated_source(source, ability)?;
+                let attacker_id = self.object(attacker)?;
+                if key.is_granted()
+                    || allocation
+                        .as_ref()
+                        .is_some_and(|value| !value.restricted_mana.is_empty())
                 {
-                    return self.restricted_special_ability(
-                        source,
-                        ability,
-                        spellwake_engine::activated::ActivationOrigin::Ninjutsu(
-                            self.object(attacker)?,
-                        ),
+                    return self.restricted_ability_command(
+                        source_id,
+                        key,
+                        spellwake_engine::activated::ActivationOrigin::Ninjutsu(attacker_id),
                         None,
-                        allocation,
+                        allocation.as_ref(),
                     );
                 }
-                let (source, ability) = self.activated_source(source, ability)?;
                 GameCommand::Ninjutsu {
-                    source,
-                    ability,
-                    attacker: self.object(attacker)?,
+                    source: source_id,
+                    ability: key.ability_id(),
+                    attacker: attacker_id,
                     payment: allocation.as_ref().map(plain_payment).transpose()?,
                 }
             }
@@ -1547,22 +1437,23 @@ impl NativeScope<'_> {
                 ability,
                 payment: allocation,
             } => {
-                if let Some(allocation) = allocation
-                    .as_ref()
-                    .filter(|value| !value.restricted_mana.is_empty())
+                let (source_id, key) = self.activated_source(source, ability)?;
+                if key.is_granted()
+                    || allocation
+                        .as_ref()
+                        .is_some_and(|value| !value.restricted_mana.is_empty())
                 {
-                    return self.restricted_special_ability(
-                        source,
-                        ability,
+                    return self.restricted_ability_command(
+                        source_id,
+                        key,
                         spellwake_engine::activated::ActivationOrigin::Transmute,
                         None,
-                        allocation,
+                        allocation.as_ref(),
                     );
                 }
-                let (source, ability) = self.activated_source(source, ability)?;
                 GameCommand::Transmute {
-                    source,
-                    ability,
+                    source: source_id,
+                    ability: key.ability_id(),
                     payment: allocation.as_ref().map(plain_payment).transpose()?,
                 }
             }
@@ -1572,35 +1463,14 @@ impl NativeScope<'_> {
                 chosen_x,
                 payment: allocation,
             } => {
-                if let Some(command) = self.granted_activation(
-                    source,
-                    ability,
+                let (source_id, key) = self.activated_source(source, ability)?;
+                return self.restricted_ability_command(
+                    source_id,
+                    key,
                     spellwake_engine::activated::ActivationOrigin::Untargeted,
                     Some(chosen_x.as_rules_integer().clone()),
                     allocation.as_ref(),
-                )? {
-                    return Ok(command);
-                }
-                if let Some(allocation) = allocation {
-                    return self.restricted_ability(
-                        source,
-                        ability,
-                        None,
-                        None,
-                        Some(chosen_x.as_rules_integer().clone()),
-                        allocation,
-                    );
-                }
-                let (source, ability) = self.activated_source(source, ability)?;
-                GameCommand::ActivateWithRestrictedMana {
-                    source,
-                    ability,
-                    granting_effect: None,
-                    origin: spellwake_engine::activated::ActivationOrigin::Untargeted,
-                    chosen_x: Some(chosen_x.as_rules_integer().clone()),
-                    payment: None,
-                    restricted_mana: Vec::new(),
-                }
+                );
             }
             PlayerAction::ActivateLoyaltyX {
                 source,
@@ -1609,33 +1479,25 @@ impl NativeScope<'_> {
                 chosen_x,
                 payment: allocation,
             } => {
-                if let Some(command) = self.granted_activation(
-                    source,
-                    ability,
-                    spellwake_engine::activated::ActivationOrigin::Targeted(self.target(target)?),
-                    Some(chosen_x.as_rules_integer().clone()),
-                    allocation.as_ref(),
-                )? {
-                    return Ok(command);
-                }
-                if let Some(allocation) = allocation
-                    .as_ref()
-                    .filter(|value| !value.restricted_mana.is_empty())
+                let (source_id, key) = self.activated_source(source, ability)?;
+                let target_ref = self.target(target)?;
+                if key.is_granted()
+                    || allocation
+                        .as_ref()
+                        .is_some_and(|value| !value.restricted_mana.is_empty())
                 {
-                    return self.restricted_ability(
-                        source,
-                        ability,
-                        Some(target),
-                        None,
+                    return self.restricted_ability_command(
+                        source_id,
+                        key,
+                        spellwake_engine::activated::ActivationOrigin::Targeted(target_ref),
                         Some(chosen_x.as_rules_integer().clone()),
-                        allocation,
+                        allocation.as_ref(),
                     );
                 }
-                let (source, ability) = self.activated_source(source, ability)?;
                 GameCommand::ActivateLoyaltyX {
-                    source,
-                    ability,
-                    target: self.target(target)?,
+                    source: source_id,
+                    ability: key.ability_id(),
+                    target: target_ref,
                     chosen_x: chosen_x.as_rules_integer().clone(),
                     payment: allocation.as_ref().map(plain_payment).transpose()?,
                 }
@@ -1659,26 +1521,18 @@ impl NativeScope<'_> {
                         allocation,
                     );
                 }
-                if let NativeReference::GrantedAbility {
-                    source: bound,
-                    effect,
-                } = self.reference(ability)?
-                {
-                    let source = self.object(source)?;
-                    if bound != source {
-                        return Err(NativeBridgeError::InvalidReference);
-                    }
+                let (source_id, key) = self.activated_source(source, ability)?;
+                if let Some(effect) = key.granting_effect() {
                     return Ok(GameCommand::ActivateGranted {
-                        source,
+                        source: source_id,
                         effect,
                         target: Some(self.target(target)?),
                         payment: allocation.as_ref().map(plain_payment).transpose()?,
                     });
                 }
-                let (source, ability) = self.activated_source(source, ability)?;
                 GameCommand::ActivateAbility {
-                    source,
-                    ability,
+                    source: source_id,
+                    ability: key.ability_id(),
                     target: self.target(target)?,
                     payment: allocation.as_ref().map(plain_payment).transpose()?,
                 }
@@ -1689,6 +1543,7 @@ impl NativeScope<'_> {
                 modes,
                 payment: allocation,
             } => {
+                let (source_id, key) = self.activated_source(source, ability)?;
                 let mut cast_modes = Vec::with_capacity(modes.len());
                 for m in modes {
                     cast_modes.push(spellwake_engine::mana::CastMode {
@@ -1702,36 +1557,22 @@ impl NativeScope<'_> {
                     });
                 }
                 use spellwake_engine::activated::ActivationOrigin::Modal;
-                if let Some(allocation) = allocation
-                    .as_ref()
-                    .filter(|p| !p.restricted_mana.is_empty())
+                if key.is_granted()
+                    || allocation
+                        .as_ref()
+                        .is_some_and(|p| !p.restricted_mana.is_empty())
                 {
-                    return self.restricted_special_ability(
-                        source,
-                        ability,
+                    return self.restricted_ability_command(
+                        source_id,
+                        key,
                         Modal(cast_modes),
                         None,
-                        allocation,
+                        allocation.as_ref(),
                     );
                 }
-                if matches!(
-                    self.reference(ability)?,
-                    NativeReference::GrantedAbility { .. }
-                ) {
-                    return self
-                        .granted_activation(
-                            source,
-                            ability,
-                            Modal(cast_modes),
-                            None,
-                            allocation.as_ref(),
-                        )?
-                        .ok_or(NativeBridgeError::InvalidReference);
-                }
-                let (source, ability) = self.activated_source(source, ability)?;
                 GameCommand::ActivateModalAbility {
-                    source,
-                    ability,
+                    source: source_id,
+                    ability: key.ability_id(),
                     modes: cast_modes,
                     payment: allocation.as_ref().map(plain_payment).transpose()?,
                 }
@@ -2057,8 +1898,13 @@ impl NativeScope<'_> {
         &self,
         source: &PlayerHandle,
         ability: &PlayerHandle,
-    ) -> Result<(ObjectId, spellwake_engine::activated::ActivatedAbilityId), NativeBridgeError>
-    {
+    ) -> Result<
+        (
+            ObjectId,
+            spellwake_engine::characteristics::ActivatedAbilityKey,
+        ),
+        NativeBridgeError,
+    > {
         let source = self.object(source)?;
         let NativeReference::ActivatedAbility {
             source: bound_source,
