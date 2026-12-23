@@ -17,9 +17,15 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl \
   && curl -fsSL "https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-linux-x64.tgz" -o /tmp/codex.tgz \
   && echo "97ae8d664420764d82de96dc7d42c3cf8db2114079f3531503a23e638dd6a78388a84cbbdc709d999d064e37801d8db272e1f8374d1df55b0baf04f58f1b214f  /tmp/codex.tgz" | sha512sum -c - \
-  && mkdir -p /opt/spellwake-codex /opt/spellwake/runtime \
+  && mkdir -p /opt/spellwake-codex /opt/spellwake-agy /opt/spellwake/runtime \
   && tar -xzf /tmp/codex.tgz -C /opt/spellwake-codex \
   && rm -f /tmp/codex.tgz \
+  && curl -fsSL "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.3-6436761342181376/linux-x64/cli_linux_x64.tar.gz" -o /tmp/agy.tar.gz \
+  && echo "f54007ef7aaafea36535459780c4450f86bf37c402503a87d880363645400eab63fda19fcf2deb55e451bbf901968ece1590e648a91e43be3ac072314ce1104f  /tmp/agy.tar.gz" | sha512sum -c - \
+  && tar -xzf /tmp/agy.tar.gz -C /opt/spellwake-agy antigravity \
+  && mv /opt/spellwake-agy/antigravity /opt/spellwake-agy/agy \
+  && chmod 755 /opt/spellwake-agy/agy \
+  && rm -f /tmp/agy.tar.gz \
   && chown -R 65532:65532 /opt/spellwake \
   && apt-get purge -y --auto-remove curl \
   && rm -rf /var/lib/apt/lists/*

@@ -86,7 +86,7 @@ impl AccountSummary {
         Ok(())
     }
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FormatSummary {
     #[serde(deserialize_with = "crate::identifiers::uuid")]

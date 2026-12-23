@@ -38,6 +38,12 @@ impl PreparedNativeEvent {
     ) -> Result<NativeArtifactRef, NativeCheckpointError> {
         self.0.retain_new(store)
     }
+    pub(crate) fn retain_new_fast(
+        &self,
+        store: &NativeArtifactStore,
+    ) -> Result<NativeArtifactRef, NativeCheckpointError> {
+        self.0.retain_new_fast(store)
+    }
     pub(super) fn verify_retained(
         &self,
         store: &NativeArtifactStore,

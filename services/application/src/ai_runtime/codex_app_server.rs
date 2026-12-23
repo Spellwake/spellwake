@@ -292,6 +292,7 @@ impl AppServerSession {
     ) -> Result<Self, AiProviderError> {
         let mut cmd = Command::new(cli_path);
         cmd.current_dir(fixed_cwd)
+            .env_remove("OPENAI_API_KEY")
             .arg("app-server")
             .arg("--listen")
             .arg("stdio://")

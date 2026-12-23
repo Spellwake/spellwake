@@ -4,7 +4,8 @@ use crate::{
     account::FormatSummary,
     backend::{BackendClient, BackendConfig},
     native_game::{
-        AdmissionManifest, CommanderRelease, preparation_source::NativePreparationRepository,
+        AdmissionManifest, CommanderRelease,
+        preparation_source::{NativePreparationRepository, NativeReservedGameSource},
     },
     player_wire::PlayerBasis,
 };
@@ -90,46 +91,20 @@ pub fn open_commander_game_from_env(game: Uuid) -> Result<bool, Box<dyn Error>> 
 ///
 /// Checks opening readiness before fetching the full 4-player admission payload
 /// so pending starter decisions avoid redundant 400-card reads and revalidation.
-pub(crate) fn open_commander_game_with_runtime(
-    backend: BackendClient,
+pub(super) fn open_commander_with_material(
     runtime: &NativeGameRuntime,
+    owner: &NativeHostOwner,
     manifest: &CommanderRelease,
-    game: Uuid,
-) -> Result<OpenGameOutcome, Box<dyn Error>> {
-    let preparation = NativePreparationRepository::new(backend.clone());
-    let repository = NativeSourceRepository::new(backend.clone());
-    let owner = NativeHostOwner::new(&std::env::var("SPELLWAKE_NATIVE_HOST_OWNER")?)?;
-    let material: OpeningMaterial = repository.native_record(
-        "read_native_opening_material",
-        &json!({"p_game":game}),
-        None,
-    )?;
-    if !material.ready {
-        if let Ok(Some(active)) = repository.read(game) {
-            return Ok(OpenGameOutcome::AlreadyActive {
-                context_id: active.context_ids().0,
-            });
-        }
-        return Ok(OpenGameOutcome::PendingStarter);
-    }
-    let Some(reservation) = preparation.reserved_game(game)? else {
-        if let Ok(Some(active)) = repository.read(game) {
-            return Ok(OpenGameOutcome::AlreadyActive {
-                context_id: active.context_ids().0,
-            });
-        }
-        return Ok(OpenGameOutcome::PendingStarter);
-    };
+    repository: &NativeSourceRepository,
+    reservation: &NativeReservedGameSource,
+    material: OpeningMaterial,
+    format: &FormatSummary,
+) -> Result<Option<Uuid>, Box<dyn Error>> {
     let meta = reservation.metadata();
-    let bytes = backend.select_bytes_bounded(
-        "format",
-        &[
-            ("select", "id,key,name".to_owned()),
-            ("id", format!("eq.{}", meta.format_id)),
-        ],
-        4096,
-    )?;
-    let [format]: [FormatSummary; 1] = serde_json::from_slice(&bytes)?;
+    let game = meta.game_id;
+    if !material.ready {
+        return Ok(None);
+    }
     if format.id != meta.format_id || format.key != "commander" {
         return Err(invalid().into());
     }
@@ -175,22 +150,66 @@ pub(crate) fn open_commander_game_with_runtime(
     let root = prepare_reserved_commander_opening(
         context,
         &runtime.programs,
-        &reservation,
-        &format,
+        reservation,
+        format,
         first,
         entropy,
     )?;
     runtime.accept_prepared_opening(
-        &repository,
-        &reservation,
-        &owner,
+        repository,
+        reservation,
+        owner,
         context,
         root,
         "native-commander-opening-v1",
     )?;
-    Ok(OpenGameOutcome::Opened {
-        context_id: context,
-    })
+    Ok(Some(context))
+}
+
+pub(crate) fn open_commander_game_with_runtime(
+    backend: BackendClient,
+    runtime: &NativeGameRuntime,
+    manifest: &CommanderRelease,
+    game: Uuid,
+) -> Result<OpenGameOutcome, Box<dyn Error>> {
+    let preparation = NativePreparationRepository::new(backend.clone());
+    let repository = NativeSourceRepository::new(backend);
+    let owner = NativeHostOwner::new(&std::env::var("SPELLWAKE_NATIVE_HOST_OWNER")?)?;
+    let material: OpeningMaterial = repository.native_record(
+        "read_native_opening_material",
+        &json!({"p_game":game}),
+        None,
+    )?;
+    if !material.ready {
+        if let Ok(Some(active)) = repository.read(game) {
+            return Ok(OpenGameOutcome::AlreadyActive {
+                context_id: active.context_ids().0,
+            });
+        }
+        return Ok(OpenGameOutcome::PendingStarter);
+    }
+    let Some(reservation) = preparation.reserved_game(game)? else {
+        if let Ok(Some(active)) = repository.read(game) {
+            return Ok(OpenGameOutcome::AlreadyActive {
+                context_id: active.context_ids().0,
+            });
+        }
+        return Ok(OpenGameOutcome::PendingStarter);
+    };
+    let format = preparation.constructed_format_summary(reservation.metadata().format_id)?;
+    let Some(context_id) = open_commander_with_material(
+        runtime,
+        &owner,
+        manifest,
+        &repository,
+        &reservation,
+        material,
+        &format,
+    )?
+    else {
+        return Ok(OpenGameOutcome::PendingStarter);
+    };
+    Ok(OpenGameOutcome::Opened { context_id })
 }
 
 enum WorkerRelease {

@@ -238,7 +238,10 @@ def promote(
             _write_summary([f"### Promotion `{direction}` deferred", "", reason])
             return 0
 
-    run(["git", "fetch", "--no-tags", "origin", spec.source, spec.target])
+    fetch_branches = [spec.source, spec.target]
+    if direction == "dev-to-staging" and "main" not in fetch_branches:
+        fetch_branches.append("main")
+    run(["git", "fetch", "--no-tags", "origin", *fetch_branches])
     source_sha = run(["git", "rev-parse", f"origin/{spec.source}"])
     target_sha = run(["git", "rev-parse", f"origin/{spec.target}"])
     source_tree = run(["git", "rev-parse", f"origin/{spec.source}^{{tree}}"])
@@ -249,7 +252,8 @@ def promote(
     before, after = check_append_only(target_sha, source_sha)
     version = None
     if direction == "dev-to-staging":
-        source_tree, version = versioned_tree(source_sha, target_sha)
+        main_sha = run(["git", "rev-parse", "origin/main"])
+        source_tree, version = versioned_tree(source_sha, target_sha, floor_refs=(main_sha,))
 
     existing_parent: str | None = None
     existing_tree: str | None = None

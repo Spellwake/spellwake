@@ -12,8 +12,23 @@ use crate::{
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, error::Error, fmt, time::Duration};
+use std::{
+    collections::{BTreeSet, HashMap},
+    error::Error,
+    fmt,
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
+};
 use uuid::Uuid;
+
+const FORMAT_SUMMARY_CACHE_TTL: Duration = Duration::from_secs(300);
+
+type FormatSummaryCache = HashMap<(String, Uuid), (crate::account::FormatSummary, Instant)>;
+
+fn format_summary_cache() -> &'static Mutex<FormatSummaryCache> {
+    static CACHE: OnceLock<Mutex<FormatSummaryCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
 //222 bounds terms to2MiB. The status/sourceHash wrapper adds less than256bytes.
 const MAX_PREPARATION_SOURCE_BYTES: u64 = 2 * 1024 * 1024 + 256;
 mod between;
@@ -450,10 +465,18 @@ impl NativePreparationRepository {
             .map_err(backend)?,
         ))
     }
-    pub(super) fn constructed_format_key(
+    pub(super) fn constructed_format_summary(
         &self,
         format: Uuid,
-    ) -> Result<String, NativePreparationError> {
+    ) -> Result<crate::account::FormatSummary, NativePreparationError> {
+        let cache_key = (self.backend.origin_str().to_owned(), format);
+        let now = Instant::now();
+        if let Ok(guard) = format_summary_cache().lock()
+            && let Some((cached, fetched_at)) = guard.get(&cache_key)
+            && now.saturating_duration_since(*fetched_at) < FORMAT_SUMMARY_CACHE_TTL
+        {
+            return Ok(cached.clone());
+        }
         let bytes = self
             .backend
             .select_bytes_bounded(
@@ -470,7 +493,22 @@ impl NativePreparationRepository {
         if row.id != format {
             return Err(invalid_reason("format_id_mismatch"));
         }
-        Ok(row.key)
+        if let Ok(mut guard) = format_summary_cache().lock() {
+            if guard.len() >= 128 {
+                guard.retain(|_, (_, ts)| {
+                    now.saturating_duration_since(*ts) < FORMAT_SUMMARY_CACHE_TTL
+                });
+            }
+            guard.insert(cache_key, (row.clone(), now));
+        }
+        Ok(row)
+    }
+
+    pub(super) fn constructed_format_key(
+        &self,
+        format: Uuid,
+    ) -> Result<String, NativePreparationError> {
+        Ok(self.constructed_format_summary(format)?.key)
     }
 
     /// Read an exact room revision before native deck qualification.

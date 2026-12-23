@@ -1,6 +1,7 @@
 //! Pluggable AI decision providers for production OpenAI Responses API, local
 //! Codex CLI dev verification, and deterministic tests.
 use super::quota::AiTier;
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -72,13 +73,13 @@ impl Default for AiTierCatalog {
     fn default() -> Self {
         Self {
             normal: AiTierModelConfig {
-                model: "gpt-6.1-terra".to_owned(),
-                effort: ReasoningEffort::Medium,
+                model: "gpt-6-luna".to_owned(),
+                effort: ReasoningEffort::Low,
                 timeout: Duration::from_secs(45),
             },
             advanced: AiTierModelConfig {
-                model: "gpt-6.3-astra".to_owned(),
-                effort: ReasoningEffort::High,
+                model: "gemini-helium".to_owned(),
+                effort: ReasoningEffort::Medium,
                 timeout: Duration::from_secs(105),
             },
         }
@@ -86,10 +87,85 @@ impl Default for AiTierCatalog {
 }
 
 impl AiTierCatalog {
-    /// Load tier model/effort overrides from environment variables, falling back to
-    /// the verified two-tier defaults (`gpt-6.1-terra` medium / `gpt-6.3-astra` high).
+    /// Verified default model/effort pairing for a specific provider kind.
+    #[must_use]
+    pub fn for_provider(kind: AiProviderKind) -> Self {
+        match kind {
+            AiProviderKind::Hybrid | AiProviderKind::CloudflareWorker => Self::default(),
+            AiProviderKind::Gemini | AiProviderKind::Antigravity => Self {
+                normal: AiTierModelConfig {
+                    model: "gemini-helium".to_owned(),
+                    effort: ReasoningEffort::Low,
+                    timeout: Duration::from_secs(45),
+                },
+                advanced: AiTierModelConfig {
+                    model: "gemini-helium".to_owned(),
+                    effort: ReasoningEffort::Medium,
+                    timeout: Duration::from_secs(105),
+                },
+            },
+            AiProviderKind::ChatGpt | AiProviderKind::OpenAi | AiProviderKind::Codex => Self {
+                normal: AiTierModelConfig {
+                    model: "gpt-6-luna".to_owned(),
+                    effort: ReasoningEffort::Low,
+                    timeout: Duration::from_secs(45),
+                },
+                advanced: AiTierModelConfig {
+                    model: "gpt-6.3-astra".to_owned(),
+                    effort: ReasoningEffort::High,
+                    timeout: Duration::from_secs(105),
+                },
+            },
+        }
+    }
+
+    /// Verified default model/effort pairing for a hybrid `(normal, advanced)` provider pair.
+    #[must_use]
+    pub fn for_hybrid_providers(
+        normal_kind: AiProviderKind,
+        advanced_kind: AiProviderKind,
+    ) -> Self {
+        let normal_defaults = Self::for_provider(normal_kind);
+        let advanced_defaults = Self::for_provider(advanced_kind);
+        Self {
+            normal: normal_defaults.normal,
+            advanced: advanced_defaults.advanced,
+        }
+    }
+
+    /// Load tier model/effort overrides from environment variables, starting from the
+    /// active provider's verified defaults (hybrid `gpt-6-luna` low / `gemini-helium` medium
+    /// by default) so `driver.rs` and `provider_from_env()` always stay in lockstep.
     pub fn from_env() -> Self {
-        let mut catalog = Self::default();
+        let normal_override = std::env::var("SPELLWAKE_AI_NORMAL_PROVIDER")
+            .ok()
+            .and_then(|v| AiProviderKind::parse(&v));
+        let advanced_override = std::env::var("SPELLWAKE_AI_ADVANCED_PROVIDER")
+            .ok()
+            .and_then(|v| AiProviderKind::parse(&v));
+        let explicit_kind = std::env::var("SPELLWAKE_AI_PROVIDER")
+            .ok()
+            .and_then(|v| AiProviderKind::parse(&v));
+
+        let worker_url_set = std::env::var("SPELLWAKE_AI_WORKER_URL")
+            .ok()
+            .is_some_and(|v| !v.trim().is_empty());
+
+        let mut catalog = if normal_override.is_some()
+            || advanced_override.is_some()
+            || explicit_kind == Some(AiProviderKind::Hybrid)
+        {
+            let normal_kind = normal_override.unwrap_or(AiProviderKind::ChatGpt);
+            let advanced_kind = advanced_override.unwrap_or(AiProviderKind::Antigravity);
+            Self::for_hybrid_providers(normal_kind, advanced_kind)
+        } else if let Some(kind) = explicit_kind {
+            Self::for_provider(kind)
+        } else if worker_url_set {
+            Self::for_provider(AiProviderKind::CloudflareWorker)
+        } else {
+            Self::for_provider(AiProviderKind::ChatGpt)
+        };
+
         if let Ok(model) = std::env::var("SPELLWAKE_AI_NORMAL_MODEL")
             && !model.trim().is_empty()
         {
@@ -721,6 +797,9 @@ impl AiDecisionProvider for StaticScriptedProvider {
     }
 }
 
+/// Default Antigravity CLI executable bundled inside the hosted application image.
+pub const HOSTED_AGY_EXECUTABLE: &str = "/opt/spellwake-agy/agy";
+
 /// Rotate an Antigravity CLI conversation after this many turns so context stays bounded
 /// while preserving high prompt-cache locality across a match.
 const MAX_AGY_TURNS_PER_CONVERSATION: u32 = 16;
@@ -733,29 +812,141 @@ struct AgyConversationState {
 }
 
 /// Antigravity CLI (`agy`) session provider for zero-API-credit Gemini/Claude models
-/// (e.g. `gemini-4-neon`, `gemini-4-hydrogen`, `claude-sonnet-5-5`) using the logged-in
-/// Antigravity CLI session with stdin prompt delivery and per-cache-key conversation reuse.
+/// (e.g. `gemini-helium`, `gemini-4-neon`, `claude-sonnet-5-5`) using the logged-in
+/// Antigravity CLI OAuth session with stdin prompt delivery and per-cache-key conversation reuse.
 pub struct AntigravityCliProvider {
     cli_path: PathBuf,
     fixed_cwd: PathBuf,
+    agy_home: Option<PathBuf>,
     catalog: AiTierCatalog,
     conversations: Mutex<HashMap<String, AgyConversationState>>,
 }
 
 impl AntigravityCliProvider {
-    /// Construct an Antigravity CLI session provider.
+    /// Construct an Antigravity CLI session provider using the local signed-in session.
     /// # Errors
     /// Fails if the working directory cannot be prepared.
     pub fn new(cli_path: PathBuf, catalog: AiTierCatalog) -> Result<Self, AiProviderError> {
+        Self::with_auth(cli_path, None, None, catalog)
+    }
+
+    /// Construct an Antigravity CLI session provider with an optional private `HOME`
+    /// directory and/or `SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON` OAuth seed (raw JSON or base64)
+    /// for headless Linux/container deployments (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`).
+    /// # Errors
+    /// Fails closed if the working directory cannot be prepared or the auth seed is invalid.
+    pub fn with_auth(
+        cli_path: PathBuf,
+        configured_home: Option<PathBuf>,
+        seed_auth_json: Option<&str>,
+        catalog: AiTierCatalog,
+    ) -> Result<Self, AiProviderError> {
         let fixed_cwd = std::env::temp_dir().join("spellwake-agy-empty-cwd");
         fs::create_dir_all(&fixed_cwd)
             .map_err(|_| AiProviderError::Configuration("failed to create fixed agy cwd"))?;
+        let agy_home = prepare_agy_home(configured_home, seed_auth_json)?;
         Ok(Self {
             cli_path,
             fixed_cwd,
+            agy_home,
             catalog,
             conversations: Mutex::new(HashMap::new()),
         })
+    }
+}
+
+/// Prepare a private `0700` `HOME` directory and seed `0600`
+/// `.gemini/antigravity-cli/antigravity-oauth-token` when
+/// `SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON` is supplied (raw JSON or base64).
+fn prepare_agy_home(
+    configured_home: Option<PathBuf>,
+    seed_auth_json: Option<&str>,
+) -> Result<Option<PathBuf>, AiProviderError> {
+    let Some(raw_seed) = seed_auth_json else {
+        return Ok(configured_home);
+    };
+    let decoded_bytes = decode_and_validate_agy_auth_json(raw_seed)?;
+    let home =
+        configured_home.unwrap_or_else(|| std::env::temp_dir().join("spellwake-antigravity-home"));
+    let cli_dir = home.join(".gemini").join("antigravity-cli");
+    fs::create_dir_all(&cli_dir)
+        .map_err(|_| AiProviderError::Configuration("failed to create private agy home dir"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&home, fs::Permissions::from_mode(0o700));
+        let _ = fs::set_permissions(home.join(".gemini"), fs::Permissions::from_mode(0o700));
+        let _ = fs::set_permissions(&cli_dir, fs::Permissions::from_mode(0o700));
+    }
+    let token_path = cli_dir.join("antigravity-oauth-token");
+    // Preserve an already-refreshed OAuth token on a persistent volume if present.
+    if !token_path.exists() {
+        write_private_agy_file(&token_path, &decoded_bytes)?;
+    }
+    Ok(Some(home))
+}
+
+fn decode_and_validate_agy_auth_json(raw: &str) -> Result<Vec<u8>, AiProviderError> {
+    let trimmed = raw.trim();
+    let bytes = if trimmed.starts_with('{') {
+        trimmed.as_bytes().to_vec()
+    } else {
+        base64::engine::general_purpose::STANDARD
+            .decode(trimmed)
+            .or_else(|_| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(trimmed))
+            .map_err(|_| {
+                AiProviderError::Configuration(
+                    "SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON must be valid JSON or base64",
+                )
+            })?
+    };
+    if bytes.len() > 65_536 {
+        return Err(AiProviderError::Configuration(
+            "SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON exceeds 64 KiB limit",
+        ));
+    }
+    let parsed: Value = serde_json::from_slice(&bytes).map_err(|_| {
+        AiProviderError::Configuration("SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON is not valid JSON")
+    })?;
+    let token =
+        parsed
+            .get("token")
+            .and_then(Value::as_object)
+            .ok_or(AiProviderError::Configuration(
+                "SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON missing token object",
+            ))?;
+    let has_required = ["access_token", "refresh_token"].iter().all(|k| {
+        token
+            .get(*k)
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty())
+    });
+    if !has_required {
+        return Err(AiProviderError::Configuration(
+            "SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON missing OAuth token fields",
+        ));
+    }
+    Ok(bytes)
+}
+
+fn write_private_agy_file(path: &Path, bytes: &[u8]) -> Result<(), AiProviderError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(|_| AiProviderError::Configuration("failed to create private agy token"))?;
+        file.write_all(bytes)
+            .and_then(|()| file.sync_all())
+            .map_err(|_| AiProviderError::Configuration("failed to write private agy token"))
+    }
+    #[cfg(not(unix))]
+    {
+        fs::write(path, bytes)
+            .map_err(|_| AiProviderError::Configuration("failed to write agy token"))
     }
 }
 
@@ -924,8 +1115,11 @@ impl AiDecisionProvider for AntigravityCliProvider {
             cmd.arg("--conversation").arg(&conv.id);
         }
 
-        // Scrub inherited IDE/agent-host and synthetic SSH env vars so `agy` reads the
-        // user's native keyring/session cleanly unless explicitly opted out.
+        // Scrub inherited IDE/agent-host, synthetic SSH, and API-key env vars so `agy`
+        // strictly uses the signed-in Google AI Ultra OAuth session rather than API billing.
+        cmd.env_remove("GEMINI_API_KEY")
+            .env_remove("GOOGLE_API_KEY")
+            .env_remove("GOOGLE_GENAI_USE_VERTEXAI");
         let preserve_env = matches!(
             std::env::var("SPELLWAKE_AI_AGY_PRESERVE_ENV")
                 .ok()
@@ -943,6 +1137,12 @@ impl AiDecisionProvider for AntigravityCliProvider {
                     cmd.env_remove(&k);
                 }
             }
+        }
+        cmd.env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
+        if let Some(home) = &self.agy_home {
+            cmd.env("HOME", home)
+                .env("USERPROFILE", home)
+                .env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1");
         }
 
         let mut child = cmd
@@ -1044,6 +1244,7 @@ impl AiDecisionProvider for AntigravityCliProvider {
 /// Supported runtime AI decision provider kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AiProviderKind {
+    Hybrid,
     ChatGpt,
     OpenAi,
     Gemini,
@@ -1056,6 +1257,7 @@ impl AiProviderKind {
     /// Canonical lowercase configuration label.
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Hybrid => "hybrid",
             Self::ChatGpt => "chatgpt",
             Self::OpenAi => "openai",
             Self::Gemini => "gemini",
@@ -1068,6 +1270,7 @@ impl AiProviderKind {
     /// Parse a `SPELLWAKE_AI_PROVIDER` value.
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
+            "hybrid" | "auto" | "chatgpt+antigravity" => Some(Self::Hybrid),
             "chatgpt" | "codex-app-server" => Some(Self::ChatGpt),
             "openai" => Some(Self::OpenAi),
             "gemini" => Some(Self::Gemini),
@@ -1077,14 +1280,193 @@ impl AiProviderKind {
             _ => None,
         }
     }
+
+    const fn is_gemini_family(self) -> bool {
+        matches!(self, Self::Gemini | Self::Antigravity)
+    }
+
+    const fn is_openai_family(self) -> bool {
+        matches!(self, Self::ChatGpt | Self::OpenAi | Self::Codex)
+    }
+}
+
+fn is_gemini_or_claude_model(model: &str) -> bool {
+    let lower = model.trim().to_ascii_lowercase();
+    lower.starts_with("gemini-") || lower.starts_with("claude-")
+}
+
+fn is_openai_model(model: &str) -> bool {
+    let lower = model.trim().to_ascii_lowercase();
+    lower.starts_with("gpt-")
+        || lower.starts_with("o1")
+        || lower.starts_with("o3")
+        || lower.starts_with("o4")
+        || lower.starts_with("codex")
+}
+
+/// Multi-provider tier router pairing separate Normal (e.g. ChatGPT Pro `gpt-6-luna:low`)
+/// and Advanced (e.g. Antigravity Ultra `gemini-helium:medium`) backends while routing
+/// model overrides (such as `ChatGuard`'s `gemini-helium` sanitizer) to the matching family.
+pub struct HybridTierProvider {
+    normal_kind: AiProviderKind,
+    normal: std::sync::Arc<dyn AiDecisionProvider>,
+    advanced_kind: AiProviderKind,
+    advanced: std::sync::Arc<dyn AiDecisionProvider>,
+    catalog: AiTierCatalog,
+}
+
+impl HybridTierProvider {
+    /// Construct a hybrid tier router from explicit Normal and Advanced providers.
+    pub fn new(
+        normal_kind: AiProviderKind,
+        normal: std::sync::Arc<dyn AiDecisionProvider>,
+        advanced_kind: AiProviderKind,
+        advanced: std::sync::Arc<dyn AiDecisionProvider>,
+        catalog: AiTierCatalog,
+    ) -> Self {
+        Self {
+            normal_kind,
+            normal,
+            advanced_kind,
+            advanced,
+            catalog,
+        }
+    }
+
+    fn select_provider(&self, request: &AiModelRequest) -> &dyn AiDecisionProvider {
+        let effective_model = request
+            .model_override
+            .as_deref()
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or(&self.catalog.for_tier(request.tier).model);
+
+        if is_gemini_or_claude_model(effective_model) {
+            if self.advanced_kind.is_gemini_family() {
+                return self.advanced.as_ref();
+            }
+            if self.normal_kind.is_gemini_family() {
+                return self.normal.as_ref();
+            }
+        } else if is_openai_model(effective_model) {
+            if self.normal_kind.is_openai_family() {
+                return self.normal.as_ref();
+            }
+            if self.advanced_kind.is_openai_family() {
+                return self.advanced.as_ref();
+            }
+        }
+
+        match request.tier {
+            AiTier::Normal => self.normal.as_ref(),
+            AiTier::Advanced => self.advanced.as_ref(),
+        }
+    }
+}
+
+impl AiDecisionProvider for HybridTierProvider {
+    fn decide(&self, request: &AiModelRequest) -> Result<AiModelResponse, AiProviderError> {
+        self.select_provider(request).decide(request)
+    }
+}
+
+fn build_single_provider(
+    kind: AiProviderKind,
+    catalog: AiTierCatalog,
+) -> Result<std::sync::Arc<dyn AiDecisionProvider>, AiProviderError> {
+    match kind {
+        AiProviderKind::Hybrid => Err(AiProviderError::Configuration(
+            "SPELLWAKE_AI_NORMAL_PROVIDER and SPELLWAKE_AI_ADVANCED_PROVIDER cannot be 'hybrid'",
+        )),
+        AiProviderKind::ChatGpt => {
+            let cfg = super::codex_app_server::CodexAppServerConfig::from_env(catalog)?;
+            Ok(std::sync::Arc::new(
+                super::codex_app_server::CodexAppServerProvider::new(cfg)?,
+            ))
+        }
+        AiProviderKind::CloudflareWorker => {
+            let cfg = super::worker_provider::WorkerProviderConfig::from_env()?;
+            Ok(std::sync::Arc::new(
+                super::worker_provider::WorkerDecisionProvider::new(cfg)?,
+            ))
+        }
+        AiProviderKind::OpenAi => {
+            let api_key = std::env::var("SPELLWAKE_AI_OPENAI_API_KEY")
+                .or_else(|_| std::env::var("OPENAI_API_KEY"))
+                .map_err(|_| {
+                    AiProviderError::Configuration(
+                        "SPELLWAKE_AI_OPENAI_API_KEY or OPENAI_API_KEY required for openai provider",
+                    )
+                })?;
+            let base_url = std::env::var("SPELLWAKE_AI_OPENAI_BASE_URL").ok();
+            Ok(std::sync::Arc::new(OpenAiResponsesProvider::new(
+                api_key, base_url, catalog,
+            )?))
+        }
+        AiProviderKind::Gemini => {
+            let api_key = std::env::var("SPELLWAKE_AI_GEMINI_API_KEY")
+                .or_else(|_| std::env::var("GEMINI_API_KEY"))
+                .map_err(|_| {
+                    AiProviderError::Configuration(
+                        "SPELLWAKE_AI_GEMINI_API_KEY or GEMINI_API_KEY required for gemini provider",
+                    )
+                })?;
+            let base_url = std::env::var("SPELLWAKE_AI_GEMINI_BASE_URL").ok();
+            Ok(std::sync::Arc::new(GeminiResponsesProvider::new(
+                api_key, base_url, catalog,
+            )?))
+        }
+        AiProviderKind::Antigravity => {
+            let cli_path = if let Ok(explicit) = std::env::var("SPELLWAKE_AI_AGY_CLI")
+                && !explicit.trim().is_empty()
+            {
+                PathBuf::from(explicit.trim())
+            } else if Path::new(HOSTED_AGY_EXECUTABLE).is_file() {
+                PathBuf::from(HOSTED_AGY_EXECUTABLE)
+            } else {
+                PathBuf::from("agy")
+            };
+            let agy_home = std::env::var("SPELLWAKE_AI_AGY_HOME")
+                .ok()
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from);
+            let seed_auth_json = std::env::var("SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON")
+                .ok()
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty());
+            Ok(std::sync::Arc::new(AntigravityCliProvider::with_auth(
+                cli_path,
+                agy_home,
+                seed_auth_json.as_deref(),
+                catalog,
+            )?))
+        }
+        AiProviderKind::Codex => {
+            let cli_path = std::env::var("SPELLWAKE_AI_CODEX_CLI").map_err(|_| {
+                AiProviderError::Configuration("SPELLWAKE_AI_CODEX_CLI required for codex provider")
+            })?;
+            Ok(std::sync::Arc::new(CodexCliProvider::new(
+                PathBuf::from(cli_path),
+                catalog,
+            )?))
+        }
+    }
 }
 
 /// Construct the configured runtime provider from environment variables.
 ///
 /// Supported `SPELLWAKE_AI_PROVIDER` values:
+/// - `"hybrid"` / `"auto"` / `"chatgpt+antigravity"` (also auto-selected when
+///   `SPELLWAKE_AI_NORMAL_PROVIDER` or `SPELLWAKE_AI_ADVANCED_PROVIDER` is set):
+///   routes Normal AI (`gpt-6-luna:low`) to `SPELLWAKE_AI_NORMAL_PROVIDER` (default: `chatgpt`)
+///   and Advanced AI (`gemini-helium:medium`) to `SPELLWAKE_AI_ADVANCED_PROVIDER`
+///   (default: `antigravity`)
 /// - `"chatgpt"` / `"codex-app-server"` (default when `SPELLWAKE_AI_ENABLED=true`):
 ///   persistent ChatGPT-login `codex app-server --listen stdio://` with per-seat
 ///   thread prompt caching
+/// - `"antigravity"` / `"agy"`: Antigravity CLI session (`gemini-helium:low` Normal /
+///   `gemini-helium:medium` Advanced)
+/// - `"gemini"`: direct Google Gemini API using `GEMINI_API_KEY`
 /// - `"cloudflare-worker"` / `"worker"` (also auto-selected when `SPELLWAKE_AI_WORKER_URL`
 ///   is set and `SPELLWAKE_AI_PROVIDER` is unset): Cloudflare Dynamic Workers HTTP
 ///   provider speaking `ai-worker-v2`
@@ -1092,7 +1474,8 @@ impl AiProviderKind {
 /// - `"openai"`: direct OpenAI Responses API using `OPENAI_API_KEY`
 ///
 /// Returns `Ok(None)` when `SPELLWAKE_AI_ENABLED` is explicitly false or when
-/// neither `SPELLWAKE_AI_ENABLED`, `SPELLWAKE_AI_PROVIDER`, nor
+/// neither `SPELLWAKE_AI_ENABLED`, `SPELLWAKE_AI_PROVIDER`,
+/// `SPELLWAKE_AI_NORMAL_PROVIDER`, `SPELLWAKE_AI_ADVANCED_PROVIDER`, nor
 /// `SPELLWAKE_AI_WORKER_URL` activates the runtime.
 /// # Errors
 /// Returns `AiProviderError::Configuration` when enabled with invalid settings.
@@ -1108,103 +1491,58 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
         .ok()
         .map(|v| v.trim().to_owned())
         .filter(|v| !v.is_empty());
+    let normal_provider_raw = std::env::var("SPELLWAKE_AI_NORMAL_PROVIDER")
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty());
+    let advanced_provider_raw = std::env::var("SPELLWAKE_AI_ADVANCED_PROVIDER")
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty());
+    let has_tier_providers = normal_provider_raw.is_some() || advanced_provider_raw.is_some();
     let worker_url_set = std::env::var("SPELLWAKE_AI_WORKER_URL")
         .ok()
         .is_some_and(|v| !v.trim().is_empty());
     let enabled = matches!(enabled_var.as_deref(), Some("1" | "true" | "yes" | "on"));
-    if explicit.is_none() && !enabled && !worker_url_set {
+    if explicit.is_none() && !has_tier_providers && !enabled && !worker_url_set {
         return Ok(None);
     }
-    let mut catalog = AiTierCatalog::from_env();
     let kind = match explicit {
         Some(raw) => AiProviderKind::parse(&raw).ok_or(AiProviderError::Configuration(
-            "SPELLWAKE_AI_PROVIDER must be 'chatgpt', 'codex', 'openai', 'gemini', 'antigravity', or 'cloudflare-worker'",
+            "SPELLWAKE_AI_PROVIDER must be 'hybrid', 'chatgpt', 'codex', 'openai', 'gemini', 'antigravity', or 'cloudflare-worker'",
         ))?,
+        None if has_tier_providers => AiProviderKind::Hybrid,
         None if worker_url_set => AiProviderKind::CloudflareWorker,
         None => AiProviderKind::ChatGpt,
     };
-    // When routing to Gemini or Antigravity without explicit model/effort overrides, default to
-    // the verified Gemini lineup (`gemini-4-neon` medium for Advanced, `gemini-helium` medium for Normal).
-    if matches!(kind, AiProviderKind::Gemini | AiProviderKind::Antigravity) {
-        if std::env::var("SPELLWAKE_AI_ADVANCED_MODEL")
-            .ok()
-            .is_none_or(|v| v.trim().is_empty())
-        {
-            catalog.advanced.model = "gemini-4-neon".to_owned();
+    let catalog = AiTierCatalog::from_env();
+    if kind == AiProviderKind::Hybrid || has_tier_providers {
+        let normal_kind = match normal_provider_raw {
+            Some(raw) => AiProviderKind::parse(&raw).ok_or(AiProviderError::Configuration(
+                "invalid SPELLWAKE_AI_NORMAL_PROVIDER",
+            ))?,
+            None => AiProviderKind::ChatGpt,
+        };
+        let advanced_kind = match advanced_provider_raw {
+            Some(raw) => AiProviderKind::parse(&raw).ok_or(AiProviderError::Configuration(
+                "invalid SPELLWAKE_AI_ADVANCED_PROVIDER",
+            ))?,
+            None => AiProviderKind::Antigravity,
+        };
+        if normal_kind == advanced_kind {
+            return build_single_provider(normal_kind, catalog).map(Some);
         }
-        if std::env::var("SPELLWAKE_AI_ADVANCED_EFFORT")
-            .ok()
-            .is_none_or(|v| v.trim().is_empty())
-        {
-            catalog.advanced.effort = ReasoningEffort::Medium;
-        }
-        if std::env::var("SPELLWAKE_AI_NORMAL_MODEL")
-            .ok()
-            .is_none_or(|v| v.trim().is_empty())
-        {
-            catalog.normal.model = "gemini-helium".to_owned();
-        }
+        let normal = build_single_provider(normal_kind, catalog.clone())?;
+        let advanced = build_single_provider(advanced_kind, catalog.clone())?;
+        return Ok(Some(std::sync::Arc::new(HybridTierProvider::new(
+            normal_kind,
+            normal,
+            advanced_kind,
+            advanced,
+            catalog,
+        ))));
     }
-    match kind {
-        AiProviderKind::ChatGpt => {
-            let cfg = super::codex_app_server::CodexAppServerConfig::from_env(catalog)?;
-            Ok(Some(std::sync::Arc::new(
-                super::codex_app_server::CodexAppServerProvider::new(cfg)?,
-            )))
-        }
-        AiProviderKind::CloudflareWorker => {
-            let cfg = super::worker_provider::WorkerProviderConfig::from_env()?;
-            Ok(Some(std::sync::Arc::new(
-                super::worker_provider::WorkerDecisionProvider::new(cfg)?,
-            )))
-        }
-        AiProviderKind::OpenAi => {
-            let api_key = std::env::var("SPELLWAKE_AI_OPENAI_API_KEY")
-                .or_else(|_| std::env::var("OPENAI_API_KEY"))
-                .map_err(|_| {
-                    AiProviderError::Configuration(
-                        "SPELLWAKE_AI_OPENAI_API_KEY or OPENAI_API_KEY required for openai provider",
-                    )
-                })?;
-            let base_url = std::env::var("SPELLWAKE_AI_OPENAI_BASE_URL").ok();
-            Ok(Some(std::sync::Arc::new(OpenAiResponsesProvider::new(
-                api_key, base_url, catalog,
-            )?)))
-        }
-        AiProviderKind::Gemini => {
-            let api_key = std::env::var("SPELLWAKE_AI_GEMINI_API_KEY")
-                .or_else(|_| std::env::var("GEMINI_API_KEY"))
-                .map_err(|_| {
-                    AiProviderError::Configuration(
-                        "SPELLWAKE_AI_GEMINI_API_KEY or GEMINI_API_KEY required for gemini provider",
-                    )
-                })?;
-            let base_url = std::env::var("SPELLWAKE_AI_GEMINI_BASE_URL").ok();
-            Ok(Some(std::sync::Arc::new(GeminiResponsesProvider::new(
-                api_key, base_url, catalog,
-            )?)))
-        }
-        AiProviderKind::Antigravity => {
-            let cli_path = std::env::var("SPELLWAKE_AI_AGY_CLI")
-                .ok()
-                .map(|v| v.trim().to_owned())
-                .filter(|v| !v.is_empty())
-                .unwrap_or_else(|| "agy".to_owned());
-            Ok(Some(std::sync::Arc::new(AntigravityCliProvider::new(
-                PathBuf::from(cli_path),
-                catalog,
-            )?)))
-        }
-        AiProviderKind::Codex => {
-            let cli_path = std::env::var("SPELLWAKE_AI_CODEX_CLI").map_err(|_| {
-                AiProviderError::Configuration("SPELLWAKE_AI_CODEX_CLI required for codex provider")
-            })?;
-            Ok(Some(std::sync::Arc::new(CodexCliProvider::new(
-                PathBuf::from(cli_path),
-                catalog,
-            )?)))
-        }
-    }
+    build_single_provider(kind, catalog).map(Some)
 }
 
 #[cfg(test)]
@@ -1255,14 +1593,36 @@ mod tests {
         assert!(ReasoningEffort::parse("unknown").is_none());
 
         let defaults = AiTierCatalog::default();
-        assert_eq!(defaults.normal.model, "gpt-6.1-terra");
-        assert_eq!(defaults.normal.effort, ReasoningEffort::Medium);
-        assert_eq!(defaults.advanced.model, "gpt-6.3-astra");
-        assert_eq!(defaults.advanced.effort, ReasoningEffort::High);
+        assert_eq!(defaults.normal.model, "gpt-6-luna");
+        assert_eq!(defaults.normal.effort, ReasoningEffort::Low);
+        assert_eq!(defaults.advanced.model, "gemini-helium");
+        assert_eq!(defaults.advanced.effort, ReasoningEffort::Medium);
+
+        let agy_defaults = AiTierCatalog::for_provider(AiProviderKind::Antigravity);
+        assert_eq!(agy_defaults.normal.model, "gemini-helium");
+        assert_eq!(agy_defaults.normal.effort, ReasoningEffort::Low);
+        assert_eq!(agy_defaults.advanced.model, "gemini-helium");
+        assert_eq!(agy_defaults.advanced.effort, ReasoningEffort::Medium);
+
+        let chatgpt_defaults = AiTierCatalog::for_provider(AiProviderKind::ChatGpt);
+        assert_eq!(chatgpt_defaults.normal.model, "gpt-6-luna");
+        assert_eq!(chatgpt_defaults.normal.effort, ReasoningEffort::Low);
+        assert_eq!(chatgpt_defaults.advanced.model, "gpt-6.3-astra");
+        assert_eq!(chatgpt_defaults.advanced.effort, ReasoningEffort::High);
     }
 
     #[test]
-    fn parses_all_provider_kinds_including_cloudflare_worker() {
+    fn parses_all_provider_kinds_including_hybrid_and_cloudflare_worker() {
+        assert_eq!(
+            AiProviderKind::parse("hybrid"),
+            Some(AiProviderKind::Hybrid)
+        );
+        assert_eq!(AiProviderKind::parse("auto"), Some(AiProviderKind::Hybrid));
+        assert_eq!(
+            AiProviderKind::parse("chatgpt+antigravity"),
+            Some(AiProviderKind::Hybrid)
+        );
+        assert_eq!(AiProviderKind::Hybrid.as_str(), "hybrid");
         assert_eq!(
             AiProviderKind::parse("chatgpt"),
             Some(AiProviderKind::ChatGpt)
@@ -1274,6 +1634,18 @@ mod tests {
         assert_eq!(
             AiProviderKind::parse("openai"),
             Some(AiProviderKind::OpenAi)
+        );
+        assert_eq!(
+            AiProviderKind::parse("gemini"),
+            Some(AiProviderKind::Gemini)
+        );
+        assert_eq!(
+            AiProviderKind::parse("antigravity"),
+            Some(AiProviderKind::Antigravity)
+        );
+        assert_eq!(
+            AiProviderKind::parse("agy"),
+            Some(AiProviderKind::Antigravity)
         );
         assert_eq!(AiProviderKind::parse("codex"), Some(AiProviderKind::Codex));
         assert_eq!(
@@ -1289,6 +1661,75 @@ mod tests {
             "cloudflare-worker"
         );
         assert!(AiProviderKind::parse("unknown").is_none());
+    }
+
+    #[test]
+    fn hybrid_provider_routes_by_tier_and_model_override_family() {
+        struct TagProvider(&'static str);
+        impl AiDecisionProvider for TagProvider {
+            fn decide(&self, _req: &AiModelRequest) -> Result<AiModelResponse, AiProviderError> {
+                Ok(AiModelResponse {
+                    raw_json: format!("{{\"backend\":\"{}\"}}", self.0),
+                    model: self.0.to_owned(),
+                    effort: ReasoningEffort::Low,
+                    usage: AiUsage::default(),
+                    latency_ms: 1,
+                })
+            }
+        }
+
+        let router = HybridTierProvider::new(
+            AiProviderKind::ChatGpt,
+            std::sync::Arc::new(TagProvider("chatgpt")),
+            AiProviderKind::Antigravity,
+            std::sync::Arc::new(TagProvider("antigravity")),
+            AiTierCatalog::default(),
+        );
+
+        let make_req = |tier: AiTier, model_override: Option<&str>| AiModelRequest {
+            tier,
+            game_id: Uuid::nil(),
+            seat_id: Uuid::nil(),
+            basis: None,
+            prompt: String::new(),
+            schema: json!({}),
+            cache_key: "k".to_owned(),
+            effort_override: None,
+            model_override: model_override.map(ToOwned::to_owned),
+        };
+
+        // Normal tier (gpt-6-luna) -> ChatGPT Pro backend
+        assert_eq!(
+            router
+                .decide(&make_req(AiTier::Normal, None))
+                .expect("normal")
+                .model,
+            "chatgpt"
+        );
+        // Advanced tier (gemini-helium) -> Antigravity Ultra backend
+        assert_eq!(
+            router
+                .decide(&make_req(AiTier::Advanced, None))
+                .expect("advanced")
+                .model,
+            "antigravity"
+        );
+        // ChatGuard sanitizer uses Normal tier + gemini-helium override -> Antigravity backend
+        assert_eq!(
+            router
+                .decide(&make_req(AiTier::Normal, Some("gemini-helium")))
+                .expect("chat_guard")
+                .model,
+            "antigravity"
+        );
+        // Jev fallback uses Normal tier + gpt-6-luna override -> ChatGPT backend
+        assert_eq!(
+            router
+                .decide(&make_req(AiTier::Normal, Some("gpt-6-luna")))
+                .expect("jev")
+                .model,
+            "chatgpt"
+        );
     }
 
     #[test]
@@ -1323,5 +1764,35 @@ mod tests {
         assert_eq!(turn2.cached_input_tokens, 15_000);
         assert_eq!(turn2.output_tokens, 90);
         assert_eq!(turn2.reasoning_tokens, 60);
+    }
+
+    #[test]
+    fn validates_and_seeds_raw_and_base64_antigravity_auth_json() {
+        let valid_json = r#"{"auth_method":"consumer","id_token_email":"u@example.com","token":{"access_token":"at","refresh_token":"rt","token_type":"Bearer"}}"#;
+        let decoded_raw = decode_and_validate_agy_auth_json(valid_json).expect("raw json");
+        assert_eq!(decoded_raw, valid_json.as_bytes());
+
+        let encoded = base64::engine::general_purpose::STANDARD.encode(valid_json);
+        let decoded_b64 = decode_and_validate_agy_auth_json(&encoded).expect("b64 json");
+        assert_eq!(decoded_b64, valid_json.as_bytes());
+
+        assert!(decode_and_validate_agy_auth_json("not-valid-base64!!!").is_err());
+        assert!(decode_and_validate_agy_auth_json(r#"{"auth_method":"consumer"}"#).is_err());
+        assert!(
+            decode_and_validate_agy_auth_json(r#"{"token":{"access_token":"only-at"}}"#).is_err()
+        );
+
+        let home = std::env::temp_dir().join(format!("spellwake-agy-seed-test-{}", Uuid::new_v4()));
+        let _cleanup = TempDirGuard(&home);
+        let seeded = prepare_agy_home(Some(home.clone()), Some(&encoded))
+            .expect("seed home")
+            .expect("home path");
+        assert_eq!(seeded, home);
+        let token_path = home
+            .join(".gemini")
+            .join("antigravity-cli")
+            .join("antigravity-oauth-token");
+        let on_disk = fs::read_to_string(&token_path).expect("seeded token file");
+        assert_eq!(on_disk, valid_json);
     }
 }
