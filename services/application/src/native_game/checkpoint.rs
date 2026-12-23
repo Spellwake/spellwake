@@ -433,6 +433,19 @@ impl NativeCheckpoint {
             &self.bytes,
         )?)
     }
+    /// Retain newly generated State bytes trusting explicit 2xx Storage ack
+    /// (falling back to full SHA-256 readback on any ambiguity or HTTP 409).
+    pub(crate) fn retain_new_fast(
+        &self,
+        store: &NativeArtifactStore,
+    ) -> Result<NativeArtifactRef, NativeCheckpointError> {
+        Ok(store.retain_new_fast(
+            self.manifest.basis.game_id,
+            self.manifest.basis.context_id,
+            NativeArtifactRole::State,
+            &self.bytes,
+        )?)
+    }
     /// Construct next proposal by executing an exact already-retained original input.
     /// Caller still must atomically accept this proposal under actual SQL authority.
     /// # Errors

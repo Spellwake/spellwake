@@ -202,6 +202,23 @@ struct RamBatchAck {
     committed_steps: u64,
 }
 
+fn live_session_load_lock(game_id: Uuid) -> Arc<Mutex<()>> {
+    static LOCKS: std::sync::OnceLock<Mutex<HashMap<Uuid, Arc<Mutex<()>>>>> =
+        std::sync::OnceLock::new();
+    let table = LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut guard = table
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if guard.len() > 512 {
+        guard.retain(|_, lock| Arc::strong_count(lock) > 1);
+    }
+    Arc::clone(
+        guard
+            .entry(game_id)
+            .or_insert_with(|| Arc::new(Mutex::new(()))),
+    )
+}
+
 impl NativeGameRuntime {
     pub(crate) fn is_ram_live_enabled(&self) -> bool {
         self.ram_mode
@@ -239,6 +256,15 @@ impl NativeGameRuntime {
         if !self.ram_mode {
             return Ok(None);
         }
+        if let Some(existing) = self.get_live_session(game_id) {
+            return Ok(Some(existing));
+        }
+        // Single-flight per-game load so simultaneous host+guest `/stream` opens
+        // only hit Postgres once instead of stampeding duplicate cold recoveries.
+        let load_lock = live_session_load_lock(game_id);
+        let _serial = load_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(existing) = self.get_live_session(game_id) {
             return Ok(Some(existing));
         }
