@@ -1,5 +1,6 @@
 //! End-to-end announcement regressions with deterministic floating mana.
 use super::*;
+use crate::player_wire::PlayerCastFace;
 mod activation_choices;
 mod grant_choices;
 mod ordered_pairs;
@@ -714,18 +715,12 @@ fn mixed_zone_offer_includes_public_exile_and_excludes_foretold_cards() {
         .project_with_facts(&live_metadata(&game), &display)
         .unwrap();
     let snapshot = view.snapshot();
-    let zones = snapshot
-        .zones
-        .iter()
-        .map(|z| (z.handle().as_str(), z.zone_type()))
-        .collect();
-    let candidates = collect_candidate_targets(snapshot, &zones);
     let target = |n| PlayerTarget::Object {
         handle: scope.handle_of_object(id(&game, n)).unwrap(),
     };
-    assert!(!candidates.contains(&target(6)));
     let offer = &snapshot.cast_offers.as_ref().unwrap()[0];
     let targets = offer.targets.as_ref().unwrap();
+    assert!(!targets.contains(&target(6)));
     assert_eq!(targets.len(), 2);
     for n in 2..=6 {
         let legal = matches!(n, 2 | 3);

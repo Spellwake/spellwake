@@ -26,7 +26,9 @@ pub(super) fn color(value: spellwake_engine::characteristics::Color) -> ManaColo
         spellwake_engine::characteristics::Color::Green => ManaColor::Green,
     }
 }
-pub(super) fn card_type(value: spellwake_engine::program::CardType) -> PlayerCardType {
+pub(in crate::native_game) fn card_type(
+    value: spellwake_engine::program::CardType,
+) -> PlayerCardType {
     match value {
         spellwake_engine::program::CardType::Battle => PlayerCardType::Battle,
         spellwake_engine::program::CardType::Planeswalker => PlayerCardType::Planeswalker,

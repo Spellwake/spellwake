@@ -38,7 +38,7 @@ fn effective_ability_kind(kind: EffectiveAbilityKind) -> PlayerAbilityKind {
 }
 mod ability_text;
 mod decisions;
-mod values;
+pub(super) mod values;
 use values::*;
 
 fn projected_player_counters<'a>(
@@ -604,70 +604,50 @@ fn populate_search_casts(
 // These outputs describe choices for one atomic cast reply. No proposed
 // activation is installed while the player is still deciding whether to cast.
 fn populate_optional_cast_mana(scope: &NativeScope<'_>, snapshot: &mut PlayerSnapshot) {
-    use legal_surface::{rules_int_to_u32, wire_mana_color};
-    use spellwake_engine::effects::ManaActivationResult;
-    let actor = scope.binding.actor;
-    let game = scope.source.execution();
-    let external_mana = game
-        .evaluated_characteristics_shared()
-        .map(|current| game.external_mana_tap_candidates(actor, &current))
-        .unwrap_or_default();
+    use legal_surface::wire_mana_color;
+    let Ok(Some(query)) = legal_surface::session_for(scope, snapshot).query_resolution_cast()
+    else {
+        return;
+    };
     let spend = |color, amount: u32| {
         Some(ManaSpend {
             color: wire_mana_color(color),
             amount: RulesCount::try_from(amount.to_string()).ok()?,
         })
     };
-    for object in &mut snapshot.visible_objects {
-        if object.controller_seat_id.unwrap_or(object.owner_seat_id) != snapshot.viewer_seat_id
-            && !scope
-                .object(&object.handle)
-                .is_ok_and(|id| external_mana.contains(&id))
-        {
+    let mut by_ability: std::collections::BTreeMap<
+        (PlayerHandle, PlayerHandle),
+        Vec<PlayerCastManaOption>,
+    > = std::collections::BTreeMap::new();
+    for opt in query.mana_options {
+        let Some(src_h) = scope.handle_of_object(opt.source) else {
             continue;
+        };
+        let Some(ab_h) = scope.handle_of(NativeReference::ManaAbility {
+            source: opt.source,
+            ability: opt.ability,
+        }) else {
+            continue;
+        };
+        let produces: Vec<ManaSpend> = opt
+            .produces
+            .into_iter()
+            .filter_map(|(k, amt)| spend(k, amt))
+            .collect();
+        if !produces.is_empty() {
+            by_ability
+                .entry((src_h, ab_h))
+                .or_default()
+                .push(PlayerCastManaOption {
+                    chosen_color: opt.chosen_color.map(wire_mana_color),
+                    produces,
+                });
         }
+    }
+    for object in &mut snapshot.visible_objects {
         for view in &mut object.abilities {
-            if view.kind != PlayerAbilityKind::Mana {
-                continue;
-            }
-            let Ok(NativeReference::ManaAbility { source, ability }) =
-                scope.reference(&view.handle)
-            else {
-                continue;
-            };
-            let Ok(probe) = game.preview_cast_mana(actor, source, ability) else {
-                continue;
-            };
-            match probe.result() {
-                ManaActivationResult::Pending { frame } => {
-                    for &kind in frame.colors() {
-                        if let Some(output) = spend(kind, rules_int_to_u32(frame.amount())) {
-                            view.cast_mana.push(PlayerCastManaOption {
-                                chosen_color: Some(output.color),
-                                produces: vec![output],
-                            });
-                        }
-                    }
-                }
-                ManaActivationResult::Complete { .. } => {
-                    let mut produces = Vec::new();
-                    for kind in ManaType::ALL {
-                        let before = rules_int_to_u32(&game.mana(actor, kind));
-                        let after = rules_int_to_u32(&probe.state().mana(actor, kind));
-                        if after > before
-                            && let Some(output) = spend(kind, after - before)
-                        {
-                            produces.push(output);
-                        }
-                    }
-                    if !produces.is_empty() {
-                        view.cast_mana.push(PlayerCastManaOption {
-                            chosen_color: None,
-                            produces,
-                        });
-                    }
-                }
-                ManaActivationResult::PendingRule { .. } => {}
+            if let Some(opts) = by_ability.remove(&(object.handle.clone(), view.handle.clone())) {
+                view.cast_mana.extend(opts);
             }
         }
     }

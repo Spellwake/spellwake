@@ -2401,26 +2401,24 @@ impl Projection<'_, '_> {
                 )
             }
             RuleFrame::Combat(CombatDecision::Attackers(frame)) => {
-                // A collective requirement need not name an individual
-                // attacker. Probe only this one declaration on a candidate
-                // so team staging, costs and caps use the actual rules.
+                // Delegate mandatory-attack detection to the authoritative engine
+                // `DecisionSession::query_combat_declaration` instead of speculative probing.
                 let staged = source.execution().has_staged_team_combat_declarations();
-                let requires_attack = (frame.has_attack_requirements() || staged)
-                    && matches!(
-                        source
-                            .advance(GameInput {
-                                basis: source.basis().clone(),
-                                actor: pending.chooser(),
-                                command: GameCommand::Reply {
-                                    decision: pending.id(),
-                                    choice: DecisionReply::DeclareAttackers(vec![]),
-                                },
-                            })
-                            .inspect_err(|cause| self.scope.observe_fault(cause)),
-                        Err(GameError::Effect(EffectError::Combat(
-                            spellwake_engine::combat::CombatError::IllegalAttacker
-                        )))
-                    );
+                let session = spellwake_engine::decision_session::DecisionSession::new(
+                    source,
+                    pending.chooser(),
+                );
+                let requires_attack = match session.query_combat_declaration(None) {
+                    Ok(Some(query)) => query.requires_declaration,
+                    Ok(None) => false,
+                    Err(spellwake_engine::decision_session::DecisionSessionError::Native(
+                        cause,
+                    )) => {
+                        self.scope.observe_fault(&cause);
+                        false
+                    }
+                    Err(_) => false,
+                };
                 let defenders: Vec<_> = frame
                     .defenders()
                     .iter()

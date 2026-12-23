@@ -89,10 +89,44 @@ impl NativeScope<'_> {
     ///
     /// Never issues a new handle or widens snapshot visibility.
     pub(crate) fn handle_of_object(&self, id: ObjectId) -> Option<PlayerHandle> {
+        self.handle_of(NativeReference::Object(id))
+    }
+
+    /// Return the already-issued opaque handle for `reference` in this scope, if any.
+    /// Never issues a new handle or widens snapshot visibility.
+    pub(super) fn handle_of(&self, reference: NativeReference) -> Option<PlayerHandle> {
         self.references
             .iter()
-            .find(|(_, value)| *value == NativeReference::Object(id))
+            .find(|(_, value)| *value == reference)
             .map(|(handle, _)| handle.clone())
+    }
+
+    /// Map a native `SeatId` back to its application seat UUID within this scope's roster.
+    pub(super) fn app_seat(&self, seat: SeatId) -> Option<Uuid> {
+        self.binding
+            .seats
+            .iter()
+            .find(|entry| entry.native_seat == seat)
+            .map(|entry| entry.seat_id)
+    }
+
+    /// Map a native `TargetRef` to an already-issued viewer-visible `PlayerTarget`.
+    pub(crate) fn target_handle(
+        &self,
+        target: spellwake_engine::targets::TargetRef,
+    ) -> Option<crate::player_wire::PlayerTarget> {
+        use spellwake_engine::targets::TargetRef;
+        match target {
+            TargetRef::Object(id) => Some(crate::player_wire::PlayerTarget::Object {
+                handle: self.handle_of(NativeReference::Object(id))?,
+            }),
+            TargetRef::Stack(id) => Some(crate::player_wire::PlayerTarget::Stack {
+                handle: self.handle_of(NativeReference::Stack(id))?,
+            }),
+            TargetRef::Player(seat) => Some(crate::player_wire::PlayerTarget::Seat {
+                seat_id: self.app_seat(seat)?,
+            }),
+        }
     }
     /// The projector owns this fresh evaluated cut for the same immutable source.
     /// No externally supplied or cached evaluation reaches this private method.
