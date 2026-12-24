@@ -15,6 +15,7 @@ import {
   previousTurn,
   readReplayFrame,
   readReplayTimeline,
+  replayForwardFromSequence,
   replayRequest,
   replayFrameKey,
   mayKeepReplayFrame,
@@ -463,9 +464,43 @@ test("a pending replay seek retains only a frame for the same disclosure scope",
   const next = replayFrameKey("account", "game", "context", "seat", "13", true);
   const previous = replayFrameKey("account", "game", "context", "seat", "12", true);
   expect(mayKeepReplayFrame(previous, next)).toBe(true);
+  const forwardNext = replayFrameKey("account", "game", "context", "seat", "13", true, "12");
+  expect(mayKeepReplayFrame(previous, forwardNext)).toBe(true);
+  expect(forwardNext).not.toEqual(next);
   for (const i of [1, 2, 3, 4]) {
     expect(mayKeepReplayFrame(previous.map((part, index) => index === i ? "other" : part), next)).toBe(false);
   }
   expect(mayKeepReplayFrame(previous, replayFrameKey("account", "game", "context", "seat", "13", false))).toBe(false);
   expect(mayKeepReplayFrame(previous, replayFrameKey("account", "game", "context", "seat", null, true))).toBe(false);
+});
+
+test("forward replay requests carry fromEventSequence only on strict adjacent single steps", () => {
+  const steps = ["1", "2", "3", "5"];
+  expect(replayForwardFromSequence(steps, null, 0)).toBeNull();
+  expect(replayForwardFromSequence(steps, 0, 1)).toBe("1");
+  expect(replayForwardFromSequence(steps, 1, 2)).toBe("2");
+  // Backward seek, same step, jump, or silent-event gap all omit fromEventSequence.
+  expect(replayForwardFromSequence(steps, 2, 1)).toBeNull();
+  expect(replayForwardFromSequence(steps, 1, 1)).toBeNull();
+  expect(replayForwardFromSequence(steps, 0, 2)).toBeNull();
+  expect(replayForwardFromSequence(steps, 2, 3)).toBeNull();
+
+  const forwardReq = replayRequest({
+    gameId: GAME,
+    contextId: CONTEXT,
+    atEventSequence: "13",
+    fromEventSequence: "12",
+    perspectiveSeatId: SEAT,
+    everyHand: true,
+  });
+  expect(forwardReq?.fromEventSequence).toBe("12");
+  const seekReq = replayRequest({
+    gameId: GAME,
+    contextId: CONTEXT,
+    atEventSequence: "13",
+    fromEventSequence: null,
+    perspectiveSeatId: SEAT,
+    everyHand: true,
+  });
+  expect(seekReq?.fromEventSequence).toBeUndefined();
 });

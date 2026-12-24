@@ -1,61 +1,57 @@
-import { OriginalCardFace, type CardImage, type PrintedRegion } from "@spellwake/ui";
-import abradeSrc from "../../../assets/ui-review/open-play/in-game/arena-reference/abrade-existing-card.jpg?inline";
-import crypticSrc from "../../../assets/ui-review/open-play/in-game/arena-reference/cryptic-command-existing-card.jpg?inline";
+import { useState } from "react";
+import { ActionButton, Divider } from "@spellwake/ui";
 import { references, type View } from "./references";
 
-const abrade: CardImage = {
-  name: "Abrade",
-  src: abradeSrc,
-  width: 488,
-  height: 680,
-};
-const cryptic: CardImage = {
-  name: "Cryptic Command",
-  src: crypticSrc,
-  width: 488,
-  height: 680,
-};
-interface HighlightMode {
-  id: string;
-  region: PrintedRegion;
+interface ModeExample {
+  readonly cardName: string;
+  readonly modes: readonly { readonly id: string; readonly label: string }[];
+  readonly initialSelected: readonly string[];
 }
-function printed(id: string, top: number, bottom: number): HighlightMode {
-  return {
-    id,
-    region: { x: 37, y: top, width: 414, height: bottom - top },
-  };
-}
-const damage = printed("damage", 449, 497);
-const destroy = printed("destroy", 497, 526);
-const returnMode = printed("return", 487, 540);
-const drawMode = printed("draw", 593, 622);
 
-const sources = {
+const examples: Record<string, ModeExample> = {
   "MC04:face": {
-    image: abrade,
-    width: 215,
-    modes: [damage],
-    tone: "available",
+    cardName: "Abrade",
+    modes: [
+      { id: "damage", label: "Deal 3 damage to target creature" },
+      { id: "destroy", label: "Destroy target artifact" },
+    ],
+    initialSelected: ["damage"],
   },
   "MC05:face": {
-    image: abrade,
-    width: 244,
-    modes: [destroy],
-    tone: "available",
+    cardName: "Abrade",
+    modes: [
+      { id: "damage", label: "Deal 3 damage to target creature" },
+      { id: "destroy", label: "Destroy target artifact" },
+    ],
+    initialSelected: ["destroy"],
   },
   "MM06:face": {
-    image: cryptic,
-    width: 324,
-    modes: [returnMode, drawMode],
-    tone: "selected",
+    cardName: "Cryptic Command",
+    modes: [
+      { id: "counter", label: "Counter target spell" },
+      { id: "return", label: "Return target permanent to its owner's hand" },
+      { id: "tap", label: "Tap all creatures your opponents control" },
+      { id: "draw", label: "Draw a card" },
+    ],
+    initialSelected: ["return", "draw"],
   },
-} as const;
+};
 
 export default function ModeSpecimen({ view }: { view: View }) {
-  const src = Object.hasOwn(sources, view)
-    ? sources[view as keyof typeof sources]
-    : sources["MC04:face"];
+  const example = Object.hasOwn(examples, view)
+    ? examples[view]!
+    : examples["MC04:face"]!;
+  const [selected, setSelected] = useState<readonly string[]>(
+    example.initialSelected,
+  );
   const [, , width, height] = references[view].crop;
+
+  const toggleMode = (id: string) => {
+    setSelected((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
   return (
     <div className="popup-stage">
       <div
@@ -65,17 +61,28 @@ export default function ModeSpecimen({ view }: { view: View }) {
         aria-label={references[view].state}
         className="popup-scene mode-scene"
         data-source={true}
-        style={{ width, height }}
+        style={{
+          width,
+          height,
+          padding: 16,
+          display: "flex",
+          flexDirection: "column",
+          gap: 10,
+        }}
       >
-        <div style={{ width: src.width }}>
-          <OriginalCardFace
-            image={src.image}
-            highlights={src.modes.map((m) => ({
-              id: m.id,
-              region: m.region,
-              tone: src.tone,
-            }))}
-          />
+        <strong>{example.cardName}</strong>
+        <Divider />
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {example.modes.map((mode) => (
+            <ActionButton
+              key={mode.id}
+              treatment="compact-form"
+              emphasis={selected.includes(mode.id) ? "primary" : "neutral"}
+              onClick={() => toggleMode(mode.id)}
+            >
+              {mode.label}
+            </ActionButton>
+          ))}
         </div>
       </div>
     </div>

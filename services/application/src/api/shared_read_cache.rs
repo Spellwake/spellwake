@@ -10,13 +10,25 @@ const SUPPLY_SHOP_STALE_TTL: Duration = Duration::from_secs(600);
 const CARD_ITEM_CAPACITY: usize = 32_768;
 const CARD_ITEM_TTL: Duration = Duration::from_secs(600);
 const SHARED_JSON_CAPACITY: usize = 512;
+const ACCOUNT_JSON_CAPACITY: usize = 65_536;
+const ACCOUNT_JSON_STALE_GRACE: Duration = Duration::from_secs(300);
+const LOBBY_READ_MAX_CONCURRENT: usize = 4;
+const LOBBY_READ_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(12);
 const PRESENCE_DEDUP_CAPACITY: usize = 32_768;
-const PRESENCE_DEDUP_TTL: Duration = Duration::from_secs(45);
+const PRESENCE_DEDUP_TTL: Duration = Duration::from_secs(60);
+const PRESENCE_MAX_CONCURRENT_WRITES: usize = 4;
 const PRESENTATION_CACHE_CAPACITY: usize = 8_192;
 const PRESENTATION_CACHE_TTL: Duration = Duration::from_secs(120);
 
 type JsonItemCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, Value)>>>;
 type SharedJsonCache = Arc<Mutex<lru::LruCache<String, (Instant, Value)>>>;
+type AccountJsonCache = Arc<Mutex<lru::LruCache<(Uuid, String), (Instant, Instant, Value)>>>;
+
+pub(super) enum AccountJsonLookup {
+    Fresh(Value),
+    Stale(Value),
+    Miss,
+}
 type PresenceDedupCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, crate::social::PresenceStatus)>>>;
 type PresentationCache =
     Arc<Mutex<lru::LruCache<Uuid, (Instant, Vec<Uuid>, crate::player_wire::PlayerPresentation)>>>;
@@ -46,7 +58,10 @@ pub(super) struct SharedReadCache {
     catalogue_cards: CardSummaryCache,
     catalogue_printings: PrintingSummaryCache,
     shared_json: SharedJsonCache,
+    account_json: AccountJsonCache,
+    lobby_read_permits: Arc<tokio::sync::Semaphore>,
     presence_writes: PresenceDedupCache,
+    presence_write_permits: Arc<tokio::sync::Semaphore>,
     match_presentations: PresentationCache,
 }
 
@@ -57,6 +72,8 @@ impl SharedReadCache {
     ) -> Self {
         let item_cap = NonZeroUsize::new(CARD_ITEM_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         let json_cap = NonZeroUsize::new(SHARED_JSON_CAPACITY).unwrap_or(NonZeroUsize::MIN);
+        let account_json_cap =
+            NonZeroUsize::new(ACCOUNT_JSON_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         let presence_cap = NonZeroUsize::new(PRESENCE_DEDUP_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         let presentation_cap =
             NonZeroUsize::new(PRESENTATION_CACHE_CAPACITY).unwrap_or(NonZeroUsize::MIN);
@@ -74,7 +91,12 @@ impl SharedReadCache {
             catalogue_cards: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             catalogue_printings: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             shared_json: Arc::new(Mutex::new(lru::LruCache::new(json_cap))),
+            account_json: Arc::new(Mutex::new(lru::LruCache::new(account_json_cap))),
+            lobby_read_permits: Arc::new(tokio::sync::Semaphore::new(LOBBY_READ_MAX_CONCURRENT)),
             presence_writes: Arc::new(Mutex::new(lru::LruCache::new(presence_cap))),
+            presence_write_permits: Arc::new(tokio::sync::Semaphore::new(
+                PRESENCE_MAX_CONCURRENT_WRITES,
+            )),
             match_presentations: Arc::new(Mutex::new(lru::LruCache::new(presentation_cap))),
         }
     }
@@ -98,6 +120,19 @@ impl SharedReadCache {
         if let Some(cache) = &self.verified_tokens {
             cache.invalidate(token);
         }
+    }
+
+    /// Pure in-memory verified-actor lookup for the async hot path.
+    /// Returns `Some(account_id)` only when `token` is already verified in RAM
+    /// and strictly unexpired; misses fall through to blocking actor resolution.
+    pub(super) fn cached_account_id(&self, token: &str) -> Option<Uuid> {
+        if !self.enabled {
+            return None;
+        }
+        let actor = self.verified_tokens.as_ref()?.get(token)?;
+        let account_id = actor.account()?;
+        actor.ensure_unexpired().ok()?;
+        Some(account_id)
     }
 
     /// Resolve and memoize a verified `RequestActor` for at most 60 seconds
@@ -276,6 +311,114 @@ impl SharedReadCache {
         }
     }
 
+    pub(super) fn lookup_account_json(&self, account_id: Uuid, key: &str) -> AccountJsonLookup {
+        if !self.enabled {
+            return AccountJsonLookup::Miss;
+        }
+        let now = Instant::now();
+        let Ok(mut guard) = self.account_json.lock() else {
+            return AccountJsonLookup::Miss;
+        };
+        let lookup = (account_id, key.to_owned());
+        if let Some((fresh_until, stale_until, value)) = guard.get(&lookup) {
+            if *fresh_until > now {
+                return AccountJsonLookup::Fresh(value.clone());
+            }
+            if *stale_until > now {
+                return AccountJsonLookup::Stale(value.clone());
+            }
+            guard.pop(&lookup);
+        }
+        AccountJsonLookup::Miss
+    }
+
+    pub(super) fn get_account_json(&self, account_id: Uuid, key: &str) -> Option<Value> {
+        match self.lookup_account_json(account_id, key) {
+            AccountJsonLookup::Fresh(value) => Some(value),
+            AccountJsonLookup::Stale(value) => {
+                // If all concurrent lobby DB refresh slots are saturated, serve the
+                // recently verified stale snapshot immediately instead of queueing.
+                if self.lobby_read_permits.available_permits() == 0 {
+                    Some(value)
+                } else {
+                    None
+                }
+            }
+            AccountJsonLookup::Miss => None,
+        }
+    }
+
+    pub(super) fn get_account_json_any(&self, account_id: Uuid, key: &str) -> Option<Value> {
+        match self.lookup_account_json(account_id, key) {
+            AccountJsonLookup::Fresh(value) | AccountJsonLookup::Stale(value) => Some(value),
+            AccountJsonLookup::Miss => None,
+        }
+    }
+
+    /// Asynchronously wait for one of the bounded per-VM lobby DB read permits.
+    /// Keeps queued cold lobby reads off Tokio's blocking thread pool and prevents
+    /// cold-start bursts from exhausting Supabase Small's PostgREST connection pool.
+    pub(super) async fn acquire_lobby_read_permit(
+        &self,
+    ) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, ()> {
+        if !self.enabled {
+            return Ok(None);
+        }
+        match tokio::time::timeout(
+            LOBBY_READ_ACQUIRE_TIMEOUT,
+            Arc::clone(&self.lobby_read_permits).acquire_owned(),
+        )
+        .await
+        {
+            Ok(Ok(permit)) => Ok(Some(permit)),
+            _ => Err(()),
+        }
+    }
+
+    pub(super) fn put_account_json(
+        &self,
+        account_id: Uuid,
+        key: String,
+        value: Value,
+        ttl: Duration,
+    ) {
+        if !self.enabled || ttl.is_zero() {
+            return;
+        }
+        let now = Instant::now();
+        if let Ok(mut guard) = self.account_json.lock() {
+            guard.put(
+                (account_id, key),
+                (now + ttl, now + ttl + ACCOUNT_JSON_STALE_GRACE, value),
+            );
+        }
+    }
+
+    pub(super) fn invalidate_account_prefix(&self, account_id: Uuid, prefix: &str) {
+        if !self.enabled {
+            return;
+        }
+        let Ok(mut guard) = self.account_json.lock() else {
+            return;
+        };
+        let keys: Vec<(Uuid, String)> = guard
+            .iter()
+            .filter(|((id, k), _)| *id == account_id && k.starts_with(prefix))
+            .map(|((id, k), _)| (*id, k.clone()))
+            .collect();
+        for key in keys {
+            guard.pop(&key);
+        }
+    }
+
+    pub(super) fn try_acquire_presence_write_permit(
+        &self,
+    ) -> Option<tokio::sync::OwnedSemaphorePermit> {
+        Arc::clone(&self.presence_write_permits)
+            .try_acquire_owned()
+            .ok()
+    }
+
     /// Returns `true` if `account_id` already flushed the identical non-offline
     /// presence status to Postgres within the last 45s (well inside Postgres's
     /// 90s online TTL). Status changes and `offline` always bypass dedup.
@@ -402,5 +545,73 @@ fn put_many<V: Clone>(
         for (id, value) in items {
             guard.put(*id, (expires_at, value.clone()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+
+    #[tokio::test]
+    async fn lobby_read_permits_strictly_bound_concurrency_and_serve_stale() {
+        let cache = SharedReadCache::new(true, None);
+        let account_id = Uuid::new_v4();
+        cache.put_account_json(
+            account_id,
+            "events:*:*:20".to_owned(),
+            json!({ "events": [] }),
+            Duration::from_millis(1),
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+
+        let mut held = Vec::new();
+        for _ in 0..LOBBY_READ_MAX_CONCURRENT {
+            let permit = cache
+                .acquire_lobby_read_permit()
+                .await
+                .expect("permit within cap")
+                .expect("enabled cache returns permit");
+            held.push(permit);
+        }
+
+        // While all lobby DB read permits are busy, stale cache serves immediately.
+        assert!(
+            cache
+                .get_account_json(account_id, "events:*:*:20")
+                .is_some()
+        );
+
+        // An extra waiter must block until a permit is dropped.
+        let waiter_cache = cache.clone();
+        let waiter = tokio::spawn(async move { waiter_cache.acquire_lobby_read_permit().await });
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        assert!(!waiter.is_finished());
+
+        drop(held.pop());
+        let acquired = tokio::time::timeout(Duration::from_secs(1), waiter)
+            .await
+            .expect("waiter unblocks after release")
+            .expect("task succeeded")
+            .expect("permit acquired");
+        assert!(acquired.is_some());
+    }
+
+    #[test]
+    fn cached_account_id_enforces_expiry_and_disabled_cache() {
+        let cache = SharedReadCache::new(true, None);
+        let account_id = Uuid::new_v4();
+        let now_secs = Utc::now().timestamp().max(0) as u64;
+        let actor = RequestActor::for_test(Some(account_id), now_secs + 600);
+        cache.record_actor("tok-valid", &actor);
+        assert_eq!(cache.cached_account_id("tok-valid"), Some(account_id));
+        assert_eq!(cache.cached_account_id("tok-unknown"), None);
+
+        let expired = RequestActor::for_test(Some(account_id), now_secs.saturating_sub(5));
+        cache.record_actor("tok-expired", &expired);
+        assert_eq!(cache.cached_account_id("tok-expired"), None);
+
+        let disabled = SharedReadCache::disabled();
+        assert_eq!(disabled.cached_account_id("tok-valid"), None);
     }
 }

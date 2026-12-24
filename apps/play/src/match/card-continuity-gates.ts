@@ -114,20 +114,233 @@ export type DragCastStackResolveMetrics = {
   actorsDisposedDelta: number;
 };
 
+export type MidLiftInterruptionMetrics = {
+  handHover: {
+    targetHandle: string;
+    actorInstanceIdBefore: number | null;
+    actorInstanceIdDuring: number | null;
+    actorInstanceIdAfter: number | null;
+    materialInstanceIdBefore: number | null;
+    materialInstanceIdAfter: number | null;
+    restingY: number;
+    midAirY: number;
+    firstReverseY: number;
+    firstReverseSpeed: number;
+    settledY: number;
+    midAirSpeed: number;
+    reversedFromLivePoseWithoutSnap: boolean;
+    fullSceneRebuildsDelta: number;
+    actorsCreatedDelta: number;
+    actorsDisposedDelta: number;
+  };
+  foregroundInspect: {
+    targetHandle: string;
+    actorInstanceIdBefore: number | null;
+    actorInstanceIdDuring: number | null;
+    actorInstanceIdAfter: number | null;
+    materialInstanceIdBefore: number | null;
+    materialInstanceIdAfter: number | null;
+    midAirScale: number;
+    firstReverseScale: number;
+    firstReverseSpeed: number;
+    inspectReturningOnFirstReverse: boolean;
+    settledScale: number;
+    midAirSpeed: number;
+    visibleThroughout: boolean;
+    reversedFromLivePoseWithoutSnap: boolean;
+    actorsCreatedDelta: number;
+    actorsDisposedDelta: number;
+  };
+};
+
+export type FoilBattlefieldInspectMetrics = {
+  targetHandle: string;
+  actorInstanceIdBefore: number | null;
+  actorInstanceIdDuring: number | null;
+  actorInstanceIdAfterClose: number | null;
+  actorMaterialIdBefore: number | null;
+  actorMaterialIdDuring: number | null;
+  actorMaterialIdAfterClose: number | null;
+  faceSourceKeyBefore: string;
+  faceSourceKeyDuring: string;
+  hasFoilLeaseBefore: boolean;
+  hasFoilLeaseDuring: boolean;
+  hasFoilLeaseAfterClose: boolean;
+  actorVisibleDuringInspect: boolean;
+  enteredForegroundSpace: boolean;
+  zoomCardMounted: boolean;
+  foilStageCreatedDelta: number;
+  actorsCreatedDelta: number;
+  actorsDisposedDelta: number;
+};
+
+export type TappedPermanentInspectMetrics = {
+  targetHandle: string;
+  actorInstanceIdBefore: number | null;
+  actorInstanceIdDuring: number | null;
+  actorInstanceIdAfterClose: number | null;
+  actorMaterialIdBefore: number | null;
+  actorMaterialIdDuring: number | null;
+  actorMaterialIdAfterClose: number | null;
+  restingRotateDegBefore: number | null;
+  restingAbsRotationZBefore: number;
+  inspectAbsRotationZDuring: number;
+  restoredAbsRotationZAfterClose: number;
+  enteredForegroundSpace: boolean;
+  returnedToWorldSpace: boolean;
+  actorVisibleDuringInspect: boolean;
+  zoomCardMounted: boolean;
+  foilStageCreatedDelta: number;
+  actorsCreatedDelta: number;
+  actorsDisposedDelta: number;
+};
+
+export type CastWhileStackOccupiedMetrics = {
+  existingStackBeforeHandle: string;
+  existingStackAfterHandle: string;
+  newSpellHandHandle: string;
+  newSpellStackHandle: string;
+  existingActorInstanceIdBefore: number | null;
+  existingActorInstanceIdAfter: number | null;
+  existingMaterialIdBefore: number | null;
+  existingMaterialIdAfter: number | null;
+  newSpellActorInstanceIdBefore: number | null;
+  newSpellActorInstanceIdOnStack: number | null;
+  newSpellMaterialIdBefore: number | null;
+  newSpellMaterialIdOnStack: number | null;
+  physicalStackCountAfter: number;
+  domCompactSpellStackMounted: boolean;
+  actorsDisposedDelta: number;
+};
+
+export type ImmediateServerCastMetrics = {
+  sourceHandHandle: string;
+  stackHandle: string;
+  handActorInstanceId: number | null;
+  handActorMaterialId: number | null;
+  stackActorInstanceId: number | null;
+  stackActorMaterialId: number | null;
+  matchingActorCountOnStack: number;
+  domCastSourceMounted: boolean;
+  domCompactSpellStackMounted: boolean;
+  actorsDisposedDelta: number;
+};
+
+export type CancelTargetedSpellMetrics = {
+  sourceHandHandle: string;
+  handActorInstanceIdBefore: number | null;
+  handActorMaterialIdBefore: number | null;
+  castingActorInstanceId: number | null;
+  castingActorMaterialId: number | null;
+  castingEnteredForeground: boolean;
+  domCastSourceMounted: boolean;
+  restoredActorInstanceId: number | null;
+  restoredActorMaterialId: number | null;
+  restoredToHandZone: boolean;
+  actorsDisposedDelta: number;
+};
+
+export type ResolveInstantMetrics = {
+  sourceHandHandle: string;
+  stackHandle: string;
+  resolvedGraveyardHandle: string;
+  originatingActorInstanceId: number | null;
+  originatingMaterialId: number | null;
+  travelEventRecorded: boolean;
+  travelActorInstanceId: number | null;
+  travelMaterialId: number | null;
+  travelReason: string | null;
+  activeTransientTravelAfterSettle: number;
+  graveyardContainsResolvedCard: boolean;
+};
+
+export type DestroyIdenticalCreaturesMetrics = {
+  firstHandle: string;
+  secondHandle: string;
+  secondRotatedHandle: string;
+  firstActorInstanceId: number | null;
+  secondActorInstanceId: number | null;
+  firstVisualId: string | null;
+  secondVisualId: string | null;
+  firstDestroyedTravelActorId: number | null;
+  firstDestroyedTravelVisualId: string | null;
+  survivorActorInstanceIdAfterFirst: number | null;
+  survivorVisualIdAfterFirst: string | null;
+  secondDestroyedTravelActorId: number | null;
+  secondDestroyedTravelVisualId: string | null;
+  zeroIdentitySwaps: boolean;
+};
+
+export type BoardWipeMetrics = {
+  batchId: string;
+  victimCount: number;
+  matchedTravelCount: number;
+  allVictimsSharedBatchId: boolean;
+  allVictimActorIdsPreserved: boolean;
+  allVictimsClearedFromBoard: boolean;
+  activeTransientTravelAfterSettle: number;
+  leavingActorCountAfterSettle: number;
+  lifecycleEventsDelta: number;
+  actorsPooledAfter: number;
+  poolReusesAfter: number;
+  poolReusesDelta: number;
+};
+
+export type ReplaySeekAndStepMetrics = {
+  initialContinuityMode: string | null;
+  forwardStepSentFromSequence: string | null;
+  forwardStepContinuityMode: string | null;
+  forwardStepFramesDelta: number;
+  forwardStepTravelOrContinuityObserved: boolean;
+  backwardSeekRequestFired: boolean;
+  backwardSeekSentFromSequence: string | null;
+  backwardSeekContinuityMode: string | null;
+  backwardSeekResetFramesDelta: number;
+  backwardSeekTransientTravelDelta: number;
+  activeTransientTravelAfterBackwardSeek: number;
+};
+
+export type DisconnectReconnectMetrics = {
+  reconnectRequestObserved: boolean;
+  reconnectContinuityMode: string | null;
+  resetFramesDelta: number;
+  transientTravelDelta: number;
+  expectedActiveHandlesCount: number;
+  presentAuthoritativeHandlesCount: number;
+  orphanedPriorHandlesCount: number;
+  duplicateActorInstanceIdsCount: number;
+};
+
 export type CardContinuityReport = {
   viewport: { width: number; height: number };
   renderer: string | null;
   isSoftwareRenderer: boolean;
   handHoverSweep: HandHoverSweepMetrics;
+  midLiftInterruption: MidLiftInterruptionMetrics;
   battlefieldHover: BattlefieldHoverMetrics;
   cardInspection: {
     clickInspect: ClickInspectMetrics;
+    foilBattlefieldInspect: FoilBattlefieldInspectMetrics;
+    tappedPermanentInspect: TappedPermanentInspectMetrics;
     keyboardInspect: KeyboardInspectMetrics;
     soak50Cycles: InspectionSoakMetrics;
   };
-  graveyardBrowseInspect: GraveyardBrowseInspectMetrics;
-  libraryOpenScrub: LibraryOpenScrubMetrics;
+  graveyardBrowseInspect: GraveyardBrowseInspectMetrics & {
+    graveyardActorCount: number;
+    inspectedActorPreserved: boolean;
+  };
+  libraryOpenScrub: LibraryOpenScrubMetrics & {
+    libraryCardCount: number;
+  };
   dragCastStackResolve: DragCastStackResolveMetrics;
+  castWhileStackOccupied: CastWhileStackOccupiedMetrics;
+  immediateServerCast: ImmediateServerCastMetrics;
+  cancelTargetedSpell: CancelTargetedSpellMetrics;
+  resolveInstant: ResolveInstantMetrics;
+  destroyIdenticalCreatures: DestroyIdenticalCreaturesMetrics;
+  boardWipe: BoardWipeMetrics;
+  replaySeekAndStep: ReplaySeekAndStepMetrics;
+  disconnectReconnect: DisconnectReconnectMetrics;
 };
 
 export type ContinuityGateOutcome = {
@@ -366,6 +579,52 @@ export function evaluateContinuityReport(
     );
 
     push(
+      "strict.phase3.mid-lift-interruption",
+      "3",
+      "Interrupting a lifting card mid-lift (hand hover & foreground inspect) reverses smoothly from live pose with same actorInstanceId",
+      report.midLiftInterruption.handHover.actorInstanceIdBefore !== null &&
+        report.midLiftInterruption.handHover.actorInstanceIdBefore ===
+          report.midLiftInterruption.handHover.actorInstanceIdDuring &&
+        report.midLiftInterruption.handHover.actorInstanceIdBefore ===
+          report.midLiftInterruption.handHover.actorInstanceIdAfter &&
+        report.midLiftInterruption.handHover.materialInstanceIdBefore !== null &&
+        report.midLiftInterruption.handHover.materialInstanceIdBefore ===
+          report.midLiftInterruption.handHover.materialInstanceIdAfter &&
+        report.midLiftInterruption.handHover.midAirY >
+          report.midLiftInterruption.handHover.restingY + 0.004 &&
+        report.midLiftInterruption.handHover.firstReverseY >
+          report.midLiftInterruption.handHover.restingY + 0.002 &&
+        report.midLiftInterruption.handHover.midAirSpeed > 0 &&
+        report.midLiftInterruption.handHover.firstReverseSpeed > 0 &&
+        Math.abs(
+          report.midLiftInterruption.handHover.settledY -
+            report.midLiftInterruption.handHover.restingY,
+        ) < 0.02 &&
+        report.midLiftInterruption.handHover.reversedFromLivePoseWithoutSnap &&
+        report.midLiftInterruption.handHover.fullSceneRebuildsDelta === 0 &&
+        report.midLiftInterruption.handHover.actorsCreatedDelta === 0 &&
+        report.midLiftInterruption.handHover.actorsDisposedDelta === 0 &&
+        report.midLiftInterruption.foregroundInspect.actorInstanceIdBefore !== null &&
+        report.midLiftInterruption.foregroundInspect.actorInstanceIdBefore ===
+          report.midLiftInterruption.foregroundInspect.actorInstanceIdDuring &&
+        report.midLiftInterruption.foregroundInspect.actorInstanceIdBefore ===
+          report.midLiftInterruption.foregroundInspect.actorInstanceIdAfter &&
+        report.midLiftInterruption.foregroundInspect.materialInstanceIdBefore !== null &&
+        report.midLiftInterruption.foregroundInspect.materialInstanceIdBefore ===
+          report.midLiftInterruption.foregroundInspect.materialInstanceIdAfter &&
+        report.midLiftInterruption.foregroundInspect.midAirSpeed > 0 &&
+        report.midLiftInterruption.foregroundInspect.inspectReturningOnFirstReverse &&
+        report.midLiftInterruption.foregroundInspect.firstReverseSpeed > 0 &&
+        report.midLiftInterruption.foregroundInspect.firstReverseScale >
+          report.midLiftInterruption.foregroundInspect.settledScale + 0.01 &&
+        report.midLiftInterruption.foregroundInspect.visibleThroughout &&
+        report.midLiftInterruption.foregroundInspect.reversedFromLivePoseWithoutSnap &&
+        report.midLiftInterruption.foregroundInspect.actorsCreatedDelta === 0 &&
+        report.midLiftInterruption.foregroundInspect.actorsDisposedDelta === 0,
+      `hand={actor:${report.midLiftInterruption.handHover.actorInstanceIdBefore}->${report.midLiftInterruption.handHover.actorInstanceIdAfter},y:${report.midLiftInterruption.handHover.restingY}->${report.midLiftInterruption.handHover.midAirY}->${report.midLiftInterruption.handHover.firstReverseY}->${report.midLiftInterruption.handHover.settledY},revSpd:${report.midLiftInterruption.handHover.firstReverseSpeed}}, inspect={actor:${report.midLiftInterruption.foregroundInspect.actorInstanceIdBefore}->${report.midLiftInterruption.foregroundInspect.actorInstanceIdAfter},ret:${report.midLiftInterruption.foregroundInspect.inspectReturningOnFirstReverse},scale:${report.midLiftInterruption.foregroundInspect.midAirScale}->${report.midLiftInterruption.foregroundInspect.firstReverseScale}->${report.midLiftInterruption.foregroundInspect.settledScale},revSpd:${report.midLiftInterruption.foregroundInspect.firstReverseSpeed}}`,
+    );
+
+    push(
       "strict.phase3.battlefield-hover-physical-lift",
       "3",
       "Battlefield hover lifts the existing 3D actor with zero HTML overlay preview image",
@@ -392,6 +651,64 @@ export function evaluateContinuityReport(
         !cardInspection.clickInspect.zoomCardMounted &&
         cardInspection.clickInspect.foilStageCreatedDelta === 0,
       `visible=${cardInspection.clickInspect.actorVisibleDuringInspect}, actor=${cardInspection.clickInspect.actorInstanceIdBefore}->${cardInspection.clickInspect.actorInstanceIdAfterClose}, mat=${cardInspection.clickInspect.actorMaterialIdBefore}->${cardInspection.clickInspect.actorMaterialIdAfterClose}, zoomCard=${cardInspection.clickInspect.zoomCardMounted}, foilStages=${cardInspection.clickInspect.foilStageCreatedDelta}`,
+    );
+
+    push(
+      "strict.phase3.foil-battlefield-inspect",
+      "3",
+      "Inspecting a foil battlefield permanent preserves exact printing, live foil lease, actorInstanceId, materialInstanceId, and creates zero foil stages",
+      cardInspection.foilBattlefieldInspect.actorInstanceIdBefore !== null &&
+        cardInspection.foilBattlefieldInspect.actorInstanceIdBefore ===
+          cardInspection.foilBattlefieldInspect.actorInstanceIdDuring &&
+        cardInspection.foilBattlefieldInspect.actorInstanceIdBefore ===
+          cardInspection.foilBattlefieldInspect.actorInstanceIdAfterClose &&
+        cardInspection.foilBattlefieldInspect.actorMaterialIdBefore !== null &&
+        cardInspection.foilBattlefieldInspect.actorMaterialIdBefore ===
+          cardInspection.foilBattlefieldInspect.actorMaterialIdDuring &&
+        cardInspection.foilBattlefieldInspect.actorMaterialIdBefore ===
+          cardInspection.foilBattlefieldInspect.actorMaterialIdAfterClose &&
+        cardInspection.foilBattlefieldInspect.faceSourceKeyBefore.length > 0 &&
+        !cardInspection.foilBattlefieldInspect.faceSourceKeyBefore.startsWith("text:") &&
+        cardInspection.foilBattlefieldInspect.faceSourceKeyBefore ===
+          cardInspection.foilBattlefieldInspect.faceSourceKeyDuring &&
+        cardInspection.foilBattlefieldInspect.hasFoilLeaseBefore &&
+        cardInspection.foilBattlefieldInspect.hasFoilLeaseDuring &&
+        cardInspection.foilBattlefieldInspect.hasFoilLeaseAfterClose &&
+        cardInspection.foilBattlefieldInspect.actorVisibleDuringInspect &&
+        cardInspection.foilBattlefieldInspect.enteredForegroundSpace &&
+        !cardInspection.foilBattlefieldInspect.zoomCardMounted &&
+        cardInspection.foilBattlefieldInspect.foilStageCreatedDelta === 0 &&
+        cardInspection.foilBattlefieldInspect.actorsCreatedDelta === 0 &&
+        cardInspection.foilBattlefieldInspect.actorsDisposedDelta === 0,
+      `actor=${cardInspection.foilBattlefieldInspect.actorInstanceIdBefore}->${cardInspection.foilBattlefieldInspect.actorInstanceIdDuring}->${cardInspection.foilBattlefieldInspect.actorInstanceIdAfterClose}, mat=${cardInspection.foilBattlefieldInspect.actorMaterialIdBefore}->${cardInspection.foilBattlefieldInspect.actorMaterialIdAfterClose}, foilLease=${cardInspection.foilBattlefieldInspect.hasFoilLeaseBefore}/${cardInspection.foilBattlefieldInspect.hasFoilLeaseDuring}/${cardInspection.foilBattlefieldInspect.hasFoilLeaseAfterClose}, foilStages=${cardInspection.foilBattlefieldInspect.foilStageCreatedDelta}`,
+    );
+
+    push(
+      "strict.phase3.tapped-permanent-inspect",
+      "3",
+      "Inspecting a tapped battlefield permanent transitions smoothly from tapped resting orientation to upright foreground inspection and back to tapped orientation with same actor/material",
+      cardInspection.tappedPermanentInspect.actorInstanceIdBefore !== null &&
+        cardInspection.tappedPermanentInspect.actorInstanceIdBefore ===
+          cardInspection.tappedPermanentInspect.actorInstanceIdDuring &&
+        cardInspection.tappedPermanentInspect.actorInstanceIdBefore ===
+          cardInspection.tappedPermanentInspect.actorInstanceIdAfterClose &&
+        cardInspection.tappedPermanentInspect.actorMaterialIdBefore !== null &&
+        cardInspection.tappedPermanentInspect.actorMaterialIdBefore ===
+          cardInspection.tappedPermanentInspect.actorMaterialIdDuring &&
+        cardInspection.tappedPermanentInspect.actorMaterialIdBefore ===
+          cardInspection.tappedPermanentInspect.actorMaterialIdAfterClose &&
+        Math.abs(cardInspection.tappedPermanentInspect.restingRotateDegBefore ?? 0) >= 75 &&
+        cardInspection.tappedPermanentInspect.restingAbsRotationZBefore > 1.0 &&
+        cardInspection.tappedPermanentInspect.inspectAbsRotationZDuring < 0.35 &&
+        cardInspection.tappedPermanentInspect.restoredAbsRotationZAfterClose > 1.0 &&
+        cardInspection.tappedPermanentInspect.enteredForegroundSpace &&
+        cardInspection.tappedPermanentInspect.returnedToWorldSpace &&
+        cardInspection.tappedPermanentInspect.actorVisibleDuringInspect &&
+        !cardInspection.tappedPermanentInspect.zoomCardMounted &&
+        cardInspection.tappedPermanentInspect.foilStageCreatedDelta === 0 &&
+        cardInspection.tappedPermanentInspect.actorsCreatedDelta === 0 &&
+        cardInspection.tappedPermanentInspect.actorsDisposedDelta === 0,
+      `actor=${cardInspection.tappedPermanentInspect.actorInstanceIdBefore}->${cardInspection.tappedPermanentInspect.actorInstanceIdDuring}->${cardInspection.tappedPermanentInspect.actorInstanceIdAfterClose}, rotZ=${cardInspection.tappedPermanentInspect.restingAbsRotationZBefore}->${cardInspection.tappedPermanentInspect.inspectAbsRotationZDuring}->${cardInspection.tappedPermanentInspect.restoredAbsRotationZAfterClose}`,
     );
 
     push(
@@ -426,53 +743,226 @@ export function evaluateContinuityReport(
     push(
       "strict.phase4.graveyard-physical-fan",
       "4",
-      "Graveyard browse -> inspect uses physical 3D fan with no FoldedStackBrowser dialog or inspect close/reopen",
+      "Graveyard browse -> inspect uses physical 3D fan with no FoldedStackBrowser dialog or inspect close/reopen and preserves exact pile actorInstanceId",
       !graveyardBrowseInspect.foldedStackDialogMounted &&
         !graveyardBrowseInspect.pileDialogClosedDuringInspect &&
-        !graveyardBrowseInspect.inspectOverlayMounted,
-      `foldedDialog=${graveyardBrowseInspect.foldedStackDialogMounted}, closedDuringInspect=${graveyardBrowseInspect.pileDialogClosedDuringInspect}, inspectOverlay=${graveyardBrowseInspect.inspectOverlayMounted}`,
+        !graveyardBrowseInspect.inspectOverlayMounted &&
+        graveyardBrowseInspect.graveyardActorCount >= 3 &&
+        graveyardBrowseInspect.inspectedActorPreserved,
+      `foldedDialog=${graveyardBrowseInspect.foldedStackDialogMounted}, closedDuringInspect=${graveyardBrowseInspect.pileDialogClosedDuringInspect}, inspectOverlay=${graveyardBrowseInspect.inspectOverlayMounted}, gyActors=${graveyardBrowseInspect.graveyardActorCount}, actorPreserved=${graveyardBrowseInspect.inspectedActorPreserved}`,
     );
 
     push(
       "strict.phase4.library-zero-gpu-readback",
       "4",
-      "Library open & scrub incurs zero GPU readbacks, zero data URL encodes, no FoldedStackBrowser dialog, and preserves concealment",
+      "Library open & scrub (40+ cards) incurs zero GPU readbacks, zero data URL encodes, no FoldedStackBrowser dialog, and preserves concealment",
       !libraryOpenScrub.foldedStackDialogMounted &&
         libraryOpenScrub.gpuReadbackCountDelta === 0 &&
         libraryOpenScrub.dataUrlEncodeCountDelta === 0 &&
         libraryOpenScrub.scrubCompleted &&
-        libraryOpenScrub.hiddenCardsConcealed,
-      `foldedDialog=${libraryOpenScrub.foldedStackDialogMounted}, readbacks=${libraryOpenScrub.gpuReadbackCountDelta}, encodes=${libraryOpenScrub.dataUrlEncodeCountDelta}, concealed=${libraryOpenScrub.hiddenCardsConcealed}`,
+        libraryOpenScrub.hiddenCardsConcealed &&
+        libraryOpenScrub.libraryCardCount >= 40,
+      `foldedDialog=${libraryOpenScrub.foldedStackDialogMounted}, readbacks=${libraryOpenScrub.gpuReadbackCountDelta}, encodes=${libraryOpenScrub.dataUrlEncodeCountDelta}, concealed=${libraryOpenScrub.hiddenCardsConcealed}, cards=${libraryOpenScrub.libraryCardCount}`,
     );
   }
 
   if (activePhases.has("5")) {
-    const { dragCastStackResolve } = report;
+    const {
+      dragCastStackResolve,
+      castWhileStackOccupied,
+      immediateServerCast,
+      cancelTargetedSpell,
+    } = report;
 
     push(
       "strict.phase5.casting-and-stack-continuity",
       "5",
-      "Drag & cast -> stack preserves the originating 3D hand actor with zero CastSource/CompactSpellStack DOM replacements",
+      "Delayed server response: drag & cast -> stack preserves the originating 3D hand actor with zero CastSource/CompactSpellStack DOM replacements",
       !dragCastStackResolve.domCastSourceMounted &&
         !dragCastStackResolve.domCompactSpellStackMounted &&
         dragCastStackResolve.handActorSurvivedDuringCasting &&
         dragCastStackResolve.handActorSurvivedOnStack,
       `domCast=${dragCastStackResolve.domCastSourceMounted}, domStack=${dragCastStackResolve.domCompactSpellStackMounted}, survivedCasting=${dragCastStackResolve.handActorSurvivedDuringCasting}, survivedStack=${dragCastStackResolve.handActorSurvivedOnStack}`,
     );
+
+    push(
+      "strict.phase5.immediate-server-cast",
+      "5",
+      "Immediate server response accepts spell straight to Stack with exact actorInstanceId, zero teleport, and zero duplicate actors",
+      immediateServerCast.handActorInstanceId !== null &&
+        immediateServerCast.handActorInstanceId ===
+          immediateServerCast.stackActorInstanceId &&
+        immediateServerCast.handActorMaterialId !== null &&
+        immediateServerCast.handActorMaterialId ===
+          immediateServerCast.stackActorMaterialId &&
+        immediateServerCast.matchingActorCountOnStack === 1 &&
+        !immediateServerCast.domCastSourceMounted &&
+        !immediateServerCast.domCompactSpellStackMounted &&
+        immediateServerCast.actorsDisposedDelta === 0,
+      `actor=${immediateServerCast.handActorInstanceId}->${immediateServerCast.stackActorInstanceId}, mat=${immediateServerCast.handActorMaterialId}->${immediateServerCast.stackActorMaterialId}, matchingOnStack=${immediateServerCast.matchingActorCountOnStack}, disposed=${immediateServerCast.actorsDisposedDelta}`,
+    );
+
+    push(
+      "strict.phase5.cast-while-stack-occupied",
+      "5",
+      "Casting while another spell is on the stack preserves exact actorInstanceId & materialInstanceId for BOTH existing and newly cast spells across rotated stack handles",
+      castWhileStackOccupied.existingActorInstanceIdBefore !== null &&
+        castWhileStackOccupied.existingActorInstanceIdBefore ===
+          castWhileStackOccupied.existingActorInstanceIdAfter &&
+        castWhileStackOccupied.existingMaterialIdBefore !== null &&
+        castWhileStackOccupied.existingMaterialIdBefore ===
+          castWhileStackOccupied.existingMaterialIdAfter &&
+        castWhileStackOccupied.newSpellActorInstanceIdBefore !== null &&
+        castWhileStackOccupied.newSpellActorInstanceIdBefore ===
+          castWhileStackOccupied.newSpellActorInstanceIdOnStack &&
+        castWhileStackOccupied.newSpellMaterialIdBefore !== null &&
+        castWhileStackOccupied.newSpellMaterialIdBefore ===
+          castWhileStackOccupied.newSpellMaterialIdOnStack &&
+        castWhileStackOccupied.physicalStackCountAfter === 2 &&
+        !castWhileStackOccupied.domCompactSpellStackMounted &&
+        castWhileStackOccupied.actorsDisposedDelta === 0,
+      `existing=${castWhileStackOccupied.existingActorInstanceIdBefore}->${castWhileStackOccupied.existingActorInstanceIdAfter}, new=${castWhileStackOccupied.newSpellActorInstanceIdBefore}->${castWhileStackOccupied.newSpellActorInstanceIdOnStack}, stackCount=${castWhileStackOccupied.physicalStackCountAfter}, disposed=${castWhileStackOccupied.actorsDisposedDelta}`,
+    );
+
+    push(
+      "strict.phase5.cancel-targeted-spell",
+      "5",
+      "Cancelling a targeted spell returns the exact originating 3D actor smoothly to its source hand slot with zero actor disposal",
+      cancelTargetedSpell.handActorInstanceIdBefore !== null &&
+        cancelTargetedSpell.handActorInstanceIdBefore ===
+          cancelTargetedSpell.castingActorInstanceId &&
+        cancelTargetedSpell.handActorInstanceIdBefore ===
+          cancelTargetedSpell.restoredActorInstanceId &&
+        cancelTargetedSpell.handActorMaterialIdBefore !== null &&
+        cancelTargetedSpell.handActorMaterialIdBefore ===
+          cancelTargetedSpell.castingActorMaterialId &&
+        cancelTargetedSpell.handActorMaterialIdBefore ===
+          cancelTargetedSpell.restoredActorMaterialId &&
+        cancelTargetedSpell.castingEnteredForeground &&
+        !cancelTargetedSpell.domCastSourceMounted &&
+        cancelTargetedSpell.restoredToHandZone &&
+        cancelTargetedSpell.actorsDisposedDelta === 0,
+      `actor=${cancelTargetedSpell.handActorInstanceIdBefore}->${cancelTargetedSpell.castingActorInstanceId}->${cancelTargetedSpell.restoredActorInstanceId}, fg=${cancelTargetedSpell.castingEnteredForeground}, restoredHand=${cancelTargetedSpell.restoredToHandZone}, disposed=${cancelTargetedSpell.actorsDisposedDelta}`,
+    );
   }
 
   if (activePhases.has("6")) {
-    const { dragCastStackResolve } = report;
+    const {
+      dragCastStackResolve,
+      resolveInstant,
+      destroyIdenticalCreatures,
+      boardWipe,
+      replaySeekAndStep,
+      disconnectReconnect,
+    } = report;
 
     push(
       "strict.phase6.resolution-actor-continuity",
       "6",
-      "Resolved spell arrives at destination with the exact same physical actorInstanceId",
+      "Resolved creature arrives on battlefield with the exact same physical actorInstanceId and materialInstanceId",
       dragCastStackResolve.handActorInstanceId !== null &&
         dragCastStackResolve.originatingActorSurvivedToDestination &&
         dragCastStackResolve.handActorInstanceId ===
-          dragCastStackResolve.resolvedActorInstanceId,
-      `handActorId=${dragCastStackResolve.handActorInstanceId}, resolvedActorId=${dragCastStackResolve.resolvedActorInstanceId}, survived=${dragCastStackResolve.originatingActorSurvivedToDestination}`,
+          dragCastStackResolve.resolvedActorInstanceId &&
+        dragCastStackResolve.handActorMaterialId !== null &&
+        dragCastStackResolve.handActorMaterialId ===
+          dragCastStackResolve.resolvedActorMaterialId,
+      `handActorId=${dragCastStackResolve.handActorInstanceId}, resolvedActorId=${dragCastStackResolve.resolvedActorInstanceId}, mat=${dragCastStackResolve.handActorMaterialId}->${dragCastStackResolve.resolvedActorMaterialId}`,
+    );
+
+    push(
+      "strict.phase6.resolve-instant-to-graveyard",
+      "6",
+      "Resolved instant travels from Stack to owner's Graveyard with the exact originating actorInstanceId and settles cleanly",
+      resolveInstant.originatingActorInstanceId !== null &&
+        resolveInstant.travelEventRecorded &&
+        resolveInstant.travelActorInstanceId ===
+          resolveInstant.originatingActorInstanceId &&
+        resolveInstant.travelMaterialId === resolveInstant.originatingMaterialId &&
+        resolveInstant.travelReason === "resolve-spell" &&
+        resolveInstant.activeTransientTravelAfterSettle === 0 &&
+        resolveInstant.graveyardContainsResolvedCard,
+      `originActor=${resolveInstant.originatingActorInstanceId}, travelActor=${resolveInstant.travelActorInstanceId}, reason=${resolveInstant.travelReason}, gyUpdated=${resolveInstant.graveyardContainsResolvedCard}, activeTravel=${resolveInstant.activeTransientTravelAfterSettle}`,
+    );
+
+    push(
+      "strict.phase6.destroy-identical-creatures",
+      "6",
+      "Destroying identical creatures moves each exact actorInstanceId & VisualCardId to graveyard with zero identity swaps",
+      destroyIdenticalCreatures.firstActorInstanceId !== null &&
+        destroyIdenticalCreatures.secondActorInstanceId !== null &&
+        destroyIdenticalCreatures.firstActorInstanceId !==
+          destroyIdenticalCreatures.secondActorInstanceId &&
+        destroyIdenticalCreatures.firstVisualId !== null &&
+        destroyIdenticalCreatures.secondVisualId !== null &&
+        destroyIdenticalCreatures.firstVisualId !==
+          destroyIdenticalCreatures.secondVisualId &&
+        destroyIdenticalCreatures.firstDestroyedTravelActorId ===
+          destroyIdenticalCreatures.firstActorInstanceId &&
+        destroyIdenticalCreatures.firstDestroyedTravelVisualId ===
+          destroyIdenticalCreatures.firstVisualId &&
+        destroyIdenticalCreatures.survivorActorInstanceIdAfterFirst ===
+          destroyIdenticalCreatures.secondActorInstanceId &&
+        destroyIdenticalCreatures.survivorVisualIdAfterFirst ===
+          destroyIdenticalCreatures.secondVisualId &&
+        destroyIdenticalCreatures.secondDestroyedTravelActorId ===
+          destroyIdenticalCreatures.secondActorInstanceId &&
+        destroyIdenticalCreatures.secondDestroyedTravelVisualId ===
+          destroyIdenticalCreatures.secondVisualId &&
+        destroyIdenticalCreatures.zeroIdentitySwaps,
+      `first={actor:${destroyIdenticalCreatures.firstActorInstanceId}->${destroyIdenticalCreatures.firstDestroyedTravelActorId},vid:${destroyIdenticalCreatures.firstVisualId}}, second={actor:${destroyIdenticalCreatures.secondActorInstanceId}->surv:${destroyIdenticalCreatures.survivorActorInstanceIdAfterFirst}->${destroyIdenticalCreatures.secondDestroyedTravelActorId},vid:${destroyIdenticalCreatures.secondVisualId}}`,
+    );
+
+    push(
+      "strict.phase6.board-wipe-and-pooling",
+      "6",
+      "Board wipe executes coherent shared-batch destruction with zero leaked actors and live CardActorPool reuse",
+      boardWipe.victimCount >= 3 &&
+        boardWipe.matchedTravelCount === boardWipe.victimCount &&
+        boardWipe.allVictimsSharedBatchId &&
+        boardWipe.allVictimActorIdsPreserved &&
+        boardWipe.allVictimsClearedFromBoard &&
+        boardWipe.activeTransientTravelAfterSettle === 0 &&
+        boardWipe.leavingActorCountAfterSettle === 0 &&
+        boardWipe.lifecycleEventsDelta > 0 &&
+        boardWipe.actorsPooledAfter > 0 &&
+        boardWipe.poolReusesAfter > 0 &&
+        boardWipe.poolReusesDelta > 0,
+      `victims=${boardWipe.matchedTravelCount}/${boardWipe.victimCount}, sharedBatch=${boardWipe.allVictimsSharedBatchId}, cleared=${boardWipe.allVictimsClearedFromBoard}, pooled=${boardWipe.actorsPooledAfter}, poolReuses=${boardWipe.poolReusesAfter}(+${boardWipe.poolReusesDelta})`,
+    );
+
+    push(
+      "strict.phase6.replay-seek-and-forward-step",
+      "6",
+      "Replay forward single-step N->N+1 plays real forward continuity while backward seek emits replay-seek with zero invented transitions",
+      replaySeekAndStep.initialContinuityMode === "replay-seek" &&
+        replaySeekAndStep.forwardStepSentFromSequence !== null &&
+        replaySeekAndStep.forwardStepContinuityMode === "forward" &&
+        replaySeekAndStep.forwardStepFramesDelta > 0 &&
+        replaySeekAndStep.forwardStepTravelOrContinuityObserved &&
+        replaySeekAndStep.backwardSeekRequestFired &&
+        replaySeekAndStep.backwardSeekSentFromSequence === null &&
+        replaySeekAndStep.backwardSeekContinuityMode === "replay-seek" &&
+        replaySeekAndStep.backwardSeekResetFramesDelta > 0 &&
+        replaySeekAndStep.backwardSeekTransientTravelDelta === 0 &&
+        replaySeekAndStep.activeTransientTravelAfterBackwardSeek === 0,
+      `init=${replaySeekAndStep.initialContinuityMode}, fwd={from:${replaySeekAndStep.forwardStepSentFromSequence},mode:${replaySeekAndStep.forwardStepContinuityMode},frames:${replaySeekAndStep.forwardStepFramesDelta},obs:${replaySeekAndStep.forwardStepTravelOrContinuityObserved}}, back={req:${replaySeekAndStep.backwardSeekRequestFired},from:${replaySeekAndStep.backwardSeekSentFromSequence},mode:${replaySeekAndStep.backwardSeekContinuityMode},travelDelta:${replaySeekAndStep.backwardSeekTransientTravelDelta}}`,
+    );
+
+    push(
+      "strict.phase6.disconnect-reconnect-reset",
+      "6",
+      "Disconnect and reconnect restores clean authoritative presentation via snapshot-reset with zero orphaned or duplicate actors",
+      disconnectReconnect.reconnectRequestObserved &&
+        disconnectReconnect.reconnectContinuityMode === "snapshot-reset" &&
+        disconnectReconnect.resetFramesDelta > 0 &&
+        disconnectReconnect.transientTravelDelta === 0 &&
+        disconnectReconnect.expectedActiveHandlesCount > 0 &&
+        disconnectReconnect.presentAuthoritativeHandlesCount ===
+          disconnectReconnect.expectedActiveHandlesCount &&
+        disconnectReconnect.orphanedPriorHandlesCount === 0 &&
+        disconnectReconnect.duplicateActorInstanceIdsCount === 0,
+      `reconnectReq=${disconnectReconnect.reconnectRequestObserved}, mode=${disconnectReconnect.reconnectContinuityMode}, restored=${disconnectReconnect.presentAuthoritativeHandlesCount}/${disconnectReconnect.expectedActiveHandlesCount}, orphaned=${disconnectReconnect.orphanedPriorHandlesCount}, duplicates=${disconnectReconnect.duplicateActorInstanceIdsCount}`,
     );
   }
 

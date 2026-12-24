@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  CardInteractionController,
   computeDecisionTrayLayout,
   resolveDecisionDropTarget,
   type LiveMatchSceneHandle,
@@ -46,6 +47,7 @@ export type PhysicalDecisionHostValue = {
   readonly hasPhysicalCards: boolean;
   readonly layout: PhysicalDecisionTrayLayout | null;
   readonly activeDragKey: string | null;
+  readonly interaction: CardInteractionController;
   readonly sceneRef: React.RefObject<LiveMatchSceneHandle | null>;
   readonly defaultDeck: LiveSceneCard["deck"] | undefined;
   readonly originPileKey: string | undefined;
@@ -84,6 +86,11 @@ export function usePhysicalDecisionTrayHost(options: {
   decisionTray: LivePhysicalDecisionTrayState | null;
 } {
   const { sceneRef, decisionId, defaultDeck, originPileKey } = options;
+  const interactionRef = useRef<CardInteractionController | null>(null);
+  if (!interactionRef.current) {
+    interactionRef.current = new CardInteractionController();
+  }
+  const interaction = interactionRef.current;
   const zoneRegistryRef = useRef(
     new Map<string, { label: string; order: number }>(),
   );
@@ -238,6 +245,7 @@ export function usePhysicalDecisionTrayHost(options: {
       hasPhysicalCards,
       layout,
       activeDragKey: activeDrag?.key ?? null,
+      interaction,
       sceneRef,
       defaultDeck,
       originPileKey,
@@ -295,6 +303,7 @@ export function usePhysicalDecisionTrayHost(options: {
       hasPhysicalCards,
       layout,
       activeDrag?.key,
+      interaction,
       sceneRef,
       defaultDeck,
       originPileKey,
@@ -320,10 +329,9 @@ export function PhysicalDecisionProvider({
 
 type ActivePhysicalDrag = {
   pointerId: number;
-  startX: number;
-  startY: number;
   gripOffsetX: number;
   gripOffsetY: number;
+  lastMoveMs: number;
   moved: boolean;
   sourceZoneId: string;
   target: HTMLElement | null;
@@ -349,11 +357,19 @@ export function usePhysicalCardMove(
   click: () => void,
 ) {
   const host = usePhysicalDecisionHost();
+  const localInteractionRef = useRef<CardInteractionController | null>(null);
+  if (!host && !localInteractionRef.current) {
+    localInteractionRef.current = new CardInteractionController();
+  }
+  const interaction = host?.interaction ?? localInteractionRef.current!;
   const dragRef = useRef<ActivePhysicalDrag | null>(null);
   const suppressClick = useRef(false);
 
-  function clear() {
+  function clear(cancelled = true) {
     const current = dragRef.current;
+    if (current) {
+      interaction.endPointer(current.pointerId, cancelled);
+    }
     if (current?.order) {
       current.order.source.removeAttribute("data-lifted");
       for (const { node } of current.order.slots) {
@@ -368,7 +384,7 @@ export function usePhysicalCardMove(
   }
 
   const enabled = Boolean(move);
-  useEffect(() => clear, [enabled]);
+  useEffect(() => () => clear(true), [enabled]);
 
   if (!move) return { onClick: click };
 
@@ -376,10 +392,19 @@ export function usePhysicalCardMove(
     const current = dragRef.current;
     if (!current || event.pointerId !== current.pointerId) return;
     const node = event.currentTarget;
-    const dx = event.clientX - current.startX;
-    const dy = event.clientY - current.startY;
+    const nowMs = performance.now();
+    const dtSec = Math.min(0.05, Math.max(1 / 120, (nowMs - current.lastMoveMs) / 1000));
+    current.lastMoveMs = nowMs;
+    const rect = node.getBoundingClientRect();
+    const dragStep = interaction.handlePointerMove({
+      pointerId: event.pointerId,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      dtSec,
+      cardHalfWidthPx: Math.max(40, rect.width * 0.5),
+    });
+    if (!dragStep?.held) return;
     if (!current.moved) {
-      if (Math.hypot(dx, dy) < 6) return;
       current.moved = true;
       suppressClick.current = true;
       const container = node.closest<HTMLElement>("[data-card-zone]");
@@ -507,18 +532,35 @@ export function usePhysicalCardMove(
     onDragStart: (event: React.DragEvent) => event.preventDefault(),
     onPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
       if (!event.isPrimary || event.button !== 0) return;
-      clear();
+      clear(true);
       suppressClick.current = false;
+      const decision = interaction.beginPointerDown({
+        targetKind: "card",
+        visualId: cardKey,
+        pointerId: event.pointerId,
+        pointerType: event.pointerType,
+        clientX: event.clientX,
+        clientY: event.clientY,
+        thresholdPx: 6,
+        holdDelayMs: Number.POSITIVE_INFINITY,
+      });
+      if (
+        !decision.allowCardClick &&
+        decision.owner !== "mandatory-decision" &&
+        decision.owner !== "ordinary-card"
+      ) {
+        interaction.endPointer(event.pointerId, true);
+        return;
+      }
       const rect = event.currentTarget.getBoundingClientRect();
       const sourceZoneId =
         event.currentTarget.closest<HTMLElement>("[data-card-zone]")?.dataset
           .cardZone ?? "default";
       dragRef.current = {
         pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
         gripOffsetX: event.clientX - (rect.left + rect.width / 2),
         gripOffsetY: event.clientY - (rect.top + rect.height / 2),
+        lastMoveMs: performance.now(),
         moved: false,
         sourceZoneId,
         target: null,
@@ -538,7 +580,7 @@ export function usePhysicalCardMove(
       const layoutDrop = dragRef.current.layoutDrop;
       const destination = dragRef.current.order?.destination;
       const sourceZoneId = dragRef.current.sourceZoneId;
-      clear();
+      clear(false);
       if (destination != null) {
         move.reorder?.(destination);
         return;
@@ -564,14 +606,14 @@ export function usePhysicalCardMove(
         }
       }
     },
-    onLostPointerCapture: clear,
-    onPointerCancel: clear,
+    onLostPointerCapture: () => clear(true),
+    onPointerCancel: () => clear(true),
     onKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
       if (event.key === "Escape" && dragRef.current) {
         event.preventDefault();
         event.stopPropagation();
         suppressClick.current = true;
-        clear();
+        clear(true);
         return;
       }
       const position = event.currentTarget.dataset.order;
@@ -586,7 +628,13 @@ export function usePhysicalCardMove(
       move.reorder(Number(position) + (event.key === "ArrowLeft" ? -1 : 1));
     },
     onClick(event: ReactMouseEvent<HTMLButtonElement>) {
-      if (!event.detail || !suppressClick.current) click();
+      const keyboard = event.detail === 0;
+      if (
+        (keyboard || !suppressClick.current) &&
+        interaction.shouldAcceptCardClick(cardKey, keyboard)
+      ) {
+        click();
+      }
       suppressClick.current = false;
     },
   };

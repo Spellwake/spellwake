@@ -29,6 +29,7 @@ fn bounded_page_encoding_preserves_exact_split_and_early_storage_failure() {
                 creator_receipt_id: id(7),
                 terminal: None,
                 projection,
+                forward_movements: None,
             })
             .collect(),
     };

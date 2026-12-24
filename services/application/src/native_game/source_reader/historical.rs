@@ -2,7 +2,7 @@
 use super::replay_archive::{MAX_CUTS_PER_PAGE, StagedArchivePage};
 use super::rpc::RecordBudget;
 use super::*;
-use crate::player_wire::PlayerTerminal;
+use crate::player_wire::{PlayerMovementBatch, PlayerMovementContinuityMode, PlayerTerminal};
 use std::{
     sync::{
         Arc, Mutex,
@@ -24,6 +24,7 @@ pub struct NativeHistoricalObservation {
     pub(super) state_ref: NativeArtifactRef,
     pub(super) projection: NativeProjectedSnapshot,
     pub(super) terminal: Option<PlayerTerminal>,
+    pub(super) forward_movements: Option<PlayerMovementBatch>,
 }
 impl NativeHistoricalObservation {
     /// Original SQL View receipt, for private archive/cursor composition only.
@@ -50,6 +51,10 @@ impl NativeHistoricalObservation {
     /// Operational no-contest is never inferred here.
     pub fn terminal(&self) -> Option<&PlayerTerminal> {
         self.terminal.as_ref()
+    }
+    /// Viewer-safe single-step forward movement batch from `sequence - 1 -> sequence`.
+    pub fn forward_movements(&self) -> Option<&PlayerMovementBatch> {
+        self.forward_movements.as_ref()
     }
 }
 /// Complete original native walk and historical observations. Current actor and
@@ -143,7 +148,7 @@ impl ArchiveViewJob {
         budget: RecordBudget<'_>,
         archive: bool,
         cache: Option<(&super::view::VerifiedViewCache, &str)>,
-    ) -> Result<NativeHistoricalObservation, NativeSourceError> {
+    ) -> Result<RenderedObservation, NativeSourceError> {
         let provenance = self.checkpoint.provenance().ok_or_else(invalid)?;
         let display = NativeImmutableDisplay::new(programs, provenance)
             .map_err(|error| NativeSourceError(Failure::Initial(error)))?;
@@ -161,6 +166,57 @@ impl ArchiveViewJob {
         };
         repository.project_verified_cut(store, cut, &display, proof, budget, archive, cache)
     }
+}
+
+struct RenderedObservation {
+    observation: NativeHistoricalObservation,
+    candidate: Arc<spellwake_engine::game::NativeCandidate>,
+    handles: crate::native_game::movements::ViewerHandleSnapshot,
+    roster: Vec<NativeSeatBinding>,
+}
+
+struct PreviousCutTransition {
+    sequence: Amount,
+    candidate: Arc<spellwake_engine::game::NativeCandidate>,
+    handles: crate::native_game::movements::ViewerHandleSnapshot,
+}
+
+fn attach_forward_movements(
+    previous: &mut Option<PreviousCutTransition>,
+    mut rendered: RenderedObservation,
+) -> NativeHistoricalObservation {
+    let curr_seq = rendered
+        .observation
+        .projection
+        .snapshot()
+        .through_event_sequence
+        .clone();
+    if let Some(prev) = previous.as_ref()
+        && prev.sequence.checked_add(&Amount::from(1)).ok().as_ref() == Some(&curr_seq)
+        && prev.handles.compatible_predecessor_of(&rendered.handles)
+    {
+        let batch = crate::native_game::movements::project_movement_batch(
+            &rendered.roster,
+            Some(&prev.handles),
+            &rendered.handles,
+            &[crate::native_game::movements::MovementTransitionStep {
+                event_sequence: curr_seq.clone(),
+                before: prev.candidate.state(),
+                journal: rendered.candidate.rules_journal(),
+                after: rendered.candidate.state(),
+            }],
+            PlayerMovementContinuityMode::ReplaySeek,
+        );
+        if batch.continuity_mode == PlayerMovementContinuityMode::Forward {
+            rendered.observation.forward_movements = Some(batch);
+        }
+    }
+    *previous = Some(PreviousCutTransition {
+        sequence: curr_seq,
+        candidate: rendered.candidate,
+        handles: rendered.handles,
+    });
+    rendered.observation
 }
 
 /// Which historical authority a walk runs under.
@@ -200,6 +256,7 @@ pub(super) struct ArchivePerspective {
     pub(super) observations: Vec<NativeHistoricalObservation>,
     pub(super) pages: Vec<StagedArchivePage>,
     pub(super) produced: usize,
+    last_transition: Option<PreviousCutTransition>,
 }
 
 impl ArchivePerspective {
@@ -210,12 +267,13 @@ impl ArchivePerspective {
             observations: Vec::new(),
             pages: Vec::new(),
             produced: 0,
+            last_transition: None,
         }
     }
 }
 
 type ArchiveItem<T> = ((usize, usize), T);
-type ArchiveResult = ArchiveItem<Result<NativeHistoricalObservation, NativeSourceError>>;
+type ArchiveResult = ArchiveItem<Result<RenderedObservation, NativeSourceError>>;
 
 fn ordered_archive_batch<T>(
     results: impl IntoIterator<Item = ArchiveItem<Result<T, NativeSourceError>>>,
@@ -253,17 +311,23 @@ fn finish_archive_batch(
     drop(sender);
     let rendered = ordered_archive_batch(results, perspectives.len())?;
     let omit_full = oversized.load(Ordering::Acquire);
-    for ((perspective, cut_index), observation) in rendered {
+    for ((perspective, cut_index), rendered_cut) in rendered {
         let part = perspectives.get_mut(perspective).ok_or_else(invalid)?;
         if omit_full && part.disclosure == NativeDisclosure::CompletedParticipant {
             continue;
         }
         if cut_index != part.produced
-            || observation.projection.snapshot().viewer_seat_id != part.seat
+            || rendered_cut
+                .observation
+                .projection
+                .snapshot()
+                .viewer_seat_id
+                != part.seat
             || part.observations.len() >= MAX_CUTS_PER_PAGE
         {
             return Err(invalid());
         }
+        let observation = attach_forward_movements(&mut part.last_transition, rendered_cut);
         part.produced += 1;
         part.observations.push(observation);
     }
@@ -1017,11 +1081,15 @@ impl NativeSourceRepository {
             let mut rendered = rendered;
             rendered.sort_unstable_by_key(|entry| entry.0);
             let mut observations = Vec::with_capacity(cut_count);
-            for (cut_index, observation) in rendered {
+            let mut previous_transition = None;
+            for (cut_index, rendered_cut) in rendered {
                 if cut_index != observations.len() {
                     return Err(invalid());
                 }
-                observations.push(observation);
+                observations.push(attach_forward_movements(
+                    &mut previous_transition,
+                    rendered_cut,
+                ));
             }
             if observations.len() != cut_count
                 || !access.matches_source(&recovered)
@@ -1037,6 +1105,7 @@ impl NativeSourceRepository {
             }));
         }
         let mut observations = Vec::new();
+        let mut previous_transition = None;
         let recovered = self.recover_observed(
             access.basis().game_id,
             store,
@@ -1055,7 +1124,7 @@ impl NativeSourceRepository {
                 let provenance = checkpoint.provenance().ok_or_else(invalid)?;
                 let display = NativeImmutableDisplay::new(programs, provenance)
                     .map_err(|error| NativeSourceError(Failure::Initial(error)))?;
-                observations.push(self.project_verified_cut(
+                let rendered_cut = self.project_verified_cut(
                     store,
                     cut,
                     &display,
@@ -1063,7 +1132,11 @@ impl NativeSourceRepository {
                     RecordBudget::Exclusive(budget),
                     false,
                     cache,
-                )?);
+                )?;
+                observations.push(attach_forward_movements(
+                    &mut previous_transition,
+                    rendered_cut,
+                ));
                 Ok(())
             },
         )?;
@@ -1092,7 +1165,7 @@ impl NativeSourceRepository {
         budget: RecordBudget<'_>,
         archive: bool,
         cache: Option<(&super::view::VerifiedViewCache, &str)>,
-    ) -> Result<NativeHistoricalObservation, NativeSourceError> {
+    ) -> Result<RenderedObservation, NativeSourceError> {
         let permit = completion
             .filter(|_| cut.full)
             .map(|authority| {
@@ -1136,16 +1209,30 @@ impl NativeSourceRepository {
             budget,
             cache,
         )?;
-        Ok(NativeHistoricalObservation {
-            receipt_id,
-            checkpoint_id: cut.checkpoint_id,
-            creator_receipt_id: cut.creator_receipt_id,
-            view_ref: view.reference().clone(),
-            event_id: cut.event_id,
-            event_ref: cut.event_ref,
-            state_ref: cut.checkpoint.reference().clone(),
-            projection: view.into_projection(),
-            terminal,
+        let handles = crate::native_game::movements::ViewerHandleSnapshot::from_scope(
+            view.scope(),
+            view.snapshot(),
+            metadata.disclosure,
+            None,
+        );
+        let roster = view.scope().binding.seats.clone();
+        let candidate = cut.checkpoint.candidate_arc();
+        Ok(RenderedObservation {
+            observation: NativeHistoricalObservation {
+                receipt_id,
+                checkpoint_id: cut.checkpoint_id,
+                creator_receipt_id: cut.creator_receipt_id,
+                view_ref: view.reference().clone(),
+                event_id: cut.event_id,
+                event_ref: cut.event_ref,
+                state_ref: cut.checkpoint.reference().clone(),
+                projection: view.into_projection(),
+                terminal,
+                forward_movements: None,
+            },
+            candidate,
+            handles,
+            roster,
         })
     }
 }

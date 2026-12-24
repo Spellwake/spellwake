@@ -1,109 +1,88 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { CompactSpellStack, type StackEntry } from "@spellwake/ui";
-import boltSrc from "../../../assets/ui-review/open-play/in-game/arena-reference/lightning-bolt-existing-card.jpg?inline";
-import wardenArt from "../../../assets/ui-review/open-play/in-game/arena-reference/soul-warden-art.jpg?inline";
-import primordialArt from "../../../assets/ui-review/open-play/in-game/arena-reference/diluvian-primordial-art.jpg?inline";
-import counterSrc from "../../../assets/ui-review/open-play/approved-screens/implementation/full-match-assets/counter.webp?inline";
+import { useState } from "react";
+import { ActionButton, EmptyState } from "@spellwake/ui";
 import { originalUrl, references, type View } from "./references";
 
-const empty = "AS06:stack",
-  pair = "AS01:stack",
-  ability = "AS07:stack";
-const bolt = { src: boltSrc, name: "Lightning Bolt", width: 488, height: 680 },
-  counter = { src: counterSrc, name: "Counterspell", width: 488, height: 680 };
-function StudyArt({ view, region }: { view: View; region: string }) {
-  return (
-    <svg
-      aria-hidden
-      viewBox={region}
-      preserveAspectRatio="xMidYMid slice"
-      width="100%"
-      height="100%"
-    >
-      <image href={originalUrl(view)} width={1584} height={993} />
-    </svg>
-  );
+const empty = "AS06:stack";
+
+interface StackControlItem {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: "Spell" | "Triggered ability";
+  readonly controller: string;
+  readonly summary: string;
 }
-const portraits = {
-  Alex: <StudyArt view="AS04:stack" region="1436 560 28 28" />,
-  Morgan: <StudyArt view="AS02:stack" region="1438 513 26 26" />,
-  Sam: <StudyArt view={pair} region="815 18 22 22" />,
+
+const SAMPLE_ITEMS: Record<string, readonly StackControlItem[]> = {
+  "AS06:stack": [],
+  "AS08:stack": [
+    {
+      id: "bolt-1",
+      name: "Lightning Bolt",
+      kind: "Spell",
+      controller: "Alex",
+      summary: "Targets You · 3 damage",
+    },
+  ],
+  "AS07:stack": [
+    {
+      id: "bolt-1",
+      name: "Lightning Bolt",
+      kind: "Spell",
+      controller: "Alex",
+      summary: "Targets You · 3 damage",
+    },
+    {
+      id: "warden",
+      name: "Soul Warden",
+      kind: "Triggered ability",
+      controller: "Sam",
+      summary: "Gain 1 life.",
+    },
+  ],
+  "AS07:long-trigger": [
+    {
+      id: "bolt-1",
+      name: "Lightning Bolt",
+      kind: "Spell",
+      controller: "Alex",
+      summary: "Targets You · 3 damage",
+    },
+    {
+      id: "primordial",
+      name: "Diluvian Primordial",
+      kind: "Triggered ability",
+      controller: "Sam",
+      summary:
+        "Cast up to one target instant or sorcery from each opponent's graveyard without paying its mana cost.",
+    },
+  ],
+  default: [
+    {
+      id: "bolt-1",
+      name: "Lightning Bolt",
+      kind: "Spell",
+      controller: "Alex",
+      summary: "Targets You · 3 damage",
+    },
+    {
+      id: "counter",
+      name: "Counterspell",
+      kind: "Spell",
+      controller: "Morgan",
+      summary: "Targets Lightning Bolt",
+    },
+  ],
 };
+
 export default function StackSpecimen({ view }: { view: View }) {
-  const long = view === "AS03:stack" || view === "AS04:stack";
-  const startId =
-    view === "AS02:stack" ? "counter" : view === "AS04:stack" ? "bolt-1" : null;
-  const [selected, setSelected] = useState<string | null>(startId);
-  const stage = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const pane = stage.current;
-    if (!pane) return;
-    pane.scrollLeft = long ? pane.scrollWidth : 0;
-    const ref = pane
-      .closest(".stack-comparison")
-      ?.querySelector(".reference-inner");
-    if (ref) ref.scrollLeft = pane.scrollLeft;
-  }, [long]);
+  const items = SAMPLE_ITEMS[view] ?? SAMPLE_ITEMS.default!;
+  const [selectedId, setSelectedId] = useState<string | null>(
+    items[items.length - 1]?.id ?? null,
+  );
   const [left, top, width, height] = references[view].crop;
-  const front = long
-    ? { x: 1290, y: 374 }
-    : view === "AS08:stack"
-      ? { x: 1278, y: 324 }
-      : { x: 1294, y: 332 };
-  const you = { x: 288 - front.x, y: 50 - front.y };
-  const bolts: StackEntry[] = Array.from({ length: long ? 5 : 1 }, (_, i) => ({
-    kind: "spell",
-    id: "bolt-" + (i + 1),
-    image: bolt,
-    controller: "Alex",
-    portrait: portraits.Alex,
-    target: { kind: "board", label: "You", anchor: you },
-  }));
-  const response: StackEntry = {
-    kind: "spell",
-    id: "counter",
-    image: counter,
-    controller: "Morgan",
-    portrait: portraits.Morgan,
-    target: { kind: "item", id: bolts[bolts.length - 1]!.id },
-  };
-  const trigger: StackEntry = {
-    kind: "ability",
-    id: "warden",
-    name: "Soul Warden",
-    artUrl: wardenArt,
-    frameAccent: "W",
-    effect: "Gain 1 life.",
-    typeLabel: "Triggered ability",
-    controller: "Sam",
-    portrait: portraits.Sam,
-  };
-  const longTrigger: StackEntry = {
-    ...trigger,
-    id: "primordial",
-    name: "Diluvian Primordial",
-    artUrl: primordialArt,
-    frameAccent: "U",
-    effect:
-      "When this creature enters, for each opponent, you may cast up to one target instant or sorcery card from that player’s graveyard without paying its mana cost. If a spell cast this way would be put into a graveyard, exile it instead.",
-  };
-  const items: StackEntry[] =
-    view === empty
-      ? []
-      : view === "AS08:stack"
-        ? bolts
-        : [
-            ...bolts,
-            view === ability
-              ? trigger
-              : view === "AS07:long-trigger"
-                ? longTrigger
-                : response,
-          ];
-  const playerTarget =
-    items.find((item) => item.id === selected)?.target?.kind === "board";
+
   return (
-    <div ref={stage} className="popup-stage">
+    <div className="popup-stage">
       <div
         className="popup-scene stack-scene"
         data-specimen
@@ -119,24 +98,35 @@ export default function StackSpecimen({ view }: { view: View }) {
             top: -top,
             backgroundImage: `url("${originalUrl(empty)}")`,
           }}
-        >
-          {long && (
-            <div
-              className="stack-hud-context"
-              style={{ backgroundImage: `url("${originalUrl(pair)}")` }}
-            />
-          )}
-          {playerTarget && <span className="stack-target-seat" />}
-        </div>
+        />
         <div
-          className="stack-front"
-          style={{ left: front.x - left, top: front.y - top }}
+          style={{
+            position: "relative",
+            zIndex: 1,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+            padding: 16,
+            maxWidth: Math.max(240, width - 32),
+          }}
         >
-          <CompactSpellStack
-            items={items}
-            selectedId={selected}
-            onSelect={setSelected}
-          />
+          {items.length === 0 ? (
+            <EmptyState treatment="contained" title="Stack empty" />
+          ) : (
+            items.map((item) => {
+              const isSelected = selectedId === item.id;
+              return (
+                <ActionButton
+                  key={item.id}
+                  treatment="compact-form"
+                  emphasis={isSelected ? "primary" : "neutral"}
+                  onClick={() => setSelectedId(item.id)}
+                >
+                  {item.name} · {item.kind} ({item.controller})
+                </ActionButton>
+              );
+            })
+          )}
         </div>
       </div>
     </div>

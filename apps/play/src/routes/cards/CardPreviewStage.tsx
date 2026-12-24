@@ -6,6 +6,7 @@ import {
   type ReactElement,
 } from "react";
 import { RefreshCw } from "@spellwake/ui/icons";
+import type { CardWearTierId } from "@spellwake/booster-pack";
 import {
   zoomRotationStep,
   splitFaceNames,
@@ -54,6 +55,8 @@ export function CardPreviewStage({
   serialNumber,
   borderColor,
   squareCorners = false,
+  wearTier,
+  wearSeed,
   contentWarning = false,
   hideFinishTag = false,
   reportStatus = false,
@@ -85,6 +88,8 @@ export function CardPreviewStage({
   serialNumber?: string | null | undefined;
   borderColor?: CardBorderColor | null | undefined;
   squareCorners?: boolean | undefined;
+  wearTier?: CardWearTierId | null | undefined;
+  wearSeed?: number | undefined;
   contentWarning?: boolean | undefined;
   hideFinishTag?: boolean;
   reportStatus?: boolean;
@@ -255,8 +260,10 @@ export function CardPreviewStage({
         <CardPreviewFace
           key={cardKey}
           flipped={effectiveFlipped}
-          url={activeUrl}
-          name={activeName}
+          url={hasBackFace ? url : activeUrl}
+          backUrl={resolvedBackUrl}
+          name={faceNames.front}
+          backName={backName ?? faceNames.back ?? name}
           finish={finish}
           setCode={setCode}
           layout={layout}
@@ -267,6 +274,8 @@ export function CardPreviewStage({
           serialNumber={serialNumber}
           borderColor={borderColor}
           squareCorners={squareCorners}
+          wearTier={wearTier}
+          wearSeed={wearSeed}
           contentWarning={contentWarning}
           interactiveFoil={interactiveFoil && !isLifted}
           hideFinishTag={hideFinishTag}
@@ -327,6 +336,8 @@ export function CardPreviewStage({
                 serialNumber,
                 borderColor,
                 squareCorners,
+                wearTier,
+                wearSeed,
                 contentWarning,
                 rotation: effectiveRotation || undefined,
               }

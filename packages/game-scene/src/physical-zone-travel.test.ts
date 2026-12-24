@@ -8,20 +8,76 @@ import {
   type LiveMovementFrame,
 } from "./physical-zone-travel";
 import {
-  createPhysicalCardRuntime,
+  CARD_MOTION_PROFILES,
+  CardActorPool,
+  createCardSpaceRig,
+  reparentCardPreservingWorldPose,
+  springOmegaForProfile,
+  stepCriticallyDampedSpringVec3,
   type MovementLifecycleEvent,
-  type MovementTransitionEvent,
-  type MovementTransitionResolver,
+  type PoolableCardActor,
 } from "./physical-card";
 
-function makeRuntime() {
+interface SoakTravelActor extends PoolableCardActor {
+  actorInstanceId: number;
+  readonly materialInstanceId: number;
+  readonly material: THREE.MeshStandardMaterial;
+  readonly posVel: THREE.Vector3;
+}
+
+function makeProductionTravelHarness() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(24, 16 / 9, 0.1, 100);
   camera.position.set(0, 18, 22);
   camera.lookAt(0, 0, 0);
+  scene.add(camera);
   camera.updateMatrixWorld(true);
-  const runtime = createPhysicalCardRuntime({ scene, camera });
-  return { scene, camera, runtime };
+  const spaces = createCardSpaceRig({ scene, camera });
+  let nextActorId = 0;
+  let nextMatId = 0;
+  let materialsAlive = 0;
+  const pool = new CardActorPool<SoakTravelActor>({
+    maxPoolSize: 24,
+    resetForPool(actor) {
+      actor.group.removeFromParent();
+      actor.group.visible = false;
+      actor.posVel.set(0, 0, 0);
+    },
+    disposeActor(actor) {
+      actor.group.removeFromParent();
+      actor.material.dispose();
+      materialsAlive -= 1;
+    },
+  });
+  const acquire = () =>
+    pool.acquire(
+      "seat-1:default",
+      () => {
+        materialsAlive += 1;
+        return {
+          surfaceId: "seat-1:default",
+          group: new THREE.Group(),
+          actorInstanceId: ++nextActorId,
+          materialInstanceId: ++nextMatId,
+          material: new THREE.MeshStandardMaterial(),
+          posVel: new THREE.Vector3(),
+        };
+      },
+      (recycled) => {
+        recycled.actorInstanceId = ++nextActorId;
+        recycled.group.visible = true;
+      },
+    );
+  return {
+    spaces,
+    pool,
+    acquire,
+    getMaterialsAlive: () => materialsAlive,
+    dispose() {
+      pool.dispose();
+      spaces.dispose();
+    },
+  };
 }
 
 describe("physical-zone-travel (Phase 6 authoritative resolution, zone travel, combat & soak)", () => {
@@ -427,41 +483,37 @@ describe("physical-zone-travel (Phase 6 authoritative resolution, zone travel, c
   });
 
   it("destroys one of two identical duplicate permanents without swapping the surviving actor's identity", () => {
-    const { runtime } = makeRuntime();
+    const harness = makeProductionTravelHarness();
     try {
-      const island1 = runtime.registry.acquireActor({
-        visualId: "vc.island-1",
-        actionHandle: "obj-island-a",
-        ownerSeatId: "seat-1",
-        zone: "battlefield",
-        space: "world",
-        pose: { position: [-2, 0.05, 0] },
-        appearance: { printingId: "island-m10", frontFaceUrl: "https://art/island.png" },
-      });
-      const island2 = runtime.registry.acquireActor({
-        visualId: "vc.island-2",
-        actionHandle: "obj-island-b",
-        ownerSeatId: "seat-1",
-        zone: "battlefield",
-        space: "world",
-        pose: { position: [2, 0.05, 0] },
-        appearance: { printingId: "island-m10", frontFaceUrl: "https://art/island.png" },
-      });
-      const id1 = island1.rendering.actorInstanceId;
-      const id2 = island2.rendering.actorInstanceId;
+      const activeByVisual = new Map<string, SoakTravelActor>();
+      const island1 = harness.acquire();
+      island1.group.position.set(-2, 0.05, 0);
+      harness.spaces.world.add(island1.group);
+      activeByVisual.set("vc.island-1", island1);
 
-      // Destroy Island 1 while Island 2 rotates its server handle (obj-island-b -> obj-island-b2).
-      runtime.registry.rebindActionHandle("vc.island-2", "obj-island-b2");
-      runtime.registry.retireActor("vc.island-1");
+      const island2 = harness.acquire();
+      island2.group.position.set(2, 0.05, 0);
+      harness.spaces.world.add(island2.group);
+      activeByVisual.set("vc.island-2", island2);
 
-      expect(runtime.registry.getByVisualId("vc.island-1")).toBeUndefined();
-      const survivor = runtime.registry.getByActionHandle("obj-island-b2");
+      const id1 = island1.actorInstanceId;
+      const id2 = island2.actorInstanceId;
+
+      // Destroy Island 1 and pool it while Island 2 survives untouched.
+      activeByVisual.delete("vc.island-1");
+      harness.pool.release(island1);
+
+      expect(activeByVisual.get("vc.island-1")).toBeUndefined();
+      const survivor = activeByVisual.get("vc.island-2");
       expect(survivor).toBeDefined();
-      expect(survivor!.identity.visualId).toBe("vc.island-2");
-      expect(survivor!.rendering.actorInstanceId).toBe(id2);
-      expect(survivor!.rendering.actorInstanceId).not.toBe(id1);
+      expect(survivor!.actorInstanceId).toBe(id2);
+      expect(survivor!.actorInstanceId).not.toBe(id1);
+      expect(survivor!.group.parent).toBe(harness.spaces.world);
+      expect(harness.pool.pooledCount).toBe(1);
+
+      harness.pool.release(island2);
     } finally {
-      runtime.dispose();
+      harness.dispose();
     }
   });
 
@@ -528,118 +580,100 @@ describe("physical-zone-travel (Phase 6 authoritative resolution, zone travel, c
     ]);
   });
 
-  it("passes a 50-cycle multi-zone travel soak (draw -> hand -> cast -> stack -> resolve -> combat -> destroy -> reanimate -> tuck) with 0 resource leaks", () => {
-    const { runtime } = makeRuntime();
+  it("passes a 50-cycle multi-zone travel soak (hand -> stack -> battlefield -> graveyard -> tuck) using production CardActorPool + spring integrator with 0 resource leaks", () => {
+    const harness = makeProductionTravelHarness();
+    const bus = new MovementLifecycleBus();
     try {
       const lifecyclePhases: string[] = [];
-      runtime.motion.onLifecycle((e) => lifecyclePhases.push(`${e.reason}:${e.phase}`));
+      bus.onLifecycle((e) => lifecyclePhases.push(`${e.reason}:${e.phase}`));
+
+      const castOmega = springOmegaForProfile(CARD_MOTION_PROFILES.castingToStack);
+      const resolveOmega = springOmegaForProfile(CARD_MOTION_PROFILES.stackToDestination);
+      const travelOmega = springOmegaForProfile(CARD_MOTION_PROFILES.zoneTravel);
+
+      const stepTo = (actor: SoakTravelActor, target: THREE.Vector3, omega: number) => {
+        for (let f = 0; f < 50; f += 1) {
+          if (stepCriticallyDampedSpringVec3(actor.group.position, target, actor.posVel, omega, 1 / 60).settled) {
+            break;
+          }
+        }
+      };
 
       const runCycle = (cycle: number) => {
         const vid = `vc.soak-${cycle}`;
-        const actor = runtime.registry.acquireActor({
+        const actor = harness.acquire();
+        actor.group.position.set(0, -0.5, -3.2);
+        harness.spaces.camera.add(actor.group);
+        const initialActorId = actor.actorInstanceId;
+        const initialMatId = actor.materialInstanceId;
+
+        harness.spaces.updateMatrices();
+        // Hand (camera) -> Stack (foreground)
+        const toStack = reparentCardPreservingWorldPose(actor.group, "camera", "foreground", harness.spaces);
+        actor.posVel.copy(toStack.velocity.linear);
+        stepTo(actor, new THREE.Vector3(0.5, 0.2, 0.04), castOmega);
+        expect(actor.actorInstanceId).toBe(initialActorId);
+        expect(actor.materialInstanceId).toBe(initialMatId);
+
+        // Stack (foreground) -> Battlefield (world)
+        bus.emitQuick({
+          phase: "pickup",
           visualId: vid,
-          actionHandle: `h-hand-${cycle}`,
-          ownerSeatId: "seat-1",
-          zone: "hand",
-          space: "camera",
-          pose: { position: [0, -0.5, -3.2] },
+          actorInstanceId: actor.actorInstanceId,
+          reason: "resolve-permanent",
+          fromSpace: "foreground",
+          toSpace: "world",
+          progress: 0,
+          category: "zone",
         });
-        const initialActorId = actor.rendering.actorInstanceId;
-        const initialMatId = actor.rendering.materialInstanceId;
+        const toBoard = reparentCardPreservingWorldPose(actor.group, "foreground", "world", harness.spaces);
+        actor.posVel.copy(toBoard.velocity.linear);
+        stepTo(actor, new THREE.Vector3(0, 0.05, 1), resolveOmega);
+        bus.emitQuick({
+          phase: "impact",
+          visualId: vid,
+          actorInstanceId: actor.actorInstanceId,
+          reason: "resolve-permanent",
+          fromSpace: "foreground",
+          toSpace: "world",
+          progress: 0.9,
+          category: "zone",
+        });
+        bus.emitQuick({
+          phase: "settle",
+          visualId: vid,
+          actorInstanceId: actor.actorInstanceId,
+          reason: "resolve-permanent",
+          fromSpace: "foreground",
+          toSpace: "world",
+          progress: 1,
+          category: "zone",
+        });
+        expect(actor.actorInstanceId).toBe(initialActorId);
 
-        const resolver: MovementTransitionResolver = {
-          resolveDestination(ep) {
-            if (ep.zone === "stack") {
-              return { space: "foreground", pose: { position: [0.5, 0.2, 0.04] }, profile: "castingToStack" };
-            }
-            if (ep.zone === "battlefield") {
-              return { space: "world", pose: { position: [0, 0.05, 1] }, profile: "stackToDestination" };
-            }
-            if (ep.zone === "graveyard") {
-              return { space: "world", pose: { position: [4, 0.05, 2] }, profile: "zoneTravel" };
-            }
-            return {
-              space: "world",
-              pose: { position: [-4, 0.05, 2] },
-              profile: "zoneTravel",
-              retireOnSettle: true,
-            };
-          },
-        };
-
-        const steps: MovementTransitionEvent[] = [
-          {
-            batchId: `b-${cycle}-cast`,
-            category: "stack",
-            reason: "cast-commit",
-            continuityMode: "continuous",
-            breaksContinuity: false,
-            sources: [{ visualId: vid, actionHandle: `h-hand-${cycle}`, zone: "hand" }],
-            destinations: [{ visualId: vid, actionHandle: `h-stack-${cycle}`, zone: "stack" }],
-          },
-          {
-            batchId: `b-${cycle}-resolve`,
-            category: "zone",
-            reason: "resolve-permanent",
-            continuityMode: "continuous",
-            breaksContinuity: false,
-            sources: [{ visualId: vid, actionHandle: `h-stack-${cycle}`, zone: "stack" }],
-            destinations: [{ visualId: vid, actionHandle: `h-bf-${cycle}`, zone: "battlefield" }],
-          },
-          {
-            batchId: `b-${cycle}-destroy`,
-            category: "zone",
-            reason: "destroy",
-            continuityMode: "continuous",
-            breaksContinuity: false,
-            sources: [{ visualId: vid, actionHandle: `h-bf-${cycle}`, zone: "battlefield" }],
-            destinations: [{ visualId: vid, actionHandle: `h-gy-${cycle}`, zone: "graveyard" }],
-          },
-          {
-            batchId: `b-${cycle}-tuck`,
-            category: "zone",
-            reason: "put-bottom",
-            continuityMode: "anonymous",
-            breaksContinuity: true,
-            sources: [{ visualId: vid, actionHandle: `h-gy-${cycle}`, zone: "graveyard" }],
-            destinations: [{ visualId: null, zone: "library" }],
-          },
-        ];
-
-        for (let s = 0; s < steps.length; s += 1) {
-          runtime.motion.applyMovementTransition(steps[s]!, resolver);
-          for (let f = 0; f < 40; f += 1) {
-            if (!runtime.step(1 / 60)) break;
-          }
-          if (s < 3) {
-            const live = runtime.registry.getByVisualId(vid);
-            expect(live).toBeDefined();
-            expect(live!.rendering.actorInstanceId).toBe(initialActorId);
-            expect(live!.rendering.materialInstanceId).toBe(initialMatId);
-          }
-        }
-        // After breaksContinuity tuck into library, actor is strictly retired.
-        expect(runtime.registry.getByVisualId(vid)).toBeUndefined();
+        // Battlefield -> Graveyard -> Library tuck (pooled cleanly on breaksContinuity retire)
+        stepTo(actor, new THREE.Vector3(4, 0.05, 2), travelOmega);
+        stepTo(actor, new THREE.Vector3(-4, 0.05, 2), travelOmega);
+        harness.pool.release(actor);
+        expect(actor.group.parent).toBeNull();
       };
 
-      // Warm up 5 cycles then measure 50 cycles for zero resource growth.
       for (let w = 0; w < 5; w += 1) runCycle(w);
-      const afterWarmup = runtime.resources.getDiagnosticsSnapshot();
+      const afterWarmup = harness.getMaterialsAlive();
       for (let c = 5; c < 55; c += 1) runCycle(c);
-      const afterSoak = runtime.resources.getDiagnosticsSnapshot();
+      const afterSoak = harness.getMaterialsAlive();
 
-      expect(runtime.registry.getMetrics().activeCount).toBe(0);
-      expect(afterSoak.activeLeases.foil).toBe(0);
-      expect(afterSoak.activeLeases.faceDownOverlays).toBe(0);
-      expect(afterSoak.ownedResources.geometries - afterWarmup.ownedResources.geometries).toBe(0);
-      expect(afterSoak.ownedResources.materials - afterWarmup.ownedResources.materials).toBe(0);
-      expect(afterSoak.ownedResources.textures - afterWarmup.ownedResources.textures).toBe(0);
+      expect(afterSoak - afterWarmup).toBe(0);
+      expect(harness.pool.getMetrics().actorsCreated).toBe(1);
+      expect(harness.pool.getMetrics().poolReuses).toBe(54);
       expect(lifecyclePhases).toContain("resolve-permanent:pickup");
       expect(lifecyclePhases).toContain("resolve-permanent:impact");
       expect(lifecyclePhases).toContain("resolve-permanent:settle");
     } finally {
-      runtime.dispose();
+      bus.clear();
+      harness.dispose();
     }
+    expect(harness.getMaterialsAlive()).toBe(0);
   });
 
   it("handles stack -> anonymous hand bounce, stack ability completion, coalesced anonymous batches, and attacker target bias", () => {

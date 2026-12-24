@@ -37,6 +37,7 @@ export const playerReplayRequestSchema = z.strictObject({
   gameId: identifierSchema,
   contextId: identifierSchema,
   atEventSequence: amountSchema,
+  fromEventSequence: amountSchema.optional(),
   perspectiveSeatId: identifierSchema,
   mode: playerReplayModeSchema,
   history: playerHistoryQuerySchema,

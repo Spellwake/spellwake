@@ -83,16 +83,57 @@ impl Record {
 pub struct IssuedNativeCursor {
     record: Record,
 }
+fn ram_cursor_key() -> &'static [u8; 32] {
+    static KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        use sha2::{Digest, Sha256};
+        let raw = std::env::var("SPELLWAKE_RAM_CURSOR_SECRET")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| {
+                std::env::var("SPELLWAKE_SUPABASE_SECRET_KEY")
+                    .ok()
+                    .filter(|v| !v.trim().is_empty())
+            })
+            .unwrap_or_else(|| "spellwake-ram-cursor-dev-fallback".to_owned());
+        let mut hasher = Sha256::new();
+        hasher.update(b"spellwake-ram-cursor-key-v1:");
+        hasher.update(raw.as_bytes());
+        let digest = hasher.finalize();
+        let mut out = [0u8; 32];
+        out.copy_from_slice(&digest);
+        out
+    })
+}
+
 impl IssuedNativeCursor {
-    /// Construct a monotonic in-memory snapshot cursor for a RAM-authoritative live
-    /// frame without issuing a transient SQL cursor receipt.
+    /// Construct a deterministic, keyed in-memory snapshot cursor for a RAM-authoritative
+    /// live frame without issuing a transient SQL cursor receipt.
     pub(crate) fn from_ram(
         basis: PlayerBasis,
         viewer_seat_id: Uuid,
         through_event_sequence: Amount,
     ) -> Self {
-        let token = PlayerHandle::try_from(format!("n1.{}", Uuid::new_v4()))
-            .expect("valid v4 cursor token");
+        let token = {
+            use sha2::{Digest, Sha256};
+            let mut hasher = Sha256::new();
+            hasher.update(b"spellwake-ram-cursor-v1:");
+            hasher.update(ram_cursor_key());
+            hasher.update(basis.game_id.as_bytes());
+            hasher.update(basis.context_id.as_bytes());
+            hasher.update(basis.epoch.get().to_le_bytes());
+            hasher.update(basis.revision.get().to_le_bytes());
+            hasher.update(viewer_seat_id.as_bytes());
+            hasher.update(through_event_sequence.to_string().as_bytes());
+            let digest = hasher.finalize();
+            let mut uuid_bytes = [0u8; 16];
+            uuid_bytes.copy_from_slice(&digest[..16]);
+            // RFC 4122 version 4 & variant bits so `canonical_token` validates cleanly.
+            uuid_bytes[6] = (uuid_bytes[6] & 0x0f) | 0x40;
+            uuid_bytes[8] = (uuid_bytes[8] & 0x3f) | 0x80;
+            let id = Uuid::from_bytes(uuid_bytes);
+            PlayerHandle::try_from(format!("n1.{id}")).expect("valid v4 cursor token")
+        };
         Self {
             record: Record {
                 version: "native-cursor-v1".to_owned(),
