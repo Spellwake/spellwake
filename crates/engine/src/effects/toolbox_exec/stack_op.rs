@@ -536,7 +536,7 @@ impl EffectWindow {
                     && let crate::program::ProgramKind::Spell(spell) = &program.kind
                     && copies > 0
                 {
-                    let legal_targets: Vec<TargetRef> = if spell.body.target
+                    let legal_targets: Vec<TargetRef> = if *spell.body.target
                         != crate::program::BodyTarget::None
                         && !spell.body.target.is_multi_target()
                     {
@@ -2222,12 +2222,12 @@ impl EffectWindow {
             };
             let aura_or_equipment = !spec.face_down_creature
                 && ((matches!(
-                    program.permanent().and_then(|p| p.attachment),
+                    program.permanent().and_then(|p| p.attachment.as_ref()),
                     Some(crate::attachment::AttachmentKind::Aura(_))
                 ) && spell_view.has_type(CardType::Enchantment))
                     || (spell_view.has_type(CardType::Artifact)
-                        && program.permanent().and_then(|p| p.attachment)
-                            == Some(crate::attachment::AttachmentKind::Equipment)));
+                        && program.permanent().and_then(|p| p.attachment.as_ref())
+                            == Some(&crate::attachment::AttachmentKind::Equipment)));
             let cast_program = if spec.face_down_creature {
                 None
             } else {
@@ -2276,7 +2276,7 @@ impl EffectWindow {
                     if modes.is_some_and(|m| !m.mode_costs.is_empty()) && !affordable(&[mode])? {
                         continue;
                     }
-                    if let crate::program::BodyTarget::MultiTarget(ms) = &body.target {
+                    if let crate::program::BodyTarget::MultiTarget(ms) = &*body.target {
                         let prot =
                             protection::ProtectionSource::from(base_view).with_controller(caster);
                         let src_ctx = TargetSourceContext {
@@ -2300,7 +2300,7 @@ impl EffectWindow {
                         {
                             continue;
                         }
-                    } else if body.target != crate::program::BodyTarget::None {
+                    } else if *body.target != crate::program::BodyTarget::None {
                         let snap = self.rules_snapshot(None)?;
                         let app = snap.view().appearance(card_id);
                         let domain = self.trigger_target_domain(body, caster, app.as_ref())?;
@@ -3110,7 +3110,7 @@ impl EffectWindow {
                 while cast_state.resolved_modes.len() < idxs.len() {
                     let raw_idx = idxs[cast_state.resolved_modes.len()];
                     let body = Self::immediate_mode_body(spell, raw_idx)?;
-                    if let crate::program::BodyTarget::MultiTarget(ms) = &body.target {
+                    if let crate::program::BodyTarget::MultiTarget(ms) = &*body.target {
                         if let Some(domain) =
                             self.next_immediate_slot(ms, caster, &mut cast_state, &evaluated)?
                         {
@@ -3142,7 +3142,7 @@ impl EffectWindow {
                         });
                         continue;
                     }
-                    if body.target != crate::program::BodyTarget::None {
+                    if *body.target != crate::program::BodyTarget::None {
                         let domain = self.trigger_target_domain(body, caster, app.as_ref())?;
                         let (min, max) = body
                             .permanent_target_bounds()
@@ -3205,7 +3205,7 @@ impl EffectWindow {
                     }
                     return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
                 }
-            } else if let crate::program::BodyTarget::MultiTarget(ms) = &spell.body.target {
+            } else if let crate::program::BodyTarget::MultiTarget(ms) = &*spell.body.target {
                 if let Some(domain) =
                     self.next_immediate_slot(ms, caster, &mut cast_state, &evaluated)?
                 {
@@ -3252,7 +3252,7 @@ impl EffectWindow {
                         return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
                     }
                 }
-            } else if spell.body.target != crate::program::BodyTarget::None
+            } else if *spell.body.target != crate::program::BodyTarget::None
                 && cast_state.single_target.is_none()
             {
                 let snap = self.rules_snapshot(None)?;
@@ -3410,7 +3410,7 @@ impl EffectWindow {
                 crate::program::ProgramKind::Spell(spell) => {
                     let mut payload =
                         StackPayload::from_body(spell.body.clone(), Some(traits.clone()));
-                    if let crate::program::BodyTarget::MultiTarget(ms) = &spell.body.target {
+                    if let crate::program::BodyTarget::MultiTarget(ms) = &*spell.body.target {
                         let source = evaluated
                             .get(card_id)
                             .ok_or(EffectError::InconsistentProgram)?;
@@ -4007,7 +4007,7 @@ impl EffectWindow {
 
         let auto_target = match &program.kind {
             crate::program::ProgramKind::Spell(spell)
-                if spell.body.target != crate::program::BodyTarget::None
+                if *spell.body.target != crate::program::BodyTarget::None
                     && !spell.body.target.is_multi_target() =>
             {
                 let domain = self.trigger_target_domain(&spell.body, caster, None)?;

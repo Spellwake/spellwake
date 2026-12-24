@@ -2840,8 +2840,7 @@ fn match_single_trigger_event(
                     damage.target,
                     DamageRecipient::Planeswalker(_) | DamageRecipient::Battle(_)
                 ),
-                DamageTriggerRecipient::OpponentOrPlaneswalker => matches!(
-                    damage.target,
+                DamageTriggerRecipient::OpponentOrPlaneswalker => matches!(damage.target,
                     DamageRecipient::Planeswalker(id)
                         if after
                             .evaluated
@@ -2854,13 +2853,11 @@ fn match_single_trigger_event(
                                 after
                             ))
                 ),
-                DamageTriggerRecipient::ControllerOrPlaneswalker => matches!(
-                    damage.target,
+                DamageTriggerRecipient::ControllerOrPlaneswalker => matches!(damage.target,
                     DamageRecipient::Planeswalker(id)
                         if after.evaluated.get(id).and_then(|p| p.controller) == Some(controller)
                 ),
-                DamageTriggerRecipient::SelfObject => matches!(
-                    damage.target,
+                DamageTriggerRecipient::SelfObject => matches!(damage.target,
                     DamageRecipient::Creature(id)
                         | DamageRecipient::Planeswalker(id)
                         | DamageRecipient::Battle(id)
@@ -2885,19 +2882,16 @@ fn match_single_trigger_event(
                         )
                         .is_some()
                 }
-                DamageTriggerRecipient::SourceOwner => matches!(
-                    damage.target,
+                DamageTriggerRecipient::SourceOwner => matches!(damage.target,
                     DamageRecipient::Player(p) if damage_source_owner(damage, after) == Some(p)
                 ),
-                DamageTriggerRecipient::Grantor(seat) => matches!(
-                    damage.target,
+                DamageTriggerRecipient::Grantor(seat) => matches!(damage.target,
                     DamageRecipient::Player(p) if seat == Some(p)
                 ),
                 DamageTriggerRecipient::TargetOfSource => {
                     damage_recipient_is_target_of_source(damage, after)
                 }
-                DamageTriggerRecipient::AttachedPermanent => matches!(
-                    damage.target,
+                DamageTriggerRecipient::AttachedPermanent => matches!(damage.target,
                     DamageRecipient::Creature(id)
                         | DamageRecipient::Planeswalker(id)
                         | DamageRecipient::Battle(id)
@@ -6586,8 +6580,7 @@ fn match_single_trigger_event(
                     _ => {}
                 },
                 DamageTriggerRecipient::SelfObject => {
-                    let hit_self = matches!(
-                        damage.target,
+                    let hit_self = matches!(damage.target,
                         DamageRecipient::Creature(id)
                             | DamageRecipient::Planeswalker(id)
                             | DamageRecipient::Battle(id)
@@ -6842,25 +6835,21 @@ fn match_single_trigger_event(
                 DamageTriggerRecipient::Controller => {
                     damage.target == DamageRecipient::Player(controller)
                 }
-                DamageTriggerRecipient::EnchantedPlayer => matches!(
-                    damage.target,
+                DamageTriggerRecipient::EnchantedPlayer => matches!(damage.target,
                     DamageRecipient::Player(p)
                         if source.attached_to == Some(crate::targets::TargetRef::Player(p))
                 ),
-                DamageTriggerRecipient::AttachedPermanent => matches!(
-                    damage.target,
+                DamageTriggerRecipient::AttachedPermanent => matches!(damage.target,
                     DamageRecipient::Creature(id)
                         | DamageRecipient::Planeswalker(id)
                         | DamageRecipient::Battle(id)
                         if source.attached_to == Some(crate::targets::TargetRef::Object(id))
                 ),
-                DamageTriggerRecipient::ChallengeDeck => matches!(
-                    damage.target,
+                DamageTriggerRecipient::ChallengeDeck => matches!(damage.target,
                     DamageRecipient::Player(p)
                         if after.characteristics.challenge_deck_seat == Some(p)
                 ),
-                DamageTriggerRecipient::ChallengeHeroes => matches!(
-                    damage.target,
+                DamageTriggerRecipient::ChallengeHeroes => matches!(damage.target,
                     DamageRecipient::Player(p)
                         if after
                             .characteristics
@@ -6921,8 +6910,7 @@ fn match_single_trigger_event(
                     }
                     _ => false,
                 },
-                DamageTriggerRecipient::SelfObject => matches!(
-                    damage.target,
+                DamageTriggerRecipient::SelfObject => matches!(damage.target,
                     DamageRecipient::Creature(id)
                         | DamageRecipient::Planeswalker(id)
                         | DamageRecipient::Battle(id)
@@ -6947,12 +6935,10 @@ fn match_single_trigger_event(
                         )
                         .is_some()
                 }
-                DamageTriggerRecipient::SourceOwner => matches!(
-                    damage.target,
+                DamageTriggerRecipient::SourceOwner => matches!(damage.target,
                     DamageRecipient::Player(p) if damage_source_owner(damage, after) == Some(p)
                 ),
-                DamageTriggerRecipient::Grantor(seat) => matches!(
-                    damage.target,
+                DamageTriggerRecipient::Grantor(seat) => matches!(damage.target,
                     DamageRecipient::Player(p) if seat == Some(p)
                 ),
                 DamageTriggerRecipient::TargetOfSource => {
@@ -9607,25 +9593,21 @@ fn match_single_trigger_event(
                 DamageTriggerRecipient::Controller => {
                     damage.target == DamageRecipient::Player(controller)
                 }
-                DamageTriggerRecipient::EnchantedPlayer => matches!(
-                    damage.target,
+                DamageTriggerRecipient::EnchantedPlayer => matches!(damage.target,
                     DamageRecipient::Player(p)
                         if source.attached_to == Some(crate::targets::TargetRef::Player(p))
                 ),
-                DamageTriggerRecipient::AttachedPermanent => matches!(
-                    damage.target,
+                DamageTriggerRecipient::AttachedPermanent => matches!(damage.target,
                     DamageRecipient::Creature(id)
                         | DamageRecipient::Planeswalker(id)
                         | DamageRecipient::Battle(id)
                         if source.attached_to == Some(crate::targets::TargetRef::Object(id))
                 ),
-                DamageTriggerRecipient::ChallengeDeck => matches!(
-                    damage.target,
+                DamageTriggerRecipient::ChallengeDeck => matches!(damage.target,
                     DamageRecipient::Player(p)
                         if after.characteristics.challenge_deck_seat == Some(p)
                 ),
-                DamageTriggerRecipient::ChallengeHeroes => matches!(
-                    damage.target,
+                DamageTriggerRecipient::ChallengeHeroes => matches!(damage.target,
                     DamageRecipient::Player(p)
                         if after
                             .characteristics
@@ -9686,8 +9668,7 @@ fn match_single_trigger_event(
                     }
                     _ => false,
                 },
-                DamageTriggerRecipient::SelfObject => matches!(
-                    damage.target,
+                DamageTriggerRecipient::SelfObject => matches!(damage.target,
                     DamageRecipient::Creature(id)
                         | DamageRecipient::Planeswalker(id)
                         | DamageRecipient::Battle(id)
@@ -9712,12 +9693,10 @@ fn match_single_trigger_event(
                         )
                         .is_some()
                 }
-                DamageTriggerRecipient::SourceOwner => matches!(
-                    damage.target,
+                DamageTriggerRecipient::SourceOwner => matches!(damage.target,
                     DamageRecipient::Player(p) if damage_source_owner(damage, after) == Some(p)
                 ),
-                DamageTriggerRecipient::Grantor(seat) => matches!(
-                    damage.target,
+                DamageTriggerRecipient::Grantor(seat) => matches!(damage.target,
                     DamageRecipient::Player(p) if seat == Some(p)
                 ),
                 DamageTriggerRecipient::TargetOfSource => {

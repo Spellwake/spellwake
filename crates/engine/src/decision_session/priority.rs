@@ -676,7 +676,7 @@ impl DecisionSession<'_> {
             let minimum = ab.body.permanent_target_bounds().map_or_else(
                 || {
                     usize::from(
-                        !matches!(ab.body.target, BodyTarget::None)
+                        !matches!(*ab.body.target, BodyTarget::None)
                             && !ab.body.is_up_to_one_target(),
                     )
                 },
@@ -1136,7 +1136,7 @@ impl DecisionSession<'_> {
                         native_extra_costs,
                     );
                     if let Some(objects) = selection.examples.first() {
-                        let untargeted = matches!(ab.body.target, BodyTarget::None);
+                        let untargeted = matches!(*ab.body.target, BodyTarget::None);
                         let optional = ab.body.is_up_to_one_target()
                             || ab.body.permanent_target_bounds() == Some((0, 1));
                         let mut candidates = Vec::new();
@@ -1228,7 +1228,7 @@ impl DecisionSession<'_> {
 
                     // Fallback single-object probe if multi-step domain couldn't prove a witness.
                     if !done {
-                        let targetless = matches!(ab.body.target, BodyTarget::None);
+                        let targetless = matches!(*ab.body.target, BodyTarget::None);
                         let optional = ab.body.is_up_to_one_target()
                             || ab.body.permanent_target_bounds() == Some((0, 1));
                         let visible_ids = self.visible_object_ids();
@@ -1772,7 +1772,8 @@ impl DecisionSession<'_> {
 
         if native_prog.is_some_and(|p| {
             p.continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&p.additional_battlefield_abilities)
                 .any(|ab| {
                     matches!(
@@ -1850,7 +1851,8 @@ impl DecisionSession<'_> {
     ) {
         let has_companion = native_prog.is_some_and(|p| {
             p.continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&p.additional_battlefield_abilities)
                 .any(|ab| matches!(ab, StaticContinuousAbility::Companion { .. }))
         });
@@ -1919,7 +1921,8 @@ impl DecisionSession<'_> {
         for ab in ch
             .printed_text
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&ch.printed_text.additional_battlefield_abilities)
         {
             let is_active = ch.abilities.continuous == Some(ab.id())

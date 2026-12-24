@@ -143,8 +143,10 @@ fn enchant_hand_and_stack_compile() {
     );
     let prog = compile_v2_with_reason(&dwai, &vocab).expect("Don't Worry About It should compile");
     assert!(matches!(
-        prog.permanent().and_then(|p| p.attachment),
-        Some(AttachmentKind::Aura(EnchantRestriction::HandCard(_)))
+        prog.permanent()
+            .and_then(|p| p.attachment.as_ref())
+            .and_then(AttachmentKind::aura_restriction),
+        Some(EnchantRestriction::HandCard(_))
     ));
 }
 

@@ -1533,15 +1533,33 @@ fn adversarial_privacy_opponent_hand_to_face_down_exile_never_emits_handles() {
 #[test]
 fn replay_seek_spectator_disclosure_change_and_tracker_gap_produce_clean_resets() {
     let v = vocab();
-    let s0 = make_state(
+    let seed = GameSeed::with_uniform_life(
+        vec![SEAT_A, SEAT_B],
+        SEAT_A,
         vec![SeedCard {
             card: CardId(1),
             owner: SEAT_A,
             destination: ObjectDestination::Battlefield { controller: SEAT_A },
             program: named_island(),
         }],
+        vec![CardId(1)],
+        vec![],
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
         Arc::clone(&v),
+        Arc::new(NameRules::literal_names()),
     );
+    let cand0 = GameState::initialize_scheduled(
+        GameId(777),
+        ctx(&v),
+        seed,
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .unwrap();
+    let s0 = cand0.state().clone();
     let (_snap0, h0_live) =
         project_with_handles(&s0, uuid_a(), 0, &v, NativeDisclosure::LiveParticipant);
     let (_snap1, h1_live) =
@@ -1636,9 +1654,8 @@ fn replay_seek_spectator_disclosure_change_and_tracker_gap_produce_clean_resets(
         RetainedMovementStep {
             from_event_sequence: Amount::from(0),
             event_sequence: Amount::from(1),
-            before: Arc::new(s0.clone()),
-            journal: Arc::new(cand1.rules_journal().clone()),
-            after: Arc::new(s1.clone()),
+            before: Arc::new(cand0),
+            after: Arc::new(cand1),
         },
     );
 

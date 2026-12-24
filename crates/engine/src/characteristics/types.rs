@@ -601,7 +601,7 @@ impl TextBoxSnapshot {
     #[must_use]
     pub fn from_characteristics(ch: &ObjectCharacteristics) -> Self {
         Self {
-            printed_text: ch.printed_text.clone(),
+            printed_text: ch.printed_text.as_ref().clone(),
             keywords: ch.printed_text.printed_keywords.clone(),
             toxic_value: ch.printed_text.printed_toxic.clone(),
             abilities: ch.abilities.clone(),
@@ -639,7 +639,10 @@ impl TextBoxSnapshot {
             mana: program.mana.iter().map(|ability| ability.id).collect(),
             activated: program.activated.iter().map(|ability| ability.id).collect(),
             triggered: program.triggered.iter().map(|ability| ability.id).collect(),
-            continuous: program.continuous.as_ref().map(StaticContinuousAbility::id),
+            continuous: program
+                .continuous
+                .as_deref()
+                .map(StaticContinuousAbility::id),
             additional_battlefield_abilities: program
                 .additional_battlefield_abilities
                 .iter()
@@ -2170,7 +2173,7 @@ pub struct PermanentSelector {
     /// Extra 256-bit object filter flags evaluated against the recipient.
     pub extra_flags: crate::program::ObjectFilterFlags,
     /// Optional unified [`crate::program::ObjectFilter`] evaluated alongside selector predicates.
-    pub extra_filter: Option<crate::program::ObjectFilter>,
+    pub extra_filter: Option<Box<crate::program::ObjectFilter>>,
     /// Require the recipient not to have this exact card name.
     pub forbidden_name: Option<String>,
 }
@@ -2871,7 +2874,7 @@ impl PermanentSelector {
         if let Some(cond) = &self.source_condition {
             cond.validate_static_world(vocabulary)?;
         }
-        if let Some(filter) = self.extra_filter {
+        if let Some(filter) = self.extra_filter.as_deref() {
             filter
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
@@ -3933,7 +3936,8 @@ impl PrintedAbilityRoster {
                     )
                     .chain(
                         self.continuous
-                            .iter()
+                            .as_ref()
+                            .into_iter()
                             .chain(&self.additional_battlefield_abilities)
                             .map(|ability| PrintedAbilityKind::Continuous(*ability)),
                     ),
@@ -3995,14 +3999,14 @@ pub struct PrintedText {
     /// This spell requires discarding one other card as an additional cost.
     pub discard_cast_cost: bool,
     /// Optional filter restricting the card discarded for `discard_cast_cost`.
-    pub discard_cast_cost_filter: Option<crate::program::ObjectFilter>,
+    pub discard_cast_cost_filter: Option<Box<crate::program::ObjectFilter>>,
     pub graveyard_creature_exile_cost: u8,
     pub graveyard_exile_x_cost: bool,
     pub graveyard_self_cast: Option<crate::program::GraveyardSelfCast>,
     /// Casting this spell requires sacrificing one permanent (creature by default) the caster controls.
     pub sacrifice_creature_cast_cost: bool,
     /// Optional filter restricting the permanent sacrificed for `sacrifice_creature_cast_cost`.
-    pub sacrifice_cast_cost_filter: Option<crate::program::ObjectFilter>,
+    pub sacrifice_cast_cost_filter: Option<Box<crate::program::ObjectFilter>>,
     pub tap_creatures_cast_cost: bool,
     pub teamwork: Option<u8>,
     /// Reveal a colorless creature card in hand as an additional casting cost.
@@ -4014,7 +4018,7 @@ pub struct PrintedText {
     pub mana: Vec<ManaAbility>,
     pub activated: Vec<ActivatedAbility>,
     pub triggered: Vec<TriggeredAbility>,
-    pub continuous: Option<StaticContinuousAbility>,
+    pub continuous: Option<Box<StaticContinuousAbility>>,
     pub additional_battlefield_abilities: Vec<StaticContinuousAbility>,
     pub static_conditions:
         std::collections::BTreeMap<StaticAbilityId, crate::toolbox::ConditionExpr>,
@@ -4078,12 +4082,12 @@ impl PrintedText {
             flashback_life: program.flashback_life,
             flashback_extra_costs: program.flashback_extra_costs.clone(),
             discard_cast_cost: program.discard_cast_cost,
-            discard_cast_cost_filter: program.discard_cast_cost_filter,
+            discard_cast_cost_filter: program.discard_cast_cost_filter.clone(),
             graveyard_creature_exile_cost: program.graveyard_creature_exile_cost,
             graveyard_exile_x_cost: program.graveyard_exile_x_cost,
             graveyard_self_cast: program.graveyard_self_cast.clone(),
             sacrifice_creature_cast_cost: program.sacrifice_creature_cast_cost,
-            sacrifice_cast_cost_filter: program.sacrifice_cast_cost_filter,
+            sacrifice_cast_cost_filter: program.sacrifice_cast_cost_filter.clone(),
             tap_creatures_cast_cost: program.tap_creatures_cast_cost,
             teamwork: program.teamwork,
             reveal_colorless_creature_cast_cost: program.reveal_colorless_creature_cast_cost,
@@ -4370,7 +4374,7 @@ pub struct ObjectCharacteristics {
     pub controller: Option<SeatId>,
     pub abilities: PrintedAbilityRoster,
     /// Printed semantic definitions after layer 3; availability is in `abilities`.
-    pub printed_text: PrintedText,
+    pub printed_text: Box<PrintedText>,
     /// Surviving printed and granted keyword abilities after the layers.
     pub keywords: BTreeSet<KeywordAbility>,
     pub(crate) suppressed_keywords: BTreeSet<KeywordAbility>,
@@ -4842,11 +4846,11 @@ impl ObjectCharacteristics {
             .iter()
             .filter(|ability| self.abilities.triggered.contains(&ability.id))
             .chain(self.granted_triggers.values().flatten())
-            .filter_map(|ability| match ability.condition.event {
+            .filter_map(|ability| match &*ability.condition.event {
                 crate::program::TriggerEvent::CountersChanged {
                     kind: crate::program::CounterTriggerKind::SagaChapter(number),
                     ..
-                } => Some(number),
+                } => Some(*number),
                 _ => None,
             })
             .max()
@@ -4935,7 +4939,8 @@ impl ObjectCharacteristics {
             || self.is_active_command_conspiracy();
         self.printed_text
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&self.printed_text.additional_battlefield_abilities)
             .filter(move |ability| {
                 on_field
@@ -4955,7 +4960,8 @@ impl ObjectCharacteristics {
             && self
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&self.printed_text.additional_battlefield_abilities)
                 .any(|ability| {
                     matches_rule(ability)
@@ -4976,7 +4982,8 @@ impl ObjectCharacteristics {
             && self
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&self.printed_text.additional_battlefield_abilities)
                 .any(|ability| {
                     matches_rule(ability)
@@ -5415,7 +5422,8 @@ impl EvaluatedCharacteristics {
                 source
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&source.printed_text.additional_battlefield_abilities)
                     .filter_map(move |rule| {
                         let StaticContinuousAbility::CastPermission {
@@ -5467,7 +5475,8 @@ impl EvaluatedCharacteristics {
                 permanent
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&permanent.printed_text.additional_battlefield_abilities)
                     .filter(move |ability| {
                         predicate(ability)

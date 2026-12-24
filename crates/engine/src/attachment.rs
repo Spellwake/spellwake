@@ -324,13 +324,28 @@ impl EnchantRestriction {
 }
 
 /// Printed Aura or Equipment subtype and, for Auras, the enchant ability.
-// Preserves `Copy` semantics by storing `EnchantRestriction` inline.
-#[allow(clippy::large_enum_variant)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttachmentKind {
-    Aura(EnchantRestriction),
+    Aura(Box<EnchantRestriction>),
     Equipment,
     Fortification,
+}
+
+impl AttachmentKind {
+    /// Construct an Aura attachment kind with a boxed [`EnchantRestriction`].
+    #[must_use]
+    pub fn aura(restriction: EnchantRestriction) -> Self {
+        Self::Aura(Box::new(restriction))
+    }
+
+    /// Return the inner [`EnchantRestriction`] if this attachment is an Aura.
+    #[must_use]
+    pub fn aura_restriction(&self) -> Option<&EnchantRestriction> {
+        match self {
+            Self::Aura(restriction) => Some(restriction),
+            Self::Equipment | Self::Fortification => None,
+        }
+    }
 }
 
 /// Sorcery-speed attach ability and its target and source subtype.

@@ -324,7 +324,8 @@ impl EffectWindow {
             for ability in object
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&object.printed_text.additional_battlefield_abilities)
             {
                 let is_active = object.abilities.continuous == Some(ability.id())
@@ -1331,11 +1332,11 @@ impl EffectWindow {
         });
         for op in &mut bound.instructions {
             if let Instruction::FixedTargetClause(clause) = op {
-                clause.target = clause.target.clone().with_ability_source(src.object.id());
+                *clause.target = clause.target.clone().with_ability_source(src.object.id());
                 if let BodyTarget::Object {
                     zone: crate::program::TargetZone::Battlefield,
                     filter,
-                } = &mut clause.target
+                } = &mut *clause.target
                     && filter.has_related_player()
                 {
                     let player = related_player.ok_or(EffectError::InconsistentProgram)?;
@@ -1371,7 +1372,7 @@ impl EffectWindow {
                     && let BodyTarget::Object {
                         zone: crate::program::TargetZone::Battlefield,
                         filter,
-                    } = clause.target.clone()
+                    } = clause.target.as_ref().clone()
                     && filter.uses_first_target_controller()
                 {
                     let mut seats = BTreeSet::new();
@@ -1391,7 +1392,7 @@ impl EffectWindow {
                     let mut union = BTreeSet::new();
                     for seat in seats {
                         let mut bound_clause = (**clause).clone();
-                        bound_clause.target = BodyTarget::filtered_permanent(
+                        *bound_clause.target = BodyTarget::filtered_permanent(
                             filter.bind_first_target_controller(seat),
                         );
                         for target in self.trigger_target_domain_excluding(
@@ -1506,7 +1507,7 @@ impl EffectWindow {
         if self
             .waiting_target_body(placement.instance)
             .is_none_or(|(body, _)| {
-                body.target == BodyTarget::None
+                *body.target == BodyTarget::None
                     && body.triggered_modes().is_none()
                     && !body_has_fixed_target_clauses(body)
             })
@@ -1563,7 +1564,7 @@ impl EffectWindow {
                 }
                 continue;
             }
-            let target_required = body.target != BodyTarget::None;
+            let target_required = *body.target != BodyTarget::None;
             let bounds = self.trigger_effective_target_bounds(body, instance);
             let targets = if target_required {
                 self.trigger_target_domain_excluding(body, controller, source, excluding_entry)?
@@ -1925,7 +1926,7 @@ impl EffectWindow {
         let mut target_slots = None;
         let (domain, bounds) = if modal.is_some() {
             (Vec::new(), None)
-        } else if let BodyTarget::MultiTarget(multi_spec) = &body.target {
+        } else if let BodyTarget::MultiTarget(multi_spec) = &*body.target {
             let evaluated = self.evaluated_characteristics()?;
             let protection =
                 self.waiting_protection_source(source, placement.controller, &evaluated);
@@ -1988,7 +1989,7 @@ impl EffectWindow {
             let bounds = self.trigger_effective_target_bounds(body, placement.instance);
             let min_targets = bounds.map_or(1, |(min, _)| min);
             if domain.len() < min_targets
-                || body.target == BodyTarget::None
+                || *body.target == BodyTarget::None
                 || (min_targets >= 2
                     && !self.has_legal_multi_target_subset(body, &domain, min_targets)?)
             {
@@ -2027,7 +2028,7 @@ impl EffectWindow {
         } else {
             None
         };
-        let chooser = if let BodyTarget::MultiTarget(multi_spec) = &body.target
+        let chooser = if let BodyTarget::MultiTarget(multi_spec) = &*body.target
             && multi_spec.slots.len() == 1
             && multi_spec.slots[0].chooser.is_some()
             && let Some(slot_chooser) = target_slots
@@ -2105,7 +2106,7 @@ impl EffectWindow {
             let (body, source) = self
                 .waiting_target_body(frame.instance())
                 .ok_or(EffectError::InconsistentProgram)?;
-            let BodyTarget::MultiTarget(multi_spec) = &body.target else {
+            let BodyTarget::MultiTarget(multi_spec) = &*body.target else {
                 return Err(EffectError::InconsistentProgram);
             };
             let placement = self
@@ -2816,7 +2817,7 @@ impl EffectWindow {
                 .push(RulesRecord::TriggerPlacementStarted(placement.clone()));
             let has_fixed = body_has_fixed_target_clauses(&waiting.body);
             if waiting.body.triggered_modes().is_none()
-                && waiting.body.target == BodyTarget::None
+                && *waiting.body.target == BodyTarget::None
                 && !has_fixed
             {
                 return self.finish_trigger_placement(placement, None, append);
@@ -3046,7 +3047,7 @@ impl EffectWindow {
                 Some(placement.entry),
             )?
             .is_some()
-        } else if let BodyTarget::MultiTarget(multi_spec) = &waiting.body.target {
+        } else if let BodyTarget::MultiTarget(multi_spec) = &*waiting.body.target {
             let evaluated = self.evaluated_characteristics()?;
             let protection = self.waiting_protection_source(
                 Some(&waiting.source),
@@ -3073,7 +3074,7 @@ impl EffectWindow {
                 Some(placement.entry),
             )?
             .is_some()
-        } else if waiting.body.target == BodyTarget::None {
+        } else if *waiting.body.target == BodyTarget::None {
             return self.finish_trigger_placement(placement, None, append);
         } else {
             let domain = self.trigger_target_domain_excluding(
@@ -4003,7 +4004,7 @@ impl EffectWindow {
                                 obj.zone == ObjectZone::Battlefield
                                     && obj.printed_text.triggered.iter().any(|ab| {
                                         matches!(
-                                            ab.condition.event,
+                                            &*ab.condition.event,
                                             crate::program::TriggerEvent::StateThreshold(_)
                                         )
                                     })

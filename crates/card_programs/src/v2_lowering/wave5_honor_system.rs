@@ -706,7 +706,7 @@ pub(crate) fn lower_wave5_effect(
                     x_mana_allowed_types: BTreeSet::new(),
                     x_mana_max_one_per_color: false,
                     entry_tap: None,
-                    attachment: Some(AttachmentKind::Aura(EnchantRestriction::Player)),
+                    attachment: Some(AttachmentKind::aura(EnchantRestriction::Player)),
                     printed_pt: None,
                     casting_cost: None,
                 }),

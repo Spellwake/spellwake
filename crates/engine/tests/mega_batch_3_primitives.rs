@@ -72,7 +72,7 @@ fn cast_untargeted(game: &GameState, actor: SeatId, card_id: u64) -> NativeCandi
 fn alternative_for_matching_pay_life_mv_casts_spell_by_paying_life() {
     let v = vocabulary();
     let mut citadel = vanilla(0, 4);
-    citadel.continuous = Some(StaticContinuousAbility::CostModifier {
+    citadel.continuous = Some(Box::new(StaticContinuousAbility::CostModifier {
         id: StaticAbilityId(1),
         modifier: SpellCostModifier::AlternativeForMatching {
             filter: SpellFilter::any(),
@@ -85,7 +85,7 @@ fn alternative_for_matching_pay_life_mv_casts_spell_by_paying_life() {
             extra_cost: None,
             grant_flash: false,
         },
-    });
+    }));
     let citadel = validated(citadel, &v);
     let four_drop = validated(
         Program::creature(
@@ -199,7 +199,7 @@ fn advance_to_step(
 fn alternative_for_matching_each_player_allows_opponent_free_cast() {
     let v = vocabulary();
     let mut aluren = vanilla(0, 4);
-    aluren.continuous = Some(StaticContinuousAbility::CostModifier {
+    aluren.continuous = Some(Box::new(StaticContinuousAbility::CostModifier {
         id: StaticAbilityId(1),
         modifier: SpellCostModifier::AlternativeForMatching {
             filter: SpellFilter::any(),
@@ -212,7 +212,7 @@ fn alternative_for_matching_each_player_allows_opponent_free_cast() {
             extra_cost: None,
             grant_flash: false,
         },
-    });
+    }));
     let aluren = validated(aluren, &v);
     let opp_creature = validated(
         Program::creature(

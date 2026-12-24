@@ -232,7 +232,7 @@ mod tests {
         );
         let p = compile_v2_with_reason(&aura, &vocab).expect("aura");
         assert!(matches!(
-            p.permanent().and_then(|d| d.attachment),
+            p.permanent().and_then(|d| d.attachment.as_ref()),
             Some(AttachmentKind::Aura(_))
         ));
 
@@ -247,7 +247,7 @@ mod tests {
         let p = compile_v2_with_reason(&sword, &vocab).expect("equipment");
         assert_eq!(p.activated.len(), 1);
         assert!(matches!(
-            p.permanent().and_then(|d| d.attachment),
+            p.permanent().and_then(|d| d.attachment.as_ref()),
             Some(AttachmentKind::Equipment)
         ));
     }
@@ -1228,7 +1228,7 @@ mod tests {
         let qf_prog = compile_v2_with_reason(&qf, &vocab).expect("Quarantine Field");
         assert!(qf_prog.validate(&vocab).is_ok());
         assert!(matches!(
-            &qf_prog.triggered[0].body.target,
+            &*qf_prog.triggered[0].body.target,
             spellwake_engine::program::BodyTarget::MultiTarget(mt)
                 if mt.slots.len() == 1
                     && matches!(mt.slots[0].max, spellwake_engine::program::TargetBound::Dynamic(_))
@@ -3041,7 +3041,7 @@ mod tests {
                 .activation_tables
                 .loyalty_costs
                 .contains_key(&act.id)
-                && act.body.target == BodyTarget::None
+                && *act.body.target == BodyTarget::None
                 && act.body.triggered_modes().is_none()
                 && !act.source_cost.moves_library_cards()
                 && !act.body.moves_library_cards()
@@ -3067,7 +3067,7 @@ mod tests {
                 findings.push("cr:empty-triggered-body");
             }
             let is_mana_trigger = matches!(
-                &trig.condition.event,
+                &*trig.condition.event,
                 TriggerEvent::PlayerAction {
                     action: PlayerTriggerAction::PermanentTappedForMana(_)
                         | PlayerTriggerAction::ArtifactTappedForMana,
@@ -3075,7 +3075,7 @@ mod tests {
                 }
             );
             if is_mana_trigger
-                && trig.body.target == BodyTarget::None
+                && *trig.body.target == BodyTarget::None
                 && instructions_produce_mana(&trig.body.instructions)
             {
                 findings.push("cr-605.1b:mana-trigger-in-triggered");
@@ -3088,7 +3088,8 @@ mod tests {
         // 4. CR 604.3: Non-self Battlefield static conditioned on InZone(Battlefield) == 0 is unreachable.
         for ability in program
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&program.additional_battlefield_abilities)
         {
             if let StaticContinuousAbility::Battlefield { id, selector, .. } = ability
@@ -10938,10 +10939,10 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                         prog.kind,
                         spellwake_engine::program::ProgramKind::Permanent(ref perm)
                             if matches!(
-                                perm.attachment,
-                                Some(spellwake_engine::attachment::AttachmentKind::Aura(
-                                    spellwake_engine::attachment::EnchantRestriction::GraveyardCard(_)
-                                ))
+                                perm.attachment
+                                    .as_ref()
+                                    .and_then(spellwake_engine::attachment::AttachmentKind::aura_restriction),
+                                Some(spellwake_engine::attachment::EnchantRestriction::GraveyardCard(_))
                             )
                     ),
                     "{name}: expected Aura(GraveyardCard(_))"

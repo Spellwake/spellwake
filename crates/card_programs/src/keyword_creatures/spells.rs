@@ -298,7 +298,7 @@ pub(super) fn compile(
             && let Some(effect) = line.strip_prefix("When you cycle this card, ")
         {
             let body = ordinary_effects::spell_body(effect, &card.name)?;
-            if body.target != BodyTarget::None {
+            if *body.target != BodyTarget::None {
                 return None;
             }
             cycling_triggers.push(body);

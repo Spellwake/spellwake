@@ -2909,7 +2909,7 @@ pub(crate) fn build_kicker_widened_divided_damage_body(
         return None;
     };
     let (min_b, max_b) = body_bounds_to_target_bounds(&base);
-    if let BodyTarget::MultiTarget(kicked_spec) = &kicked.target {
+    if let BodyTarget::MultiTarget(kicked_spec) = &*kicked.target {
         if kicked_spec.slots.len() != 1 {
             return None;
         }
@@ -2983,7 +2983,7 @@ pub(crate) fn merge_independent_bodies_into_multi(
         let offset = isize::try_from(all_instructions.len()).ok()?;
         let legacy_bounds = body_bounds_to_target_bounds(&body);
         let mut ins = body.instructions;
-        match body.target {
+        match *body.target {
             BodyTarget::None => {}
             BodyTarget::MultiTarget(spec) => {
                 if !spec.constraints.is_empty() {

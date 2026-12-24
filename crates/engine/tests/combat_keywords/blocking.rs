@@ -104,7 +104,7 @@ fn exalted_sources() -> Vec<SeedCard> {
             .iter_mut()
             .find(|card| card.card == CardId(id))
             .unwrap();
-        lord.program.continuous = Some(StaticContinuousAbility::Battlefield {
+        lord.program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(0),
             selector: PermanentSelector {
                 controller: ControllerSelector::SourceController,
@@ -116,7 +116,7 @@ fn exalted_sources() -> Vec<SeedCard> {
                 granted_combat_keywords: vec![],
                 ..Default::default()
             })]),
-        });
+        }));
     }
     seeds
 }
@@ -264,7 +264,7 @@ fn a_later_ability_removal_suppresses_printed_and_granted_exalted() {
     use spellwake_engine::program::CardType;
     let mut seeds = exalted_sources();
     let mut suppressor = Program::artifact(None, vec![]);
-    suppressor.continuous = Some(StaticContinuousAbility::Battlefield {
+    suppressor.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceController,
@@ -274,7 +274,7 @@ fn a_later_ability_removal_suppresses_printed_and_granted_exalted() {
         parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::remove(
             AbilityRemoval::All,
         ))]),
-    });
+    }));
     seeds.push(SeedCard {
         card: CardId(22),
         owner: A,

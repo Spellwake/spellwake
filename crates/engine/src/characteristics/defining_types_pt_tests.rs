@@ -20,10 +20,10 @@ fn defining(parts: Vec<DefiningPart>) -> Program {
         unreachable!()
     };
     d.printed_pt = Some(box_star());
-    p.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+    p.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
         id: StaticAbilityId(1),
         parts: DefiningParts(parts),
-    });
+    }));
     p
 }
 // Prepared reference witnesses share these printed boxes and formulas.
@@ -493,12 +493,12 @@ fn a_type_definition_cannot_give_a_noncreature_invalid_subtypes_or_erase_its_off
         unreachable!()
     };
     d.printed_pt = Some(pair(4, 5).into());
-    p.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+    p.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
         id: StaticAbilityId(1),
         parts: DefiningParts(vec![DefiningPart::CreatureTypes(
             DefiningCreatureTypes::All,
         )]),
-    });
+    }));
     let f = Fixture::new(
         vocabulary(),
         vec![

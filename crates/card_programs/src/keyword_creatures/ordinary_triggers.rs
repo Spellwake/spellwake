@@ -370,7 +370,7 @@ pub(super) fn compile(
             .and_then(|clause|clause.strip_prefix("are attacking you and/or planeswalkers you control, ")) {
             use spellwake_engine::program::{Comparison,ResolutionCondition};
             let mut consequence=body(effect,&card.name,vocabulary)?;
-            if consequence.target!=BodyTarget::None || !matches!(consequence.instructions.as_slice(),[Instruction::DrawCards(_)]) {return None;}
+            if *consequence.target !=BodyTarget::None || !matches!(consequence.instructions.as_slice(),[Instruction::DrawCards(_)]) {return None;}
             consequence.instructions.insert(0,Instruction::BranchCondition { condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(ResolutionCondition {
                 left:spellwake_engine::program::ValueExpr::event(spellwake_engine::program::EventValueKind::DeclaredAttackersAtController),comparison:Comparison::GreaterOrEqual,
                 right:spellwake_engine::program::ValueExpr::Literal(2.into()),
@@ -644,13 +644,13 @@ pub(super) fn compile(
             grouping: if once_each_turn.contains(&index) {
                 TriggerGrouping::OneOrMoreOnceEachTurn
             } else if matches!(
-                condition.event,
+                &*condition.event,
                 spellwake_engine::program::TriggerEvent::DealtDamage {
                     subject,
                     linked_player: false,
-                } if subject == spellwake_engine::program::ObjectFilter::self_object()
+                } if *subject == spellwake_engine::program::ObjectFilter::self_object()
             ) || matches!(
-                condition.event,
+                &*condition.event,
                 spellwake_engine::program::TriggerEvent::PutIntoGraveyard {
                     player: PlayerRelation::Controller,
                     from_library: true,

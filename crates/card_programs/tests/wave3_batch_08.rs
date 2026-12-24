@@ -653,7 +653,7 @@ fn enters_untapped_modal_land_resolves_when_tapped_in_response() {
     );
     assert!(
         matches!(
-            trig.condition.event,
+            *trig.condition.event,
             TriggerEvent::Enters {
                 subject: ObjectFilter::Clause(c),
                 ..

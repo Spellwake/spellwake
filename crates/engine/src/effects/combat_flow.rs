@@ -474,14 +474,14 @@ impl EffectWindow {
                     && (partner.printed_text.triggered.iter().any(|trigger| {
                         partner.abilities.triggered.contains(&trigger.id)
                             && matches!(
-                                trigger.condition.event,
+                                &*trigger.condition.event,
                                 crate::program::TriggerEvent::Keyword(
                                     crate::program::TriggerKeywordEvent::Soulbond { .. }
                                 )
                             )
                     }) || partner.granted_triggers.values().flatten().any(|trigger| {
                         matches!(
-                            trigger.condition.event,
+                            &*trigger.condition.event,
                             crate::program::TriggerEvent::Keyword(
                                 crate::program::TriggerKeywordEvent::Soulbond { .. }
                             )
@@ -4191,7 +4191,7 @@ mod tests {
         use crate::program::ValueExpr;
 
         let mut attacker_prog = Program::creature(None, 3.into(), 3.into(), BTreeSet::new());
-        attacker_prog.continuous = Some(StaticContinuousAbility::Battlefield {
+        attacker_prog.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(1),
             selector: PermanentSelector {
                 controller: ControllerSelector::SourceItself,
@@ -4211,9 +4211,9 @@ mod tests {
                     tax_source: None,
                 },
             ))]),
-        });
+        }));
         let mut blocker_prog = Program::creature(None, 2.into(), 4.into(), BTreeSet::new());
-        blocker_prog.continuous = Some(StaticContinuousAbility::Battlefield {
+        blocker_prog.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(2),
             selector: PermanentSelector {
                 controller: ControllerSelector::SourceItself,
@@ -4233,7 +4233,7 @@ mod tests {
                     tax_source: None,
                 },
             ))]),
-        });
+        }));
         let lib_prog = Program::creature(None, 1.into(), 1.into(), BTreeSet::new());
 
         let cards = vec![

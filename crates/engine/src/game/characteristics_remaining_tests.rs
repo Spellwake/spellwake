@@ -188,7 +188,7 @@ fn cl_combat_static_entry() {
         }
         .into(),
     );
-    source.continuous = Some(StaticContinuousAbility::Battlefield {
+    source.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Artifact]),
@@ -200,7 +200,7 @@ fn cl_combat_static_entry() {
             types: TypeOperation::Remove(BTreeSet::from([CardType::Creature])),
             subtypes: SubtypeOperation::Keep,
         })]),
-    });
+    }));
     let mut game = initialize(seed(
         vec![
             card(1, x, battlefield()),

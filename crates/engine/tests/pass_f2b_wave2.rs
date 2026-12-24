@@ -98,7 +98,7 @@ fn bonus_token_on_create_and_others_enter_with_counters_expr() {
 
     // Chatterfang style (per_created: true) + Peregrin style (per_created: false).
     let mut chatterfang = Program::creature(None, 3.into(), 3.into(), BTreeSet::new());
-    chatterfang.continuous = Some(StaticContinuousAbility::Modifier {
+    chatterfang.continuous = Some(Box::new(StaticContinuousAbility::Modifier {
         id: StaticAbilityId(1),
         rule: StaticModifierRule::BonusTokenOnCreate {
             controller: PlayerRelation::Controller,
@@ -106,9 +106,9 @@ fn bonus_token_on_create_and_others_enter_with_counters_expr() {
             count: 1,
             per_created: true,
         },
-    });
+    }));
     let mut peregrin = Program::creature(None, 2.into(), 3.into(), BTreeSet::new());
-    peregrin.continuous = Some(StaticContinuousAbility::Modifier {
+    peregrin.continuous = Some(Box::new(StaticContinuousAbility::Modifier {
         id: StaticAbilityId(2),
         rule: StaticModifierRule::BonusTokenOnCreate {
             controller: PlayerRelation::Controller,
@@ -116,10 +116,10 @@ fn bonus_token_on_create_and_others_enter_with_counters_expr() {
             count: 1,
             per_created: false,
         },
-    });
+    }));
     // OthersEnterWithCountersExpr: other creatures enter with +1/+1 counters equal to creatures P0 controls.
     let mut mentor = Program::creature(None, 1.into(), 1.into(), BTreeSet::new());
-    mentor.continuous = Some(StaticContinuousAbility::Modifier {
+    mentor.continuous = Some(Box::new(StaticContinuousAbility::Modifier {
         id: StaticAbilityId(3),
         rule: StaticModifierRule::OthersEnterWithCountersExpr {
             selector: Box::new(PermanentSelector {
@@ -135,7 +135,7 @@ fn bonus_token_on_create_and_others_enter_with_counters_expr() {
                 controller_scope: None,
             }),
         },
-    });
+    }));
 
     let game = world(
         vocab,

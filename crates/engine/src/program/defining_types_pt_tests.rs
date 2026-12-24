@@ -23,10 +23,10 @@ fn program(parts: Vec<DefiningPart>) -> Program {
             offset: 1.into(),
         },
     });
-    p.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+    p.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
         id: StaticAbilityId(1),
         parts: DefiningParts(parts),
-    });
+    }));
     p
 }
 fn pt_part() -> DefiningPart {

@@ -45,6 +45,7 @@ mod discord_announcements;
 mod economy_routes;
 mod event_routes;
 mod feature_routes;
+mod fly_replay;
 mod history_routes;
 mod import_routes;
 mod kofi_routes;
@@ -831,7 +832,9 @@ impl SealedStillCache {
 struct ApiState {
     config: Arc<ApiConfig>,
     permits: Arc<Semaphore>,
+    max_requests: usize,
     stream_permits: Arc<Semaphore>,
+    max_streams: usize,
     account_streams: AccountStreamTracker,
     chat_limiter: TableChatLimiter,
     match_presence: match_presence::MatchPresenceTracker,
@@ -842,16 +845,20 @@ impl ApiState {
     fn new(config: ApiConfig) -> Self {
         let read_cache_enabled = config.read_cache_enabled;
         let verified_actors = config.verified_actors.clone();
+        let max_requests = configured_limit(
+            "SPELLWAKE_API_MAX_CONCURRENT_REQUESTS",
+            DEFAULT_MAX_CONCURRENT_REQUESTS,
+        );
+        let max_streams = configured_limit(
+            "SPELLWAKE_API_MAX_CONCURRENT_STREAMS",
+            DEFAULT_MAX_CONCURRENT_STREAMS,
+        );
         Self {
             config: Arc::new(config),
-            permits: Arc::new(Semaphore::new(configured_limit(
-                "SPELLWAKE_API_MAX_CONCURRENT_REQUESTS",
-                DEFAULT_MAX_CONCURRENT_REQUESTS,
-            ))),
-            stream_permits: Arc::new(Semaphore::new(configured_limit(
-                "SPELLWAKE_API_MAX_CONCURRENT_STREAMS",
-                DEFAULT_MAX_CONCURRENT_STREAMS,
-            ))),
+            permits: Arc::new(Semaphore::new(max_requests)),
+            max_requests,
+            stream_permits: Arc::new(Semaphore::new(max_streams)),
+            max_streams,
             account_streams: AccountStreamTracker::new(configured_limit(
                 "SPELLWAKE_API_MAX_STREAMS_PER_ACCOUNT",
                 DEFAULT_MAX_STREAMS_PER_ACCOUNT,
@@ -865,6 +872,28 @@ impl ApiState {
             ),
         }
     }
+    fn overload_watchdog(&self) -> crate::overload_monitor::OverloadWatchdog {
+        let permits = Arc::clone(&self.permits);
+        let max_requests = self.max_requests;
+        let stream_permits = Arc::clone(&self.stream_permits);
+        let max_streams = self.max_streams;
+        let native_views = self.config.native_views.clone();
+        crate::overload_monitor::OverloadWatchdog::new(Arc::new(move || {
+            let active_requests = max_requests.saturating_sub(permits.available_permits());
+            let active_streams = max_streams.saturating_sub(stream_permits.available_permits());
+            let (active_ram_games, pending_ram_steps) = native_views
+                .as_ref()
+                .map_or((0, 0), |rt| rt.ram_live_metrics());
+            crate::overload_monitor::CapacitySnapshot {
+                active_requests,
+                max_requests,
+                active_streams,
+                max_streams,
+                active_ram_games,
+                pending_ram_steps,
+            }
+        }))
+    }
     /// The permit belongs to the actual blocking closure, including after caller cancellation.
     async fn blocking_value<T, F>(&self, work: F) -> Result<T, ()>
     where
@@ -876,7 +905,10 @@ impl ApiState {
                 .await
             {
                 Ok(Ok(permit)) => permit,
-                _ => return Err(()),
+                _ => {
+                    crate::overload_monitor::record_permit_timeout();
+                    return Err(());
+                }
             };
         let config = self.config.clone();
         tokio::task::spawn_blocking(move || {
@@ -899,6 +931,15 @@ impl ApiState {
 /// Build one bounded single-write-path API; no background credentials are activated.
 pub fn router(config: ApiConfig) -> Router {
     router_with_state(ApiState::new(config))
+}
+
+/// Build the API router alongside its bound production overload watchdog.
+pub fn router_with_watchdog(
+    config: ApiConfig,
+) -> (Router, crate::overload_monitor::OverloadWatchdog) {
+    let state = ApiState::new(config);
+    let watchdog = state.overload_watchdog();
+    (router_with_state(state), watchdog)
 }
 fn router_with_state(state: ApiState) -> Router {
     let cors = CorsLayer::new()
@@ -1532,14 +1573,36 @@ fn router_with_state(state: ApiState) -> Router {
         })
         .layer(axum::middleware::from_fn({
             let limiter = RateLimiter::from_env();
+            let fly_router = fly_replay::FlyGameRouter::from_env();
             let min_play_version = state.config.min_play_version;
             let issuer = state.config.issuer.clone();
             move |request: Request, next: axum::middleware::Next| {
                 let limiter = limiter.clone();
+                let fly_router = fly_router.clone();
                 let issuer = issuer.clone();
                 async move {
                     let method = request.method().clone();
                     let path = request.uri().path().to_owned();
+                    let accepts_gzip = request
+                        .headers()
+                        .get(header::ACCEPT_ENCODING)
+                        .and_then(|v| v.to_str().ok())
+                        .is_some_and(|v| v.contains("gzip"));
+                    // Transparent multi-machine sticky routing for RAM-authoritative games.
+                    // Fly's edge proxy intercepts `Fly-Replay: instance=<id>` and replays the
+                    // original HTTP/SSE request to the owning VM before the client sees a response.
+                    if let Some(ref router) = fly_router
+                        && request.headers().get("fly-replay-src").is_none()
+                        && let Some(target_instance) = router.replay_target_for_path(&path)
+                        && let Ok(hdr_val) =
+                            HeaderValue::from_str(&format!("instance={target_instance}"))
+                    {
+                        let mut replay = StatusCode::OK.into_response();
+                        replay
+                            .headers_mut()
+                            .insert(header::HeaderName::from_static("fly-replay"), hdr_val);
+                        return replay;
+                    }
                     let is_public_format_manifest =
                         method == Method::GET && path == "/v1/formats/crucible";
                     let is_private = path != "/health" && !is_public_format_manifest;
@@ -1601,6 +1664,14 @@ fn router_with_state(state: ApiState) -> Router {
                     };
                     let status = response.status().as_u16();
                     let latency_ms = started.elapsed().as_millis() as u64;
+                    if path != "/health" {
+                        crate::overload_monitor::record_http_outcome(
+                            method.as_str(),
+                            &path,
+                            status,
+                            latency_ms,
+                        );
+                    }
                     if status >= 500 {
                         tracing::warn!(
                             http.method = %method,
@@ -1619,7 +1690,7 @@ fn router_with_state(state: ApiState) -> Router {
                         );
                     }
                     apply_security_headers(response.headers_mut());
-                    if is_private
+                    let response = if is_private
                         && !(method == Method::GET
                             && matches!(status, 200 | 304)
                             && (custom_card_routes::is_immutable_art_path(&path)
@@ -1628,12 +1699,68 @@ fn router_with_state(state: ApiState) -> Router {
                         command_routes::private(response)
                     } else {
                         response
+                    };
+                    if accepts_gzip {
+                        maybe_gzip_response(response).await
+                    } else {
+                        response
                     }
                 }
             }
         }))
         .layer(cors)
         .with_state(state)
+}
+
+async fn maybe_gzip_response(response: Response) -> Response {
+    use std::io::Write as _;
+    let is_sse = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.starts_with("text/event-stream"));
+    if is_sse
+        || response.headers().contains_key(header::CONTENT_ENCODING)
+        || !response.status().is_success()
+    {
+        return response;
+    }
+    let is_compressible = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.starts_with("application/json") || ct.starts_with("text/"));
+    if !is_compressible {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let Ok(bytes) = to_bytes(body, 16 * 1024 * 1024).await else {
+        return unavailable();
+    };
+    if bytes.len() < 1024 {
+        return Response::from_parts(parts, axum::body::Body::from(bytes));
+    }
+    let mut encoder = flate2::write::GzEncoder::new(
+        Vec::with_capacity(bytes.len() / 4),
+        flate2::Compression::fast(),
+    );
+    if encoder.write_all(&bytes).is_err() {
+        return Response::from_parts(parts, axum::body::Body::from(bytes));
+    }
+    let Ok(compressed) = encoder.finish() else {
+        return Response::from_parts(parts, axum::body::Body::from(bytes));
+    };
+    if compressed.len() >= bytes.len() {
+        return Response::from_parts(parts, axum::body::Body::from(bytes));
+    }
+    parts.headers.remove(header::CONTENT_LENGTH);
+    parts
+        .headers
+        .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    parts
+        .headers
+        .append(header::VARY, HeaderValue::from_static("accept-encoding"));
+    Response::from_parts(parts, axum::body::Body::from(compressed))
 }
 
 fn apply_security_headers(headers: &mut HeaderMap) {

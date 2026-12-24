@@ -228,7 +228,7 @@ fn one_or_more_combat_damage_cluster_cards_lower_with_one_or_more_by_player() {
             .iter()
             .find(|t| {
                 matches!(
-                    t.condition.event,
+                    *t.condition.event,
                     TriggerEvent::DealsDamage {
                         combat_only: true,
                         ..
@@ -303,14 +303,14 @@ fn one_or_more_leaves_graveyard_cluster_cards_preserve_owner_and_batch_grouping(
         let lg_trig = prog
             .triggered
             .iter()
-            .find(|t| matches!(t.condition.event, TriggerEvent::LeavesGraveyard { .. }))
+            .find(|t| matches!(&*t.condition.event, TriggerEvent::LeavesGraveyard { .. }))
             .unwrap_or_else(|| panic!("{name} must have a LeavesGraveyard trigger"));
         assert_eq!(
             lg_trig.grouping,
             TriggerGrouping::OneOrMoreByPlayer,
             "{name} LeavesGraveyard trigger must use OneOrMoreByPlayer"
         );
-        let TriggerEvent::LeavesGraveyard { player, .. } = lg_trig.condition.event else {
+        let TriggerEvent::LeavesGraveyard { player, .. } = *lg_trig.condition.event else {
             unreachable!();
         };
         assert_eq!(
@@ -367,7 +367,7 @@ fn singular_indefinite_triggers_keep_each_occurrence_grouping() {
             "{name} singular trigger must use EachOccurrence, not batched grouping"
         );
         if name == "Singular Card Leaves Graveyard" {
-            let TriggerEvent::LeavesGraveyard { player, .. } = prog.triggered[0].condition.event
+            let TriggerEvent::LeavesGraveyard { player, .. } = *prog.triggered[0].condition.event
             else {
                 panic!("expected LeavesGraveyard");
             };

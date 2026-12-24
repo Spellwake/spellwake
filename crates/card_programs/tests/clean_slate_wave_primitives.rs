@@ -592,7 +592,7 @@ fn player_gains_life_trigger_multiplier_doubles_controller_life_gain_triggers() 
         "If you gaining life causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\nWhenever you gain life, put a +1/+1 counter on Dr. Crusher.",
     );
     assert!(
-        crusher.continuous.iter().any(|ab| matches!(
+        crusher.continuous.as_deref().into_iter().any(|ab| matches!(
             ab,
             StaticContinuousAbility::Modifier {
                 rule: StaticModifierRule::AdditionalTrigger(mult),
@@ -685,7 +685,7 @@ fn players_at_most_one_draw_rule_caps_controller_and_opponent() {
         "Each player can't draw more than one card each turn.",
     );
     assert!(
-        spirit.continuous.iter().any(|ab| matches!(
+        spirit.continuous.as_deref().into_iter().any(|ab| matches!(
             ab,
             StaticContinuousAbility::DrawRule {
                 rule: StaticDrawRule::PlayersAtMostOne,
@@ -1810,7 +1810,8 @@ fn wave2_remaining_primitives_compile_and_validate_cleanly() {
     assert!(
         hexmark
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&hexmark.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -3052,7 +3053,8 @@ fn wave_primitives_compile_and_validate() {
 
     fn all_statics(p: &Program) -> impl Iterator<Item = &StaticContinuousAbility> {
         p.continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(p.additional_battlefield_abilities.iter())
     }
 
@@ -5075,7 +5077,7 @@ fn greensleeves_giant_badger_predefined_token_creates_2_2_badger_with_block_trig
             creations.iter().any(|c| {
                 c.definition.program().triggered.iter().any(|t| {
                     matches!(
-                        t.condition.event,
+                        *t.condition.event,
                         spellwake_engine::program::TriggerEvent::BlocksOrBlocked {
                             kind: spellwake_engine::program::BlockTriggerKind::Blocks,
                             ..
@@ -5831,7 +5833,8 @@ fn leveler_grant_mana_joraga_treespeaker_and_spell_can_be_commander() {
     assert!(
         joraga
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&joraga.additional_battlefield_abilities)
             .any(|ability| matches!(
                 ability,
@@ -6007,7 +6010,8 @@ fn venser_not_cast_from_hand_counters_behavioral() {
     assert!(
         venser_static
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&venser_static.additional_battlefield_abilities)
             .any(|ability| matches!(
                 ability,
@@ -6489,7 +6493,8 @@ fn book_of_vile_darkness_vecna_inherits_only_triggered_abilities_from_exiled_cos
         .expect("Book of Vile Darkness activated ability creates Vecna token");
     let has_triggered_only_inherit = create_token_prog
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(create_token_prog.additional_battlefield_abilities.iter())
         .any(|ab| {
             matches!(
@@ -6632,7 +6637,7 @@ fn magus_lucea_kane_disjunctive_once_delayed_trigger_and_fail_closed() {
         once,
         "Magus Lucea Kane delayed trigger must be one-shot (once: true)"
     );
-    let has_both_branches = match &trig.event {
+    let has_both_branches = match &*trig.event {
         spellwake_engine::program::TriggerEvent::AnyOf(events) => {
             events
                 .iter()
@@ -6701,7 +6706,7 @@ fn zenos_yae_galvus_chosen_by_source_ltb_trigger_and_other_than_chosen() {
     // Verify LTB trigger uses SourceRelation::ChosenBySource.
     let has_chosen_ltb = zenos.triggered.iter().any(|t| {
         matches!(
-            t.condition.event,
+            *t.condition.event,
             spellwake_engine::program::TriggerEvent::LeavesBattlefield { subject }
                 if subject.any_clause(|c| c.source_relation == spellwake_engine::program::SourceRelation::ChosenBySource)
         )
@@ -6951,12 +6956,12 @@ fn kang_prevent_category_activations_blocks_power_up_and_allows_normal_abilities
     // Runtime check: a permanent with StaticRestriction::PreventCategoryActivations(PowerUp)
     // blocks activating a Power-up ability while still allowing a regular activated ability.
     let mut blocker = Program::artifact(None, vec![]);
-    blocker.continuous = Some(StaticContinuousAbility::Restriction {
+    blocker.continuous = Some(Box::new(StaticContinuousAbility::Restriction {
         id: spellwake_engine::characteristics::StaticAbilityId(1),
         rule: spellwake_engine::characteristics::StaticRestriction::PreventCategoryActivations(
             spellwake_engine::program::ActivatedAbilityKindFilter::PowerUp,
         ),
-    });
+    }));
     let normal_art = compile_normal(
         &vocab,
         "Normal Artifact",
@@ -7142,7 +7147,7 @@ fn avatar_aang_airbend_triggers_draw_and_grants_two_generic_exile_cast() {
     ]
     .iter()
     .all(|expected| {
-        aang.triggered.iter().any(|t| match &t.condition.event {
+        aang.triggered.iter().any(|t| match &*t.condition.event {
             spellwake_engine::program::TriggerEvent::PlayerAction { action, .. }
             | spellwake_engine::program::TriggerEvent::ScopedPlayerAction { action, .. } => {
                 action == expected
@@ -7460,7 +7465,7 @@ fn grip_of_chaos_triggers_on_single_target_stack_entry_and_ignores_untargeted() 
     );
     assert!(
         grip.triggered.iter().any(|t| matches!(
-            t.condition.event,
+            *t.condition.event,
             spellwake_engine::program::TriggerEvent::PutOnStack {
                 include_spells: true,
                 include_abilities: true,
@@ -30393,7 +30398,7 @@ fn your_team_controller_and_life_gain_primitives_work_in_team_games() {
     );
     let mut team_watcher_prog = compile_v2_with_reason(&team_watcher, &vocab)
         .expect("Team Watcher (YourTeam trigger filter) must lower cleanly");
-    team_watcher_prog.triggered[0].condition.event =
+    *team_watcher_prog.triggered[0].condition.event =
         spellwake_engine::program::TriggerEvent::Dies {
             subject: spellwake_engine::program::ObjectFilter::creature().your_team(),
             mode: spellwake_engine::program::DiesTriggerMode::Creature,
@@ -31606,7 +31611,7 @@ fn into_the_earthen_maw_compound_target_zone_exile_lowers_and_validates() {
         "When you set this scheme in motion, exile up to one target creature with flying, up to one target creature without flying, and all cards from up to one target opponent's graveyard.",
     );
     assert_eq!(maw.triggered.len(), 1);
-    let spellwake_engine::program::BodyTarget::MultiTarget(spec) = &maw.triggered[0].body.target
+    let spellwake_engine::program::BodyTarget::MultiTarget(spec) = &*maw.triggered[0].body.target
     else {
         panic!(
             "expected MultiTarget on Into the Earthen Maw, got {:?}",
@@ -31665,7 +31670,7 @@ fn the_maelstrom_reveal_put_or_bottom_end_to_end() {
         .iter()
         .find(|t| {
             matches!(
-                t.condition.event,
+                *t.condition.event,
                 spellwake_engine::program::TriggerEvent::StepBegan { .. }
             )
         })
@@ -37353,7 +37358,7 @@ fn glen_elendra_combat_damaged_player_dependent_exchange_end_to_end() {
 
     // Verify exact 2-slot MultiTarget structure with ControlledByPlayerDamagedBySlotThisCombat.
     let eoc_trig = &glen_elendra.triggered[0];
-    let BodyTarget::MultiTarget(spec) = &eoc_trig.body.target else {
+    let BodyTarget::MultiTarget(spec) = &*eoc_trig.body.target else {
         panic!(
             "expected MultiTarget on Glen Elendra EoC trigger, got {:?}",
             eoc_trig.body.target
@@ -38667,7 +38672,7 @@ fn maximum_life_total_clamps_gain_and_set_and_fail_closed_cards_stay_rejected() 
     // Build a permanent with StaticModifierRule::MaximumLifeTotal { Controller, 10 }.
     let mut cap_enchantment =
         compile_normal(&vocab, "Life Cap", "Enchantment", Some("{1}{B}"), None, "");
-    cap_enchantment.continuous = Some(
+    cap_enchantment.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
             id: spellwake_engine::characteristics::StaticAbilityId(1),
             rule: spellwake_engine::characteristics::StaticModifierRule::MaximumLifeTotal {
@@ -38675,7 +38680,7 @@ fn maximum_life_total_clamps_gain_and_set_and_fail_closed_cards_stay_rejected() 
                 max: 10,
             },
         },
-    );
+    ));
     let lose_twelve = compile_normal(
         &vocab,
         "Drain Self",
@@ -42177,7 +42182,7 @@ fn static_damage_add_die_roll_and_fail_closed_checks() {
         "If this creature would deal damage to a permanent or player, it deals that much damage plus the result of a six-sided die roll to that permanent or player instead.",
     );
     assert!(
-        goblin.continuous.iter().any(|ab| matches!(
+        goblin.continuous.as_deref().into_iter().any(|ab| matches!(
             ab,
             StaticContinuousAbility::DamageRule {
                 rule: spellwake_engine::characteristics::StaticDamageRule::ModifyDamage {
@@ -42252,7 +42257,7 @@ fn archenemy_know_evil_distinct_opponent_targets_and_restrictions() {
 
     assert_eq!(know_evil.triggered.len(), 1);
     let spellwake_engine::program::BodyTarget::MultiTarget(spec) =
-        &know_evil.triggered[0].body.target
+        &*know_evil.triggered[0].body.target
     else {
         panic!(
             "Know Evil must lower to MultiTarget, got {:?}",
@@ -42334,7 +42339,7 @@ fn archenemy_your_plans_mean_nothing_discard_draw_and_controller_branch() {
     .expect("Your Plans Mean Nothing must lower cleanly");
 
     assert_eq!(ypmn.triggered.len(), 1);
-    let spellwake_engine::program::BodyTarget::MultiTarget(spec) = &ypmn.triggered[0].body.target
+    let spellwake_engine::program::BodyTarget::MultiTarget(spec) = &*ypmn.triggered[0].body.target
     else {
         panic!("Your Plans Mean Nothing must lower to MultiTarget");
     };

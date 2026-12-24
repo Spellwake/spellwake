@@ -656,7 +656,7 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
             casting_cost: Some(ManaCost::free()),
         }),
     );
-    iona.continuous = Some(StaticContinuousAbility::Restriction {
+    iona.continuous = Some(Box::new(StaticContinuousAbility::Restriction {
         id: StaticAbilityId(1),
         rule: StaticRestriction::ProhibitCasting {
             player: PlayerRelation::Opponent,
@@ -665,7 +665,7 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
             )),
             player_condition: None,
         },
-    });
+    }));
     let iona = validated(iona, &vocab);
 
     // Meddling-Mage-style chosen-name ProhibitCasting using NonlandCardNames + MATCHES_CHOSEN_NAME.
@@ -689,10 +689,10 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
             casting_cost: Some(ManaCost::free()),
         }),
     );
-    mage.continuous = Some(StaticContinuousAbility::Restriction {
+    mage.continuous = Some(Box::new(StaticContinuousAbility::Restriction {
         id: StaticAbilityId(1),
         rule: StaticRestriction::ProhibitCastingChosenName(table),
-    });
+    }));
     let mage = validated(mage, &vocab);
 
     let blue_spell = validated(
@@ -899,7 +899,7 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
 
     // Part B: CannotBlockMatching with CompareAnchor(SourcePower) (Spitfire Handler style).
     let mut handler = vanilla_creature(2, 2);
-    handler.continuous = Some(StaticContinuousAbility::Battlefield {
+    handler.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: self_selector(),
         parts: StaticParts(vec![StaticPart::BlockingRestriction(
@@ -911,7 +911,7 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
                 None,
             ),
         )]),
-    });
+    }));
     let handler = validated(handler, &vocab);
 
     let pump = validated(

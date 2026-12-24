@@ -48,11 +48,11 @@ fn color_spell(
 }
 fn static_source(id: u64, selector: PermanentSelector, parts: Vec<StaticPart>) -> SeedCard {
     let mut p = Program::artifact(None, vec![]);
-    p.continuous = Some(StaticContinuousAbility::Battlefield {
+    p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector,
         parts: StaticParts(parts),
-    });
+    }));
     card(id, p, true)
 }
 fn creatures(color: ColorFilter) -> PermanentSelector {
@@ -158,7 +158,7 @@ fn all_color_filters_feed_live_selectors_and_exact_count_operands() {
             Some((3, 3)),
             &[],
         );
-        counted.continuous = Some(StaticContinuousAbility::Battlefield {
+        counted.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(1),
             selector: PermanentSelector {
                 required_supertypes: std::collections::BTreeSet::new(),
@@ -170,7 +170,7 @@ fn all_color_filters_feed_live_selectors_and_exact_count_operands() {
                 power: NumericExpression::count(count_selector),
                 toughness: NumericExpression::Literal(1.into()),
             })]),
-        });
+        }));
         let mut buff_selector = creatures(filter);
         buff_selector.controller = ControllerSelector::SourceController;
         let game = world(

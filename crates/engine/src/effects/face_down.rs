@@ -83,7 +83,8 @@ impl EffectWindow {
             .and_then(|cid| self.programs.get(&cid))
             .is_some_and(|prog| {
                 prog.continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&prog.additional_battlefield_abilities)
                     .any(|rule| {
                         matches!(
@@ -139,7 +140,8 @@ impl EffectWindow {
             .and_then(|cid| self.programs.get(&cid))
             .is_some_and(|prog| {
                 prog.continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&prog.additional_battlefield_abilities)
                     .any(|rule| {
                         matches!(
@@ -217,7 +219,8 @@ impl EffectWindow {
             .and_then(|cid| self.programs.get(&cid))
             .and_then(|prog| {
                 prog.continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&prog.additional_battlefield_abilities)
                     .find_map(|rule| match rule {
                         crate::characteristics::StaticContinuousAbility::PregameRule {
@@ -254,7 +257,8 @@ impl EffectWindow {
             };
             for ab in prog
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&prog.additional_battlefield_abilities)
             {
                 if let crate::characteristics::StaticContinuousAbility::PregameRule {
@@ -297,7 +301,8 @@ impl EffectWindow {
             };
             for ab in prog
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&prog.additional_battlefield_abilities)
             {
                 if let crate::characteristics::StaticContinuousAbility::PregameRule {
@@ -333,7 +338,8 @@ impl EffectWindow {
             };
             for ab in prog
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&prog.additional_battlefield_abilities)
             {
                 if let crate::characteristics::StaticContinuousAbility::PregameRule {
@@ -361,7 +367,8 @@ impl EffectWindow {
             };
             let has_rule = prog
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&prog.additional_battlefield_abilities)
                 .any(|ab| {
                     matches!(
@@ -573,7 +580,8 @@ impl EffectWindow {
             let has_hidden_agenda = prospective
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&prospective.printed_text.additional_battlefield_abilities)
                 .any(|rule| {
                     matches!(

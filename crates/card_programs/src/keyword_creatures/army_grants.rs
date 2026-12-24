@@ -176,7 +176,8 @@ pub(super) fn add_battlefield_ability(
 ) -> Option<()> {
     let highest = base
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&base.additional_battlefield_abilities)
         .map(|ability| ability.id().0)
         .max()
@@ -187,7 +188,7 @@ pub(super) fn add_battlefield_ability(
         parts,
     };
     if base.continuous.is_none() {
-        base.continuous = Some(ability);
+        base.continuous = Some(Box::new(ability));
     } else {
         base.additional_battlefield_abilities.push(ability);
     }

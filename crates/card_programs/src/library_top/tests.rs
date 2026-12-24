@@ -447,7 +447,7 @@ fn native_admission_rejects_invalid_amount_and_player_role_but_source_digest_is_
     let ProgramKind::Spell(spell) = &mut actual.kind else {
         panic!("spell")
     };
-    spell.body.target = BodyTarget::None;
+    *spell.body.target = BodyTarget::None;
     assert_eq!(
         actual.validate(&g.vocabulary),
         Err(DefinitionError::ResolvingPlayerTarget)

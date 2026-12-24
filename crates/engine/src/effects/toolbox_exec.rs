@@ -3835,7 +3835,7 @@ impl EffectWindow {
         {
             permanent.printed_pt = Some(pt.clone().into());
             if matches!(
-                &copied.continuous,
+                copied.continuous.as_deref(),
                 Some(crate::characteristics::StaticContinuousAbility::CharacteristicDefining {
                     parts,
                     ..
@@ -3878,7 +3878,8 @@ impl EffectWindow {
         if !exceptions.extra_statics.is_empty() {
             let mut next_stat = copied
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&copied.additional_battlefield_abilities)
                 .map(|ab| ab.id().0)
                 .max()

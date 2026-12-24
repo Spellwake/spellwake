@@ -910,7 +910,7 @@ fn compile_legacy_wrappers(
         program
             .entry_counter_abilities
             .push(spellwake_engine::program::EntryCounterAbility::Devour(n));
-        program.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::Modifier { id: spellwake_engine::characteristics::StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticModifierRule::OtherCreaturesEnterWithSourceCounters });
+        program.continuous=Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::Modifier { id: spellwake_engine::characteristics::StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticModifierRule::OtherCreaturesEnterWithSourceCounters }));
         return Some(Ok(program));
     }
     None
@@ -1170,7 +1170,7 @@ fn compile_legacy_entry_and_cost_wrappers(
         && let Some(cost) = face.mana_cost.as_deref().and_then(fixed_cost) {
         let mut program=Program::artifact(Some(cost),vec![]);
         program.printed_keywords.insert(KeywordAbility::Indestructible);
-        program.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: spellwake_engine::characteristics::StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::FreeColorlessHandSpellOnce });
+        program.continuous=Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: spellwake_engine::characteristics::StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::FreeColorlessHandSpellOnce }));
         return Some(Ok(program));
     }
     if let [face] = card.faces.as_slice()
@@ -1190,7 +1190,7 @@ fn compile_legacy_entry_and_cost_wrappers(
                 Err(e) => return Some(Err(e)),
             };
             if program.permanent().is_some() && program.continuous.is_none() {
-                program.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: spellwake_engine::characteristics::StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::PayLifeForEnchantmentOwnTurnOnce });
+                program.continuous=Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: spellwake_engine::characteristics::StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::PayLifeForEnchantmentOwnTurnOnce }));
                 return Some(Ok(program));
             }
         }
@@ -1278,7 +1278,7 @@ fn compile_legacy_entry_and_cost_wrappers(
             Err(e) => return Some(Err(e)),
         };
         if program.continuous.is_none() {
-            program.continuous=Some(StaticContinuousAbility::CharacteristicDefining { id:StaticAbilityId(0), parts:DefiningParts(vec![DefiningPart::CommanderChosenColor(None)])});
+            program.continuous=Some(Box::new(StaticContinuousAbility::CharacteristicDefining { id:StaticAbilityId(0), parts:DefiningParts(vec![DefiningPart::CommanderChosenColor(None)])}));
             return Some(Ok(program));
         }
     }
@@ -1662,7 +1662,7 @@ fn creature_face(
     program.madness = abilities.madness.map(Into::into);
     program.printed_toxic = abilities.toxic;
     program.triggered = abilities.triggers;
-    program.continuous = abilities.continuous;
+    program.continuous = (abilities.continuous).map(Box::new);
     program.activated = abilities.activated;
     program.conditional_cost = abilities.conditional;
     program.cast_reductions = abilities.reductions;

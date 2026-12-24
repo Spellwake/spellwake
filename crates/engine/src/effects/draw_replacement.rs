@@ -491,7 +491,8 @@ impl EffectWindow {
                     || program.dredge.is_some()
                     || program
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&program.additional_battlefield_abilities)
                     .any(|rule| match rule {
                         crate::characteristics::StaticContinuousAbility::DrawRule {

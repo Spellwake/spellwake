@@ -741,16 +741,16 @@ impl ResolvingPlayer {
                 if matches!(
                     context,
                     BodyContext::TriggerBound {
-                        condition: TriggerSpec {
-                            event: TriggerEvent::Attacks {
-                                mode: AttackTriggerMode::AtControllerOrPlaneswalker,
-                                ..
-                            },
-                            ..
-                        },
+                        condition,
                         grouping: TriggerGrouping::EachOccurrence,
                         ..
-                    }
+                    } if matches!(
+                        &*condition.event,
+                        TriggerEvent::Attacks {
+                            mode: AttackTriggerMode::AtControllerOrPlaneswalker,
+                            ..
+                        }
+                    )
                 ) {
                     Ok(None)
                 } else {
@@ -761,18 +761,19 @@ impl ResolvingPlayer {
                 if matches!(
                     context,
                     BodyContext::TriggerBound {
-                        condition: TriggerSpec {
-                            event: TriggerEvent::Enters {
+                        condition,
+                        grouping: TriggerGrouping::EachOccurrence,
+                        ..
+                    } if condition.intervening_if.is_none()
+                        && matches!(
+                            &*condition.event,
+                            TriggerEvent::Enters {
                                 subject,
                                 from_zone: TriggerFromZone::Any,
                                 cast_origin: None,
                                 attached_to_creature: false,
-                            },
-                            intervening_if: None,
-                            ..
-                        },
-                        grouping: TriggerGrouping::EachOccurrence,
-                     .. } if *subject == ObjectFilter::creature().other_than_ability_source()
+                            } if *subject == ObjectFilter::creature().other_than_ability_source()
+                        )
                 ) {
                     Ok(None)
                 } else {
@@ -783,16 +784,18 @@ impl ResolvingPlayer {
                 if matches!(
                     context,
                     BodyContext::TriggerBound {
-                        condition: TriggerSpec {
-                            event: TriggerEvent::DealsDamage {
-                                source: ObjectFilter::Clause(c),
-                                recipient: DamageTriggerRecipient::AnyPlayer,
-                                combat_only: true,
-                            },
-                            ..
-                        },
+                        condition,
                         grouping: TriggerGrouping::EachOccurrence,
-                     .. } if c.controller == ControllerFilter::Any && matches!(c.subtypes, SubtypeFilter::Has(_))
+                        ..
+                    } if matches!(
+                        &*condition.event,
+                        TriggerEvent::DealsDamage {
+                            source: ObjectFilter::Clause(c),
+                            recipient: DamageTriggerRecipient::AnyPlayer,
+                            combat_only: true,
+                        } if c.controller == ControllerFilter::Any
+                            && matches!(c.subtypes, SubtypeFilter::Has(_))
+                    )
                 ) {
                     Ok(None)
                 } else {
@@ -4261,7 +4264,7 @@ impl Instruction {
                         .as_deref()
                         .is_some_and(crate::toolbox::ObjectQuery::uses_target)
                     || bind_env_objects.iter().any(|(_, q)| q.uses_target())
-                    || (body.target == BodyTarget::None
+                    || (*body.target == BodyTarget::None
                         && body.instructions.iter().any(Self::uses_mode_target))
             }
             Self::ZoneOp(spec) => spec.uses_target(),
@@ -4638,7 +4641,7 @@ impl SplitCard {
                         subject,
                         fully_unlocked_only: false,
                         door,
-                    } = &mut trig.condition.event
+                    } = &mut *trig.condition.event
                         && *subject == ObjectFilter::self_object()
                     {
                         *door = Some(half);
@@ -4669,7 +4672,8 @@ impl SplitCard {
                 // Gate Left static abilities, triggers, and activated abilities on Left door unlocked.
                 let left_static_ids: Vec<_> = combined
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&combined.additional_battlefield_abilities)
                     .map(|a| a.id())
                     .collect();
@@ -4688,7 +4692,8 @@ impl SplitCard {
                 for ability in self
                     .right
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&self.right.additional_battlefield_abilities)
                 {
                     let old_id = ability.id();
@@ -4696,7 +4701,7 @@ impl SplitCard {
                     next_static = next_static.saturating_add(1);
                     let shifted = ability.clone().with_component_id(new_id);
                     if combined.continuous.is_none() {
-                        combined.continuous = Some(shifted);
+                        combined.continuous = Some(Box::new(shifted));
                     } else if shifted.allowed_as_additional() {
                         combined.additional_battlefield_abilities.push(shifted);
                     } else {
@@ -5260,7 +5265,7 @@ pub enum TargetPayment {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExecutableBody {
-    pub target: BodyTarget,
+    pub target: Box<BodyTarget>,
     pub instructions: Vec<Instruction>,
     pub(crate) triggered_modes: Option<TriggeredModes>,
     /// The printed bounds apply when the payment is made. Otherwise use this range.
@@ -5378,7 +5383,7 @@ impl ExecutableBody {
         if let BodyTarget::Object {
             filter: ObjectFilter::Clause(c),
             ..
-        } = &self.target
+        } = &*self.target
         {
             c.relation_predicate.is_some_and(|p| {
                 p.property == SharedObjectProperty::CardType
@@ -5395,7 +5400,7 @@ impl ExecutableBody {
             && let BodyTarget::Object {
                 filter: ObjectFilter::Clause(c),
                 ..
-            } = &mut self.target
+            } = &mut *self.target
         {
             c.relation_predicate = None;
             c.any_types = types;
@@ -5438,7 +5443,7 @@ impl ExecutableBody {
     /// Whether this body requires a target (CR 115.6 / CR 605.1a / CR 605.1b).
     #[must_use]
     pub fn requires_target(&self) -> bool {
-        self.target != BodyTarget::None
+        *self.target != BodyTarget::None
             || self.instructions.iter().any(Instruction::requires_target)
             || self.triggered_modes.as_ref().is_some_and(|modes| {
                 modes.prefix.as_deref().is_some_and(Self::requires_target)
@@ -6227,7 +6232,7 @@ impl ExecutableBody {
     }
 
     pub fn references_target(&self) -> bool {
-        if self.target != BodyTarget::None {
+        if *self.target != BodyTarget::None {
             return true;
         }
         self.instructions.iter().any(|inst| match inst {
@@ -6280,7 +6285,7 @@ impl ExecutableBody {
         })
     }
     pub(crate) fn dependent_targets(&self) -> Option<DependentTargets> {
-        match (&self.target, self.instructions.first()) {
+        match (self.target.as_ref(), self.instructions.first()) {
             (BodyTarget::AnyTarget(AnyTargetKind::OpponentOrPlaneswalkerThenCreature), _) => {
                 Some(DependentTargets::CreatureControlledByPrimary)
             }
@@ -6295,7 +6300,7 @@ impl ExecutableBody {
                 if matches!(
                     spec.recipients,
                     crate::toolbox::DamageTargetQuery::OrderedTargets { .. }
-                ) && self.target == BodyTarget::OPPONENT_OR_PLANESWALKER_THEN_CREATURE =>
+                ) && *self.target == BodyTarget::OPPONENT_OR_PLANESWALKER_THEN_CREATURE =>
             {
                 Some((1, 2))
             }
@@ -6310,7 +6315,7 @@ impl ExecutableBody {
                         total,
                         max_targets: Some(3),
                     } if matches!(total.as_ref(), ValueExpr::Literal(n) if *n == 3.into())
-                )) && self.target == BodyTarget::SINGLE_ANY_TARGET =>
+                )) && *self.target == BodyTarget::SINGLE_ANY_TARGET =>
             {
                 Some((1, 3))
             }
@@ -6371,7 +6376,7 @@ impl ExecutableBody {
     }
 
     pub fn permanent_target_bounds(&self) -> Option<(usize, usize)> {
-        if self.target == BodyTarget::None || self.target.is_multi_target() {
+        if *self.target == BodyTarget::None || self.target.is_multi_target() {
             return None;
         }
         self.graveyard_target_bounds
@@ -6420,7 +6425,7 @@ impl ExecutableBody {
         }) {
             return Some((min_t, max_t.map_or(usize::MAX, usize::from)));
         }
-        if self.target == BodyTarget::None {
+        if *self.target == BodyTarget::None {
             return None;
         }
         if self.up_to_one_target {
@@ -6433,7 +6438,7 @@ impl ExecutableBody {
                     crate::toolbox::ZoneDest::Delayed(
                         crate::toolbox::DelayedZoneAction::ReturnChosenXGraveyardCreatures
                     )
-                ) && self.target
+                ) && *self.target
                     == BodyTarget::filtered_own_graveyard(ObjectFilter::creature()) =>
             {
                 Some((0, usize::MAX))
@@ -6509,7 +6514,7 @@ impl ExecutableBody {
 
     pub fn new(target: BodyTarget, instructions: Vec<Instruction>) -> Self {
         Self {
-            target,
+            target: Box::new(target),
             instructions,
             triggered_modes: None,
             unpaid_target_bounds: None,
@@ -6549,9 +6554,9 @@ impl ExecutableBody {
     /// True when this body targets cards from a single graveyard (all chosen targets must share
     /// the same graveyard owner).
     #[must_use]
-    pub const fn targets_must_share_graveyard(&self) -> bool {
+    pub fn targets_must_share_graveyard(&self) -> bool {
         matches!(
-            self.target,
+            *self.target,
             BodyTarget::Object {
                 zone: TargetZone::AnyGraveyard {
                     single_graveyard: true,
@@ -6564,7 +6569,7 @@ impl ExecutableBody {
 
     /// True when this body enforces any relational constraint across multiple chosen targets.
     #[must_use]
-    pub const fn has_multi_target_constraints(&self) -> bool {
+    pub fn has_multi_target_constraints(&self) -> bool {
         self.targets_must_differ_in_controller
             || self.targets_must_share_card_type
             || self.targets_must_not_share_creature_type
@@ -6702,7 +6707,7 @@ impl ExecutableBody {
     ) -> Result<(), DefinitionError> {
         if self.up_to_one_target {
             let valid_target = matches!(
-                &self.target,
+                &*self.target,
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield
                         | TargetZone::OwnGraveyard
@@ -6727,7 +6732,7 @@ impl ExecutableBody {
         }
         if let Some((minimum, maximum)) = self.permanent_target_bounds {
             let valid_target = matches!(
-                &self.target,
+                &*self.target,
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield,
                     ..
@@ -6746,7 +6751,7 @@ impl ExecutableBody {
             || self.targets_must_not_share_creature_type
         {
             let valid_target = matches!(
-                &self.target,
+                &*self.target,
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield,
                     ..
@@ -6781,7 +6786,7 @@ impl ExecutableBody {
             let has_gy_target_consumer =
                 self.instructions.iter().any(Instruction::uses_mode_target);
             let valid_gy_target_and_ops = matches!(
-                &self.target,
+                &*self.target,
                 BodyTarget::Object {
                     zone: TargetZone::OwnGraveyard
                         | TargetZone::AnyGraveyard { .. }
@@ -6801,7 +6806,7 @@ impl ExecutableBody {
         }
         if let Some(modes) = &self.triggered_modes {
             if !matches!(context, BodyContext::TriggerBound { .. })
-                || self.target != BodyTarget::None
+                || *self.target != BodyTarget::None
                 || !self.instructions.is_empty()
                 || modes.options.len() < 2
                 || modes.options.len() > usize::from(u8::MAX)
@@ -6819,7 +6824,7 @@ impl ExecutableBody {
                 }
             }
             if let Some(prefix) = &modes.prefix {
-                if prefix.target != BodyTarget::None
+                if *prefix.target != BodyTarget::None
                     || prefix.triggered_modes.is_some()
                     || prefix
                         .instructions
@@ -6831,7 +6836,7 @@ impl ExecutableBody {
                 prefix.validate_in(vocabulary, context)?;
             }
             if let Some(suffix) = &modes.suffix {
-                if suffix.target != BodyTarget::None
+                if *suffix.target != BodyTarget::None
                     || suffix.triggered_modes.is_some()
                     || suffix
                         .instructions
@@ -6853,7 +6858,7 @@ impl ExecutableBody {
             }
             return Ok(());
         }
-        match &self.target {
+        match &*self.target {
             BodyTarget::MultiTarget(spec) => {
                 spec.validate(vocabulary, &self.instructions)?;
             }
@@ -6886,7 +6891,7 @@ impl ExecutableBody {
         }
         | BodyTarget::SpellOrPermanent {
             permanent: filter, ..
-        } = self.target
+        } = *self.target
         {
             if filter.has_bound_exclusion() {
                 return Err(DefinitionError::InvalidInstruction);
@@ -6952,13 +6957,13 @@ impl ExecutableBody {
             })
             .collect();
         let permanent_target = matches!(
-            &self.target,
+            &*self.target,
             BodyTarget::Object {
                 zone: TargetZone::Battlefield,
                 ..
             }
         );
-        let player_target = matches!(self.target, BodyTarget::Player { .. });
+        let player_target = matches!(*self.target, BodyTarget::Player { .. });
         let merge_family = |a: Option<OperandFamily>,
                             b: Option<OperandFamily>|
          -> Result<Option<OperandFamily>, DefinitionError> {
@@ -6987,15 +6992,13 @@ impl ExecutableBody {
                 ..FlowFacts::default()
             });
             facts.exact_creature_target = (self.target.guarantees_creature()
-                || matches!(
-                    &self.target,
+                || matches!(&*self.target,
                     BodyTarget::Object {
                         zone: TargetZone::OwnGraveyard | TargetZone::AnyGraveyard { .. },
                         filter,
                     } if filter.guarantees_creature()
                 )
-                || matches!(
-                    &self.target,
+                || matches!(&*self.target,
                     BodyTarget::Spell {
                         filter,
                         include_abilities: false,
@@ -7005,7 +7008,7 @@ impl ExecutableBody {
                     .permanent_target_bounds()
                     .is_none_or(|bounds| bounds == (1, 1) || bounds == (0, 1));
             facts.has_object_or_spell_target =
-                !matches!(self.target, BodyTarget::None | BodyTarget::Player { .. });
+                !matches!(*self.target, BodyTarget::None | BodyTarget::Player { .. });
             let mut defined_slots = facts.definitely.clone();
             let mut donor_moved = facts.donor_moved;
             if let Instruction::PromptChoice(spec) = instruction
@@ -7054,7 +7057,7 @@ impl ExecutableBody {
                                 player.validate(context, &self.target, facts.definitely_exiled_target)?
                             }
                             crate::toolbox::DelayedZoneAction::ReturnChosenXGraveyardCreatures => {
-                                if self.target
+                                if *self.target
                                     == BodyTarget::filtered_own_graveyard(ObjectFilter::creature())
                                     && self.instructions.len() == 1
                                 {
@@ -7112,7 +7115,7 @@ impl ExecutableBody {
                                         ] if is_target_exile(second) && is_cohort(third, false)
                                     );
                                 let returning_source = index == 1
-                                    && self.target == BodyTarget::None
+                                    && *self.target == BodyTarget::None
                                     && matches!(
                                         self.instructions.as_slice(),
                                         [Instruction::ZoneOp(_), second] if is_cohort(second, true)
@@ -7402,7 +7405,7 @@ impl ExecutableBody {
                             match object.to_move_subject() {
                                 Some(MoveSubjectRef::TargetObject) => {
                                     if !matches!(
-                                        &self.target,
+                                        &*self.target,
                                         BodyTarget::Object {
                                             zone: TargetZone::Battlefield,
                                             ..
@@ -7468,7 +7471,7 @@ impl ExecutableBody {
                     };
                     let rec_fam = match effective_recipients {
                         crate::toolbox::DamageTargetQuery::BoundTargets(_) => None,
-                        crate::toolbox::DamageTargetQuery::Targets => Some(match &self.target {
+                        crate::toolbox::DamageTargetQuery::Targets => Some(match &*self.target {
                             BodyTarget::Player { .. } => OperandFamily::Player,
                             BodyTarget::MultiTarget(_) => OperandFamily::DamageRecipient,
                             _ => toolbox_object_target_family(&self.target)?,
@@ -7512,7 +7515,7 @@ impl ExecutableBody {
                             if *max_targets == 0 || min_targets > max_targets {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
-                            match &self.target {
+                            match &*self.target {
                                 BodyTarget::AnyTarget(
                                     AnyTargetKind::Any
                                     | AnyTargetKind::AnyOther
@@ -7543,7 +7546,7 @@ impl ExecutableBody {
                                     }
                                     Some(OperandFamily::DamageRecipient)
                                 }
-                                PowerDamageSource::TargetCreature => match &self.target {
+                                PowerDamageSource::TargetCreature => match &*self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -7554,7 +7557,7 @@ impl ExecutableBody {
                                     if !context.has_source() {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
-                                    match &self.target {
+                                    match &*self.target {
                                         BodyTarget::Object {
                                             zone: TargetZone::Battlefield,
                                             ..
@@ -7576,7 +7579,7 @@ impl ExecutableBody {
                             };
                             let dealer_ok = dealer.target.guarantees_creature();
                             let recipient_ok = matches!(
-                                &recipient.target,
+                                &*recipient.target,
                                 BodyTarget::Object {
                                     zone: TargetZone::Battlefield,
                                     ..
@@ -7589,7 +7592,7 @@ impl ExecutableBody {
                                             | AnyTargetKind::OpponentOrPlaneswalker,
                                     )
                             );
-                            if self.target != BodyTarget::None || !dealer_ok || !recipient_ok {
+                            if *self.target != BodyTarget::None || !dealer_ok || !recipient_ok {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             None
@@ -7598,7 +7601,7 @@ impl ExecutableBody {
                             ..
                         } => {
                             if !matches!(
-                                &self.target,
+                                &*self.target,
                                 BodyTarget::Player { .. }
                                     | BodyTarget::AnyTarget(
                                         AnyTargetKind::PlayerOrPlaneswalker
@@ -7610,7 +7613,7 @@ impl ExecutableBody {
                             Some(OperandFamily::DamageRecipient)
                         }
                         crate::toolbox::DamageTargetQuery::OrderedTargets { first, others } => {
-                            let dependent = self.target
+                            let dependent = *self.target
                                 == BodyTarget::OPPONENT_OR_PLANESWALKER_THEN_CREATURE
                                 && matches!(
                                     context,
@@ -7619,7 +7622,7 @@ impl ExecutableBody {
                                         ..
                                     }
                                 );
-                            if !(dependent || self.target == BodyTarget::SINGLE_ANY_TARGET)
+                            if !(dependent || *self.target == BodyTarget::SINGLE_ANY_TARGET)
                                 || self.instructions.len() != 1
                                 || !first.is_positive()
                                 || !others.is_positive()
@@ -7634,7 +7637,7 @@ impl ExecutableBody {
                                 DamageAmountSpec::Expr(ValueExpr::Literal(amt)) if amt.is_positive()
                             );
                             if !valid_amt
-                                || self.target != BodyTarget::SINGLE_ANY_TARGET
+                                || *self.target != BodyTarget::SINGLE_ANY_TARGET
                                 || self.instructions.len() != 1
                             {
                                 return Err(DefinitionError::InvalidInstruction);
@@ -7642,7 +7645,7 @@ impl ExecutableBody {
                             Some(OperandFamily::DamageRecipient)
                         }
                         crate::toolbox::DamageTargetQuery::DivideThree => {
-                            if self.target != BodyTarget::SINGLE_ANY_TARGET
+                            if *self.target != BodyTarget::SINGLE_ANY_TARGET
                                 || self.instructions.len() != 1
                                 || !matches!(
                                     context,
@@ -7663,7 +7666,7 @@ impl ExecutableBody {
                                 let qf = match query.to_move_subject() {
                                     Some(MoveSubjectRef::TargetObject) => {
                                         if !matches!(
-                                            &self.target,
+                                            &*self.target,
                                             BodyTarget::Object {
                                                 zone: TargetZone::Battlefield,
                                                 ..
@@ -7739,7 +7742,7 @@ impl ExecutableBody {
                         }
                         crate::toolbox::DamageTargetQuery::Divided { total, .. } => {
                             total.validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                            match &self.target {
+                            match &*self.target {
                                 BodyTarget::AnyTarget(
                                     AnyTargetKind::Any
                                     | AnyTargetKind::AnyOther
@@ -7779,7 +7782,7 @@ impl ExecutableBody {
                         }
                         crate::toolbox::DamageTargetQuery::Relative(rel) => match rel.as_ref() {
                             DamageRecipientsRef::Target | DamageRecipientsRef::TargetController => {
-                                Some(match &self.target {
+                                Some(match &*self.target {
                                     BodyTarget::Player { .. } => OperandFamily::Player,
                                     _ => toolbox_object_target_family(&self.target)?,
                                 })
@@ -7857,35 +7860,31 @@ impl ExecutableBody {
                                 }
                                 CombatUntapGroup::AttackersIfSourceAttacksHighestLife => matches!(
                                     context,
-                                    BodyContext::TriggerBound {
-                                        condition: TriggerSpec {
-                                            event: TriggerEvent::Attacks {
+                                    BodyContext::TriggerBound { condition, .. }
+                                        if matches!(
+                                            &*condition.event,
+                                            TriggerEvent::Attacks {
                                                 mode: AttackTriggerMode::FirstThisTurn {
                                                     highest_life: true
                                                 },
                                                 ..
-                                            },
-                                            ..
-                                        },
-                                        ..
-                                    }
+                                            }
+                                        )
                                 ),
                                 CombatUntapGroup::SourceAndControlledSubtype(kind) => {
                                     vocabulary.label(*kind).is_some()
                                         && matches!(
                                             context,
-                                            BodyContext::TriggerBound {
-                                                condition: TriggerSpec {
-                                                    event: TriggerEvent::Attacks {
+                                            BodyContext::TriggerBound { condition, .. }
+                                                if matches!(
+                                                    &*condition.event,
+                                                    TriggerEvent::Attacks {
                                                         mode: AttackTriggerMode::FirstThisTurn {
                                                             highest_life: false
                                                         },
                                                         ..
-                                                    },
-                                                    ..
-                                                },
-                                                ..
-                                            }
+                                                    }
+                                                )
                                         )
                                 }
                             };
@@ -8053,7 +8052,7 @@ impl ExecutableBody {
                                             &facts,
                                             vocabulary,
                                         )?;
-                                    if self.target != BodyTarget::None {
+                                    if *self.target != BodyTarget::None {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
                                     None
@@ -8249,7 +8248,7 @@ impl ExecutableBody {
                         }
                         crate::toolbox::PlayerMutation::ExileOnePerPlayerUntilSourceLeaves => {
                             if !matches!(
-                                &self.target,
+                                &*self.target,
                                 BodyTarget::Object {
                                     zone: TargetZone::Battlefield,
                                     ..
@@ -8263,7 +8262,7 @@ impl ExecutableBody {
                         crate::toolbox::PlayerMutation::LibraryTop(
                             crate::toolbox::LibraryTopAction::MayRevealTop,
                         ) => {
-                            if self.target != BodyTarget::None {
+                            if *self.target != BodyTarget::None {
                                 return Err(DefinitionError::OperandFamily);
                             }
                             facts.definitely_checked_top = true;
@@ -8278,7 +8277,7 @@ impl ExecutableBody {
                                 if band.min > band.max {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
-                                if band.body.target == BodyTarget::None
+                                if *band.body.target == BodyTarget::None
                                     && band.body.instructions.is_empty()
                                     && band.roll_again.is_some()
                                 {
@@ -8289,7 +8288,7 @@ impl ExecutableBody {
                                     .validate_in_with_facts(vocabulary, context, facts.clone())
                                     .is_err()
                                 {
-                                    if self.target == BodyTarget::None {
+                                    if *self.target == BodyTarget::None {
                                         band.body.validate_in_with_facts(
                                             vocabulary,
                                             context,
@@ -8354,21 +8353,21 @@ impl ExecutableBody {
                             let mut ofam = None;
                             let validate_paid = !(paid_body.instructions.is_empty()
                                 && (!cost_body.instructions.is_empty() || declined_body.is_some()));
-                            if !validate_paid && paid_body.target != BodyTarget::None {
+                            if !validate_paid && *paid_body.target != BodyTarget::None {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             for sub in std::iter::once(cost_body.as_ref())
                                 .chain(validate_paid.then_some(paid_body.as_ref()))
                                 .chain(declined_body.as_deref())
                             {
-                                if sub.target != BodyTarget::None {
+                                if *sub.target != BodyTarget::None {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
                                 if sub
                                     .validate_in_with_facts(vocabulary, context, facts.clone())
                                     .is_err()
                                 {
-                                    if self.target == BodyTarget::None {
+                                    if *self.target == BodyTarget::None {
                                         sub.validate_in_with_facts(
                                             vocabulary,
                                             context,
@@ -8400,7 +8399,7 @@ impl ExecutableBody {
                             facts.moved_library_cards = true;
                             facts.definitely_checked_top = true;
                             let tf = if *target_opponent {
-                                if self.target != BodyTarget::SINGLE_OPPONENT {
+                                if *self.target != BodyTarget::SINGLE_OPPONENT {
                                     return Err(DefinitionError::OperandFamily);
                                 }
                                 Some(OperandFamily::Player)
@@ -8417,7 +8416,7 @@ impl ExecutableBody {
                             expr.required_operand_family(&self.target)?
                         }
                         crate::toolbox::PlayerMutation::SacrificeRandomUntilLand => {
-                            if self.target != BodyTarget::SINGLE_OPPONENT {
+                            if *self.target != BodyTarget::SINGLE_OPPONENT {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             Some(OperandFamily::Player)
@@ -8425,7 +8424,7 @@ impl ExecutableBody {
                         crate::toolbox::PlayerMutation::ChooseRevealedHandCard {
                             filter, ..
                         } => {
-                            if !matches!(self.target, BodyTarget::Player { .. }) {
+                            if !matches!(*self.target, BodyTarget::Player { .. }) {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             if let Some(f) = filter {
@@ -8448,16 +8447,19 @@ impl ExecutableBody {
                                     if !matches!(
                                         context,
                                         BodyContext::TriggerBound {
-                                            condition: TriggerSpec {
-                                                event: TriggerEvent::Enters { subject: ObjectFilter::Clause(c), .. },
-                                                intervening_if: Some(cond),
-                                                ..
-                                            },
+                                            condition,
                                             grouping: TriggerGrouping::EachOccurrence,
-                                         .. } if *cond == crate::toolbox::ConditionExpr::source_has_loyalty()
-                                            && !c.any_types.is_empty()
-                                            && (c.any_types.bits() & !CardTypeMask::PERMANENT.bits()) == 0
-                                    ) || self.target != BodyTarget::None
+                                            ..
+                                        } if matches!(
+                                            condition.intervening_if.as_ref(),
+                                            Some(cond) if *cond == crate::toolbox::ConditionExpr::source_has_loyalty()
+                                        ) && matches!(
+                                            &*condition.event,
+                                            TriggerEvent::Enters { subject: ObjectFilter::Clause(c), .. }
+                                                if !c.any_types.is_empty()
+                                                    && (c.any_types.bits() & !CardTypeMask::PERMANENT.bits()) == 0
+                                        )
+                                    ) || *self.target != BodyTarget::None
                                         || index != 0
                                     {
                                         return Err(DefinitionError::InvalidInstruction);
@@ -8590,14 +8592,14 @@ impl ExecutableBody {
                                 | BodyContext::DiscardedCardCost
                                 | BodyContext::SacrificedCreature
                                 | BodyContext::TapCreatureCost => {
-                                    self.target == ability.target()
+                                    *self.target == ability.target()
                                         || (matches!(
                                             *ability,
                                             crate::attachment::AttachAbility::Equip
                                                 | crate::attachment::AttachAbility::Reconfigure
                                                 | crate::attachment::AttachAbility::Shackle
                                         ) && matches!(
-                                            &self.target,
+                                            &*self.target,
                                             BodyTarget::Object {
                                                 zone: TargetZone::Battlefield,
                                                 ..
@@ -8607,7 +8609,7 @@ impl ExecutableBody {
                                 BodyContext::TriggerBound { .. } => {
                                     *ability == crate::attachment::AttachAbility::Equip
                                         && matches!(
-                                            &self.target,
+                                            &*self.target,
                                             BodyTarget::Object {
                                                 zone: TargetZone::Battlefield,
                                                 ..
@@ -8686,7 +8688,7 @@ impl ExecutableBody {
                                 let qf = match query.to_move_subject() {
                                     Some(MoveSubjectRef::TargetObject) => {
                                         if !matches!(
-                                            &self.target,
+                                            &*self.target,
                                             BodyTarget::Object {
                                                 zone: TargetZone::Battlefield,
                                                 ..
@@ -8768,7 +8770,7 @@ impl ExecutableBody {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
-                                match &self.target {
+                                match &*self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -8783,7 +8785,7 @@ impl ExecutableBody {
                             crate::toolbox::ObjectCombatOp::ReselectAttackDefender,
                         ) => {
                             if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
-                                if self.target
+                                if *self.target
                                     != BodyTarget::filtered_permanent(
                                         ObjectFilter::creature().attacking(),
                                     )
@@ -8798,16 +8800,20 @@ impl ExecutableBody {
                         crate::toolbox::ObjectMutation::Combat(
                             crate::toolbox::ObjectCombatOp::SoulbondPair { entrant_only },
                         ) => {
-                            if self.target != BodyTarget::None
-                                || !matches!(context, BodyContext::TriggerBound {
-                                    condition: TriggerSpec {
-                                        event: TriggerEvent::Keyword(
-                                            TriggerKeywordEvent::Soulbond { entrant_only: only }
-                                        ),
+                            if *self.target != BodyTarget::None
+                                || !matches!(
+                                    context,
+                                    BodyContext::TriggerBound {
+                                        condition,
+                                        grouping: TriggerGrouping::EachOccurrence,
                                         ..
-                                    },
-                                    grouping: TriggerGrouping::EachOccurrence,
-                                 .. } if *only == *entrant_only)
+                                    } if matches!(
+                                        &*condition.event,
+                                        TriggerEvent::Keyword(
+                                            TriggerKeywordEvent::Soulbond { entrant_only: only }
+                                        ) if *only == *entrant_only
+                                    )
+                                )
                             {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
@@ -8845,7 +8851,7 @@ impl ExecutableBody {
                                     condition,
                                     grouping: TriggerGrouping::EachOccurrence
                                 , .. } if *condition == TriggerSpec::self_enters()
-                            ) || self.target != BodyTarget::None
+                            ) || *self.target != BodyTarget::None
                             {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
@@ -8863,7 +8869,7 @@ impl ExecutableBody {
                             facts.remembered_permanent = true;
                             Some(
                                 if matches!(
-                                    &self.target,
+                                    &*self.target,
                                     BodyTarget::Player { .. }
                                         | BodyTarget::AnyTarget(
                                             AnyTargetKind::Any
@@ -8903,7 +8909,7 @@ impl ExecutableBody {
                                     }
                                     None
                                 }
-                                Some(MoveSubjectRef::TargetObject) => match &self.target {
+                                Some(MoveSubjectRef::TargetObject) => match &*self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -8938,7 +8944,7 @@ impl ExecutableBody {
                                 vocabulary,
                             )?;
                             let mut fam = match spec.source.to_move_subject() {
-                                Some(MoveSubjectRef::TargetObject) => match &self.target {
+                                Some(MoveSubjectRef::TargetObject) => match &*self.target {
                                     BodyTarget::Object {
                                         zone:
                                             TargetZone::Battlefield
@@ -9044,7 +9050,7 @@ impl ExecutableBody {
                                 .map_err(|_| DefinitionError::InvalidInstruction)?;
                             match (&spec.source, spec.source.to_move_subject()) {
                                 (crate::toolbox::ObjectQuery::Bound(_), _) => None,
-                                (_, Some(MoveSubjectRef::TargetObject)) => match &self.target {
+                                (_, Some(MoveSubjectRef::TargetObject)) => match &*self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -9090,20 +9096,20 @@ impl ExecutableBody {
                         crate::toolbox::ObjectMutation::KeywordZoneAction(
                             crate::toolbox::KeywordZoneOp::ExileDefeatedSiege,
                         ) => {
-                            if self.target != BodyTarget::None
+                            if *self.target != BodyTarget::None
                                 || !matches!(
                                     context,
                                     BodyContext::TriggerBound {
-                                        condition: TriggerSpec {
-                                            event: TriggerEvent::CountersChanged {
-                                                kind: CounterTriggerKind::LastDefenseRemoved,
-                                                ..
-                                            },
-                                            ..
-                                        },
+                                        condition,
                                         grouping: TriggerGrouping::EachOccurrence,
                                         ..
-                                    }
+                                    } if matches!(
+                                        &*condition.event,
+                                        TriggerEvent::CountersChanged {
+                                            kind: CounterTriggerKind::LastDefenseRemoved,
+                                            ..
+                                        }
+                                    )
                                 )
                                 || self.instructions
                                     != [
@@ -9135,14 +9141,27 @@ impl ExecutableBody {
                         }
                         crate::toolbox::ObjectMutation::Ninjutsu
                         | crate::toolbox::ObjectMutation::Unearth => {
-                            if self.target != BodyTarget::None {
+                            if *self.target != BodyTarget::None {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             None
                         }
                         crate::toolbox::ObjectMutation::Myriad => {
-                            if self.target == BodyTarget::None
-                                && matches!(context, BodyContext::TriggerBound { condition: TriggerSpec { event: TriggerEvent::Attacks { subject, mode: AttackTriggerMode::Individual { capture_defender: true } }, .. }, grouping: TriggerGrouping::EachOccurrence , .. } if *subject == ObjectFilter::self_object())
+                            if *self.target == BodyTarget::None
+                                && matches!(
+                                    context,
+                                    BodyContext::TriggerBound {
+                                        condition,
+                                        grouping: TriggerGrouping::EachOccurrence,
+                                        ..
+                                    } if matches!(
+                                        &*condition.event,
+                                        TriggerEvent::Attacks {
+                                            subject,
+                                            mode: AttackTriggerMode::Individual { capture_defender: true }
+                                        } if *subject == ObjectFilter::self_object()
+                                    )
+                                )
                             {
                                 None
                             } else {
@@ -9151,7 +9170,7 @@ impl ExecutableBody {
                         }
                         crate::toolbox::ObjectMutation::ResolveTransfer(keyword) => {
                             if !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence , .. } if *condition == keyword.condition())
-                                || self.target != keyword.target()
+                                || *self.target != keyword.target()
                                 || self.instructions.as_slice()
                                     != keyword.ability(TriggeredAbilityId(0)).body.instructions
                             {
@@ -9165,18 +9184,18 @@ impl ExecutableBody {
                         }
                         crate::toolbox::ObjectMutation::ResolveGrowth(keyword) => {
                             if !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence , .. } if *condition == keyword.condition())
-                                || self.target != keyword.target()
+                                || *self.target != keyword.target()
                                 || self.instructions.len() != 1
                                 || matches!(keyword, GrowthKeyword::Backup { amount, .. } if amount < &0.into())
                             {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
-                            (self.target != BodyTarget::None).then_some(OperandFamily::Permanent)
+                            (*self.target != BodyTarget::None).then_some(OperandFamily::Permanent)
                         }
                         crate::toolbox::ObjectMutation::ResolveCounterKeyword(keyword) => {
                             if !matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence , .. } if *condition == TriggerSpec::counter_keyword(*keyword))
                                 || self.instructions.len() != 1
-                                || self.target != BodyTarget::None
+                                || *self.target != BodyTarget::None
                             {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
@@ -9185,7 +9204,7 @@ impl ExecutableBody {
                         crate::toolbox::ObjectMutation::KeywordZoneAction(
                             crate::toolbox::KeywordZoneOp::SacrificeStateTriggerSource,
                         ) => {
-                            if self.target != BodyTarget::None
+                            if *self.target != BodyTarget::None
                                 || !matches!(
                                     context,
                                     BodyContext::TriggerBound {
@@ -9202,20 +9221,20 @@ impl ExecutableBody {
                         crate::toolbox::ObjectMutation::KeywordZoneAction(
                             crate::toolbox::KeywordZoneOp::SacrificeEvoked,
                         ) => {
-                            if self.target != BodyTarget::None
+                            if *self.target != BodyTarget::None
                                 || !matches!(
                                     context,
                                     BodyContext::TriggerBound {
-                                        condition: TriggerSpec {
-                                            event: TriggerEvent::Enters {
-                                                cast_origin: Some(CastEntryKind::Evoked),
-                                                ..
-                                            },
-                                            ..
-                                        },
+                                        condition,
                                         grouping: TriggerGrouping::EachOccurrence,
                                         ..
-                                    }
+                                    } if matches!(
+                                        &*condition.event,
+                                        TriggerEvent::Enters {
+                                            cast_origin: Some(CastEntryKind::Evoked),
+                                            ..
+                                        }
+                                    )
                                 )
                             {
                                 return Err(DefinitionError::InvalidInstruction);
@@ -9232,7 +9251,7 @@ impl ExecutableBody {
                                     | BodyContext::ExiledCreatureCost
                                     | BodyContext::DiscardedCardCost
                                     | BodyContext::SacrificedCreature
-                            ) || self.target != BodyTarget::None
+                            ) || *self.target != BodyTarget::None
                                 || self.instructions.len() != 1
                             {
                                 return Err(DefinitionError::InvalidInstruction);
@@ -9248,7 +9267,7 @@ impl ExecutableBody {
                         crate::toolbox::ObjectMutation::KeywordZoneAction(
                             crate::toolbox::KeywordZoneOp::ReturnEarthbentCard,
                         ) => {
-                            if self.target != BodyTarget::None
+                            if *self.target != BodyTarget::None
                                 || !matches!(context, BodyContext::TriggerBound { .. })
                             {
                                 return Err(DefinitionError::InvalidInstruction);
@@ -9259,7 +9278,7 @@ impl ExecutableBody {
                             crate::toolbox::KeywordZoneOp::ExileHauntingTarget,
                         ) => {
                             if !matches!(
-                                self.target,
+                                *self.target,
                                 BodyTarget::Object {
                                     zone: TargetZone::Battlefield,
                                     ..
@@ -9273,7 +9292,7 @@ impl ExecutableBody {
                         crate::toolbox::ObjectMutation::KeywordZoneAction(
                             crate::toolbox::KeywordZoneOp::AuraSwap,
                         ) => {
-                            if self.target != BodyTarget::None {
+                            if *self.target != BodyTarget::None {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             None
@@ -9337,7 +9356,7 @@ impl ExecutableBody {
                             if !factor.is_positive() {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
-                            match &self.target {
+                            match &*self.target {
                                 BodyTarget::Object {
                                     zone: TargetZone::Battlefield,
                                     ..
@@ -9346,14 +9365,14 @@ impl ExecutableBody {
                             }
                         }
                         crate::toolbox::ContinuousPayload::BlockDeclarations(_) => {
-                            if self.target != BodyTarget::None {
+                            if *self.target != BodyTarget::None {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             None
                         }
                         crate::toolbox::ContinuousPayload::ChosenColorProtection { recipients } => {
                             match recipients {
-                                ProtectionRecipients::TargetPermanent => match &self.target {
+                                ProtectionRecipients::TargetPermanent => match &*self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -9374,8 +9393,7 @@ impl ExecutableBody {
                                         fam = merge_family(fam, Some(OperandFamily::Player))?;
                                     }
                                     if filter.uses_target_permanent() {
-                                        let multi_first_ctrl = matches!(
-                                            &self.target,
+                                        let multi_first_ctrl = matches!(&*self.target,
                                             BodyTarget::MultiTarget(spec)
                                                 if spec.slots.first().is_some_and(|s| matches!(
                                                     s.kind,
@@ -9389,14 +9407,16 @@ impl ExecutableBody {
                                         ) && filter
                                             .uses_first_target_controller();
                                         if !multi_first_ctrl {
-                                            let target_fam =
-                                                if matches!(&self.target, BodyTarget::AnyTarget(_))
-                                                    && filter.uses_first_target_controller()
-                                                {
-                                                    OperandFamily::DamageRecipient
-                                                } else {
-                                                    OperandFamily::Permanent
-                                                };
+                                            let target_fam = if matches!(
+                                                &*self.target,
+                                                BodyTarget::AnyTarget(_)
+                                            ) && filter
+                                                .uses_first_target_controller()
+                                            {
+                                                OperandFamily::DamageRecipient
+                                            } else {
+                                                OperandFamily::Permanent
+                                            };
                                             fam = merge_family(fam, Some(target_fam))?;
                                         }
                                     }
@@ -9406,7 +9426,7 @@ impl ExecutableBody {
                         }
                         crate::toolbox::ContinuousPayload::ModifyAnyNumber { parts } => {
                             if !matches!(
-                                &self.target,
+                                &*self.target,
                                 BodyTarget::Object {
                                     zone: TargetZone::Battlefield,
                                     ..
@@ -9535,7 +9555,7 @@ impl ExecutableBody {
                                         crate::characteristics::ResolvedPartSpec::Control(_)
                                     )
                                 });
-                                match &self.target {
+                                match &*self.target {
                                     BodyTarget::Spell { .. } if !has_control_part => family,
                                     BodyTarget::StackEntry(_)
                                     | BodyTarget::AnyTarget(_)
@@ -9776,7 +9796,7 @@ impl ExecutableBody {
                                             | EffectSubject::MatchingOtherThanTarget(_)
                                             | EffectSubject::TargetAndSharingColorMatching(_)
                                                 if !matches!(
-                                                    &self.target,
+                                                    &*self.target,
                                                     BodyTarget::Object {
                                                         zone: TargetZone::Battlefield,
                                                         ..
@@ -9790,7 +9810,7 @@ impl ExecutableBody {
                                     }
                                     crate::toolbox::ObjectQuery::Targets
                                         if !matches!(
-                                            &self.target,
+                                            &*self.target,
                                             BodyTarget::Object {
                                                 zone: TargetZone::Battlefield,
                                                 ..
@@ -9821,7 +9841,7 @@ impl ExecutableBody {
                                     if donor_moved {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
-                                    match &self.target {
+                                    match &*self.target {
                                         BodyTarget::Object {
                                             zone:
                                                 TargetZone::Battlefield
@@ -10099,14 +10119,14 @@ impl ExecutableBody {
                         | crate::toolbox::PromptDomain::RandomNumber { .. } => {}
                     }
                     for branch in &spec.option_branches {
-                        if branch.target != BodyTarget::None {
+                        if *branch.target != BodyTarget::None {
                             return Err(DefinitionError::InvalidInstruction);
                         }
                         if branch
                             .validate_in_with_facts(vocabulary, context, facts.clone())
                             .is_err()
                         {
-                            if self.target == BodyTarget::None {
+                            if *self.target == BodyTarget::None {
                                 branch.validate_in_with_facts(
                                     vocabulary,
                                     context,
@@ -10123,7 +10143,7 @@ impl ExecutableBody {
                                 family =
                                     merge_family(family, inherited_target_family(&self.target))?;
                             }
-                        } else if self.target != BodyTarget::None && branch.references_target() {
+                        } else if *self.target != BodyTarget::None && branch.references_target() {
                             family = merge_family(family, inherited_target_family(&self.target))?;
                         }
                     }
@@ -10212,7 +10232,7 @@ impl ExecutableBody {
                                 }
                             )
                         }) && !matches!(
-                            &self.target,
+                            &*self.target,
                             BodyTarget::Object {
                                 zone: TargetZone::Battlefield
                                     | TargetZone::OwnGraveyard
@@ -10252,7 +10272,7 @@ impl ExecutableBody {
                         .validate_in_with_facts(vocabulary, context, facts.clone())
                         .is_err()
                     {
-                        if self.target == BodyTarget::None || inner.target != BodyTarget::None {
+                        if *self.target == BodyTarget::None || *inner.target != BodyTarget::None {
                             inner.validate_in_with_facts(vocabulary, context, facts.clone())?;
                         } else {
                             let mut inherited = inner.as_ref().clone();
@@ -10260,7 +10280,7 @@ impl ExecutableBody {
                             inherited.validate_in_with_facts(vocabulary, context, facts.clone())?;
                             family = merge_family(family, inherited_target_family(&self.target))?;
                         }
-                    } else if self.target != BodyTarget::None && inner.references_target() {
+                    } else if *self.target != BodyTarget::None && inner.references_target() {
                         family = merge_family(family, inherited_target_family(&self.target))?;
                     }
                     family
@@ -10340,7 +10360,7 @@ impl ExecutableBody {
                         .validate_in_with_facts(vocabulary, context, facts.clone())
                         .is_err()
                     {
-                        if self.target == BodyTarget::None || inner.target != BodyTarget::None {
+                        if *self.target == BodyTarget::None || *inner.target != BodyTarget::None {
                             inner.validate_in_with_facts(vocabulary, context, facts.clone())?;
                         } else {
                             let mut inherited = inner.as_ref().clone();
@@ -10348,7 +10368,7 @@ impl ExecutableBody {
                             inherited.validate_in_with_facts(vocabulary, context, facts.clone())?;
                             family = merge_family(family, inherited_target_family(&self.target))?;
                         }
-                    } else if self.target != BodyTarget::None && inner.references_target() {
+                    } else if *self.target != BodyTarget::None && inner.references_target() {
                         family = merge_family(family, inherited_target_family(&self.target))?;
                     }
                     family
@@ -10473,7 +10493,7 @@ impl ExecutableBody {
                         ) => {
                             if !matches!(destination, CounterDestination::Graveyard)
                                 && !matches!(
-                                    &self.target,
+                                    &*self.target,
                                     BodyTarget::Spell {
                                         include_abilities: false,
                                         ..
@@ -10484,7 +10504,7 @@ impl ExecutableBody {
                             }
                             Some(
                                 if matches!(
-                                    &self.target,
+                                    &*self.target,
                                     BodyTarget::Spell {
                                         include_abilities: true,
                                         ..
@@ -10508,7 +10528,7 @@ impl ExecutableBody {
                             },
                         ) => Some(
                             if matches!(
-                                &self.target,
+                                &*self.target,
                                 BodyTarget::Spell {
                                     include_abilities: false,
                                     ..
@@ -10525,7 +10545,7 @@ impl ExecutableBody {
                                 single_target_only: true,
                                 ..
                             },
-                        ) => match &self.target {
+                        ) => match &*self.target {
                             BodyTarget::Spell {
                                 include_abilities: false,
                                 ..
@@ -10544,7 +10564,7 @@ impl ExecutableBody {
                             },
                         ) => {
                             if matches!(
-                                &self.target,
+                                &*self.target,
                                 BodyTarget::StackEntry(
                                     StackTargetKind::ControlledAbility { .. }
                                         | StackTargetKind::FilteredAbility { .. }
@@ -10564,7 +10584,7 @@ impl ExecutableBody {
                             },
                         ) => Some(OperandFamily::Spell),
                         (StackTargetSelector::Targeted, StackOpKind::DelayExileSpell { .. }) => {
-                            match &self.target {
+                            match &*self.target {
                                 BodyTarget::Spell {
                                     include_abilities: false,
                                     ..
@@ -10586,17 +10606,14 @@ impl ExecutableBody {
                                 ward_source: true, ..
                             },
                         ) => {
-                            if self.target != BodyTarget::None
+                            if *self.target != BodyTarget::None
                                 || !matches!(
                                     context,
                                     BodyContext::TriggerBound {
-                                        condition: TriggerSpec {
-                                            event: TriggerEvent::Targeted { .. },
-                                            ..
-                                        },
+                                        condition,
                                         grouping: TriggerGrouping::EachOccurrence,
                                         ..
-                                    }
+                                    } if matches!(&*condition.event, TriggerEvent::Targeted { .. })
                                 )
                             {
                                 return Err(DefinitionError::InvalidInstruction);
@@ -10639,7 +10656,7 @@ impl ExecutableBody {
                                     BodyContext::Unbound
                                         | BodyContext::Activated { .. }
                                         | BodyContext::DiscardedCardCost
-                                ) || self.target != BodyTarget::None
+                                ) || *self.target != BodyTarget::None
                                     || self.instructions.len() != 1
                                 {
                                     return Err(DefinitionError::InvalidInstruction);
@@ -10647,19 +10664,20 @@ impl ExecutableBody {
                                 None
                             }
                             StackOpKind::CastDefeatedSiege => {
-                                if self.target != BodyTarget::None
+                                if *self.target != BodyTarget::None
                                     || !matches!(
                                         context,
                                         BodyContext::TriggerBound {
-                                            condition: TriggerSpec {
-                                                event: TriggerEvent::CountersChanged {
-                                                    kind: CounterTriggerKind::LastDefenseRemoved,
-                                                    ..
-                                                },
-                                                ..
-                                            },
+                                            condition,
                                             grouping: TriggerGrouping::EachOccurrence,
-                                         .. }
+                                            ..
+                                        } if matches!(
+                                            &*condition.event,
+                                            TriggerEvent::CountersChanged {
+                                                kind: CounterTriggerKind::LastDefenseRemoved,
+                                                ..
+                                            }
+                                        )
                                     )
                                     || self.instructions
                                         != [
@@ -10682,7 +10700,7 @@ impl ExecutableBody {
                                         condition,
                                         grouping: TriggerGrouping::EachOccurrence
                                     , .. } if condition.event == TriggerSpec::self_cast().event
-                                ) || self.target != BodyTarget::None
+                                ) || *self.target != BodyTarget::None
                                     || self.instructions
                                         != [
                                             Instruction::StackOp(Box::new(
@@ -10700,31 +10718,39 @@ impl ExecutableBody {
                             StackOpKind::CopyOnCast(kind) => {
                                 let valid_source = match kind {
                                     CastCopyKeyword::OfferCopyToOtherPlayers => {
-                                        matches!(context, BodyContext::TriggerBound {
-                                            condition: TriggerSpec {
-                                                event: TriggerEvent::SpellCast {
+                                        matches!(
+                                            context,
+                                            BodyContext::TriggerBound {
+                                                condition,
+                                                grouping: TriggerGrouping::EachOccurrence,
+                                                ..
+                                            } if matches!(
+                                                &*condition.event,
+                                                TriggerEvent::SpellCast {
                                                     caster: TriggerPlayerScope::EnchantedPlayer,
                                                     filter,
                                                     ..
-                                                },
-                                                ..
-                                            },
-                                            grouping: TriggerGrouping::EachOccurrence,
-                                         .. } if *filter == SpellFilter::instant_or_sorcery())
+                                                } if *filter == SpellFilter::instant_or_sorcery()
+                                            )
+                                        )
                                     }
                                     CastCopyKeyword::CopyObservedSpell => {
-                                        matches!(context, BodyContext::TriggerBound {
-                                            condition: TriggerSpec {
-                                                event: TriggerEvent::SpellCast {
+                                        matches!(
+                                            context,
+                                            BodyContext::TriggerBound {
+                                                condition,
+                                                grouping: TriggerGrouping::EachOccurrence,
+                                                ..
+                                            } if matches!(
+                                                &*condition.event,
+                                                TriggerEvent::SpellCast {
                                                     caster: TriggerPlayerScope::Relation(PlayerRelation::Controller),
                                                     filter,
                                                     self_cast: false,
                                                     ..
-                                                },
-                                                ..
-                                            },
-                                            grouping: TriggerGrouping::EachOccurrence,
-                                         .. } if *filter == SpellFilter::instant_or_sorcery().from_own_library())
+                                                } if *filter == SpellFilter::instant_or_sorcery().from_own_library()
+                                            )
+                                        )
                                     }
                                     _ => {
                                         matches!(context, BodyContext::TriggerBound { condition, grouping: TriggerGrouping::EachOccurrence , .. } if *condition == TriggerSpec::self_cast())
@@ -10732,7 +10758,7 @@ impl ExecutableBody {
                                 };
                                 if !valid_source
                                     || self.instructions.len() != 1
-                                    || self.target != BodyTarget::None
+                                    || *self.target != BodyTarget::None
                                 {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
@@ -10751,7 +10777,7 @@ impl ExecutableBody {
                             _ => None,
                         },
                         (StackTargetSelector::CopyTarget(ct), _) => match ct {
-                            StackCopyTarget::TargetSpell => match &self.target {
+                            StackCopyTarget::TargetSpell => match &*self.target {
                                 BodyTarget::Spell {
                                     include_abilities: false,
                                     ..
@@ -10765,7 +10791,7 @@ impl ExecutableBody {
                                 }
                                 _ => return Err(DefinitionError::OperandFamily),
                             },
-                            StackCopyTarget::TargetAbility => match &self.target {
+                            StackCopyTarget::TargetAbility => match &*self.target {
                                 BodyTarget::Spell {
                                     include_abilities: true,
                                     ..
@@ -10773,7 +10799,7 @@ impl ExecutableBody {
                                 | BodyTarget::StackEntry(_) => Some(OperandFamily::StackEntry),
                                 _ => return Err(DefinitionError::OperandFamily),
                             },
-                            StackCopyTarget::TargetSpellOrAbility => match &self.target {
+                            StackCopyTarget::TargetSpellOrAbility => match &*self.target {
                                 BodyTarget::Spell {
                                     include_abilities: false,
                                     ..
@@ -10983,8 +11009,8 @@ impl ExecutableBody {
                         || body
                             .permanent_target_bounds()
                             .is_some_and(|(_, max)| max >= usize::from(u16::MAX));
-                    if self.target != BodyTarget::None
-                        || body.target == BodyTarget::None
+                    if *self.target != BodyTarget::None
+                        || *body.target == BodyTarget::None
                         || body.instructions.is_empty()
                         || disallowed_bounds
                         || !body.instructions.iter().any(Instruction::uses_mode_target)
@@ -11059,7 +11085,7 @@ impl ExecutableBody {
                                         }
                                         MoveSubjectRef::TargetObject => {
                                             if !matches!(
-                                                &self.target,
+                                                &*self.target,
                                                 BodyTarget::Object {
                                                     zone: TargetZone::Battlefield,
                                                     ..
@@ -11121,7 +11147,7 @@ impl ExecutableBody {
                             AuraSearchHost::TargetPlayer => ResolvingPlayer::TargetPlayer
                                 .validate(context, &self.target, false)?,
                             AuraSearchHost::EnchantedPlayerWithDifferentCurseNames => {
-                                if self.target != BodyTarget::None
+                                if *self.target != BodyTarget::None
                                     || !matches!(
                                         context,
                                         BodyContext::TriggerBound {
@@ -11136,12 +11162,12 @@ impl ExecutableBody {
                             }
                         }
                     } else if filter.source == SearchSource::TargetOpponentLibrary {
-                        if self.target != BodyTarget::SINGLE_OPPONENT {
+                        if *self.target != BodyTarget::SINGLE_OPPONENT {
                             return Err(DefinitionError::OperandFamily);
                         }
                         Some(OperandFamily::Player)
                     } else if filter.source == SearchSource::TargetPlayerLibrary {
-                        if !matches!(self.target, BodyTarget::Player { .. }) {
+                        if !matches!(*self.target, BodyTarget::Player { .. }) {
                             return Err(DefinitionError::OperandFamily);
                         }
                         Some(OperandFamily::Player)
@@ -11210,22 +11236,18 @@ impl ExecutableBody {
                     });
                     if matches!(
                         context,
-                        BodyContext::TriggerBound {
-                            condition: TriggerSpec {
-                                zone: TriggerZone::Graveyard,
-                                ..
-                            } | TriggerSpec {
-                                event: TriggerEvent::PlayerAction {
-                                    action: PlayerTriggerAction::DiscardedByOpponent(_),
-                                    ..
-                                } | TriggerEvent::ScopedPlayerAction {
-                                    action: PlayerTriggerAction::DiscardedByOpponent(_),
-                                    ..
-                                },
-                                ..
-                            },
-                            ..
-                        }
+                        BodyContext::TriggerBound { condition, .. }
+                            if condition.zone == TriggerZone::Graveyard
+                                || matches!(
+                                    &*condition.event,
+                                    TriggerEvent::PlayerAction {
+                                        action: PlayerTriggerAction::DiscardedByOpponent(_),
+                                        ..
+                                    } | TriggerEvent::ScopedPlayerAction {
+                                        action: PlayerTriggerAction::DiscardedByOpponent(_),
+                                        ..
+                                    }
+                                )
                     ) {
                         delayed_spec.zone = TriggerZone::Graveyard;
                     }
@@ -11242,7 +11264,7 @@ impl ExecutableBody {
                         .validate_in_with_x(vocabulary, delayed_ctx, allow_x)
                         .is_err()
                     {
-                        if self.target == BodyTarget::None || body.target != BodyTarget::None {
+                        if *self.target == BodyTarget::None || *body.target != BodyTarget::None {
                             body.validate_in_with_x(vocabulary, delayed_ctx, allow_x)?;
                         } else {
                             let mut inherited = body.as_ref().clone();
@@ -11253,7 +11275,7 @@ impl ExecutableBody {
                                 inherited_target_family(&self.target),
                             )?;
                         }
-                    } else if self.target != BodyTarget::None && body.references_target() {
+                    } else if *self.target != BodyTarget::None && body.references_target() {
                         delayed_family =
                             merge_family(delayed_family, inherited_target_family(&self.target))?;
                     }
@@ -11378,7 +11400,7 @@ impl ExecutableBody {
                 }
                 Instruction::RepeatLoop(spec) => {
                     let body = &spec.body;
-                    if body.target != BodyTarget::None {
+                    if *body.target != BodyTarget::None {
                         return Err(DefinitionError::InvalidInstruction);
                     }
                     if let Some(count) = &spec.count {
@@ -11426,11 +11448,11 @@ impl ExecutableBody {
                         .is_ok()
                     {
                         None
-                    } else if self.target != BodyTarget::None {
+                    } else if *self.target != BodyTarget::None {
                         let mut inherited = body.clone();
                         inherited.target = self.target.clone();
                         inherited.validate_in_with_facts(vocabulary, context, loop_facts)?;
-                        match &self.target {
+                        match &*self.target {
                             BodyTarget::Player { .. } => Some(OperandFamily::Player),
                             BodyTarget::Object {
                                 zone: TargetZone::Battlefield,
@@ -11464,7 +11486,7 @@ impl ExecutableBody {
                 let returned_permanent_followup = facts.returned_graveyard_target
                     && matches!(family, OperandFamily::Permanent)
                     && matches!(
-                        &self.target,
+                        &*self.target,
                         BodyTarget::Object {
                             zone: TargetZone::OwnGraveyard
                                 | TargetZone::AnyGraveyard { .. }
@@ -11488,17 +11510,17 @@ impl ExecutableBody {
                     matches!(instruction, Instruction::ApplyContinuous(_))
                         && matches!(family, OperandFamily::Permanent)
                         && (matches!(
-                            &self.target,
+                            &*self.target,
                             BodyTarget::StackEntry(_)
                                 | BodyTarget::Object {
                                     zone: TargetZone::OwnGraveyard
                                         | TargetZone::AnyGraveyard { .. },
                                     ..
                                 }
-                        ) || (matches!(self.target, BodyTarget::Spell { .. })
+                        ) || (matches!(*self.target, BodyTarget::Spell { .. })
                             && !continuous_has_control));
                 let any_target_permanent_followup = matches!(
-                    (&self.target, family),
+                    (self.target.as_ref(), family),
                     (BodyTarget::AnyTarget(_), OperandFamily::Permanent)
                 ) && (consuming
                     || matches!(
@@ -11506,7 +11528,7 @@ impl ExecutableBody {
                         Instruction::BranchCondition { .. } | Instruction::ApplyContinuous(_)
                     ));
                 let multi_target_damage_recipient = matches!(
-                    (&self.target, family),
+                    (self.target.as_ref(), family),
                     (BodyTarget::MultiTarget(spec), OperandFamily::DamageRecipient)
                         if spec.division_slot.is_some()
                             || (!spec.slots.is_empty()
@@ -11522,7 +11544,7 @@ impl ExecutableBody {
                                 )))
                 );
                 let multi_target_single_slot_player = matches!(
-                    (&self.target, family),
+                    (self.target.as_ref(), family),
                     (BodyTarget::MultiTarget(spec), OperandFamily::Player)
                         if spec.slots.len() == 1
                             && matches!(spec.slots[0].min, TargetBound::Fixed(1))
@@ -11542,7 +11564,7 @@ impl ExecutableBody {
                     && !multi_target_damage_recipient
                     && !multi_target_single_slot_player
                     && !matches!(
-                        (&self.target, family),
+                        (self.target.as_ref(), family),
                         (
                             BodyTarget::Object {
                                 zone: TargetZone::Battlefield
@@ -11784,7 +11806,7 @@ impl ExecutableBody {
                 }
             }
         }
-        if self.target != BodyTarget::None && !self.target.is_multi_target() && !consuming {
+        if *self.target != BodyTarget::None && !self.target.is_multi_target() && !consuming {
             return Err(DefinitionError::PhantomTarget);
         }
         Ok(())
@@ -12363,7 +12385,7 @@ impl ExecutableBody {
                     } = action
                         && body.instructions.iter().any(Instruction::uses_mode_target)
                     {
-                        let body_fam = match &self.target {
+                        let body_fam = match &*self.target {
                             BodyTarget::AnyTarget(_) => Some(OperandFamily::DamageRecipient),
                             BodyTarget::Player { .. } => Some(OperandFamily::Player),
                             BodyTarget::Object { .. } => Some(OperandFamily::Permanent),
@@ -12480,7 +12502,7 @@ impl ExecutableBody {
                     followup.as_deref()
                     && body.instructions.iter().any(Instruction::uses_mode_target)
                 {
-                    let follow_fam = match &self.target {
+                    let follow_fam = match &*self.target {
                         BodyTarget::AnyTarget(_) => Some(OperandFamily::DamageRecipient),
                         BodyTarget::Player { .. } => Some(OperandFamily::Player),
                         BodyTarget::Object { .. } => Some(OperandFamily::Permanent),
@@ -12588,7 +12610,7 @@ impl ExecutableBody {
                 _ => None,
             };
             let recipient_family = match spec.recipient {
-                PreventionRecipientSpec::Target => match &self.target {
+                PreventionRecipientSpec::Target => match &*self.target {
                     BodyTarget::Object {
                         zone: TargetZone::Battlefield,
                         ..
@@ -13227,7 +13249,7 @@ impl TriggeredAbility {
         };
         (self.condition == keyword.condition()
             && self.grouping == TriggerGrouping::EachOccurrence
-            && self.body.target == BodyTarget::None)
+            && *self.body.target == BodyTarget::None)
             .then_some(keyword)
     }
 
@@ -13250,7 +13272,7 @@ impl TriggeredAbility {
     pub fn is_exalted(&self) -> bool {
         self.condition == TriggerSpec::attacks(ObjectFilter::any(), AttackTriggerMode::Alone)
             && self.grouping == TriggerGrouping::EachOccurrence
-            && self.body.target == BodyTarget::None
+            && *self.body.target == BodyTarget::None
             && self.body.instructions.as_slice() == [Self::exalted_instruction()]
     }
     /// Construct one independent instance of exalted (CR 702.83).
@@ -14245,7 +14267,7 @@ pub struct Program {
     /// This spell requires discarding one other card as an additional cost.
     pub discard_cast_cost: bool,
     /// Optional filter restricting the card discarded for `discard_cast_cost`.
-    pub discard_cast_cost_filter: Option<ObjectFilter>,
+    pub discard_cast_cost_filter: Option<Box<ObjectFilter>>,
     /// Creature cards the caster must exile from their graveyard to cast this spell.
     pub graveyard_creature_exile_cost: u8,
     /// Exile X cards from the casting player's graveyard as an additional cost.
@@ -14255,7 +14277,7 @@ pub struct Program {
     /// Casting this spell requires sacrificing one permanent (creature by default) the caster controls.
     pub sacrifice_creature_cast_cost: bool,
     /// Optional filter restricting the permanent sacrificed for `sacrifice_creature_cast_cost`.
-    pub sacrifice_cast_cost_filter: Option<ObjectFilter>,
+    pub sacrifice_cast_cost_filter: Option<Box<ObjectFilter>>,
     /// The caster may tap any number of untapped creatures they control as an additional cost.
     pub tap_creatures_cast_cost: bool,
     /// Reveal a colorless creature card in hand as an additional casting cost.
@@ -14303,7 +14325,7 @@ pub struct Program {
     pub mana: Vec<ManaAbility>,
     pub activated: Vec<ActivatedAbility>,
     pub triggered: Vec<TriggeredAbility>,
-    pub continuous: Option<StaticContinuousAbility>,
+    pub continuous: Option<Box<StaticContinuousAbility>>,
     /// Further printed battlefield abilities, each with an independent identity and selector.
     pub additional_battlefield_abilities: Vec<StaticContinuousAbility>,
     /// Optional source-condition gates keyed by static ability identity (Class levels, Solved Cases, "As long as ...").
@@ -14662,7 +14684,7 @@ impl Program {
     /// A sacrifice whose mana value sets the division total, with no X in the price.
     pub fn division_from_sacrificed_mana_value(&self) -> bool {
         self.x_mana_symbols == 0
-            && matches!(self.sacrifice_cast_cost_filter, Some(ObjectFilter::Clause(c)) if c.mana_value == ManaValueFilter::EqualX)
+            && matches!(self.sacrifice_cast_cost_filter.as_deref(), Some(ObjectFilter::Clause(c)) if c.mana_value == ManaValueFilter::EqualX)
             && matches!(&self.kind, ProgramKind::Spell(spell) if spell.body.target_division_expr().is_some_and(ValueExpr::is_chosen_x))
     }
 
@@ -14719,7 +14741,7 @@ impl Program {
     ) -> Option<&mut Option<crate::characteristics::Color>> {
         let crate::characteristics::StaticContinuousAbility::CharacteristicDefining {
             parts, ..
-        } = self.continuous.as_mut()?
+        } = self.continuous.as_deref_mut()?
         else {
             return None;
         };
@@ -15124,7 +15146,8 @@ impl Program {
     #[must_use]
     pub fn commander_deck_rules(&self) -> Vec<&crate::characteristics::CommanderDeckRule> {
         self.continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&self.additional_battlefield_abilities)
             .filter_map(|ability| match ability {
                 StaticContinuousAbility::CommanderDeckRule { rule, .. } => Some(rule),
@@ -15198,14 +15221,14 @@ impl Program {
             power: NumericExpression::Literal(base.power),
             toughness: NumericExpression::Literal(base.toughness),
         }));
-        program.continuous = Some(StaticContinuousAbility::Battlefield {
+        program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(1),
             selector: PermanentSelector {
                 station_at: Some(minimum),
                 ..PermanentSelector::default()
             },
             parts: StaticParts(parts),
-        });
+        }));
         program
     }
     pub fn artifact(casting_cost: Option<ManaCost>, activated: Vec<ActivatedAbility>) -> Self {
@@ -15238,7 +15261,7 @@ impl Program {
             .enchantment_subtypes
             .insert(EnchantmentSubtype::Aura);
         if let ProgramKind::Permanent(permanent) = &mut program.kind {
-            permanent.attachment = Some(crate::attachment::AttachmentKind::Aura(restriction));
+            permanent.attachment = Some(crate::attachment::AttachmentKind::aura(restriction));
         }
         program
     }
@@ -15461,7 +15484,8 @@ impl Program {
         }
         for ability in self
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&self.additional_battlefield_abilities)
         {
             if let StaticContinuousAbility::CharacteristicDefining { parts, .. } = ability {
@@ -15536,7 +15560,8 @@ impl Program {
     /// The qualified name domain on this exact prospective definition.
     pub fn nonland_card_names(&self) -> Option<&std::sync::Arc<crate::land::NonlandCardNames>> {
         self.continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&self.additional_battlefield_abilities)
             .find_map(|rule| match rule {
                 crate::characteristics::StaticContinuousAbility::Restriction {
@@ -15554,7 +15579,8 @@ impl Program {
     pub fn max_copies_in_deck(&self) -> Option<u8> {
         self.max_copies_in_deck.or_else(|| {
             self.continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&self.additional_battlefield_abilities)
                 .find_map(|ab| match ab {
                     StaticContinuousAbility::DeckMaxCopies { max, .. } => Some(*max),
@@ -15638,7 +15664,7 @@ impl Program {
                 || back.siege_back.is_some()
                 || !self.triggered.iter().any(|t| {
                     matches!(
-                        t.condition.event,
+                        &*t.condition.event,
                         TriggerEvent::CountersChanged {
                             kind: CounterTriggerKind::LastDefenseRemoved,
                             ..
@@ -16082,13 +16108,13 @@ impl Program {
         if self.discard_cast_cost && self.has_type(CardType::Land) {
             return Err(DefinitionError::CastingCost);
         }
-        if let Some(filter) = self.discard_cast_cost_filter {
+        if let Some(filter) = self.discard_cast_cost_filter.as_deref() {
             if !self.discard_cast_cost {
                 return Err(DefinitionError::CastingCost);
             }
             filter.validate_vocabulary(vocabulary)?;
         }
-        if let Some(filter) = self.sacrifice_cast_cost_filter {
+        if let Some(filter) = self.sacrifice_cast_cost_filter.as_deref() {
             if !self.sacrifice_creature_cast_cost {
                 return Err(DefinitionError::CastingCost);
             }
@@ -16412,7 +16438,7 @@ impl Program {
             if matches!(
                 self.conditional_cost,
                 Some(ConditionalCastCost::Overload { .. })
-            ) && unbracketed.target != BodyTarget::None
+            ) && *unbracketed.target != BodyTarget::None
             {
                 return Err(DefinitionError::CastingCost);
             }
@@ -16471,7 +16497,7 @@ impl Program {
                 if !permanent
                     || !self.triggered.iter().any(|a| {
                         matches!(
-                            a.condition.event,
+                            &*a.condition.event,
                             TriggerEvent::Enters {
                                 cast_origin: Some(CastEntryKind::Evoked),
                                 ..
@@ -16502,7 +16528,7 @@ impl Program {
                 || (*kind == EndStepCast::Blitz
                     && !self.triggered.iter().any(|a| {
                         matches!(
-                            a.condition.event,
+                            &*a.condition.event,
                             TriggerEvent::Dies {
                                 mode: DiesTriggerMode::Blitz,
                                 ..
@@ -16722,7 +16748,8 @@ impl Program {
         }
         for ability in self
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&self.additional_battlefield_abilities)
         {
             if !static_ids.insert(ability.id()) {
@@ -16745,7 +16772,8 @@ impl Program {
         for id in &self.continues_until_eot_if_leaves {
             let is_battlefield = self
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&self.additional_battlefield_abilities)
                 .any(|ability| {
                     ability.id() == *id
@@ -16758,7 +16786,7 @@ impl Program {
         match &self.kind {
             ProgramKind::Permanent(value) => {
                 use crate::attachment::AttachmentKind;
-                if value.attachment.is_some_and(|kind| {
+                if value.attachment.as_ref().is_some_and(|kind| {
                     !self.has_type(match kind {
                         AttachmentKind::Aura(_) => CardType::Enchantment,
                         AttachmentKind::Equipment | AttachmentKind::Fortification => {
@@ -16768,9 +16796,10 @@ impl Program {
                 }) {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-                if let Some(AttachmentKind::Aura(
-                    crate::attachment::EnchantRestriction::Matching(filter),
-                )) = value.attachment
+                if let Some(crate::attachment::EnchantRestriction::Matching(filter)) = value
+                    .attachment
+                    .as_ref()
+                    .and_then(AttachmentKind::aura_restriction)
                 {
                     filter.validate_vocabulary(vocabulary)?;
                 }
@@ -16906,7 +16935,7 @@ impl Program {
                     .iter()
                     .any(|op| matches!(op, Instruction::FixedTargetClause(_)));
                 if fixed
-                    && (spell.body.target != BodyTarget::None
+                    && (*spell.body.target != BodyTarget::None
                         || spell.body.permanent_target_bounds().is_some())
                 {
                     return Err(DefinitionError::InvalidInstruction);
@@ -16995,13 +17024,13 @@ impl Program {
                         }
                     }
                     if let Some(prefix) = &modes.prefix {
-                        if prefix.target != BodyTarget::None {
+                        if *prefix.target != BodyTarget::None {
                             return Err(DefinitionError::InvalidInstruction);
                         }
                         prefix.validate_in(vocabulary, cost_context)?;
                     }
                     if let Some(suffix) = &modes.suffix {
-                        if suffix.target != BodyTarget::None {
+                        if *suffix.target != BodyTarget::None {
                             return Err(DefinitionError::InvalidInstruction);
                         }
                         suffix.validate_in(vocabulary, cost_context)?;
@@ -17102,7 +17131,7 @@ impl Program {
                         ability.condition.zone,
                         TriggerZone::Graveyard | TriggerZone::Exile | TriggerZone::Any
                     ) && !matches!(
-                        ability.condition.event,
+                        &*ability.condition.event,
                         TriggerEvent::SpellCast {
                             self_cast: true,
                             ..
@@ -17410,8 +17439,7 @@ impl Program {
                 .unwrap_or(&[]);
             let has_counter_removal_extra =
                 extra_costs.iter().any(Self::extra_cost_removes_counters);
-            if matches!(
-                ability.body.target,
+            if matches!(*ability.body.target,
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield,
                     filter,
@@ -17481,7 +17509,8 @@ impl Program {
                     ability: Some(attach),
                     ..
                 }) = &spec.op
-                && (self.permanent().and_then(|value| value.attachment) != Some(attach.kind())
+                && (self.permanent().and_then(|value| value.attachment.as_ref())
+                    != Some(&attach.kind())
                     || (ability.source_cost != SourceCost::None
                         && !(*attach == crate::attachment::AttachAbility::Equip
                             && !matches!(
@@ -17611,8 +17640,7 @@ impl Program {
                     BodyContext::DiscardedCardCost
                 }
                 SourceCost::Discard { .. } => BodyContext::DiscardedCardCost,
-                _ if matches!(
-                    ability.body.target,
+                _ if matches!(*ability.body.target,
                     BodyTarget::Object {
                         zone: TargetZone::Battlefield,
                         filter,
@@ -17653,8 +17681,7 @@ impl Program {
                             | Instruction::RepeatLoop(_)
                     )
                 }) => BodyContext::ACTIVATED,
-                _ if matches!(
-                    ability.body.target,
+                _ if matches!(*ability.body.target,
                     BodyTarget::Object {
                         zone: TargetZone::Battlefield,
                         filter,
@@ -17687,13 +17714,13 @@ impl Program {
                     }
                 }
                 if let Some(prefix) = &modes.prefix {
-                    if prefix.target != BodyTarget::None {
+                    if *prefix.target != BodyTarget::None {
                         return Err(DefinitionError::InvalidInstruction);
                     }
                     prefix.validate_in(vocabulary, context)?;
                 }
                 if let Some(suffix) = &modes.suffix {
-                    if suffix.target != BodyTarget::None {
+                    if *suffix.target != BodyTarget::None {
                         return Err(DefinitionError::InvalidInstruction);
                     }
                     suffix.validate_in(vocabulary, context)?;
@@ -17728,7 +17755,7 @@ impl Program {
                     ..
                 }
             ) {
-                if ability.body.target != BodyTarget::single_spell(SpellFilter::any())
+                if *ability.body.target != BodyTarget::single_spell(SpellFilter::any())
                     || !matches!(
                         ability.body.instructions.as_slice(),
                         [Instruction::StackOp(spec)]
@@ -17799,7 +17826,7 @@ impl Program {
             };
             if let Some(operation) = enters_from_zone {
                 if !matches!(self.kind, ProgramKind::Permanent(_))
-                    || ability.body.target != BodyTarget::None
+                    || *ability.body.target != BodyTarget::None
                     || ability.body.instructions != [operation]
                 {
                     return Err(DefinitionError::InvalidInstruction);
@@ -17819,7 +17846,7 @@ impl Program {
             } else if ability.source_cost
                 == SourceCost::HandDiscardSelf(HandDiscardKeyword::Reinforce)
             {
-                if ability.body.target != BodyTarget::SINGLE_CREATURE
+                if *ability.body.target != BodyTarget::SINGLE_CREATURE
                     || !matches!(
                         ability.body.instructions.as_slice(),
                         [Instruction::MutateObject(spec)]
@@ -17843,7 +17870,7 @@ impl Program {
                 if ability.source_cost != SourceCost::Sacrifice
                     || self.activation_tables.restrictions.get(&ability.id)
                         != Some(&crate::activated::ActivationRestriction::Sorcery)
-                    || ability.body.target != BodyTarget::None
+                    || *ability.body.target != BodyTarget::None
                     || !matches!(
                         ability.body.instructions.as_slice(),
                         [Instruction::SearchLibrary { filter }]
@@ -17856,7 +17883,7 @@ impl Program {
             } else if ability.source_cost
                 == SourceCost::HandDiscardSelf(HandDiscardKeyword::Transmute)
             {
-                if ability.body.target != BodyTarget::None
+                if *ability.body.target != BodyTarget::None
                     || !matches!(
                         ability.body.instructions.as_slice(),
                         [Instruction::SearchLibrary { filter }]
@@ -17888,7 +17915,7 @@ impl Program {
                 {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-            } else if ability.body.target == BodyTarget::None
+            } else if *ability.body.target == BodyTarget::None
                 && !has_fixed_clauses
                 && !self
                     .activation_tables
@@ -17998,7 +18025,7 @@ impl TriggeredAbility {
     ) -> Result<(), DefinitionError> {
         self.condition.validate_vocabulary(vocabulary)?;
         if let TriggerEvent::Keyword(TriggerKeywordEvent::Soulbond { entrant_only }) =
-            self.condition.event
+            *self.condition.event
             && !matches!(
                 self.body.instructions.as_slice(),
                 [Instruction::MutateObject(spec)]
@@ -18023,29 +18050,29 @@ impl TriggeredAbility {
         | TriggerEvent::ScopedPlayerAction {
             action: PlayerTriggerAction::Sacrificed(ObjectFilter::Clause(c)),
             ..
-        } = self.condition.event
+        } = &*self.condition.event
             && (c.any_types.bits() & !CardTypeMask::PERMANENT.bits()) != 0
         {
             return Err(DefinitionError::InvalidInstruction);
         }
         if let TriggerEvent::StateThreshold(StateThresholdKind::SourceCounters { kind, .. }) =
-            self.condition.event
+            &*self.condition.event
             && (!kind.is_permanent() || self.grouping != TriggerGrouping::EachOccurrence)
         {
             return Err(DefinitionError::InvalidInstruction);
         }
         if let TriggerEvent::StateThreshold(StateThresholdKind::ControlledSubtype {
             minimum, ..
-        }) = self.condition.event
-            && (minimum == 0 || self.grouping != TriggerGrouping::EachOccurrence)
+        }) = &*self.condition.event
+            && (*minimum == 0 || self.grouping != TriggerGrouping::EachOccurrence)
         {
             return Err(DefinitionError::InvalidInstruction);
         }
         if let TriggerEvent::CountersChanged {
             kind: CounterTriggerKind::SagaChapter(chapter),
             ..
-        } = self.condition.event
-            && (chapter == 0 || self.grouping != TriggerGrouping::EachOccurrence)
+        } = &*self.condition.event
+            && (*chapter == 0 || self.grouping != TriggerGrouping::EachOccurrence)
         {
             return Err(DefinitionError::InvalidInstruction);
         }
@@ -18059,7 +18086,7 @@ impl TriggeredAbility {
         }
         // The printed suspend action supplies its own two exile abilities.
         if matches!(
-            self.condition.event,
+            &*self.condition.event,
             TriggerEvent::Keyword(TriggerKeywordEvent::Counter(
                 CounterKeyword::SuspendUpkeep | CounterKeyword::SuspendLastCounter
             ))
@@ -18075,7 +18102,7 @@ impl TriggeredAbility {
             return Err(DefinitionError::InvalidInstruction);
         }
         if matches!(
-            self.condition.event,
+            &*self.condition.event,
             TriggerEvent::BlocksOrBlocked {
                 kind: BlockTriggerKind::BlockedByEach {
                     without_flanking_only: true
@@ -18546,5 +18573,38 @@ mod mega_wave_c2_tests {
             }))],
         );
         assert!(dyn_loop.validate(&vocab).is_ok());
+    }
+
+    #[test]
+    fn struct_sizes_stay_compact() {
+        let sz_program = std::mem::size_of::<Program>();
+        let sz_printed = std::mem::size_of::<crate::characteristics::PrintedText>();
+        let sz_chars = std::mem::size_of::<crate::characteristics::ObjectCharacteristics>();
+        let sz_body = std::mem::size_of::<ExecutableBody>();
+        let sz_trigger = std::mem::size_of::<TriggeredAbility>();
+        let sz_game_state = std::mem::size_of::<crate::game::GameState>();
+        eprintln!(
+            "STRUCT_SIZES Program={sz_program} PrintedText={sz_printed} ObjectCharacteristics={sz_chars} ExecutableBody={sz_body} TriggeredAbility={sz_trigger} GameState={sz_game_state}"
+        );
+        assert!(
+            sz_program <= 6_144,
+            "Program grew too large ({sz_program} B); box rare inline fields to keep catalog & GameState RAM compact"
+        );
+        assert!(
+            sz_printed <= 4_096,
+            "PrintedText grew too large ({sz_printed} B); box rare inline fields"
+        );
+        assert!(
+            sz_chars <= 4_096,
+            "ObjectCharacteristics grew too large ({sz_chars} B); box rare inline fields"
+        );
+        assert!(
+            sz_body <= 512,
+            "ExecutableBody grew too large ({sz_body} B)"
+        );
+        assert!(
+            sz_trigger <= 1_024,
+            "TriggeredAbility grew too large ({sz_trigger} B)"
+        );
     }
 }

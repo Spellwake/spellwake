@@ -472,7 +472,7 @@ fn domain_3_combat_declaration_and_damage_structured_queries() {
     // must report `requires_declaration == true` and `AttackRequirementUnsatisfied`.
     let mut must_attacker =
         creature_with_keywords(None, 3, 3, &[KeywordAbility::Haste], "Reckless Scout");
-    must_attacker.continuous = Some(StaticContinuousAbility::Battlefield {
+    must_attacker.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceItself,
@@ -481,7 +481,7 @@ fn domain_3_combat_declaration_and_damage_structured_queries() {
         parts: StaticParts(vec![StaticPart::BlockingRestriction(
             BlockingRestriction::MustAttackEachCombatIfAble,
         )]),
-    });
+    }));
     let normal_attacker = creature_with_keywords(
         None,
         5,
@@ -497,7 +497,7 @@ fn domain_3_combat_declaration_and_damage_structured_queries() {
         "Menace Raider",
     );
     let mut tax_enchant = named(Program::enchantment(None), "Attack Tax Pillar");
-    tax_enchant.continuous = Some(StaticContinuousAbility::Battlefield {
+    tax_enchant.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(2),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -517,7 +517,7 @@ fn domain_3_combat_declaration_and_damage_structured_queries() {
                 tax_source: None,
             },
         ))]),
-    });
+    }));
     let defender_a = creature_with_keywords(None, 2, 2, &[], "Bear A");
     let defender_b = creature_with_keywords(None, 2, 2, &[], "Bear B");
     let board_a = ObjectDestination::Battlefield { controller: SEAT_A };

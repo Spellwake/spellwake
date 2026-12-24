@@ -597,10 +597,10 @@ fn lower_recover_trigger(
     }
 
     let condition = TriggerSpec {
-        event: TriggerEvent::Dies {
+        event: Box::new(TriggerEvent::Dies {
             subject: ObjectFilter::creature().owned(),
             mode: DiesTriggerMode::Creature,
-        },
+        }),
         zone: TriggerZone::Graveyard,
         intervening_if: None,
         recheck_on_resolution: false,
@@ -1091,7 +1091,7 @@ pub(crate) fn lower_granted_keywords(
         match (kw.kind, &kw.param) {
             (v2::KeywordKind::Enchant, param) => {
                 let restriction = lower_enchant_param(param, ctx)?;
-                out.ability_change.granted_attachment = Some(AttachmentKind::Aura(restriction));
+                out.ability_change.granted_attachment = Some(AttachmentKind::aura(restriction));
             }
             (v2::KeywordKind::Protection, Some(param)) => {
                 if let v2::KeywordParam::Filter(flt) = param
@@ -2144,7 +2144,7 @@ pub(crate) fn apply_face_keyword(
             };
             if def
                 .attachment
-                .replace(AttachmentKind::Aura(restriction))
+                .replace(AttachmentKind::aura(restriction))
                 .is_some()
             {
                 return Err(LoweringError::Unsupported("v2:kw:duplicate-attachment"));
@@ -5044,7 +5044,7 @@ pub(crate) fn apply_face_keyword(
                     },
                 };
             if program.continuous.is_none() {
-                program.continuous = Some(ab);
+                program.continuous = Some(Box::new(ab));
             } else {
                 program.additional_battlefield_abilities.push(ab);
             }
@@ -5061,7 +5061,7 @@ pub(crate) fn apply_face_keyword(
                     },
                 };
             if program.continuous.is_none() {
-                program.continuous = Some(ab);
+                program.continuous = Some(Box::new(ab));
             } else {
                 program.additional_battlefield_abilities.push(ab);
             }
@@ -6072,7 +6072,7 @@ fn push_combat_kw(program: &mut Program, ctx: &mut LowerCtx<'_>, kw: CombatTrigg
 
 fn push_static(program: &mut Program, ab: StaticContinuousAbility) {
     if program.continuous.is_none() {
-        program.continuous = Some(ab);
+        program.continuous = Some(Box::new(ab));
     } else {
         program.additional_battlefield_abilities.push(ab);
     }
