@@ -59,6 +59,7 @@ pub(super) struct LiveGameSession {
     flushed_revision: u64,
     last_flushed_paused: Option<BTreeMap<Uuid, bool>>,
     flush_failures: u8,
+    last_flush_error_tag: Option<String>,
     pending: Vec<PendingRamStep>,
     receipts: HashMap<Uuid, (PlayerCommand, ApiResponse<PlayerCommandAck>)>,
     /// Cached views for the current `checkpoint.basis().revision` keyed by `viewer_seat_id`.
@@ -107,6 +108,7 @@ impl LiveGameSession {
             flushed_revision,
             last_flushed_paused: None,
             flush_failures: 0,
+            last_flush_error_tag: None,
             pending: Vec::new(),
             receipts: HashMap::new(),
             views_revision: flushed_revision,
@@ -1016,16 +1018,21 @@ impl NativeGameRuntime {
                         let pending_count = session.pending.len();
                         if let Err(err) = self.flush_locked_session(repository, &mut session) {
                             session.flush_failures = session.flush_failures.saturating_add(1);
+                            let reason = session
+                                .last_flush_error_tag
+                                .clone()
+                                .unwrap_or_else(|| err.to_string());
                             crate::overload_monitor::record_ram_flush_failure(
                                 *game_id,
                                 pending_count,
                                 session.flush_failures,
-                                &err.to_string(),
+                                &reason,
                             );
                             tracing::warn!(
                                 game_id = %game_id,
                                 pending_steps = pending_count,
                                 failures = session.flush_failures,
+                                rpc_error = %reason,
                                 error = %err,
                                 "background RAM live-game flush failed"
                             );
@@ -1238,18 +1245,31 @@ impl NativeGameRuntime {
                 return Err(err);
             }
 
-            let response: ObjectResponse<RamBatchAck> = repository
-                .backend
-                .rpc(
-                    "commit_native_ram_batch",
-                    &json!({
-                        "p_game": session.game_id,
-                        "p_owner": op_owner,
-                        "p_epoch": fence,
-                        "p_steps": step_payloads,
-                    }),
-                )
-                .map_err(|error| NativeSourceError(Failure::Backend(error)))?;
+            let response: ObjectResponse<RamBatchAck> = match repository.backend.rpc_diagnostic(
+                "commit_native_ram_batch",
+                &json!({
+                    "p_game": session.game_id,
+                    "p_owner": op_owner,
+                    "p_epoch": fence,
+                    "p_steps": step_payloads,
+                }),
+            ) {
+                Ok(resp) => resp,
+                Err(diag) => {
+                    let safe_tag = diag.safe_tag();
+                    tracing::warn!(
+                        game_id = %session.game_id,
+                        flushed_revision = session.flushed_revision,
+                        batch_steps = take,
+                        rpc_error = %safe_tag,
+                        "commit_native_ram_batch RPC failed"
+                    );
+                    session.last_flush_error_tag = Some(safe_tag);
+                    return Err(NativeSourceError(Failure::Backend(
+                        crate::backend::BackendError::Request,
+                    )));
+                }
+            };
 
             match response.0 {
                 ApiResponse::Success { data } if data.game_id == session.game_id => {
@@ -1273,10 +1293,12 @@ impl NativeGameRuntime {
                     session.flushed_revision = committed_rev;
                     session.last_flushed_paused = prior_paused;
                     session.flush_failures = 0;
+                    session.last_flush_error_tag = None;
                     session.last_flushed_at = Instant::now();
                     let _ = (data.accepted_revision, data.committed_steps);
                 }
                 ApiResponse::Fail { data } => {
+                    let tag = format!("rpc_fail_{}", data.len());
                     tracing::warn!(
                         game_id = %session.game_id,
                         flushed_revision = session.flushed_revision,
@@ -1284,9 +1306,11 @@ impl NativeGameRuntime {
                         fail_data = ?data,
                         "commit_native_ram_batch rejected batch with Fail response"
                     );
+                    session.last_flush_error_tag = Some(tag);
                     return Err(invalid());
                 }
                 ApiResponse::Error { message, code } => {
+                    let tag = format!("rpc_err_{code}");
                     tracing::warn!(
                         game_id = %session.game_id,
                         flushed_revision = session.flushed_revision,
@@ -1295,6 +1319,7 @@ impl NativeGameRuntime {
                         error_message = %message,
                         "commit_native_ram_batch rejected batch with Error response"
                     );
+                    session.last_flush_error_tag = Some(tag);
                     return Err(invalid());
                 }
                 ApiResponse::Success { data } => {
@@ -1303,6 +1328,7 @@ impl NativeGameRuntime {
                         returned_game_id = %data.game_id,
                         "commit_native_ram_batch returned mismatched game_id"
                     );
+                    session.last_flush_error_tag = Some("rpc_game_id_mismatch".to_owned());
                     return Err(invalid());
                 }
             }
