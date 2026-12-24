@@ -11,8 +11,9 @@ use crate::{
         replay_archive::{REPLAY_SCHEMA, ReplayTarget},
     },
     player_wire::{
-        PlayerHistoryFacts, PlayerReplayFacts, PlayerReplayFrame, PlayerReplayMode,
-        PlayerReplayRequest, PlayerReplaySchema, PlayerReplaySource,
+        PlayerHistoryFacts, PlayerMovementBatch, PlayerMovementContinuityMode, PlayerReplayFacts,
+        PlayerReplayFrame, PlayerReplayMode, PlayerReplayRequest, PlayerReplaySchema,
+        PlayerReplaySource,
     },
 };
 
@@ -457,6 +458,48 @@ struct FrameScope<'a> {
     /// Whether the requested perspective is the requester's own seat.
     own_seat: bool,
 }
+/// Select the authoritative movement batch for one replay frame.
+///
+/// Only a strict adjacent forward single step (`from_event_sequence + 1 == to_event_sequence`)
+/// with a validated viewer-safe `Forward` batch projected under this exact perspective and
+/// disclosure emits `continuity_mode: Forward`. Initial loads (`None`), backward seeks
+/// (`from >= to`), non-adjacent jumps (`from + 1 != to`), disclosure toggles, and legacy
+/// archives without pre-projected batches always emit `ReplaySeek` with `events: []`.
+pub(in crate::native_game) fn select_replay_movement_batch(
+    snapshot: &PlayerSnapshot,
+    from_event_sequence: Option<&Amount>,
+    forward_movements: Option<&PlayerMovementBatch>,
+) -> PlayerMovementBatch {
+    if let (Some(from), Some(batch)) = (from_event_sequence, forward_movements)
+        && from.checked_add(&Amount::from(1)).ok().as_ref()
+            == Some(&snapshot.through_event_sequence)
+        && batch.continuity_mode == PlayerMovementContinuityMode::Forward
+        && batch.from_event_sequence == *from
+        && batch.to_event_sequence == snapshot.through_event_sequence
+    {
+        let current_objects: std::collections::BTreeSet<_> = snapshot
+            .visible_objects
+            .iter()
+            .map(|o| o.handle.clone())
+            .collect();
+        let current_stack: std::collections::BTreeSet<_> =
+            snapshot.stack.iter().map(|s| s.handle.clone()).collect();
+        let seats: Vec<Uuid> = snapshot.players.iter().map(|p| p.seat_id).collect();
+        if batch.valid(
+            &snapshot.through_event_sequence,
+            &current_objects,
+            &current_stack,
+            &seats,
+        ) {
+            return batch.clone();
+        }
+    }
+    crate::native_game::movements::reset_movement_batch(
+        snapshot.through_event_sequence.clone(),
+        PlayerMovementContinuityMode::ReplaySeek,
+    )
+}
+
 fn compose_frame<C: HistoryCut>(
     repository: &NativeSourceRepository,
     source: &CutSource<'_, C>,
@@ -485,9 +528,10 @@ fn compose_frame<C: HistoryCut>(
         .map_err(|_| invalid())?;
     let cut = source.cuts.get(at_index).ok_or_else(invalid)?;
     let mut snapshot = cut.snapshot().clone();
-    snapshot.movements = Some(crate::native_game::movements::reset_movement_batch(
-        snapshot.through_event_sequence.clone(),
-        crate::player_wire::PlayerMovementContinuityMode::ReplaySeek,
+    snapshot.movements = Some(select_replay_movement_batch(
+        &snapshot,
+        request.from_event_sequence.as_ref(),
+        cut.forward_movements(),
     ));
     let snapshot_limit = match source.disclosure {
         NativeDisclosure::LiveParticipant => {

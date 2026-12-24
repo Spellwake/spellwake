@@ -87,6 +87,7 @@ pub struct AiRuntimeService {
     langfuse_config: Option<LangfuseConfig>,
     langfuse: OnceLock<Option<Arc<LangfuseRecorder>>>,
     active_tasks: Mutex<HashMap<Uuid, Option<ActiveAiGameRow>>>,
+    quarantined_games: Mutex<HashMap<Uuid, std::time::Instant>>,
     wake: Arc<Notify>,
 }
 
@@ -136,6 +137,7 @@ impl AiRuntimeService {
             langfuse_config,
             langfuse: OnceLock::new(),
             active_tasks: Mutex::new(HashMap::new()),
+            quarantined_games: Mutex::new(HashMap::new()),
             wake: Arc::new(Notify::new()),
         }
     }
@@ -605,6 +607,13 @@ impl AiRuntimeService {
         game: ActiveAiGameRow,
         shutdown: watch::Receiver<bool>,
     ) {
+        if let Ok(mut quarantined) = self.quarantined_games.lock() {
+            let now = std::time::Instant::now();
+            quarantined.retain(|_, until| *until > now);
+            if quarantined.contains_key(&game.id) {
+                return;
+            }
+        }
         let Ok(mut guard) = self.active_tasks.lock() else {
             return;
         };
@@ -675,6 +684,12 @@ impl AiRuntimeService {
                 Ok(DriverStep::TransientFailure) => {
                     consecutive_failures = consecutive_failures.saturating_add(1);
                     if consecutive_failures >= 8 {
+                        if let Ok(mut quarantined) = self.quarantined_games.lock() {
+                            quarantined.insert(
+                                game.id,
+                                std::time::Instant::now() + Duration::from_secs(600),
+                            );
+                        }
                         tracing::warn!(
                             game = %game.id,
                             failures = consecutive_failures,

@@ -5,6 +5,7 @@ import type {
   PlayerObject,
 } from "@spellwake/application-contracts";
 import {
+  CardInteractionController,
   computeOpeningHandLayout,
   type LivePhysicalOpeningHandCard,
   type LivePhysicalOpeningHandDrag,
@@ -13,6 +14,7 @@ import {
 } from "@spellwake/game-scene";
 import { ActionButton } from "@spellwake/ui";
 import type { KingdomFace } from "./kingdoms-card";
+import { usePhysicalDecisionHost } from "./PhysicalDecisionHost";
 import type { ReadyMatch } from "../../match/match-sources";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
 import type { ReconciledMovementFrame } from "../../match/movement-reconciler";
@@ -69,6 +71,7 @@ export function OpeningHand({
   onHoverCard,
   onDragCard,
   onPeekingChange,
+  interaction: interactionProp,
 }: {
   /** The hand may already be visible before our turn in mulligan order. */
   decision: PlayerDecision | null;
@@ -97,7 +100,15 @@ export function OpeningHand({
   onHoverCard?: (key: string | null) => void;
   onDragCard?: (drag: LivePhysicalOpeningHandDrag | null) => void;
   onPeekingChange?: (peeking: boolean) => void;
+  interaction?: CardInteractionController | undefined;
 }) {
+  const decisionHost = usePhysicalDecisionHost();
+  const localInteractionRef = useRef<CardInteractionController | null>(null);
+  if (!interactionProp && !decisionHost && !localInteractionRef.current) {
+    localInteractionRef.current = new CardInteractionController();
+  }
+  const interaction =
+    interactionProp ?? decisionHost?.interaction ?? localInteractionRef.current!;
   const domain = decision?.domain;
   const bottom = !choosingCompanion && domain?.kind === "objects" ? domain : null;
   const limit = Number(bottom?.maximum ?? 0);
@@ -126,10 +137,9 @@ export function OpeningHand({
   const present = useIsPresent();
   const drop = useRef<HTMLDivElement>(null);
   const pointer = useRef<{
-    x: number;
-    y: number;
     gripOffsetX: number;
     gripOffsetY: number;
+    lastMoveMs: number;
     id: number;
     moved: boolean;
   } | null>(null);
@@ -158,7 +168,10 @@ export function OpeningHand({
     );
   };
 
-  const releaseDrag = () => {
+  const releaseDrag = (cancelled = true) => {
+    if (pointer.current) {
+      interaction.endPointer(pointer.current.id, cancelled);
+    }
     pointer.current = null;
     setDraggedCard(null);
     onDragCard?.(null);
@@ -166,8 +179,9 @@ export function OpeningHand({
   };
 
   useEffect(() => {
-    if (hidden && peeking) {
-      setPeeking(false);
+    if (hidden) {
+      if (peeking) setPeeking(false);
+      if (pointer.current) releaseDrag(true);
     }
   }, [hidden, peeking]);
 
@@ -299,11 +313,15 @@ export function OpeningHand({
 
   useEffect(
     () => () => {
+      if (pointer.current) {
+        interaction.endPointer(pointer.current.id, true);
+        pointer.current = null;
+      }
       onPhysicalStateChange?.(null);
       onHoverCard?.(null);
       onDragCard?.(null);
     },
-    [onPhysicalStateChange, onHoverCard, onDragCard],
+    [interaction, onPhysicalStateChange, onHoverCard, onDragCard],
   );
 
   const layout = useMemo(
@@ -492,12 +510,29 @@ export function OpeningHand({
                   if (!e.isPrimary || e.button !== 0) return;
                   suppressClick.current = false;
                   if (!canSelect(id)) return;
+                  const decision = interaction.beginPointerDown({
+                    targetKind: "card",
+                    visualId: id,
+                    pointerId: e.pointerId,
+                    pointerType: e.pointerType,
+                    clientX: e.clientX,
+                    clientY: e.clientY,
+                    thresholdPx: 6,
+                    holdDelayMs: Number.POSITIVE_INFINITY,
+                  });
+                  if (
+                    !decision.allowCardClick &&
+                    decision.owner !== "mandatory-decision" &&
+                    decision.owner !== "ordinary-card"
+                  ) {
+                    interaction.endPointer(e.pointerId, true);
+                    return;
+                  }
                   const rect = e.currentTarget.getBoundingClientRect();
                   pointer.current = {
-                    x: e.clientX,
-                    y: e.clientY,
                     gripOffsetX: e.clientX - (rect.left + rect.width / 2),
                     gripOffsetY: e.clientY - (rect.top + rect.height / 2),
+                    lastMoveMs: performance.now(),
                     id: e.pointerId,
                     moved: false,
                   };
@@ -510,9 +545,18 @@ export function OpeningHand({
                 onPointerMove={(e) => {
                   const start = pointer.current;
                   if (!start || e.pointerId !== start.id) return;
-                  const x = e.clientX - start.x;
-                  const y = e.clientY - start.y;
-                  if (!start.moved && Math.hypot(x, y) < 6) return;
+                  const nowMs = performance.now();
+                  const dtSec = Math.min(0.05, Math.max(1 / 120, (nowMs - start.lastMoveMs) / 1000));
+                  start.lastMoveMs = nowMs;
+                  const dragStep = interaction.handlePointerMove({
+                    pointerId: e.pointerId,
+                    clientX: e.clientX,
+                    clientY: e.clientY,
+                    dtSec,
+                    cardHalfWidthPx: Math.max(40, slot.stageWidth * 0.5),
+                    reducedMotion: Boolean(reduced),
+                  });
+                  if (!dragStep?.held) return;
                   start.moved = true;
                   suppressClick.current = true;
                   const tableRect = document
@@ -532,12 +576,18 @@ export function OpeningHand({
                 onPointerUp={(e) => {
                   if (e.pointerId !== pointer.current?.id) return;
                   if (pointer.current.moved && onTarget(e)) select(id, false);
-                  releaseDrag();
+                  releaseDrag(false);
                 }}
-                onLostPointerCapture={releaseDrag}
-                onPointerCancel={releaseDrag}
+                onLostPointerCapture={() => releaseDrag(true)}
+                onPointerCancel={() => releaseDrag(true)}
                 onClick={(e) => {
-                  if (e.detail && suppressClick.current) return;
+                  const keyboard = e.detail === 0;
+                  if (
+                    (!keyboard && suppressClick.current) ||
+                    !interaction.shouldAcceptCardClick(id, keyboard)
+                  ) {
+                    return;
+                  }
                   if (choosingCompanion && selected !== id) setSelected(id);
                   else if (bottom) select(id, true);
                   else inspect(card, e.currentTarget.getBoundingClientRect());

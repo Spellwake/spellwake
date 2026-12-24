@@ -562,6 +562,27 @@ impl NativePreparationRepository {
         Ok(self.constructed_format_summary(format)?.key)
     }
 
+    /// Parse and validate an embedded room source returned alongside room provisioning,
+    /// enforcing the exact same scope and slot invariants as `Self::room`.
+    pub fn parse_room_source(
+        raw: Value,
+        room: Uuid,
+        basis: &Amount,
+        release: Uuid,
+        legality: Uuid,
+    ) -> Result<NativeRoomSource, NativePreparationError> {
+        if [room, release, legality].iter().any(Uuid::is_nil) {
+            return Err(invalid_reason("nil_room_scope"));
+        }
+        let record: RoomRecord =
+            serde_json::from_value(raw).map_err(|_| invalid_reason("embedded_room_decode"))?;
+        if record.valid(room, basis, release, legality) {
+            Ok(NativeRoomSource { record })
+        } else {
+            Err(invalid_reason("room_record_invariant"))
+        }
+    }
+
     /// Read an exact room revision before native deck qualification.
     /// # Errors
     /// Rejects nil identifiers before IO, malformed/duplicate/non-object payloads,

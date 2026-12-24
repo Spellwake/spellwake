@@ -1,5 +1,5 @@
 //! Application API entry point.
-use spellwake_application::api::{ApiConfig, router_with_watchdog};
+use spellwake_application::api::{ApiConfig, router_with_watchdog_and_shutdown};
 use std::net::SocketAddr;
 use tokio::sync::watch;
 use tracing_subscriber::{EnvFilter, fmt};
@@ -55,7 +55,8 @@ fn main() -> Result<(), &'static str> {
     #[cfg(debug_assertions)]
     let config = config.with_local_developer_tools(bind);
     let rules = config.dynamic_table_rules();
-    let (app, overload_watchdog) = router_with_watchdog(config);
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let (app, overload_watchdog) = router_with_watchdog_and_shutdown(config, shutdown_rx.clone());
     // Configure a 16 MiB stack so native custom-card compilation and oracle parsing
     // satisfy `card_programs::custom_card`'s stack depth invariant on every worker/blocking thread.
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -73,7 +74,6 @@ fn main() -> Result<(), &'static str> {
         let listener = tokio::net::TcpListener::bind(bind)
             .await
             .map_err(|_| "application API bind failed")?;
-        let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let (app, supervisor) =
             catalog_reload::serve(app.clone(), rules, ai_runtime, shutdown_rx.clone(), bind);
         let matchmaking_handle =

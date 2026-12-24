@@ -421,19 +421,22 @@ pub(in crate::native_game) fn prepare_ram_view(
     if metadata.through_event_sequence < Amount::from(scope.basis().revision.get()) {
         return Err(NativeViewError::Invalid);
     }
-    let disclosure = Disclosure::from(metadata.disclosure);
     let projected = scope.project_with_facts(metadata, display)?;
-    let snapshot_bytes = serde_json::to_vec(projected.snapshot()).map_err(NativeViewError::Json)?;
-    if scope.references.len() > MAX_REFERENCES
-        || snapshot_bytes.len() > disclosure.snapshot_byte_limit()
-    {
+    if scope.references.len() > MAX_REFERENCES {
         return Err(NativeViewError::Size);
     }
+    let mut key_bytes = Vec::with_capacity(80);
+    key_bytes.extend_from_slice(scope.basis().game_id.as_bytes());
+    key_bytes.extend_from_slice(scope.basis().context_id.as_bytes());
+    key_bytes.extend_from_slice(&scope.basis().epoch.get().to_le_bytes());
+    key_bytes.extend_from_slice(&scope.basis().revision.get().to_le_bytes());
+    key_bytes.extend_from_slice(projected.snapshot().viewer_seat_id.as_bytes());
+    key_bytes.extend_from_slice(metadata.through_event_sequence.to_string().as_bytes());
     let reference = NativeArtifactRef::for_bytes(
         scope.basis().game_id,
         scope.basis().context_id,
         NativeArtifactRole::View,
-        &snapshot_bytes,
+        &key_bytes,
     )?;
     Ok(CachedVerifiedView {
         reference,

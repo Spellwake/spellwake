@@ -107,6 +107,7 @@ pub(in crate::native_game::source_reader) fn inputs(
             view_receipt_id:id(1000 + u128::from(sequence)), event_id:id(2000 + u128::from(sequence)),
             event_ref:artifact(NativeArtifactRole::Event,"event"), state_ref:artifact(NativeArtifactRole::State,"state"),
             checkpoint_id:id(3000 + u128::from(sequence)),creator_receipt_id:id(4000 + u128::from(sequence)),terminal:None,projection,
+            forward_movements: None,
         }
     }).collect();
     (cuts, vocabulary)

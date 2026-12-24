@@ -55,6 +55,8 @@ mod view_runtime;
 pub use lifecycle::RecoveredNativeGame;
 pub use opening::{NativeOpeningArtifacts, NativeOpeningSource};
 pub use view::{IssuedNativeHumanView, IssuedNativePlayerView};
+#[cfg(test)]
+pub(in crate::native_game) use view_runtime::select_replay_movement_batch;
 pub use view_runtime::{
     CommanderWorker, NativeActingSeat, NativeControllerSnapshot, NativeControllerViewOutcome,
     NativeGameRuntime, NativeProbeOutcome, NativeScreenshotViewOutcome, NativeViewOutcome,
