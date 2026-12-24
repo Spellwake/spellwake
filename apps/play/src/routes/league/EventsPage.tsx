@@ -55,12 +55,10 @@ import {
 } from "../../league/event-calendar";
 import { StageEmpty } from "../../components/StageEmpty";
 import { SealedPreviewStage, stageStyles } from "../../components/stage";
+import { grip } from "../cards/card-interaction.css";
 import { CardFace } from "../cards/CardFace";
-import {
-  CardZoomOverlay,
-  computeCardZoomOrigin,
-  type CardZoomOrigin,
-} from "../cards/CardZoomOverlay";
+import { toEventCardZoomCard } from "../events/event-card-inspection";
+import { EventMediaZoomOverlay, useOriginZoom } from "../events/EventMediaZoom";
 import { BannerCursorTrail } from "../market/BannerCursorTrail";
 import { COIN_ICON_SRC as COIN } from "../../lib/coin-asset";
 import {
@@ -706,16 +704,10 @@ function EventShowcaseChamber({
   const code = backdropSetCode(event);
   const limited = isLimitedEvent(event);
   const cardHostRef = useRef<HTMLDivElement>(null);
-  const [cardZoomed, setCardZoomed] = useState(false);
-  const [cardLifted, setCardLifted] = useState(false);
-  const [cardZoomOrigin, setCardZoomOrigin] = useState<CardZoomOrigin | null>(
-    null,
-  );
-
-  useEffect(() => {
-    setCardZoomed(false);
-    setCardLifted(false);
-  }, [event.id, media.faceUrl]);
+  const zoom = useOriginZoom({
+    resetKey: `${event.id}|${media.faceUrl ?? ""}`,
+    fallbackPortalTarget: () => cardHostRef.current?.closest("dialog") ?? null,
+  });
 
   if (limited) {
     const packSetCode = code === "MYSTERY" || code === "CHAOS" ? null : code;
@@ -741,19 +733,22 @@ function EventShowcaseChamber({
   const cardDisplayName = media.cardName ?? formatDisplayName(event.formatKey);
   const canZoomCard = Boolean(media.faceUrl);
   const openCardZoom = (): void => {
-    if (!canZoomCard || !cardHostRef.current) return;
-    setCardZoomOrigin(
-      computeCardZoomOrigin(cardHostRef.current.getBoundingClientRect()),
+    if (!canZoomCard || !media.faceUrl || !cardHostRef.current) return;
+    zoom.openCard(
+      toEventCardZoomCard({
+        name: cardDisplayName,
+        faceUrl: media.faceUrl,
+      }),
+      cardHostRef.current,
+      { sourceKey: `league-event:${event.id}` },
     );
-    setCardLifted(true);
-    setCardZoomed(true);
   };
 
   return (
     <div className={s.modalShowcase}>
       <div
         ref={cardHostRef}
-        className={s.modalCardFrame}
+        className={canZoomCard ? `${s.modalCardFrame} ${grip}` : s.modalCardFrame}
         role={canZoomCard ? "button" : undefined}
         tabIndex={canZoomCard ? 0 : undefined}
         aria-label={canZoomCard ? `Inspect ${cardDisplayName}` : undefined}
@@ -768,11 +763,6 @@ function EventShowcaseChamber({
               }
             : undefined
         }
-        style={{
-          cursor: canZoomCard ? "pointer" : undefined,
-          opacity: cardLifted ? 0 : 1,
-          pointerEvents: cardLifted ? "none" : undefined,
-        }}
       >
         {media.faceUrl ? (
           <CardFace
@@ -792,17 +782,7 @@ function EventShowcaseChamber({
           />
         )}
       </div>
-      <CardZoomOverlay
-        card={
-          cardZoomed && media.faceUrl
-            ? { url: media.faceUrl, name: cardDisplayName }
-            : null
-        }
-        origin={cardZoomOrigin}
-        portalTarget={cardHostRef.current?.closest("dialog") ?? null}
-        onClose={() => setCardZoomed(false)}
-        onExitComplete={() => setCardLifted(false)}
-      />
+      <EventMediaZoomOverlay zoom={zoom} />
     </div>
   );
 }

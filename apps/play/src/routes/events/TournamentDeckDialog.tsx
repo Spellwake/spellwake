@@ -9,16 +9,18 @@ import {
   type BuilderListItem,
 } from "../../components/builder";
 import {
-  CardZoomOverlay,
-  type CardZoomCard,
-  type CardZoomOrigin,
-} from "../cards/CardZoomOverlay";
+  eventCardPoolKey,
+  findBuilderEntryOriginElement,
+  toEventCardZoomCard,
+} from "./event-card-inspection";
+import { EventMediaZoomOverlay, useOriginZoom } from "./EventMediaZoom";
 import type { EventCard } from "./event-types";
 import * as s from "./tournament-hub.css";
 
 type DeckGroupBy = "mana" | "type" | "color";
 type DeckSortBy = "mana" | "name";
 type DeckViewMode = "list" | "cards";
+type TournamentDeckRow = BuilderListItem & { raw: EventCard };
 
 const DECK_GROUP_OPTIONS: readonly { value: DeckGroupBy; label: string }[] = [
   { value: "mana", label: "Mana value" },
@@ -68,16 +70,23 @@ function groupDeckCards(
   section: "main" | "sideboard",
   groupBy: DeckGroupBy,
   sortBy: DeckSortBy,
-): readonly BuilderListGroup<BuilderListItem>[] {
-  const byName = new Map<string, { sample: EventCard; count: number }>();
+): readonly BuilderListGroup<TournamentDeckRow>[] {
+  const byKey = new Map<
+    string,
+    { key: string; sample: EventCard; count: number }
+  >();
   for (const card of cards) {
-    const existing = byName.get(card.name);
+    const key = eventCardPoolKey(card);
+    const existing = byKey.get(key);
     if (existing) existing.count += 1;
-    else byName.set(card.name, { sample: card, count: 1 });
+    else byKey.set(key, { key, sample: card, count: 1 });
   }
 
-  const buckets = new Map<string, { sample: EventCard; count: number }[]>();
-  for (const item of byName.values()) {
+  const buckets = new Map<
+    string,
+    { key: string; sample: EventCard; count: number }[]
+  >();
+  for (const item of byKey.values()) {
     const label =
       groupBy === "mana"
         ? manaGroupOf(item.sample)
@@ -115,8 +124,8 @@ function groupDeckCards(
     return {
       label,
       count,
-      entries: list.map(({ sample, count: qty }): BuilderListItem => ({
-        id: `${section}:${sample.name}`,
+      entries: list.map(({ key, sample, count: qty }): TournamentDeckRow => ({
+        id: `${section}:${key}`,
         name: sample.name,
         ...(sample.flavorName ? { flavorName: sample.flavorName } : {}),
         quantity: String(qty),
@@ -128,13 +137,10 @@ function groupDeckCards(
         cost: sample.cost,
         manaValue: sample.manaValue,
         ariaLabel: `Inspect ${sample.name}, ${qty} copies`,
+        raw: sample,
       })),
     };
   });
-}
-
-function defaultCardZoomOrigin(): CardZoomOrigin {
-  return { dx: 0, dy: 24, scale: 0.72, width: 340 };
 }
 
 export function TournamentDeckDialog({
@@ -156,12 +162,20 @@ export function TournamentDeckDialog({
   const [selectedDeckEntry, setSelectedDeckEntry] = useState<string | null>(
     null,
   );
-  const [zoomedCard, setZoomedCard] = useState<{
-    card: CardZoomCard;
-    origin: CardZoomOrigin;
-  } | null>(null);
+  const selectedDeckEntryRef = useRef<string | null>(selectedDeckEntry);
+  selectedDeckEntryRef.current = selectedDeckEntry;
   const deckScrollRef = useRef<HTMLDivElement>(null);
   const emptySearchRef = useRef<HTMLDivElement>(null);
+
+  const zoom = useOriginZoom({
+    resetKey: `${deckSection}|${deckView}`,
+    fallbackPortalTarget: () => deckScrollRef.current?.closest("dialog") ?? null,
+    onClose: () => {
+      if (selectedDeckEntryRef.current) {
+        focusBuilderEntry(deckScrollRef, selectedDeckEntryRef.current);
+      }
+    },
+  });
 
   const deckGroups = useMemo(
     () =>
@@ -175,16 +189,32 @@ export function TournamentDeckDialog({
   );
 
   const deckEntryById = useMemo(() => {
-    const map = new Map<string, BuilderListItem>();
+    const map = new Map<string, TournamentDeckRow>();
     for (const g of deckGroups) {
       for (const e of g.entries) map.set(e.id, e);
     }
     return map;
   }, [deckGroups]);
 
+  const {
+    openCard: openZoomCard,
+    close: closeZoom,
+    isOpen: isZoomOpen,
+  } = zoom;
+
+  const inspectEntry = (entry: TournamentDeckRow): void => {
+    const sourceEl = findBuilderEntryOriginElement(
+      deckScrollRef.current,
+      entry.id,
+    );
+    openZoomCard(toEventCardZoomCard(entry.raw), sourceEl, {
+      sourceKey: entry.id,
+    });
+  };
+
   // Same shared keyboard navigation as Deck Builder for both List and Cards views.
   useBuilderArrowNavigation({
-    disabled: Boolean(zoomedCard),
+    disabled: isZoomOpen,
     view: deckView,
     groups: deckGroups,
     selectedEntryId: selectedDeckEntry,
@@ -197,7 +227,7 @@ export function TournamentDeckDialog({
     onHorizontalAction: () => {},
   });
 
-  // Enter opens the selected card in CardZoomOverlay; Enter or Escape closes it and restores focus.
+  // Enter opens the selected card from its actual element rect; Enter or Escape closes it and restores focus.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== "Enter") return;
@@ -211,11 +241,10 @@ export function TournamentDeckDialog({
       ) {
         return;
       }
-      if (zoomedCard) {
+      if (isZoomOpen) {
+        if (target?.closest("button, a")) return;
         event.preventDefault();
-        setZoomedCard(null);
-        if (selectedDeckEntry)
-          focusBuilderEntry(deckScrollRef, selectedDeckEntry);
+        closeZoom();
         return;
       }
       if (!selectedDeckEntry) return;
@@ -228,18 +257,17 @@ export function TournamentDeckDialog({
       const entry = deckEntryById.get(selectedDeckEntry);
       if (!entry) return;
       event.preventDefault();
-      setZoomedCard({
-        card: {
-          url: entry.faceUrl ?? null,
-          name: entry.name,
-          typeLine: entry.subLabel ?? null,
-        },
-        origin: defaultCardZoomOrigin(),
+      const sourceEl = findBuilderEntryOriginElement(
+        deckScrollRef.current,
+        entry.id,
+      );
+      openZoomCard(toEventCardZoomCard(entry.raw), sourceEl, {
+        sourceKey: entry.id,
       });
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [deckEntryById, selectedDeckEntry, zoomedCard]);
+  }, [closeZoom, deckEntryById, isZoomOpen, openZoomCard, selectedDeckEntry]);
 
   return (
     <Dialog
@@ -248,11 +276,11 @@ export function TournamentDeckDialog({
       subtitle="Registered deck"
       className={s.deckDialog}
       onClose={() => {
-        if (!zoomedCard) onClose();
+        if (!zoom.isOpen) onClose();
       }}
     >
       <div className={s.deckBody}>
-        <BuilderListPane<BuilderListItem>
+        <BuilderListPane<TournamentDeckRow>
           paneAriaLabel="Locked-in event deck"
           paneClassName={s.deckTabPane}
           tabsAriaLabel="Deck sections"
@@ -296,31 +324,14 @@ export function TournamentDeckDialog({
           selectedEntryId={selectedDeckEntry}
           onSelectEntry={(entry) => {
             setSelectedDeckEntry(entry.id);
-            setZoomedCard({
-              card: {
-                url: entry.faceUrl ?? null,
-                name: entry.name,
-                typeLine: entry.subLabel ?? null,
-              },
-              origin: defaultCardZoomOrigin(),
-            });
+            inspectEntry(entry);
           }}
           onDecreaseEntry={() => {}}
           onIncreaseEntry={() => {}}
           emptyTitle="No cards in this section"
         />
       </div>
-      <CardZoomOverlay
-        portalTarget={deckScrollRef.current?.closest("dialog") ?? null}
-        card={zoomedCard?.card ?? null}
-        origin={zoomedCard?.origin ?? null}
-        onClose={() => {
-          setZoomedCard(null);
-          if (selectedDeckEntry) {
-            focusBuilderEntry(deckScrollRef, selectedDeckEntry);
-          }
-        }}
-      />
+      <EventMediaZoomOverlay zoom={zoom} />
     </Dialog>
   );
 }
