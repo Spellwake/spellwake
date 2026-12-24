@@ -1255,6 +1255,7 @@ await withPlayE2eRuntime(
 
           const pileDialogSelector =
             'dialog:has([role="listbox"][aria-orientation="horizontal"])';
+          const physicalGySelector = '[data-physical-pile="graveyard"]';
           const openStart = performance.now();
           await gyButton.click({ timeout: 15_000 });
           const pileCard = page.locator('[data-pile-index="0"]').first();
@@ -1263,36 +1264,76 @@ await withPlayE2eRuntime(
             (performance.now() - openStart).toFixed(2),
           );
 
-          const foldedStackDialogMounted = await page.evaluate(
-            (sel: string) => {
-              const dlg = document.querySelector<HTMLDialogElement>(sel);
-              return Boolean(dlg && dlg.open);
+          const openState = await page.evaluate(
+            ({ dialogSel, physicalSel }: { dialogSel: string; physicalSel: string }) => {
+              const dlg = document.querySelector<HTMLDialogElement>(dialogSel);
+              const phys = document.querySelector<HTMLElement>(physicalSel);
+              const cardEl = document.querySelector<HTMLElement>('[data-pile-index="0"]');
+              return {
+                foldedStackDialogMounted: Boolean(dlg && dlg.open),
+                physicalPileMounted: Boolean(phys),
+                cardKey: cardEl?.dataset.pileCardKey ?? null,
+                zeroChromeViolations: phys
+                  ? phys.querySelectorAll('h1, h2, h3, [role="tab"], button[aria-label="Close viewer"]').length
+                  : 0,
+              };
             },
-            pileDialogSelector,
+            { dialogSel: pileDialogSelector, physicalSel: physicalGySelector },
           );
+          if (openState.physicalPileMounted) {
+            assertCondition(
+              openState.zeroChromeViolations === 0,
+              `Physical graveyard fan must render zero chrome (found ${openState.zeroChromeViolations} heading/tab/close elements)`,
+            );
+          }
+
+          const beforeInspectDiag = await readDiagnostics(page);
+          const pileActorBefore = openState.cardKey
+            ? (beforeInspectDiag.scene?.actorsByKey[openState.cardKey] ?? null)
+            : null;
 
           const inspectStart = performance.now();
           await pileCard.click({ timeout: 15_000 });
-          const zoomLocator = page.locator("[data-zoom-card]").first();
-          await zoomLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+          const inspectLocator = page
+            .locator("[data-physical-inspect], [data-zoom-card]")
+            .first();
+          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
           const fanToInspectLatencyMs = Number(
             (performance.now() - inspectStart).toFixed(2),
           );
 
-          const duringInspectDom = await page.evaluate((sel: string) => {
-            const dlg = document.querySelector<HTMLDialogElement>(sel);
-            return {
-              pileDialogOpen: Boolean(dlg && dlg.open),
-              inspectOverlayMounted:
-                document.querySelector("dialog[open] [data-zoom-card]") !== null,
-            };
-          }, pileDialogSelector);
-          const pileDialogClosedDuringInspect =
-            foldedStackDialogMounted && !duringInspectDom.pileDialogOpen;
+          const duringInspectDom = await page.evaluate(
+            ({ dialogSel, physicalSel }: { dialogSel: string; physicalSel: string }) => {
+              const dlg = document.querySelector<HTMLDialogElement>(dialogSel);
+              const phys = document.querySelector<HTMLElement>(physicalSel);
+              return {
+                pileDialogOpen: Boolean(dlg && dlg.open),
+                physicalPileVisible: Boolean(phys),
+                inspectOverlayMounted:
+                  document.querySelector("dialog[open] [data-zoom-card]") !== null,
+              };
+            },
+            { dialogSel: pileDialogSelector, physicalSel: physicalGySelector },
+          );
+          if (openState.physicalPileMounted && pileActorBefore && openState.cardKey) {
+            const duringInspectDiag = await readDiagnostics(page);
+            const pileActorDuring =
+              duringInspectDiag.scene?.actorsByKey[openState.cardKey] ?? null;
+            assertCondition(
+              pileActorDuring !== null &&
+                pileActorDuring.visible &&
+                pileActorDuring.actorInstanceId === pileActorBefore.actorInstanceId,
+              `Graveyard inspected card must preserve the exact live 3D pile actor (${pileActorBefore.actorInstanceId} -> ${pileActorDuring?.actorInstanceId ?? "missing"})`,
+            );
+          }
+
+          const pileDialogClosedDuringInspect = openState.foldedStackDialogMounted
+            ? !duringInspectDom.pileDialogOpen
+            : !duringInspectDom.physicalPileVisible;
 
           const dismissStart = performance.now();
           await page.keyboard.press("Escape");
-          await zoomLocator.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
+          await inspectLocator.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
           await pileCard.waitFor({ state: "visible", timeout: 10_000 });
           const inspectDismissToFanLatencyMs = Number(
             (performance.now() - dismissStart).toFixed(2),
@@ -1309,12 +1350,12 @@ await withPlayE2eRuntime(
           // Dismiss graveyard viewer cleanly before Scenario 5.
           await page.keyboard.press("Escape");
           await page
-            .locator(pileDialogSelector)
+            .locator(`${physicalGySelector}, ${pileDialogSelector}`)
             .waitFor({ state: "hidden", timeout: 10_000 })
             .catch(() => {});
 
           return {
-            foldedStackDialogMounted,
+            foldedStackDialogMounted: openState.foldedStackDialogMounted,
             pileDialogClosedDuringInspect,
             pileDialogReopenedAfterInspect,
             inspectOverlayMounted: duringInspectDom.inspectOverlayMounted,
@@ -1335,6 +1376,7 @@ await withPlayE2eRuntime(
 
           const pileDialogSelector =
             'dialog:has([role="listbox"][aria-orientation="horizontal"])';
+          const physicalLibSelector = '[data-physical-pile="library"]';
           const scrubSlider = page.locator('input[type="range"]').first();
           await scrubSlider.waitFor({ state: "visible", timeout: 15_000 });
           const clickToOpenLatencyMs = Number(
@@ -1342,13 +1384,26 @@ await withPlayE2eRuntime(
           );
 
           const afterOpen = await readDiagnostics(page);
-          const foldedStackDialogMounted = await page.evaluate(
-            (sel: string) => {
-              const dlg = document.querySelector<HTMLDialogElement>(sel);
-              return Boolean(dlg && dlg.open);
+          const libDom = await page.evaluate(
+            ({ dialogSel, physicalSel }: { dialogSel: string; physicalSel: string }) => {
+              const dlg = document.querySelector<HTMLDialogElement>(dialogSel);
+              const phys = document.querySelector<HTMLElement>(physicalSel);
+              return {
+                foldedStackDialogMounted: Boolean(dlg && dlg.open),
+                physicalLibraryMounted: Boolean(phys),
+                zeroChromeViolations: phys
+                  ? phys.querySelectorAll('h1, h2, h3, [role="tab"], button[aria-label="Close viewer"]').length
+                  : 0,
+              };
             },
-            pileDialogSelector,
+            { dialogSel: pileDialogSelector, physicalSel: physicalLibSelector },
           );
+          if (libDom.physicalLibraryMounted) {
+            assertCondition(
+              libDom.zeroChromeViolations === 0,
+              `Physical library spread must render ONLY the scrub slider (found ${libDom.zeroChromeViolations} title/tab/close elements)`,
+            );
+          }
 
           // Scrub through the library with keyboard arrows on the slider.
           await scrubSlider.focus();
@@ -1361,6 +1416,7 @@ await withPlayE2eRuntime(
           const afterVal = await scrubSlider.inputValue();
           const scrubCompleted = Number(afterVal) > Number(initialVal);
 
+          const afterScrubDiag = await readDiagnostics(page);
           const hiddenCardsConcealed = await page.evaluate(() => {
             const items = Array.from(
               document.querySelectorAll<HTMLElement>('[role="option"][data-pile-index]'),
@@ -1373,17 +1429,21 @@ await withPlayE2eRuntime(
                   el.getAttribute("aria-label") === "Face-down card",
               )
             );
-          });
+          }) &&
+            (afterScrubDiag.scene?.actors
+              .filter((a) => a.key.startsWith("lib:"))
+              .every((a) => a.faceDown && a.faceSourceKey === "") ??
+              true);
 
           // Dismiss library viewer cleanly before Scenario 6.
           await page.keyboard.press("Escape");
           await page
-            .locator(pileDialogSelector)
+            .locator(`${physicalLibSelector}, ${pileDialogSelector}`)
             .waitFor({ state: "hidden", timeout: 10_000 })
             .catch(() => {});
 
           return {
-            foldedStackDialogMounted,
+            foldedStackDialogMounted: libDom.foldedStackDialogMounted,
             gpuReadbackCountDelta:
               afterOpen.libraryBack.gpuReadbackCount -
               before.libraryBack.gpuReadbackCount,

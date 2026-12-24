@@ -35,7 +35,6 @@ import {
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { advanceFlame, cardLight, createLightGeometry, usesFlame } from "./playable-rim";
-import { libraryBackStage } from "./library-back";
 import {
   isCardDiagnosticsEnabled,
   registerLiveSceneDiagnostics,
@@ -43,8 +42,10 @@ import {
   type LiveSceneDiagnosticsSnapshot,
 } from "./card-diagnostics";
 import {
+  createCardPose,
   createCardSpaceRig,
   reparentCardPreservingWorldPose,
+  transferPoseBetweenSpaces,
   type CardCoordinateSpace,
   type CardSpaceRig,
 } from "./physical-card/coordinate-spaces";
@@ -53,6 +54,16 @@ import {
   computePhysicalFlipPose,
 } from "./physical-card/interaction-controller";
 import { CARD_MOTION_PROFILES } from "./physical-card/motion-engine";
+import {
+  clampPhysicalPileScroll,
+  computePhysicalPileLayout,
+  computePileEmergeStaggerSec,
+  sanitizePhysicalPileCard,
+  type LivePhysicalPileCard,
+  type LivePhysicalPileKind,
+  type LivePhysicalPileState,
+  type PhysicalPileSlotPose,
+} from "./physical-pile-fan";
 import { createExileMarker, LIP_X, LIP_Y } from "./exile-marker";
 import {
   CARD_HEIGHT,
@@ -367,8 +378,10 @@ export type LiveMatchSceneState = {
   /** Optional DEV-mode live camera framing overrides. */
   cameraTuning?: LiveCameraTuning | null | undefined;
   hoveredKey: string | null;
-  /** Active physical 3D foreground inspection state for an existing tabletop actor. */
+  /** Active physical 3D foreground inspection state for an existing tabletop or pile actor. */
   inspection?: LivePhysicalInspectionState | null | undefined;
+  /** Active physical 3D pile fan expansion (graveyard, exile, or library). */
+  pile?: LivePhysicalPileState | null | undefined;
   reducedMotion: boolean;
   /** Spike Fast Mode: trims card travel, camera transitions, and VFX durations. */
   fastMode?: boolean | undefined;
@@ -489,7 +502,11 @@ export type LiveMatchSceneHandle = {
   seatAt(x: number, y: number): string | null;
   /** Update live normalized pointer coordinates `[-1, 1]` for physical 3D inspection tilt without React re-renders. */
   setInspectionPointer(nx: number, ny: number): void;
-  /** Returns true when a live 3D card actor currently exists for `key`. */
+  /** Continuously scrub the active physical 3D pile fan without rebuilding the tabletop scene. */
+  setPileScroll(scrollPosition: number): void;
+  /** Update the hovered card index inside the active physical 3D pile fan without rebuilding the scene. */
+  setPileHover(index: number | null): void;
+  /** Returns true when a live 3D card actor currently exists for `key` (tabletop or active pile fan). */
   hasCardActor(key: string): boolean;
   /** Returns the latest projected stage-space rect for `key`, or null. */
   getProjectedCardRect(key: string): ProjectedCardRect | null;
@@ -514,8 +531,6 @@ export type LiveMatchSceneHandle = {
   getLibraryWorldPosition(seatId: string): { x: number; y: number; z: number } | null;
   getSeatWorldPosition(seatId: string): { x: number; z: number } | null;
   getTableCenter(): { x: number; z: number };
-  libraryBack(seatId: string): string | undefined;
-  openingBack(seatId: string): Promise<string | undefined>;
   prepareFace(url: string): void;
   dispose(): void;
   readonly disposed: boolean;
@@ -932,6 +947,10 @@ type CardActor = {
   flipProgress: number;
   tapping: boolean;
   lastRotateDeg: number | null;
+  /** Physical pile fan emergence stagger remaining (seconds); 0 for top card and normal actors. */
+  emergeDelaySec?: number | undefined;
+  /** Display index inside an expanded physical pile fan, if this actor belongs to one. */
+  pileIndex?: number | undefined;
   /** Live combat strike. Times in ms on the frame clock; lengths in world units. */
   strike?: {
     start: number;
@@ -1117,8 +1136,21 @@ export function mountLiveMatchScene(
   camera.add(inspectScrimMesh);
   let inspectScrimOpacity = 0;
   let activeInspection: LivePhysicalInspectionState | null = null;
+  let activePile: LivePhysicalPileState | null = null;
+  let activePileScroll = 0;
+  let activePileHoverIndex: number | null = null;
+  let hiddenOriginPileKey: string | null = null;
   const inspectPointer = { x: 0, y: 0 };
   const lastProjectedRects = new Map<string, ProjectedCardRect>();
+  const pileActors = new Map<string, CardActor>();
+  const pileCardsByKey = new Map<string, LivePhysicalPileCard>();
+  type CollapsingPileEntry = {
+    actor: CardActor;
+    originKey: string;
+    pileKey: string;
+    startedAtMs: number;
+  };
+  const collapsingPileActors = new Map<string, CollapsingPileEntry>();
 
   const roomContainer = new THREE.Group();
   roomContainer.name = "spellwake-room-container";
@@ -1258,6 +1290,8 @@ export function mountLiveMatchScene(
   const selectedLight = ownMat(commandGlow.clone());
   selectedLight.color.setRGB(1.9, 0.72, 0.22);
   let flameLight: ReturnType<typeof cardLight> | undefined;
+  let boardAnimateRims = false;
+  let pileAnimateRims = false;
   let animateRims = false;
   let rimTimer: number | undefined;
 
@@ -2079,6 +2113,10 @@ export function mountLiveMatchScene(
   const MAX_URL_TEXTURES = 240;
   const MAX_FALLBACK_TEXTURES = 120;
 
+  function isLiveActor(actor: CardActor): boolean {
+    return actors.get(actor.key) === actor || pileActors.get(actor.key) === actor;
+  }
+
   function evictOldestUnusedTexture(
     cache: Map<string, THREE.Texture>,
     maxEntries: number,
@@ -2091,6 +2129,8 @@ export function mountLiveMatchScene(
       if (actor.faceDownOverlayMaterial?.map) inUse.add(actor.faceDownOverlayMaterial.map);
     };
     for (const actor of actors.values()) collect(actor);
+    for (const actor of pileActors.values()) collect(actor);
+    for (const entry of collapsingPileActors.values()) collect(entry.actor);
     for (const actor of departing) collect(actor);
     for (const { actor } of leaving.values()) collect(actor);
     for (const [key, tex] of cache.entries()) {
@@ -2125,7 +2165,7 @@ export function mountLiveMatchScene(
     fallback: LiveCardFallback | undefined,
   ): void {
     const bind = (texture: THREE.Texture | null): void => {
-      if (lifetime.disposed || actors.get(actor.key) !== actor ||
+      if (lifetime.disposed || !isLiveActor(actor) ||
           actor.faceSourceKey !== sourceKey) return;
       const face = texture ?? (fallback && fallbackTextureFor(fallback));
       if (!face || actor.faceMaterial.map === face) return;
@@ -2580,6 +2620,9 @@ export function mountLiveMatchScene(
   let lastHoverPayingKeys = new Set<string>();
   const _bfTiltQuat = new THREE.Quaternion();
   const _inspectBaseQuat = new THREE.Quaternion();
+  const _pileWingQuat = new THREE.Quaternion();
+  const _pileZQuat = new THREE.Quaternion();
+  const _pileFaceQuat = new THREE.Quaternion();
 
   function sameInspection(
     a: LivePhysicalInspectionState | null | undefined,
@@ -2593,6 +2636,24 @@ export function mountLiveMatchScene(
       a.shiftLeftPx === b.shiftLeftPx &&
       a.shiftUpPx === b.shiftUpPx &&
       a.targetWidthPx === b.targetWidthPx
+    );
+  }
+
+  function samePileState(
+    a: LivePhysicalPileState | null | undefined,
+    b: LivePhysicalPileState | null | undefined,
+  ): boolean {
+    if (!a && !b) return true;
+    if (!a || !b) return false;
+    return (
+      a.pileKey === b.pileKey &&
+      a.kind === b.kind &&
+      a.seatId === b.seatId &&
+      a.originKey === b.originKey &&
+      a.cards === b.cards &&
+      a.scrollPosition === b.scrollPosition &&
+      a.hoveredIndex === b.hoveredIndex &&
+      a.inspectedKey === b.inspectedKey
     );
   }
 
@@ -2680,6 +2741,7 @@ export function mountLiveMatchScene(
     if (playable && flame) {
       flameLight ??= makeLight("flame");
       actor.rimMesh.material = flameLight.material;
+      boardAnimateRims = true;
       animateRims = true;
     } else if (rim === "gold") {
       actor.rimMesh.material = selectedLight;
@@ -2699,7 +2761,7 @@ export function mountLiveMatchScene(
     const bind = (texture: THREE.Texture | null): void => {
       if (
         lifetime.disposed ||
-        actors.get(actor.key) !== actor ||
+        !isLiveActor(actor) ||
         actor.backFaceSourceKey !== sourceKey ||
         !actor.backFaceMaterial
       ) {
@@ -3089,6 +3151,648 @@ export function mountLiveMatchScene(
     return dirtyLayers;
   }
 
+  function buildPileFaceSourceKey(
+    card: LivePhysicalPileCard,
+  ): { key: string; url: string | undefined } {
+    if (card.faceDown) {
+      return { key: "", url: undefined };
+    }
+    const url = card.faceUrl;
+    if (!url) {
+      return {
+        key: `text:${card.fallback?.name ?? ""}:${card.fallback?.stats ?? ""}`,
+        url: undefined,
+      };
+    }
+    return {
+      key: [
+        "pile",
+        url,
+        card.print?.finish,
+        card.print?.originalFrame,
+        card.print?.neonColor,
+        card.print?.patternKind,
+        card.print?.borderColor,
+      ].join("|"),
+      url,
+    };
+  }
+
+  function resolvePileOriginForegroundPose(
+    originKey: string,
+    kind: LivePhysicalPileKind,
+    seatId: string,
+  ): { position: THREE.Vector3; quaternion: THREE.Quaternion; scale: number } {
+    spaceRig.updateMatrices();
+    if (kind === "exile") {
+      const marker = exileMarkers.get(originKey);
+      const refActor =
+        actors.get(`${seatId}:graveyard`) ?? actors.get(`${seatId}:library`);
+      const refScale = refActor?.baseBoardScale ?? 0.56;
+      if (marker) {
+        const worldPose = createCardPose({
+          position: marker.position.clone(),
+          quaternion: marker.quaternion.clone(),
+          scale: new THREE.Vector3(refScale, refScale, refScale),
+        });
+        const transferred = transferPoseBetweenSpaces({
+          pose: worldPose,
+          fromSpace: "world",
+          toSpace: "foreground",
+          roots: spaceRig,
+        });
+        return {
+          position: transferred.pose.position,
+          quaternion: transferred.pose.quaternion,
+          scale: Math.max(0.04, transferred.pose.scale.x),
+        };
+      }
+      if (refActor) {
+        const worldPose = createCardPose({
+          position: refActor.baseBoardPos.clone().add(new THREE.Vector3(0, -0.04, 0.25)),
+          quaternion: refActor.baseBoardQuat.clone(),
+          scale: new THREE.Vector3(refScale, refScale, refScale),
+        });
+        const transferred = transferPoseBetweenSpaces({
+          pose: worldPose,
+          fromSpace: "world",
+          toSpace: "foreground",
+          roots: spaceRig,
+        });
+        return {
+          position: transferred.pose.position,
+          quaternion: transferred.pose.quaternion,
+          scale: Math.max(0.04, transferred.pose.scale.x),
+        };
+      }
+    } else {
+      const boardActor = actors.get(originKey);
+      if (boardActor) {
+        const refScale = Math.max(0.05, boardActor.baseBoardScale);
+        const worldPose = createCardPose({
+          position: boardActor.baseBoardPos.clone(),
+          quaternion: boardActor.baseBoardQuat.clone(),
+          scale: new THREE.Vector3(refScale, refScale, refScale),
+        });
+        const transferred = transferPoseBetweenSpaces({
+          pose: worldPose,
+          fromSpace: "world",
+          toSpace: "foreground",
+          roots: spaceRig,
+        });
+        return {
+          position: transferred.pose.position,
+          quaternion: transferred.pose.quaternion,
+          scale: Math.max(0.04, transferred.pose.scale.x),
+        };
+      }
+    }
+    return {
+      position: new THREE.Vector3(0.62, -0.34, -0.25),
+      quaternion: cardTargetQuaternion("hand", kind === "library", 0),
+      scale: 0.08,
+    };
+  }
+
+  function syncOriginBoardPileVisibility(): boolean {
+    let desired: string | null = null;
+    if (
+      activePile &&
+      activePile.cards.length > 0 &&
+      (activePile.kind === "graveyard" || activePile.kind === "library")
+    ) {
+      desired = activePile.originKey;
+    } else if (collapsingPileActors.size > 0) {
+      const first = collapsingPileActors.values().next().value;
+      if (
+        first &&
+        (first.originKey.endsWith(":graveyard") ||
+          first.originKey.endsWith(":library"))
+      ) {
+        desired = first.originKey;
+      }
+    }
+    if (desired === hiddenOriginPileKey) return false;
+    let changed = false;
+    if (hiddenOriginPileKey) {
+      const oldActor = actors.get(hiddenOriginPileKey);
+      const oldCard = lastCardsByKey.get(hiddenOriginPileKey);
+      if (oldActor && oldCard) {
+        const empty = oldCard.zone === "pile" && oldCard.count === 0;
+        const visible =
+          !empty &&
+          (!oldCard.inspecting || activeInspection?.key === hiddenOriginPileKey);
+        if (oldActor.group.visible !== visible) {
+          oldActor.group.visible = visible;
+          changed = true;
+        }
+      }
+    }
+    hiddenOriginPileKey = desired;
+    if (hiddenOriginPileKey) {
+      const nextActor = actors.get(hiddenOriginPileKey);
+      if (nextActor && nextActor.group.visible) {
+        nextActor.group.visible = false;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  const PILE_INSPECT_Z_OFFSET = 0.3;
+
+  function applyPileSlotTargetPose(
+    actor: CardActor,
+    slot: PhysicalPileSlotPose,
+    stage: { width: number; height: number },
+    faceDown: boolean,
+    tuckedForInspect: boolean,
+  ): void {
+    const zOffset = slot.depthZOffset + (tuckedForInspect ? -0.16 : 0);
+    const mapped = stageToHandLocal(
+      slot.stageCenterX,
+      slot.stageCenterY,
+      slot.stageWidth,
+      stage,
+      activeFovDeg,
+      FOREGROUND_DEPTH - zOffset,
+    );
+    actor.targetPosition.set(mapped.x, mapped.y, zOffset);
+    actor.targetScale = mapped.scale;
+    _pileFaceQuat.copy(cardTargetQuaternion("hand", faceDown, 0));
+    _pileWingQuat.setFromAxisAngle(AXIS_Y, slot.wingYawRad);
+    _pileZQuat.setFromAxisAngle(AXIS_Z, -slot.angleRad);
+    actor.targetQuaternion
+      .copy(_pileZQuat)
+      .multiply(_pileWingQuat)
+      .multiply(_pileFaceQuat)
+      .normalize();
+  }
+
+  function applyPileInspectPose(
+    actor: CardActor,
+    card: LivePhysicalPileCard,
+    inspection: LivePhysicalInspectionState,
+    state: LiveMatchSceneState,
+    timeSec: number,
+  ): void {
+    const { width, height } = state.stage;
+    const centerX = width / 2 - inspection.shiftLeftPx;
+    const centerY = height / 2 - inspection.shiftUpPx;
+    const mapped = stageToHandLocal(
+      centerX,
+      centerY,
+      inspection.targetWidthPx,
+      state.stage,
+      activeFovDeg,
+      FOREGROUND_DEPTH - PILE_INSPECT_Z_OFFSET,
+    );
+    const tilt = computePhysicalCardTilt(inspectPointer.x, inspectPointer.y, {
+      mode: "inspect",
+      timeSec: reducedMotion ? 0 : timeSec,
+      reducedMotion,
+    });
+    _inspectBaseQuat.copy(cardTargetQuaternion("hand", card.faceDown, 0));
+    const hasFlip = Boolean(!card.faceDown && card.backFaceUrl);
+    const flip = hasFlip
+      ? computePhysicalFlipPose("back", actor.flipProgress, {
+          baseQuaternion: _inspectBaseQuat,
+          liftHeight: 0.08,
+          reducedMotion,
+        })
+      : { quaternion: _inspectBaseQuat, liftZ: 0, angleRad: 0 };
+
+    // Float cleanly in front of the still-visible fan at the exact projected
+    // depth expected by PhysicalInspectChrome.
+    actor.targetPosition.set(mapped.x, mapped.y, PILE_INSPECT_Z_OFFSET + flip.liftZ);
+    actor.targetScale = mapped.scale;
+    actor.targetQuaternion.copy(tilt.quaternion).multiply(flip.quaternion).normalize();
+  }
+
+  function syncPileActorInspectFaces(
+    actor: CardActor,
+    card: LivePhysicalPileCard,
+  ): boolean {
+    let dirtyLayers = false;
+    const hasDfcBack = Boolean(!card.faceDown && card.backFaceUrl);
+    if ((actor.inspected || actor.inspectReturning) && hasDfcBack && card.backFaceUrl) {
+      if (!actor.backFaceMaterial || !actor.backFaceMesh) {
+        const backMat = ownMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xd8d0be,
+            roughness: 0.66,
+            metalness: 0,
+            envMapIntensity: 0.2,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          }),
+        );
+        const backMesh = new THREE.Mesh(bareBackGeo, backMat);
+        actor.group.add(backMesh);
+        actor.backFaceMaterial = backMat;
+        actor.backFaceMesh = backMesh;
+      }
+      const nextBackKey = [
+        card.backFaceUrl,
+        card.print?.finish,
+        card.print?.originalFrame,
+        card.print?.neonColor,
+        card.print?.patternKind,
+        card.print?.borderColor,
+      ].join("|");
+      if (actor.backFaceSourceKey !== nextBackKey) {
+        actor.releaseBackFoil?.();
+        actor.releaseBackFoil = undefined;
+        actor.backFaceSourceKey = nextBackKey;
+        actor.backFaceMaterial.map = null;
+        actor.backFaceMaterial.color.setHex(0xd8d0be);
+        actor.backFaceMaterial.needsUpdate = true;
+        requestBackFaceTexture(card.backFaceUrl, actor, nextBackKey, card.print);
+      }
+      actor.backFaceMesh.visible = true;
+      if (actor.backLayer && actor.backLayer.visible) {
+        actor.backLayer.visible = false;
+        if (actor.backingLayer) actor.backingLayer.visible = false;
+        dirtyLayers = true;
+      }
+    } else {
+      if (actor.backFaceMesh && actor.backFaceMesh.visible) {
+        actor.backFaceMesh.visible = false;
+      }
+      const showBack = card.faceDown || actor.inspected;
+      if (actor.backLayer && actor.backLayer.visible !== showBack) {
+        actor.backLayer.visible = showBack;
+        if (actor.backingLayer) actor.backingLayer.visible = showBack;
+        dirtyLayers = true;
+      }
+    }
+    actor.faceMesh.visible = !card.faceDown;
+    if (actor.frontFilmLayer && actor.frontFilmLayer.visible !== !card.faceDown) {
+      actor.frontFilmLayer.visible = !card.faceDown;
+      dirtyLayers = true;
+    }
+    return dirtyLayers;
+  }
+
+  function collapseActivePileActors(
+    prevPile: LivePhysicalPileState,
+  ): boolean {
+    if (pileActors.size === 0) return false;
+    if (reducedMotion) {
+      for (const actor of pileActors.values()) disposeActor(actor);
+      pileActors.clear();
+      pileCardsByKey.clear();
+      return true;
+    }
+    const originPose = resolvePileOriginForegroundPose(
+      prevPile.originKey,
+      prevPile.kind,
+      prevPile.seatId,
+    );
+    const nowMs = performance.now();
+    for (const [key, actor] of pileActors) {
+      const existing = collapsingPileActors.get(key);
+      if (existing) disposeActor(existing.actor);
+      actor.inspected = false;
+      actor.inspectReturning = false;
+      actor.emergeDelaySec = 0;
+      actor.rimMesh.visible = false;
+      actor.sourceGlow.visible = false;
+      if (actor.backFaceMesh) actor.backFaceMesh.visible = false;
+      actor.targetPosition.copy(originPose.position);
+      actor.targetQuaternion.copy(originPose.quaternion);
+      actor.targetScale = originPose.scale;
+      actor.posVel.set(0, 0, 0);
+      collapsingPileActors.set(key, {
+        actor,
+        originKey: prevPile.originKey,
+        pileKey: prevPile.pileKey,
+        startedAtMs: nowMs,
+      });
+    }
+    pileActors.clear();
+    pileCardsByKey.clear();
+    return true;
+  }
+
+  function syncPhysicalPile(
+    nextPile: LivePhysicalPileState | null,
+    nextInspect: LivePhysicalInspectionState | null,
+    state: LiveMatchSceneState,
+    preserveLiveScrollAndHover = false,
+  ): boolean {
+    const prevPile = activePile;
+    let dirtyLayers = false;
+
+    if (!nextPile || nextPile.cards.length === 0) {
+      if (prevPile && pileActors.size > 0) {
+        if (collapseActivePileActors(prevPile)) dirtyLayers = true;
+      }
+      activePile = null;
+      activePileScroll = 0;
+      activePileHoverIndex = null;
+      pileAnimateRims = false;
+      animateRims = boardAnimateRims;
+      if (syncOriginBoardPileVisibility()) dirtyLayers = true;
+      return dirtyLayers;
+    }
+
+    const isFreshOpen = !prevPile || prevPile.pileKey !== nextPile.pileKey;
+    if (prevPile && prevPile.pileKey !== nextPile.pileKey && pileActors.size > 0) {
+      if (collapseActivePileActors(prevPile)) dirtyLayers = true;
+    }
+
+    if (isFreshOpen) {
+      activePileScroll = clampPhysicalPileScroll(
+        nextPile.scrollPosition,
+        nextPile.cards.length,
+      );
+      activePileHoverIndex = nextPile.hoveredIndex;
+    } else if (!preserveLiveScrollAndHover) {
+      if (prevPile.scrollPosition !== nextPile.scrollPosition) {
+        activePileScroll = clampPhysicalPileScroll(
+          nextPile.scrollPosition,
+          nextPile.cards.length,
+        );
+      } else {
+        activePileScroll = clampPhysicalPileScroll(
+          activePileScroll,
+          nextPile.cards.length,
+        );
+      }
+      if (prevPile.hoveredIndex !== nextPile.hoveredIndex) {
+        activePileHoverIndex = nextPile.hoveredIndex;
+      }
+    } else {
+      activePileScroll = clampPhysicalPileScroll(
+        activePileScroll,
+        nextPile.cards.length,
+      );
+    }
+
+    activePile = nextPile;
+    const inspectedKey =
+      nextInspect && nextPile.cards.some((c) => c.key === nextInspect.key)
+        ? nextInspect.key
+        : nextPile.inspectedKey;
+    const inspectedIndex = inspectedKey
+      ? nextPile.cards.findIndex((c) => c.key === inspectedKey)
+      : -1;
+    const resolvedInspectedIndex = inspectedIndex >= 0 ? inspectedIndex : null;
+    const layout = computePhysicalPileLayout({
+      count: nextPile.cards.length,
+      scrollPosition: activePileScroll,
+      viewportWidth: state.stage.width,
+      viewportHeight: state.stage.height,
+      kind: nextPile.kind,
+      hoveredIndex: activePileHoverIndex,
+      inspectedIndex: resolvedInspectedIndex,
+    });
+
+    const desiredByKey = new Map<
+      string,
+      { card: LivePhysicalPileCard; slot: PhysicalPileSlotPose }
+    >();
+    for (const slot of layout.slots) {
+      const rawCard = nextPile.cards[slot.index];
+      if (!rawCard) continue;
+      desiredByKey.set(rawCard.key, {
+        card: sanitizePhysicalPileCard(rawCard),
+        slot,
+      });
+    }
+
+    // Recycle concealed sleeve-back actors when scrubbing long libraries so
+    // scrolling 40–100+ cards allocates zero new actors or materials.
+    const recyclableBySurface = new Map<string, CardActor[]>();
+    for (const [key, actor] of pileActors) {
+      if (desiredByKey.has(key)) continue;
+      pileActors.delete(key);
+      pileCardsByKey.delete(key);
+      if (
+        actor.faceDown &&
+        actor.faceSourceKey === "" &&
+        !actor.releaseFoil &&
+        !actor.backFaceMaterial
+      ) {
+        let bucket = recyclableBySurface.get(actor.surfaceId);
+        if (!bucket) {
+          bucket = [];
+          recyclableBySurface.set(actor.surfaceId, bucket);
+        }
+        bucket.push(actor);
+      } else {
+        disposeActor(actor);
+        dirtyLayers = true;
+      }
+    }
+
+    const originDeck = lastCardsByKey.get(nextPile.originKey)?.deck;
+    const originPose = resolvePileOriginForegroundPose(
+      nextPile.originKey,
+      nextPile.kind,
+      nextPile.seatId,
+    );
+    const hasInspectedPileCard = resolvedInspectedIndex !== null;
+    const flame = usesFlame(activeQuality, reducedMotion);
+    const nowSec = performance.now() * 0.001;
+    pileAnimateRims = false;
+
+    for (const [key, { card, slot }] of desiredByKey) {
+      const effectiveDeck = card.deck ?? originDeck;
+      const { id: surfaceId, surface } = surfaceFor(effectiveDeck);
+      let actor = pileActors.get(key);
+      let freshlyAdded = false;
+      let recycledIntoWindow = false;
+
+      if (actor && actor.surfaceId !== surfaceId) {
+        pileActors.delete(key);
+        disposeActor(actor);
+        actor = undefined;
+        dirtyLayers = true;
+      }
+
+      if (!actor) {
+        const collapsing = collapsingPileActors.get(key);
+        if (
+          collapsing &&
+          collapsing.pileKey === nextPile.pileKey &&
+          collapsing.actor.surfaceId === surfaceId
+        ) {
+          // Interruptible re-open: reclaim the still-live collapsing actor
+          // directly from its mid-air pose!
+          collapsingPileActors.delete(key);
+          actor = collapsing.actor;
+          actor.emergeDelaySec = 0;
+          pileActors.set(key, actor);
+          dirtyLayers = true;
+        }
+      }
+
+      if (!actor && card.faceDown) {
+        const bucket = recyclableBySurface.get(surfaceId);
+        const reused = bucket?.pop();
+        if (reused) {
+          reused.key = key;
+          reused.pileIndex = card.index;
+          reused.emergeDelaySec = 0;
+          reused.inspected = false;
+          reused.inspectReturning = false;
+          pileActors.set(key, reused);
+          actor = reused;
+          recycledIntoWindow = true;
+        }
+      }
+
+      if (!actor) {
+        const syntheticCard: LiveSceneCard = {
+          key,
+          kind: card.faceDown ? "back" : "card",
+          zone: "hand",
+          x: slot.stageCenterX,
+          y: slot.stageCenterY,
+          width: slot.stageWidth,
+          rotateDeg: 0,
+          order: slot.depthOrder,
+          faceDown: card.faceDown,
+          deck: effectiveDeck,
+        };
+        actor = createActor(syntheticCard, surfaceId, surface);
+        actor.zone = "pile";
+        actor.currentSpace = "foreground";
+        actor.homeSpace = "foreground";
+        actor.pileIndex = card.index;
+        foregroundGroup.add(actor.group);
+        pileActors.set(key, actor);
+        freshlyAdded = true;
+        dirtyLayers = true;
+      }
+
+      pileCardsByKey.set(key, card);
+      actor.pileIndex = card.index;
+      actor.faceDown = card.faceDown;
+      actor.raised = slot.raised;
+      actor.group.visible = true;
+
+      const isInspected = Boolean(
+        nextInspect && nextInspect.key === key && !card.faceDown,
+      );
+      if (isInspected && nextInspect) {
+        const wasInspected = actor.inspected;
+        actor.inspected = true;
+        actor.inspectReturning = false;
+        actor.emergeDelaySec = 0;
+        if (!wasInspected) {
+          actor.inspectAge = 0;
+          actor.flipTarget = nextInspect.flipped;
+          actor.flipProgress = nextInspect.flipped ? 1 : 0;
+        } else if (actor.flipTarget !== nextInspect.flipped) {
+          actor.flipTarget = nextInspect.flipped;
+          if (reducedMotion) actor.flipProgress = nextInspect.flipped ? 1 : 0;
+        }
+      } else if (actor.inspected) {
+        actor.inspected = false;
+        actor.inspectReturning = !reducedMotion;
+        actor.flipTarget = false;
+        actor.flipProgress = 0;
+      }
+
+      if (syncPileActorInspectFaces(actor, card)) dirtyLayers = true;
+
+      const { key: nextSourceKey, url: faceUrlForSlot } = buildPileFaceSourceKey(card);
+      if (actor.faceSourceKey !== nextSourceKey) {
+        materialsChanged = true;
+        actor.releaseFoil?.();
+        actor.releaseFoil = undefined;
+        actor.faceSourceKey = nextSourceKey;
+        actor.faceMaterial.map =
+          nextSourceKey.startsWith("text:") && card.fallback
+            ? fallbackTextureFor(card.fallback)
+            : null;
+        actor.faceMaterial.color.setHex(actor.faceMaterial.map ? 0xffffff : 0xd8d0be);
+        actor.faceMaterial.needsUpdate = true;
+        if (faceUrlForSlot) {
+          requestFaceTexture(faceUrlForSlot, actor, nextSourceKey, card.print, card.fallback);
+        }
+      }
+
+      // Playable-from-graveyard / playable-from-exile subtle 3D halo.
+      if (card.playable && !card.faceDown && !isInspected) {
+        actor.sourceGlow.visible = nextPile.kind === "exile";
+        if (nextPile.kind === "exile") actor.sourceGlow.material = exileGlow;
+        actor.rimMesh.visible = true;
+        actor.rimMesh.geometry = sourceRimGeo;
+        if (flame) {
+          flameLight ??= makeLight("flame");
+          actor.rimMesh.material = flameLight.material;
+          pileAnimateRims = true;
+        } else {
+          actor.rimMesh.material = staticLight;
+        }
+      } else {
+        actor.sourceGlow.visible = false;
+        actor.rimMesh.visible = false;
+      }
+
+      if (isInspected && nextInspect) {
+        applyPileInspectPose(actor, card, nextInspect, state, nowSec);
+      } else {
+        applyPileSlotTargetPose(
+          actor,
+          slot,
+          state.stage,
+          card.faceDown,
+          hasInspectedPileCard,
+        );
+      }
+
+      if (recycledIntoWindow || reducedMotion) {
+        actor.posVel.set(0, 0, 0);
+        actor.emergeDelaySec = 0;
+        actor.group.position.copy(actor.targetPosition);
+        actor.group.quaternion.copy(actor.targetQuaternion);
+        actor.currentScale = actor.targetScale;
+        applyCardScale(actor);
+        actor.initialized = true;
+      } else if (freshlyAdded) {
+        if (isFreshOpen) {
+          // Physical emergence directly from the board pile's actual 3D pose:
+          // top card (index 0) lifts immediately; deeper cards emerge right behind it.
+          const stackNudge = Math.min(card.index, 8) * 0.004;
+          actor.group.position.set(
+            originPose.position.x,
+            originPose.position.y - stackNudge,
+            originPose.position.z - stackNudge,
+          );
+          actor.group.quaternion.copy(originPose.quaternion);
+          actor.currentScale = originPose.scale;
+          actor.emergeDelaySec = computePileEmergeStaggerSec(card.index, 0);
+        } else {
+          // Newly scrolled-in face-up card enters smoothly from its wing pose.
+          actor.group.position.copy(actor.targetPosition);
+          actor.group.quaternion.copy(actor.targetQuaternion);
+          actor.currentScale = actor.targetScale;
+          actor.emergeDelaySec = 0;
+        }
+        actor.posVel.set(0, 0, 0);
+        applyCardScale(actor);
+        actor.initialized = true;
+      }
+    }
+
+    for (const bucket of recyclableBySurface.values()) {
+      for (const unused of bucket) {
+        disposeActor(unused);
+        dirtyLayers = true;
+      }
+    }
+
+    animateRims = boardAnimateRims || pileAnimateRims;
+    if (syncOriginBoardPileVisibility()) dirtyLayers = true;
+    return dirtyLayers;
+  }
+
   function isSameCardSceneState(
     prev: LiveMatchSceneState | null,
     next: LiveMatchSceneState,
@@ -3136,17 +3840,19 @@ export function mountLiveMatchScene(
   ): boolean {
     return (
       isSameBaseSceneState(prev, next) &&
-      sameInspection(prev?.inspection, next.inspection)
+      sameInspection(prev?.inspection, next.inspection) &&
+      samePileState(prev?.pile, next.pile)
     );
   }
 
-  function isInspectionOnlyUpdate(
+  function isInspectionOrPileOnlyUpdate(
     prev: LiveMatchSceneState | null,
     next: LiveMatchSceneState,
   ): boolean {
     return (
       isSameBaseSceneState(prev, next) &&
-      !sameInspection(prev?.inspection, next.inspection)
+      (!sameInspection(prev?.inspection, next.inspection) ||
+        !samePileState(prev?.pile, next.pile))
     );
   }
 
@@ -3251,9 +3957,12 @@ export function mountLiveMatchScene(
       return;
     }
 
-    if (isInspectionOnlyUpdate(prevState, state)) {
+    if (isInspectionOrPileOnlyUpdate(prevState, state)) {
       const prevInspect = activeInspection;
       const nextInspect = state.inspection ?? null;
+      const isPileOwnedInspect = Boolean(
+        nextInspect && state.pile?.inspectedKey === nextInspect.key,
+      );
       activeInspection = nextInspect;
       if (!nextInspect || prevInspect?.key !== nextInspect.key) {
         inspectPointer.x = 0;
@@ -3261,7 +3970,10 @@ export function mountLiveMatchScene(
       }
       const flame = usesFlame(activeQuality, reducedMotion);
       let dirtyLayers = false;
-      if (prevInspect && prevInspect.key !== nextInspect?.key) {
+      if (
+        prevInspect &&
+        (isPileOwnedInspect || prevInspect.key !== nextInspect?.key)
+      ) {
         const prevActor = actors.get(prevInspect.key);
         const prevCard = lastCardsByKey.get(prevInspect.key);
         if (prevActor && prevCard && prevActor.inspected) {
@@ -3270,7 +3982,7 @@ export function mountLiveMatchScene(
           }
         }
       }
-      if (nextInspect) {
+      if (nextInspect && !isPileOwnedInspect) {
         const nextActor = actors.get(nextInspect.key);
         const nextCard = lastCardsByKey.get(nextInspect.key);
         if (nextActor && nextCard) {
@@ -3278,6 +3990,9 @@ export function mountLiveMatchScene(
             dirtyLayers = true;
           }
         }
+      }
+      if (syncPhysicalPile(state.pile ?? null, nextInspect, state)) {
+        dirtyLayers = true;
       }
       if (prevState && prevState.hoveredKey !== state.hoveredKey) {
         applyHoverFastPath(prevState.hoveredKey, state.hoveredKey, state);
@@ -3630,6 +4345,7 @@ export function mountLiveMatchScene(
     rearFaces.length = 0;
     const pileRows: PileRow[] = [];
     const flame = usesFlame(activeQuality, reducedMotion);
+    boardAnimateRims = false;
     animateRims = false;
     // Reuse only an unambiguous visible face in its existing zone. Never
     // correlate concealed cards, and never send a rendering ID to the engine.
@@ -3668,6 +4384,9 @@ export function mountLiveMatchScene(
     lastHandCount = handCount;
     const dragged = state.draggedCard ?? null;
     const nextInspect = state.inspection ?? null;
+    const isPileOwnedInspect = Boolean(
+      nextInspect && state.pile?.inspectedKey === nextInspect.key,
+    );
     const prevInspect = activeInspection;
     activeInspection = nextInspect;
     if (!nextInspect || prevInspect?.key !== nextInspect.key) {
@@ -3733,7 +4452,8 @@ export function mountLiveMatchScene(
 
       const desiredHomeSpace: CardCoordinateSpace = card.zone === "hand" ? "camera" : "world";
       const desiredParent = card.zone === "hand" ? handGroup : boardGroup;
-      const isPhysicallyInspected = nextInspect?.key === card.key;
+      const isPhysicallyInspected =
+        !isPileOwnedInspect && nextInspect?.key === card.key;
       actor.homeSpace = desiredHomeSpace;
       actor.zone = card.zone;
       actor.thickness = card.thickness ?? 1;
@@ -3768,7 +4488,10 @@ export function mountLiveMatchScene(
 
       const empty = card.zone === "pile" && card.count === 0;
       // Physically inspected tabletop actors ALWAYS remain visible and active!
-      const visible = !empty && (!card.inspecting || isPhysicallyInspected);
+      // A board pile currently expanded into a physical 3D fan hides its board
+      // top face until the fanned cards converge back onto the table.
+      const hiddenByExpandedPile = card.key === hiddenOriginPileKey;
+      const visible = !empty && !hiddenByExpandedPile && (!card.inspecting || isPhysicallyInspected);
       if (card.zone !== "battlefield" || !visible || reducedMotion) {
         actor.strike = undefined;
         actor.recoil = undefined;
@@ -4042,6 +4765,9 @@ export function mountLiveMatchScene(
 
     alignPileBases(pileRows);
     alignRearFaces(freeLookEnabled ? null : cameraPose, true);
+    if (syncPhysicalPile(state.pile ?? null, nextInspect, state)) {
+      layersDirty = true;
+    }
 
     for (const [key, marker] of exileMarkers) {
       if (activeKeys.has(key)) continue;
@@ -4153,6 +4879,9 @@ export function mountLiveMatchScene(
     };
     for (const [key, actor] of actors) {
       if (freeLookEnabled && actor.zone === "hand") continue;
+      project(key, actor.group, actor.cardWidth / 2, actor.cardHeight / 2, faceOffset(actor.faceDown));
+    }
+    for (const [key, actor] of pileActors) {
       project(key, actor.group, actor.cardWidth / 2, actor.cardHeight / 2, faceOffset(actor.faceDown));
     }
     for (const [key, marker] of exileMarkers) {
@@ -4405,8 +5134,11 @@ export function mountLiveMatchScene(
         }
       }
     }
-    const targetScrimOpacity =
-      activeInspection && actors.has(activeInspection.key) ? 0.48 : 0;
+    const hasActiveInspect =
+      activeInspection !== null &&
+      (actors.has(activeInspection.key) || pileActors.has(activeInspection.key));
+    const hasOpenPile = activePile !== null && pileActors.size > 0;
+    const targetScrimOpacity = hasActiveInspect ? 0.5 : hasOpenPile ? 0.42 : 0;
     if (Math.abs(inspectScrimOpacity - targetScrimOpacity) > 0.002) {
       const scrimAlpha = reducedMotion ? 1 : 1 - Math.exp(-(fastMode ? 32 : 18) * dt);
       inspectScrimOpacity = THREE.MathUtils.lerp(
@@ -4422,7 +5154,10 @@ export function mountLiveMatchScene(
       inspectScrimMat.opacity = inspectScrimOpacity;
     }
     inspectScrimMesh.visible = inspectScrimOpacity > 0.002;
-    let hasForegroundActivity = inspectScrimMesh.visible;
+    let hasForegroundActivity =
+      inspectScrimMesh.visible ||
+      pileActors.size > 0 ||
+      collapsingPileActors.size > 0;
 
     const cardStiff = fastMode ? 220 : 120;
     const cardDamp = fastMode ? 29.5 : 21.8;
@@ -4434,6 +5169,12 @@ export function mountLiveMatchScene(
     const inspectReturnAlpha = reducedMotion
       ? 1
       : 1 - Math.exp(-(CARD_MOTION_PROFILES.inspectReturn.stiffnessFactor / (CARD_MOTION_PROFILES.inspectReturn.durationMs / 1000)) * (fastMode ? 1.5 : 0.65) * dt);
+    const pileExpandAlpha = reducedMotion
+      ? 1
+      : 1 - Math.exp(-(CARD_MOTION_PROFILES.pileExpand.stiffnessFactor / (CARD_MOTION_PROFILES.pileExpand.durationMs / 1000)) * (fastMode ? 1.5 : 0.72) * dt);
+    const pileCollapseAlpha = reducedMotion
+      ? 1
+      : 1 - Math.exp(-(CARD_MOTION_PROFILES.pileCollapse.stiffnessFactor / (CARD_MOTION_PROFILES.pileCollapse.durationMs / 1000)) * (fastMode ? 1.5 : 0.78) * dt);
     const tapQuatAlpha = reducedMotion
       ? 1
       : 1 - Math.exp(-(CARD_MOTION_PROFILES.tapUntap.stiffnessFactor / (CARD_MOTION_PROFILES.tapUntap.durationMs / 1000)) * (fastMode ? 1.5 : 0.7) * dt);
@@ -4602,12 +5343,141 @@ export function mountLiveMatchScene(
         Math.abs(actor.targetScale - actor.currentScale) <= 0.0005
       ) {
         actor.inspectReturning = false;
+        const pileCard = pileCardsByKey.get(actor.key);
+        if (pileCard && syncPileActorInspectFaces(actor, pileCard)) {
+          materialsChanged = true;
+          rebuildLayers();
+        }
       }
 
       if (actorMoved) {
         if (isInspecting) hasForegroundActivity = true;
         else if (isHandActor) handMoved = true;
         else boardMoved = true;
+      }
+    }
+
+    // Step active physical 3D pile fan actors (graveyard, exile, library).
+    for (const actor of pileActors.values()) {
+      const isInspecting = actor.inspected && activeInspection?.key === actor.key;
+      if (actor.emergeDelaySec && actor.emergeDelaySec > 0 && !reducedMotion && !isInspecting) {
+        actor.emergeDelaySec = Math.max(0, actor.emergeDelaySec - dt);
+        animating = true;
+        hasForegroundActivity = true;
+        continue;
+      }
+      if (isInspecting && activeInspection && latestState) {
+        const pileCard = pileCardsByKey.get(actor.key);
+        if (pileCard) {
+          const desiredFlip = actor.flipTarget ? 1 : 0;
+          if (Math.abs(actor.flipProgress - desiredFlip) > 1e-4) {
+            if (reducedMotion) {
+              actor.flipProgress = desiredFlip;
+            } else {
+              const stepFlip = dt / (fastMode ? 0.14 : 0.24);
+              actor.flipProgress =
+                desiredFlip > actor.flipProgress
+                  ? Math.min(1, actor.flipProgress + stepFlip)
+                  : Math.max(0, actor.flipProgress - stepFlip);
+              animating = true;
+            }
+          }
+          applyPileInspectPose(actor, pileCard, activeInspection, latestState, now * 0.001);
+          if (!reducedMotion) animating = true;
+        }
+      }
+      const pAlpha = isInspecting
+        ? inspectEnterAlpha
+        : actor.inspectReturning
+          ? inspectReturnAlpha
+          : pileExpandAlpha;
+      let pileActorMoved = false;
+      if (actor.group.position.distanceToSquared(actor.targetPosition) > 1e-5) {
+        actor.group.position.lerp(actor.targetPosition, pAlpha);
+        animating = true;
+        pileActorMoved = true;
+      } else if (!actor.group.position.equals(actor.targetPosition)) {
+        actor.group.position.copy(actor.targetPosition);
+        pileActorMoved = true;
+      }
+      if (actor.group.quaternion.angleTo(actor.targetQuaternion) > 0.001) {
+        actor.group.quaternion.slerp(actor.targetQuaternion, pAlpha);
+        animating = true;
+        pileActorMoved = true;
+      } else if (!actor.group.quaternion.equals(actor.targetQuaternion)) {
+        actor.group.quaternion.copy(actor.targetQuaternion);
+        pileActorMoved = true;
+      }
+      if (Math.abs(actor.targetScale - actor.currentScale) > 0.0005) {
+        actor.currentScale = THREE.MathUtils.lerp(
+          actor.currentScale,
+          actor.targetScale,
+          pAlpha,
+        );
+        applyCardScale(actor);
+        animating = true;
+        pileActorMoved = true;
+      } else if (actor.currentScale !== actor.targetScale) {
+        actor.currentScale = actor.targetScale;
+        applyCardScale(actor);
+        pileActorMoved = true;
+      }
+      if (
+        actor.inspectReturning &&
+        actor.group.position.distanceToSquared(actor.targetPosition) <= 1e-5 &&
+        actor.group.quaternion.angleTo(actor.targetQuaternion) <= 0.001 &&
+        Math.abs(actor.targetScale - actor.currentScale) <= 0.0005
+      ) {
+        actor.inspectReturning = false;
+        const pileCard = pileCardsByKey.get(actor.key);
+        if (pileCard && syncPileActorInspectFaces(actor, pileCard)) {
+          materialsChanged = true;
+          rebuildLayers();
+        }
+      }
+      if (pileActorMoved) hasForegroundActivity = true;
+    }
+
+    // Step collapsing pile actors back into their actual tabletop board pile,
+    // deterministically disposing them once converged (zero leaked actors/materials).
+    if (collapsingPileActors.size > 0) {
+      let collapseFinishedAny = false;
+      for (const [key, entry] of collapsingPileActors) {
+        const { actor, startedAtMs } = entry;
+        const elapsedMs = now - startedAtMs;
+        if (reducedMotion || elapsedMs >= 320) {
+          collapsingPileActors.delete(key);
+          disposeActor(actor);
+          collapseFinishedAny = true;
+          continue;
+        }
+        actor.group.position.lerp(actor.targetPosition, pileCollapseAlpha);
+        actor.group.quaternion.slerp(actor.targetQuaternion, pileCollapseAlpha);
+        actor.currentScale = THREE.MathUtils.lerp(
+          actor.currentScale,
+          actor.targetScale,
+          pileCollapseAlpha,
+        );
+        applyCardScale(actor);
+        hasForegroundActivity = true;
+        const settled =
+          actor.group.position.distanceToSquared(actor.targetPosition) <= 4e-4 &&
+          actor.group.quaternion.angleTo(actor.targetQuaternion) <= 0.03 &&
+          Math.abs(actor.targetScale - actor.currentScale) <= 0.005;
+        if (settled) {
+          collapsingPileActors.delete(key);
+          disposeActor(actor);
+          collapseFinishedAny = true;
+        } else {
+          animating = true;
+        }
+      }
+      if (collapseFinishedAny) {
+        syncOriginBoardPileVisibility();
+        materialsChanged = true;
+        rebuildLayers();
+        boardShadowCheckNeeded = true;
+        forceProject = true;
       }
     }
 
@@ -4894,54 +5764,6 @@ export function mountLiveMatchScene(
     }
   }
 
-  function reverseFor(seatId: string) {
-    const actor = actors.get(seatId + ":library");
-    if (!actor || lifetime.disposed) return;
-    const deck = deckSurfaces.get(actor.surfaceId);
-    if (!deck || !deck.sleeveBackMat.visible) return;
-    const back = new THREE.Group();
-    back.quaternion.copy(cardTargetQuaternion("pile", true, 0));
-    for (const part of [...actor.layers, ...actor.group.children]) {
-      if (part instanceof THREE.Mesh &&
-          (part.material === deck.sleeveBackMat || part.material === deck.sleeveSeamMat ||
-           part.material === deck.backing || part.material === deck.sleeveStockMat)) {
-        back.add(part.clone(false));
-      }
-    }
-    return libraryBackStage(renderer, scene, back);
-  }
-
-  async function openingBack(seatId: string) {
-    const signal = roomLoadAbort?.signal;
-    if (!signal || signal.aborted) return;
-    let stage: ReturnType<typeof reverseFor>;
-    try {
-      stage = reverseFor(seatId);
-      if (!stage) return;
-      await stage.prepare(signal);
-      return signal.aborted || lifetime.disposed ? undefined : stage.capture();
-    } catch {
-      // A failed still must not prevent the player from answering a mulligan.
-      if (!signal.aborted && !lifetime.disposed) console.warn("library_back_render_failed");
-      return undefined;
-    } finally {
-      stage?.dispose();
-    }
-  }
-
-  function libraryBack(seatId: string): string | undefined {
-    let stage: ReturnType<typeof reverseFor>;
-    try {
-      stage = reverseFor(seatId);
-      return stage?.capture();
-    } catch {
-      console.warn("library_back_render_failed");
-      return undefined;
-    } finally {
-      stage?.dispose();
-    }
-  }
-
   /**
    * Smack each attacker's real card into its defender (or the defending seat).
    * Timing comes from `strikeSchedule`, the same table the audio reads, so
@@ -5030,7 +5852,11 @@ export function mountLiveMatchScene(
   }
 
   function rebuildLayers(): void {
-    cardLayers.rebuild(departing.size > 0 ? [...actors.values(), ...departing] : actors.values());
+    const all: CardActor[] = [...actors.values()];
+    for (const actor of pileActors.values()) all.push(actor);
+    for (const entry of collapsingPileActors.values()) all.push(entry.actor);
+    for (const actor of departing) all.push(actor);
+    cardLayers.rebuild(all);
   }
 
   /** Unclaimed leavers simply go, exactly as before departures existed. */
@@ -5363,8 +6189,7 @@ export function mountLiveMatchScene(
     getSnapshot(): LiveSceneDiagnosticsSnapshot {
       const actorSnapshots: CardActorDiagnosticSnapshot[] = [];
       const actorsByKey: Record<string, CardActorDiagnosticSnapshot> = {};
-      for (const [key, actor] of actors) {
-        const card = lastCardsByKey.get(key);
+      const recordActor = (key: string, actor: CardActor, visualIdentity: string | null) => {
         const snap: CardActorDiagnosticSnapshot = {
           key,
           actorInstanceId: actor.actorInstanceId,
@@ -5373,7 +6198,7 @@ export function mountLiveMatchScene(
           visible: actor.group.visible,
           raised: actor.raised,
           faceDown: actor.faceDown,
-          visualIdentity: card?.visualIdentity ?? null,
+          visualIdentity,
           faceSourceKey: actor.faceSourceKey,
           surfaceId: actor.surfaceId,
           hasFoilLease: Boolean(actor.releaseFoil),
@@ -5387,11 +6212,18 @@ export function mountLiveMatchScene(
         };
         actorSnapshots.push(snap);
         actorsByKey[key] = snap;
+      };
+      for (const [key, actor] of actors) {
+        const card = lastCardsByKey.get(key);
+        recordActor(key, actor, card?.visualIdentity ?? null);
+      }
+      for (const [key, actor] of pileActors) {
+        recordActor(key, actor, null);
       }
       return {
         actorsCreated: diagActorsCreated,
         actorsDisposed: diagActorsDisposed,
-        activeActorCount: actors.size,
+        activeActorCount: actors.size + pileActors.size + collapsingPileActors.size,
         leavingActorCount: leaving.size,
         fullSceneRebuilds: diagFullSceneRebuilds,
         hoverFastPathUpdates: diagHoverFastPathUpdates,
@@ -5458,6 +6290,21 @@ export function mountLiveMatchScene(
       actor.group.removeFromParent();
       if (actor.stackMesh) actor.stackMesh.dispose();
     }
+    for (const actor of pileActors.values()) {
+      actor.releaseFoil?.();
+      actor.releaseBackFoil?.();
+      actor.group.removeFromParent();
+    }
+    pileActors.clear();
+    pileCardsByKey.clear();
+    for (const { actor } of collapsingPileActors.values()) {
+      actor.releaseFoil?.();
+      actor.releaseBackFoil?.();
+      actor.group.removeFromParent();
+    }
+    collapsingPileActors.clear();
+    activePile = null;
+    hiddenOriginPileKey = null;
     departures.dispose();
     for (const actor of [...departing, ...[...leaving.values()].map((held) => held.actor)]) {
       actor.releaseFoil?.();
@@ -5685,8 +6532,31 @@ export function mountLiveMatchScene(
       inspectPointer.y = clampedY;
       if (activeInspection) scheduleRender();
     },
+    setPileScroll(scrollPosition: number): void {
+      if (lifetime.disposed || !activePile || !latestState) return;
+      const clamped = clampPhysicalPileScroll(scrollPosition, activePile.cards.length);
+      if (Math.abs(activePileScroll - clamped) < 1e-4) return;
+      activePileScroll = clamped;
+      if (syncPhysicalPile(activePile, activeInspection, latestState, true)) {
+        materialsChanged = true;
+        rebuildLayers();
+      }
+      forceProject = true;
+      scheduleRender();
+    },
+    setPileHover(index: number | null): void {
+      if (lifetime.disposed || !activePile || !latestState) return;
+      if (activePileHoverIndex === index) return;
+      activePileHoverIndex = index;
+      if (syncPhysicalPile(activePile, activeInspection, latestState, true)) {
+        materialsChanged = true;
+        rebuildLayers();
+      }
+      forceProject = true;
+      scheduleRender();
+    },
     hasCardActor(key: string): boolean {
-      return !lifetime.disposed && actors.has(key);
+      return !lifetime.disposed && (actors.has(key) || pileActors.has(key));
     },
     getProjectedCardRect(key: string): ProjectedCardRect | null {
       return lastProjectedRects.get(key) ?? null;
@@ -5710,8 +6580,6 @@ export function mountLiveMatchScene(
     getLibraryWorldPosition,
     getSeatWorldPosition,
     getTableCenter,
-    libraryBack,
-    openingBack,
     prepareFace(url) {
       if (!lifetime.disposed && !urlTextures.has(url)) void loadFaceTexture(url);
     },

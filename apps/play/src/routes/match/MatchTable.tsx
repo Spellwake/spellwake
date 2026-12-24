@@ -29,6 +29,7 @@ import {
   type LiveMatchCosmeticsUpdate,
   type LiveMatchSceneHandle,
   type LivePhysicalInspectionState,
+  type LivePhysicalPileState,
   type LiveSceneCard,
   type LiveSceneSeatSeal,
   type ProjectedCardRect,
@@ -325,6 +326,7 @@ export function MatchTable({
   onGroup,
   inspectingHandle,
   physicalInspection = null,
+  physicalPile = null,
   hiddenHandHandle = null,
   pendingLand = null,
   targetableSeats,
@@ -401,6 +403,8 @@ export function MatchTable({
   inspectingHandle?: string | undefined;
   /** Physical 3D foreground inspection state for an existing tabletop card actor. */
   physicalInspection?: LivePhysicalInspectionState | null | undefined;
+  /** Physical 3D foreground pile fan state (graveyard, exile, library). */
+  physicalPile?: LivePhysicalPileState | null | undefined;
   /** Hand card currently lifted into a cast draft; hidden from the 3D hand so it never snaps back. */
   hiddenHandHandle?: string | null | undefined;
   pendingLand?: { handle: string; release: CastOrigin | null } | null;
@@ -474,7 +478,7 @@ export function MatchTable({
   onCardInspect?: ((object: PlayerObject, sourceRect: DOMRect) => void) | undefined;
   /** Optional cancel callback triggered by right-clicking empty table space while targeting. */
   onCancelTargeting?: (() => void) | undefined;
-  onPile: (pile: "library" | "graveyard" | "exile" | "planar" | "scheme", seatId: string, back?: string) => void;
+  onPile: (pile: "library" | "graveyard" | "exile" | "planar" | "scheme", seatId: string) => void;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<LiveMatchSceneHandle | null>(null);
@@ -1011,14 +1015,15 @@ export function MatchTable({
     interactionRef.current = new CardInteractionController();
   }
   const interaction = interactionRef.current;
-  interaction.setMandatoryDecision(Boolean(cameraDisabled && !activeInspectKey));
+  interaction.setMandatoryDecision(Boolean(cameraDisabled && !activeInspectKey && !physicalPile));
   interaction.setTargetingActive(Boolean(targetingActive));
   interaction.setCombatSelectionActive(Boolean(eligibleAttackers?.size));
   interaction.setInspectedCard(activeInspectKey);
+  interaction.setExpandedPile(physicalPile?.pileKey ?? null);
 
   useEffect(() => {
-    if (activeInspectKey) setHoveredKey(null);
-  }, [activeInspectKey]);
+    if (activeInspectKey || physicalPile) setHoveredKey(null);
+  }, [activeInspectKey, physicalPile]);
 
   const previewKey = draggedCard?.key ?? hoveredKey;
   // WebGL's CORS texture and the DOM stack face are different image requests.
@@ -1222,7 +1227,13 @@ export function MatchTable({
     slots: layout.slots,
     scene: mountedScene,
     interaction,
-    disabled: !tableReady || cameraDisabled || freeLook || !!draggedCard || Boolean(activeInspectKey),
+    disabled:
+      !tableReady ||
+      cameraDisabled ||
+      freeLook ||
+      !!draggedCard ||
+      Boolean(activeInspectKey) ||
+      Boolean(physicalPile),
     onChangeView,
     onLanding,
   });
@@ -1325,10 +1336,11 @@ export function MatchTable({
       cameraCue,
       cameraTuning,
       hoveredKey:
-        activeInspectKey || hoveredKey === pendingLand?.handle
+        activeInspectKey || physicalPile || hoveredKey === pendingLand?.handle
           ? null
           : hoveredKey,
       inspection: physicalInspection,
+      pile: physicalPile,
       reducedMotion: reduced,
       fastMode,
       seatCount,
@@ -1362,6 +1374,7 @@ export function MatchTable({
     hoveredKey,
     activeInspectKey,
     physicalInspection,
+    physicalPile,
     reduced,
     fastMode,
     seatCount,
@@ -1665,7 +1678,7 @@ export function MatchTable({
             }
             if (pile && !placement.planar && !placement.scheme) {
               event.preventDefault();
-              onPile(kind, placement.seatId, kind === "library" ? sceneRef.current?.libraryBack(placement.seatId) : undefined);
+              onPile(kind, placement.seatId);
               return;
             }
             if (placement.planar || placement.scheme || (object && !pile)) {
@@ -1693,9 +1706,7 @@ export function MatchTable({
               return;
             }
             if (pile) {
-              onPile(kind, placement.seatId, kind === "library"
-                ? sceneRef.current?.libraryBack(placement.seatId)
-                : undefined);
+              onPile(kind, placement.seatId);
               return;
             }
             // Inspect the badges without spending a mana ability. Target
