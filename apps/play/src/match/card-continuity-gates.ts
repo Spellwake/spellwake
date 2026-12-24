@@ -342,17 +342,27 @@ export function evaluateContinuityReport(
 
   if (activePhases.has("3")) {
     const { handHoverSweep, battlefieldHover, cardInspection } = report;
+    const frameBudget = report.isSoftwareRenderer
+      ? { medianMs: 120, p95Ms: 220, worstMs: 350 }
+      : { medianMs: 34, p95Ms: 60, worstMs: 120 };
+    const frames = handHoverSweep.frameTimesMs;
+    const frameBudgetOk =
+      frames.samples > 0 &&
+      frames.medianMs <= frameBudget.medianMs &&
+      frames.p95Ms <= frameBudget.p95Ms &&
+      frames.worstMs <= frameBudget.worstMs;
 
     push(
       "strict.phase3.hand-hover-zero-rebuilds",
       "3",
-      "Hand hover sweep uses hover fast path with zero full scene rebuilds and zero actor churn",
+      "Hand hover sweep uses hover fast path with zero full scene rebuilds, zero actor churn, and within frame-time budget",
       handHoverSweep.cardsSwept >= 7 &&
         handHoverSweep.fullSceneRebuildsDelta === 0 &&
         handHoverSweep.hoverFastPathUpdatesDelta >= handHoverSweep.cardsSwept &&
         handHoverSweep.actorsCreatedDelta === 0 &&
-        handHoverSweep.actorsDisposedDelta === 0,
-      `rebuilds=${handHoverSweep.fullSceneRebuildsDelta}, fastPath=${handHoverSweep.hoverFastPathUpdatesDelta}, actorsCreated=${handHoverSweep.actorsCreatedDelta}, actorsDisposed=${handHoverSweep.actorsDisposedDelta}`,
+        handHoverSweep.actorsDisposedDelta === 0 &&
+        frameBudgetOk,
+      `rebuilds=${handHoverSweep.fullSceneRebuildsDelta}, fastPath=${handHoverSweep.hoverFastPathUpdatesDelta}, actorsCreated=${handHoverSweep.actorsCreatedDelta}, actorsDisposed=${handHoverSweep.actorsDisposedDelta}, frameMs={n:${frames.samples},med:${frames.medianMs},p95:${frames.p95Ms},worst:${frames.worstMs}}`,
     );
 
     push(

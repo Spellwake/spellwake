@@ -4314,7 +4314,7 @@ fn phase16_static_set_power_preserves_toughness() {
     let vocab = vocabulary();
     let beast = bear(4, 5, BTreeSet::new(), &vocab);
     let mut humbler = Program::artifact(Some(ManaCost::free()), Vec::new());
-    humbler.continuous = Some(StaticContinuousAbility::Battlefield {
+    humbler.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -4323,7 +4323,7 @@ fn phase16_static_set_power_preserves_toughness() {
         parts: StaticParts(vec![StaticPart::SetPower(NumericExpression::Literal(
             0.into(),
         ))]),
-    });
+    }));
     let humbler = validated(humbler, &vocab);
 
     let game = init_world(vocab, vec![bf(1, P0, beast), bf(2, P0, humbler)]);

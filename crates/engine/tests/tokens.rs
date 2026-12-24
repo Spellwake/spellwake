@@ -872,7 +872,7 @@ fn a_zero_toughness_birth_dies_then_ceases_before_its_owned_trigger_resolves() {
 }
 fn shrink_all() -> Program {
     let mut program = Program::enchantment(Some(ManaCost::free()));
-    program.continuous = Some(StaticContinuousAbility::Battlefield {
+    program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(5),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -882,7 +882,7 @@ fn shrink_all() -> Program {
             power: NumericExpression::Literal((-1).into()),
             toughness: NumericExpression::Literal((-1).into()),
         })]),
-    });
+    }));
     program
 }
 #[test]

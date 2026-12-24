@@ -293,4 +293,35 @@ describe("card-continuity-gates", () => {
     });
     expect(phase4Only.map((o) => o.phase)).toEqual(["4", "4"]);
   });
+
+  it("fails strict Phase 3 gate when frame-time samples are missing or exceed budget", () => {
+    const missingSamples = strictPassingReport();
+    missingSamples.handHoverSweep.frameTimesMs = {
+      samples: 0,
+      medianMs: 0,
+      p95Ms: 0,
+      worstMs: 0,
+    };
+    const missingOutcome = evaluateContinuityReport(missingSamples, {
+      mode: "strict",
+      phases: ["3"],
+      soakCycles: 50,
+    }).find((o) => o.id === "strict.phase3.hand-hover-zero-rebuilds");
+    expect(missingOutcome?.pass).toBe(false);
+
+    const hwStall = strictPassingReport();
+    hwStall.isSoftwareRenderer = false;
+    hwStall.handHoverSweep.frameTimesMs = {
+      samples: 24,
+      medianMs: 42.0,
+      p95Ms: 85.0,
+      worstMs: 160.0,
+    };
+    const hwStallOutcome = evaluateContinuityReport(hwStall, {
+      mode: "strict",
+      phases: ["3"],
+      soakCycles: 50,
+    }).find((o) => o.id === "strict.phase3.hand-hover-zero-rebuilds");
+    expect(hwStallOutcome?.pass).toBe(false);
+  });
 });

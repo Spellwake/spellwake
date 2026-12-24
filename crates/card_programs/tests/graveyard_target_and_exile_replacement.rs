@@ -338,7 +338,7 @@ fn feral_deathgorger_enforces_single_graveyard_targets() {
     );
     assert!(
         gorger.triggered.iter().any(|t| matches!(
-            t.body.target,
+            *t.body.target,
             BodyTarget::Object {
                 zone: TargetZone::AnyGraveyard {
                     opponents_only: false,
@@ -455,7 +455,7 @@ fn ebony_charm_mode2_enforces_single_graveyard_targets() {
     let modes = spell.modes.as_ref().expect("expected modal spell");
     assert!(
         matches!(
-            modes.additional[0].target,
+            *modes.additional[0].target,
             BodyTarget::Object {
                 zone: TargetZone::AnyGraveyard {
                     opponents_only: false,
@@ -577,7 +577,7 @@ fn qutrub_forayer_modal_trigger_enforces_single_graveyard_targets() {
         .expect("expected modal ETB trigger");
     assert!(
         matches!(
-            modes.options[1].target,
+            *modes.options[1].target,
             BodyTarget::Object {
                 zone: TargetZone::AnyGraveyard {
                     opponents_only: false,
@@ -702,7 +702,7 @@ fn pestilent_cauldron_activated_ability_enforces_single_graveyard_targets() {
         .expect("expected activated ability");
     assert!(
         matches!(
-            ability.body.target,
+            *ability.body.target,
             BodyTarget::Object {
                 zone: TargetZone::AnyGraveyard {
                     opponents_only: false,

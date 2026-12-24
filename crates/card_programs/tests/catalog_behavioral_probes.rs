@@ -2544,7 +2544,7 @@ fn build_legal_targets(game: &GameState, body: &ExecutableBody) -> Vec<TargetRef
         }
         return targets;
     }
-    match &body.target {
+    match &*body.target {
         BodyTarget::None => {}
         BodyTarget::AnyTarget(_) | BodyTarget::Player { .. } => {
             targets.push(TargetRef::Player(BOB));
@@ -2752,7 +2752,7 @@ fn build_extra_cast_resources(
         let mut cands = match_alice_zone_objects(
             game,
             ObjectZone::Battlefield,
-            program.sacrifice_cast_cost_filter.as_ref(),
+            program.sacrifice_cast_cost_filter.as_deref(),
             &used,
         );
         if program.sacrifice_cast_cost_filter.is_none() {
@@ -2770,7 +2770,7 @@ fn build_extra_cast_resources(
         let cands = match_alice_zone_objects(
             game,
             ObjectZone::Hand(ALICE),
-            program.discard_cast_cost_filter.as_ref(),
+            program.discard_cast_cost_filter.as_deref(),
             &used,
         );
         if let Some(oid) = cands.into_iter().next() {
@@ -2994,7 +2994,7 @@ fn try_cast_or_play(
                 }
             }
         }
-        if let BodyTarget::MultiTarget(spec) = &spell.body.target
+        if let BodyTarget::MultiTarget(spec) = &*spell.body.target
             && !spec.slots.is_empty()
         {
             if spec.slots.len() == 1 {

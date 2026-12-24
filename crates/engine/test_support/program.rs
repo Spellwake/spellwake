@@ -8786,7 +8786,7 @@ pub fn decode_for_owner(
         static_conditions: BTreeMap::new(),
         continuous: raw
             .continuous
-            .map(|ability| ability.native(vocabulary))
+            .map(|ability| ability.native(vocabulary).map(Box::new))
             .transpose()?,
     };
     Ok(program)
@@ -11654,7 +11654,7 @@ pub fn resolution_condition(value: &ResolutionCondition) -> Value {
     json!({"left":operand(&value.left),"comparison":format!("{:?}",value.comparison),"right":operand(&value.right)})
 }
 pub fn body(value: &ExecutableBody) -> Value {
-    let target = match &value.target {
+    let target = match &*value.target {
         BodyTarget::MultiTarget(spec) => json!({"tag":"MultiTarget","slots":spec.slots.len()}),
         other => match other.clone() {
             BodyTarget::None => json!({"tag":"None"}),
@@ -12447,7 +12447,7 @@ pub fn body(value: &ExecutableBody) -> Value {
     result
 }
 pub fn condition(value: &TriggerSpec) -> Value {
-    match (&value.event, value.zone, value.intervening_if.as_ref()) {
+    match (&*value.event, value.zone, value.intervening_if.as_ref()) {
         (
             TriggerEvent::PlayerAction {
                 player,
@@ -14479,7 +14479,7 @@ fn face_up_abilities(values: &[spellwake_engine::face_down::FaceUpAbility]) -> V
     )
 }
 pub fn printed_text(value: &PrintedText) -> Value {
-    let mut result = json!({"mana":mana_abilities(&value.mana),"activated":activated(&value.activated),"triggered":triggered_abilities(&value.triggered),"continuous":value.continuous.as_ref().map(static_ability)});
+    let mut result = json!({"mana":mana_abilities(&value.mana),"activated":activated(&value.activated),"triggered":triggered_abilities(&value.triggered),"continuous":value.continuous.as_deref().map(static_ability)});
     if !value.additional_battlefield_abilities.is_empty() {
         result["additional_battlefield_abilities"] = json!(
             value
@@ -14706,28 +14706,28 @@ pub fn printed_text(value: &PrintedText) -> Value {
     result
 }
 fn attachment_labels() -> [(&'static str, spellwake_engine::attachment::AttachmentKind); 11] {
-    use spellwake_engine::attachment::{
-        AttachmentKind::{Aura, Equipment},
-        EnchantRestriction::*,
-    };
+    use spellwake_engine::attachment::{AttachmentKind, EnchantRestriction::*};
     [
-        ("Equipment", Equipment),
+        ("Equipment", AttachmentKind::Equipment),
+        ("Fortification", AttachmentKind::Fortification),
+        ("AuraCreature", AttachmentKind::aura(Creature)),
         (
-            "Fortification",
-            spellwake_engine::attachment::AttachmentKind::Fortification,
+            "AuraNonblackCreature",
+            AttachmentKind::aura(NonblackCreature),
         ),
-        ("AuraCreature", Aura(Creature)),
-        ("AuraNonblackCreature", Aura(NonblackCreature)),
-        ("AuraCreatureYouControl", Aura(CreatureYouControl)),
+        (
+            "AuraCreatureYouControl",
+            AttachmentKind::aura(CreatureYouControl),
+        ),
         (
             "AuraCreatureAnOpponentControls",
-            Aura(CreatureAnOpponentControls),
+            AttachmentKind::aura(CreatureAnOpponentControls),
         ),
-        ("AuraArtifact", Aura(Artifact)),
-        ("AuraEnchantment", Aura(Enchantment)),
-        ("AuraLand", Aura(Land)),
-        ("AuraPermanent", Aura(Permanent)),
-        ("AuraPlayer", Aura(Player)),
+        ("AuraArtifact", AttachmentKind::aura(Artifact)),
+        ("AuraEnchantment", AttachmentKind::aura(Enchantment)),
+        ("AuraLand", AttachmentKind::aura(Land)),
+        ("AuraPermanent", AttachmentKind::aura(Permanent)),
+        ("AuraPlayer", AttachmentKind::aura(Player)),
     ]
 }
 pub fn view(value: &Program) -> Value {
@@ -14765,7 +14765,7 @@ pub fn view(value: &Program) -> Value {
             }
             if let Some((label, _)) = attachment_labels()
                 .into_iter()
-                .find(|(_, kind)| Some(*kind) == value.attachment)
+                .find(|(_, kind)| value.attachment.as_ref() == Some(kind))
             {
                 wire["attachment"] = json!(label);
             }
@@ -14784,7 +14784,7 @@ pub fn view(value: &Program) -> Value {
     let mut result = json!({"land_subtypes":land_type_values(&value.land_subtypes),"card_types":value.card_types.iter().map(|kind|format!("{kind:?}")).collect::<Vec<_>>(),"creature_subtypes":subtype_values(&value.creature_subtypes),"names":value.names,"supertypes":value.supertypes.iter().map(|kind|format!("{kind:?}")).collect::<Vec<_>>(),"kind":kind,"color_indicator":value.color_indicator.as_ref().map(colors),"effect_defined_colors":value.effect_defined_colors.as_ref().map(colors),"mana":mana_abilities(&value.mana),
         "activated":activated(&value.activated),
         "triggered":triggered_abilities(&value.triggered),
-        "continuous":value.continuous.as_ref().map(static_ability)});
+        "continuous":value.continuous.as_deref().map(static_ability)});
     if !value.additional_battlefield_abilities.is_empty() {
         result["additional_battlefield_abilities"] = json!(
             value
@@ -16218,13 +16218,13 @@ mod tests {
         let mut missing = value.clone();
         missing.as_object_mut().unwrap().remove("names");
         assert!(decode_for_owner(missing, &v).is_err());
-        p.continuous = Some(StaticContinuousAbility::Battlefield {
+        p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(1),
             selector: PermanentSelector::default(),
             parts: StaticParts(vec![StaticPart::Names(NameOperation::Add(
                 StaticNameOperand::SourceCurrentNames,
             ))]),
-        });
+        }));
         let value = view(&p);
         assert_eq!(decode(value.clone(), &v).unwrap(), p);
         let mut missing = value.clone();
@@ -16298,7 +16298,7 @@ mod tests {
     fn supertype_operations_and_filters_roundtrip_strictly_and_reject_contradictions() {
         let v = super::super::creature_types::synthetic_vocabulary();
         let mut p = Program::artifact(None, vec![]);
-        p.continuous = Some(StaticContinuousAbility::Battlefield {
+        p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(1),
             selector: PermanentSelector {
                 required_supertypes: BTreeSet::from([Supertype::Snow]),
@@ -16311,7 +16311,7 @@ mod tests {
                 types: TypeOperation::Keep,
                 subtypes: SubtypeOperation::Keep,
             })]),
-        });
+        }));
         let value = view(&p);
         assert_eq!(decode(value.clone(), &v).unwrap(), p);
         for key in ["required_supertypes", "forbidden_supertypes"] {
@@ -16359,7 +16359,7 @@ mod tests {
             SubtypeOperation::Remove(BTreeSet::from([LandType::Island])),
         ] {
             let mut p = Program::artifact(None, vec![]);
-            p.continuous = Some(StaticContinuousAbility::Battlefield {
+            p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
                 id: StaticAbilityId(1),
                 selector: PermanentSelector {
                     land_subtype: Some(LandType::Plains),
@@ -16371,7 +16371,7 @@ mod tests {
                     types: TypeOperation::Keep,
                     subtypes: SubtypeOperation::Keep,
                 })]),
-            });
+            }));
             let raw = view(&p);
             assert_eq!(decode(raw.clone(), &v).unwrap(), p);
             let mut missing = raw.clone();

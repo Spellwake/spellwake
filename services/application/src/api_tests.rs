@@ -1556,7 +1556,9 @@ async fn cancellation_retains_permit_until_blocking_work_really_finishes() {
     let state = ApiState {
         config: Arc::new(config("http://127.0.0.1:1/")),
         permits: Arc::new(Semaphore::new(1)),
+        max_requests: 1,
         stream_permits: Arc::new(Semaphore::new(1)),
+        max_streams: 1,
         account_streams: AccountStreamTracker::new(DEFAULT_MAX_STREAMS_PER_ACCOUNT),
         chat_limiter: TableChatLimiter::new(),
         match_presence: match_presence::MatchPresenceTracker::new(),

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   computeCoinPayoutRows,
   effectivePrizePoolSeats,
+  parsePrizeSlot,
   parseTableSummary,
   resolveTablePayoutModel,
   swissPayoutWeightsBps,
@@ -223,5 +224,53 @@ describe("totalPrizePoolCoins & parseTableSummary", () => {
     expect(parsed.systemHouseBonusCoins).toBe(150);
     expect(parsed.prizeSlotCount).toBe(2);
     expect(totalPrizePoolCoins(parsed)).toBe(4 * 650);
+  });
+
+  test("parsePrizeSlot preserves full card printing metadata including DFC layout and collector number", () => {
+    const slot = parsePrizeSlot({
+      id: "slot-1",
+      target_rank: 1,
+      source_kind: "host_asset",
+      quantity: 1,
+      asset_definition: {
+        printing: {
+          external_printing_ref: "24c0d87b-0049-4beb-b9cb-6f813b7aa7dc",
+          finish: "etched",
+          layout: "transform",
+          collector_number: "381",
+          back_image_ref: "https://cards.scryfall.io/normal/back/2/4/24c0d87b.jpg",
+          serial_number: "042 / 500",
+          promo_types: ["boosterfun"],
+          frame_effects: ["showcase"],
+          border_color: "borderless",
+          full_art: true,
+          square_corners: true,
+          set: { code: "neo", name: "Kamigawa: Neon Dynasty" },
+          definition: {
+            name: "Fable of the Mirror-Breaker // Reflection of Kiki-Jiki",
+            type_line: "Enchantment — Saga",
+            oracle_text: "I — Create a 2/2 red Goblin Shaman creature token.",
+          },
+        },
+      },
+    });
+
+    expect(slot).toMatchObject({
+      assetKind: "card",
+      label: "Fable of the Mirror-Breaker // Reflection of Kiki-Jiki",
+      setCode: "NEO",
+      finish: "etched",
+      layout: "transform",
+      typeLine: "Enchantment — Saga",
+      collectorNumber: "381",
+      backImageRef: "https://cards.scryfall.io/normal/back/2/4/24c0d87b.jpg",
+      serialNumber: "042 / 500",
+      oracleText: "I — Create a 2/2 red Goblin Shaman creature token.",
+      promoTypes: ["boosterfun"],
+      frameEffects: ["showcase"],
+      borderColor: "borderless",
+      fullArt: true,
+      squareCorners: true,
+    });
   });
 });

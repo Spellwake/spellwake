@@ -6,7 +6,6 @@ import * as progress from "./match-progress.css";
 
 const portrait = "(max-aspect-ratio: 1/1)";
 const short = "(max-height: 510px)";
-const appear = keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
 const rise = keyframes({ from: { opacity: 0, translate: "0 16px" } });
 const hint = keyframes({ from: { opacity: 0, translate: "0 5px" } });
 const ease = `cubic-bezier(${controlMotion.ease.join(",")})`;
@@ -14,25 +13,25 @@ export const presentation = style([
   stage.stage,
   {
     zIndex: 6,
-    pointerEvents: "none",
+    pointerEvents: "auto",
     selectors: {
       "&::before": {
         content: '""',
         position: "absolute",
         inset: 0,
         zIndex: -1,
-        background: `linear-gradient(${t.glass.panel}, ${t.glass.control}, ${t.glass.panel}), ${t.glass.recessed}`,
+        background: "transparent",
       },
-      '&[data-motion="true"]::before': {
-        animation: `${appear} 240ms ease-out`,
-        transition: "opacity 160ms ease-out",
-      },
-      '&[data-deal="true"]::before': {
-        animationDuration: "560ms",
+      '&[data-peeking="true"]': {
+        pointerEvents: "none",
       },
     },
   },
 ]);
+globalStyle(
+  `${presentation}[data-dragging="true"], ${presentation}[data-dragging="true"] *`,
+  { cursor: "grabbing !important" },
+);
 export const focus = style({
   display: "grid",
   gridTemplateRows: "1fr max-content 1fr",
@@ -126,17 +125,20 @@ export const face = style({
       transform: "translateY(-6%) scale(1.14)",
       zIndex: 2,
     },
-    "&[data-dragging]": {
-      cursor: "grabbing",
-      zIndex: 4,
-      transform: "scale(0.8)",
+    "&[data-physical-decision-card]": {
+      background: "transparent",
+      boxShadow: "none",
     },
+    '&[data-card-cursor="grab"]': { cursor: "grab" },
+    '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
+    '&[data-card-cursor="default"]': { cursor: "default" },
+    "&:disabled": { cursor: "default" },
   },
   "@media": {
     [standardMotion]: { transition: "transform 150ms ease" },
     "(hover: hover) and (pointer: fine)": {
       selectors: {
-        "&:hover:not([data-dragging])": {
+        "&:hover:not(:disabled)": {
           transform: "translateY(-6%) scale(1.14)",
           zIndex: 3,
         },
@@ -150,7 +152,10 @@ export const face = style({
     },
   },
 });
-globalStyle(`${presentation} > button`, { pointerEvents: "auto" });
+globalStyle(`${presentation} > button`, {
+  pointerEvents: "auto",
+  zIndex: 2,
+});
 // Keep the actual deal anchored to the library. Let the title follow
 // the first card and the buttons settle as the last few cards arrive.
 const activeHand = `${presentation}[data-motion=true]`;
@@ -162,8 +167,9 @@ globalStyle(`${activeHand}[data-deal=true] ${heading}`, { animationDelay: "260ms
 globalStyle(`${activeHand}[data-deal=true] :is(${progress.actions}, ${stage.peek})`, {
   animationDelay: "480ms",
 });
-globalStyle(`${activeHand}[data-deal=false] ${hand}`, {
-  animation: `${rise} 260ms ${ease} 30ms backwards`,
+globalStyle(`${focus} ${progress.actions}`, {
+  position: "relative",
+  zIndex: 2,
 });
 globalStyle(`${focus} ${progress.actions} > button`, {
   height: "auto",
@@ -174,13 +180,46 @@ globalStyle(`${focus} ${progress.actions}[data-over=true] button`, {
   outline: `3px solid ${t.status.infoInk}`,
   outlineOffset: "3px",
 });
-export const image = style({
-  display: "block",
-  width: "100%",
-  height: "100%",
-  borderRadius: "inherit",
+export const physicalHandLayer = style({
+  position: "fixed",
+  inset: 0,
   pointerEvents: "none",
+  zIndex: 1,
 });
+
+export const physicalHitSlot = style({
+  position: "absolute",
+  appearance: "none",
+  padding: 0,
+  margin: 0,
+  border: 0,
+  borderRadius: "5% / 3.57%",
+  background: "transparent",
+  pointerEvents: "auto",
+  transformOrigin: "center center",
+  userSelect: "none",
+  touchAction: "none",
+  cursor: "grab",
+  selectors: {
+    "&:focus-visible": {
+      outline: `3px solid ${t.color.focus}`,
+      outlineOffset: "3px",
+    },
+    '&[data-card-cursor="grab"]': {
+      cursor: "grab",
+    },
+    '&[data-card-cursor="grabbing"]': {
+      cursor: "grabbing",
+    },
+    '&[data-card-cursor="default"]': {
+      cursor: "default",
+    },
+    "&:disabled": {
+      cursor: "default",
+    },
+  },
+});
+
 export const number = style({
   position: "absolute",
   inset: "auto auto 8% 50%",
@@ -335,6 +374,8 @@ export const choiceName = style({
 });
 
 export const openingTitle = style({
+  position: "relative",
+  zIndex: 2,
   display: "grid",
   justifyItems: "center",
   gap: "1.6dvh",
@@ -358,11 +399,3 @@ export const reveal = style({
   ":hover": { color: t.ink.primary },
 });
 globalStyle(`${reveal} strong`, { color: t.ink.goldBright, fontWeight: 500 });
-globalStyle(`${hand}[data-companion] ${face}`, {
-  flexBasis: "min(29vw, 26dvh)",
-  marginInline: "1vw",
-  "@media": { [portrait]: { flexBasis: "44%" } },
-});
-globalStyle(`${hand}[data-companion] ${face}:only-child`, {
-  flexBasis: "min(55vw, 31dvh)",
-});

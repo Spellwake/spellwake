@@ -1292,7 +1292,7 @@ fn compile_part_1(
             if face.type_line.as_deref() == Some("Artifact") =>
         {
             let mut program = Program::artifact(Some(price()?), vec![]);
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::RestrictGraveyardAndLibrary });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::RestrictGraveyardAndLibrary }));
             return Some(program);
         }
         "Deathtouch\nWhen this creature dies, you may search your library for a Curse card, put it onto the battlefield attached to target player, then shuffle." => (
@@ -1368,7 +1368,7 @@ fn compile_part_1(
         }
         "Creatures you control enter as a copy of this creature." => {
             let mut program = base("")?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Modifier { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticModifierRule::EnterControlledCreaturesAsSourceCopy });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::Modifier { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticModifierRule::EnterControlledCreaturesAsSourceCopy }));
             return Some(program);
         }
         "You may have this creature enter as a copy of any creature on the battlefield, except it has \"{U}{B}, {T}: Destroy target creature with the same name as this creature.\"" => {
@@ -1407,7 +1407,7 @@ fn compile_part_1(
             program.entry_counter_abilities.push(
                 spellwake_engine::program::EntryCounterAbility::ControlledAndGraveyardSubtypePlusOne(vocabulary.resolve_label("Zombie")?),
             );
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::PreventIncomingRemovePlusOne });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::PreventIncomingRemovePlusOne }));
             return Some(program);
         }
         "When this creature enters, you may exile another target creature.\nWhen this creature leaves the battlefield, return the exiled card to the battlefield under its owner's control." => {
@@ -1494,14 +1494,14 @@ fn compile_part_1(
             if face.type_line.as_deref() == Some("Artifact — Equipment") =>
         {
             let mut program = Program::equipment(Some(price()?), fixed_cost("{2}")?);
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::DoubleEquippedCombat });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::DoubleEquippedCombat }));
             return Some(program);
         }
         "You may pay {0} rather than pay the mana cost for Zombie creature spells you cast."
             if face.type_line.as_deref() == Some("Enchantment") =>
         {
             let mut program = Program::enchantment(Some(price()?));
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::FreeSubtypeCreatureSpells(vocabulary.resolve_label("Zombie")?) });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::FreeSubtypeCreatureSpells(vocabulary.resolve_label("Zombie")?) }));
             return Some(program);
         }
         "{T}: Gain control of target creature with power less than or equal to the number of creatures you control." => {
@@ -1622,7 +1622,7 @@ fn compile_part_1(
                 return None;
             };
             permanent.entry_tap = Some(EntryTap::Always);
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::UntapRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticUntapRule::SourceSkipsUntap });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::UntapRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticUntapRule::SourceSkipsUntap }));
             program.activated.push(activation(
                 fixed_cost("{0}")?,
                 SourceCost::SacrificeSelected {
@@ -1833,7 +1833,7 @@ fn compile_part_2(
             use spellwake_engine::characteristics::{StaticAbilityId};
             let mut program = aura()?;
             program.continuous = Some(
-                spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::PreventEnchantedCreature { combat_only: true } },
+                Box::new(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::PreventEnchantedCreature { combat_only: true } }),
             );
             add_static(
                 &mut program,
@@ -1848,10 +1848,10 @@ fn compile_part_2(
             if face.type_line.as_deref() == Some("Artifact — Equipment") =>
         {
             let mut program = Program::equipment(Some(price()?), fixed_cost("{2}")?);
-            program.continuous = Some(super::attachments::host_effect(
+            program.continuous = Some(Box::new(super::attachments::host_effect(
                 "gets +1/+0 and has vigilance.",
                 vocabulary,
-            )?);
+            )?));
             add_trigger(
                 &mut program,
                 spellwake_engine::program::TriggerSpec::dies(spellwake_engine::program::ObjectFilter::creature().attached_to_self().with_subtype(human()?)),
@@ -1982,10 +1982,10 @@ fn compile_part_2(
                         Some(AttackRequirement::EnchantedPlayerCreaturesAttack);
                 }
                 "Enchant player\nEnchanted player can't cast more than one spell each turn." => {
-                    program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::EnchantedPlayerCastLimit });
+                    program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::EnchantedPlayerCastLimit }));
                 }
                 _ => {
-                    program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::DoubleToEnchantedPlayer });
+                    program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::DoubleToEnchantedPlayer }));
                 }
             }
             return Some(program);
@@ -1993,7 +1993,7 @@ fn compile_part_2(
         "This creature attacks each combat if able.\nThis creature doesn't untap during your untap step.\nWhenever another creature dies, untap this creature." => {
             let mut program = base("")?;
             program.attack_requirement = Some(AttackRequirement::SourceAttacks);
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::UntapRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticUntapRule::SourceSkipsUntap });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::UntapRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticUntapRule::SourceSkipsUntap }));
             add_trigger(
                 &mut program,
                 spellwake_engine::program::TriggerSpec::dies(ObjectFilter::creature().other_than_ability_source()),
@@ -2401,7 +2401,7 @@ fn compile_part_3(
         }
         "If a Zombie you control would deal combat damage to a player, instead that player mills that many cards.\nWhenever a creature card is put into an opponent's graveyard from their library, exile that card and create a 2/2 black Zombie creature token." => {
             let mut program = base("")?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::ReplaceSubtypeCombatWithMill(vocabulary.resolve_label("Zombie")?) });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::ReplaceSubtypeCombatWithMill(vocabulary.resolve_label("Zombie")?) }));
             add_trigger(
                 &mut program,
                 spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::PutIntoGraveyard { subject: spellwake_engine::program::ObjectFilter::creature(), player: PlayerRelation::Opponent, from_library: true, own_turn_only: false, exclude_battlefield: false }),
@@ -2430,7 +2430,7 @@ fn compile_part_3(
         }
         "If you would draw a card while your library has no cards in it, you win the game instead." => {
             let mut program = base("")?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::DrawRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDrawRule::EmptyDrawWins });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::DrawRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDrawRule::EmptyDrawWins }));
             return Some(program);
         }
         "When this creature dies, target opponent discards a card at random." => (
@@ -2521,7 +2521,7 @@ fn compile_part_3(
             let mut program = base("Intimidate")?;
             let werewolf = vocabulary.resolve_label("Werewolf")?;
             let wolf = vocabulary.resolve_label("Wolf")?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::PreventControlledTransform { selector: Box::new(spellwake_engine::characteristics::PermanentSelector { controller: spellwake_engine::characteristics::ControllerSelector::SourceController, creature_subtype: Some(werewolf), forbidden_creature_subtype: Some(human()?), ..spellwake_engine::characteristics::PermanentSelector::default() }), face_up_only: false, during_controller_turn_only: false } });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::PreventControlledTransform { selector: Box::new(spellwake_engine::characteristics::PermanentSelector { controller: spellwake_engine::characteristics::ControllerSelector::SourceController, creature_subtype: Some(werewolf), forbidden_creature_subtype: Some(human()?), ..spellwake_engine::characteristics::PermanentSelector::default() }), face_up_only: false, during_controller_turn_only: false } }));
             for (kind, excluded) in [(werewolf, None), (wolf, Some(werewolf))] {
                 add_static(
                     &mut program,
@@ -2719,12 +2719,12 @@ fn compile_part_3(
             if face.type_line.as_deref() == Some("Enchantment") =>
         {
             let mut program = Program::enchantment(Some(price()?));
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::PreventArtifactActivations });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::PreventArtifactActivations }));
             return Some(program);
         }
         "First strike\nNoncreature spells cost {1} more to cast." => {
             let mut program = base("First strike")?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::IncreaseExceptType { exempt: spellwake_engine::program::CardType::Creature, amount: std::num::NonZeroU8::new(1)? } });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::IncreaseExceptType { exempt: spellwake_engine::program::CardType::Creature, amount: std::num::NonZeroU8::new(1)? } }));
             return Some(program);
         }
         "Trample\nAt the beginning of your upkeep, mill two cards." => (
@@ -3117,7 +3117,7 @@ fn compile_part_4(
         {
             use spellwake_engine::characteristics::StaticAbilityId;
             let mut program = aura()?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::UntapRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticUntapRule::EnchantedCreatureSkipsUntap });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::UntapRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticUntapRule::EnchantedCreatureSkipsUntap }));
             add_trigger(
                 &mut program,
                 etb,
@@ -3502,14 +3502,14 @@ pub(super) fn compile_name_restriction(
         std::sync::Arc::new(spellwake_engine::land::NonlandCardNames::new(options))
     });
     let mut program = Program::enchantment(Some(fixed_cost(face.mana_cost.as_deref()?)?));
-    program.continuous = Some(
+    program.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
             id: StaticAbilityId(0),
             rule: spellwake_engine::characteristics::StaticRestriction::ProhibitCastingChosenName(
                 names.clone(),
             ),
         },
-    );
+    ));
     let ProgramKind::Permanent(permanent) = &mut program.kind else {
         return None;
     };

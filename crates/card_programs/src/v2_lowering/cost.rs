@@ -959,7 +959,7 @@ pub(crate) fn lower_activated_ability(
                     None
                 } else {
                     let pb = lower_effect_body(prefix_effs, ctx)?;
-                    if pb.target != BodyTarget::None
+                    if *pb.target != BodyTarget::None
                         || pb
                             .instructions
                             .iter()
@@ -975,7 +975,7 @@ pub(crate) fn lower_activated_ability(
                     None
                 } else {
                     let sb = lower_effect_body(suffix_effs, ctx)?;
-                    if sb.target != BodyTarget::None
+                    if *sb.target != BodyTarget::None
                         || sb
                             .instructions
                             .iter()
@@ -2748,7 +2748,7 @@ pub(crate) fn lower_additional_cast_costs(
             program.sacrifice_cast_cost_filter = if obj_filter == ObjectFilter::creature() {
                 None
             } else {
-                Some(obj_filter)
+                Some(Box::new(obj_filter))
             };
             continue;
         }

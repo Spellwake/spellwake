@@ -443,7 +443,7 @@ pub(crate) fn lower_temporary_replacement(
             ctx.last_player_target = prev_last_player;
             let mut exec_body = body_res?;
             normalize_inline_replacement_body(&mut exec_body);
-            if exec_body.target != BodyTarget::None {
+            if *exec_body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-targeted-instead-body",
                 ));
@@ -958,7 +958,7 @@ pub(crate) fn lower_temporary_replacement(
                 ctx.in_trigger = prev_in_trigger;
                 let mut exec_body = body_res?;
                 normalize_inline_replacement_body(&mut exec_body);
-                if exec_body.target == BodyTarget::None
+                if *exec_body.target == BodyTarget::None
                     && is_supported_inline_replacement_body(&exec_body)
                 {
                     acc.push(Instruction::ApplyContinuous(Box::new(
@@ -1698,7 +1698,8 @@ fn lower_replacement_with_condition(
         v2::Replacement::ClassLevelGated { level, inner } => {
             let prev_ids: BTreeSet<spellwake_engine::characteristics::StaticAbilityId> = program
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&program.additional_battlefield_abilities)
                 .map(StaticContinuousAbility::id)
                 .collect();
@@ -1708,7 +1709,8 @@ fn lower_replacement_with_condition(
                     spellwake_engine::toolbox::ConditionExpr::source_class_level_at_least(*level);
                 let added_ids: Vec<spellwake_engine::characteristics::StaticAbilityId> = program
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&program.additional_battlefield_abilities)
                     .map(StaticContinuousAbility::id)
                     .filter(|id| !prev_ids.contains(id))
@@ -2591,7 +2593,7 @@ fn lower_replacement_with_condition(
             let body_res = super::effect::lower_effect_body(instead, ctx);
             ctx.in_trigger = prev_in_trigger;
             let body = body_res?;
-            if body.instructions.is_empty() || !matches!(body.target, BodyTarget::None) {
+            if body.instructions.is_empty() || !matches!(*body.target, BodyTarget::None) {
                 return Err(LoweringError::Unsupported(
                     "v2:stage4c:replacement-cycling-draw-instead",
                 ));
@@ -4708,7 +4710,7 @@ fn try_lower_as_enters_body(
             )),
         });
     }
-    if exec_body.target != BodyTarget::None || !is_supported_inline_replacement_body(&exec_body) {
+    if *exec_body.target != BodyTarget::None || !is_supported_inline_replacement_body(&exec_body) {
         return Ok(false);
     }
     if has_sacrifice {
@@ -6574,7 +6576,7 @@ fn lower_enter_as_copy(
             ctx.in_trigger = prev_in_trigger;
             let mut exec_body = body_res?;
             normalize_inline_replacement_body(&mut exec_body);
-            if exec_body.target != BodyTarget::None
+            if *exec_body.target != BodyTarget::None
                 || !is_supported_inline_replacement_body_with(&exec_body, true)
             {
                 return Err(LoweringError::Unsupported(
@@ -7724,7 +7726,7 @@ fn lower_damage_replacement_rule(
                 ctx.trigger_damage_event = prev_dmg_event;
                 let mut body = body_res?;
                 normalize_inline_replacement_body(&mut body);
-                if body.target != BodyTarget::None {
+                if *body.target != BodyTarget::None {
                     return Err(LoweringError::Unsupported(
                         "v2:replacement-prevent-rider-targeted",
                     ));
@@ -7975,7 +7977,7 @@ fn lower_damage_replacement_rule(
             ctx.trigger_damage_event = prev_dmg_event;
             let mut body = body_res?;
             normalize_inline_replacement_body(&mut body);
-            if body.target != BodyTarget::None {
+            if *body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-prevent-rider-targeted",
                 ));
@@ -8308,7 +8310,7 @@ fn lower_player_replacement_static(
             ctx.last_player_target = prev_last_player;
             let mut exec_body = body_res?;
             normalize_inline_replacement_body(&mut exec_body);
-            if exec_body.target != BodyTarget::None {
+            if *exec_body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-targeted-instead-body",
                 ));
@@ -8387,7 +8389,7 @@ fn lower_player_replacement_static(
             ctx.last_player_target = prev_last_player;
             let mut exec_body = body_res?;
             normalize_inline_replacement_body(&mut exec_body);
-            if exec_body.target != BodyTarget::None {
+            if *exec_body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-targeted-instead-body",
                 ));
@@ -8452,7 +8454,7 @@ fn lower_player_replacement_static(
             ctx.last_player_target = prev_last_player;
             let mut exec_body = body_res?;
             normalize_inline_replacement_body(&mut exec_body);
-            if exec_body.target != BodyTarget::None {
+            if *exec_body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-targeted-instead-body",
                 ));
@@ -8522,7 +8524,7 @@ fn lower_player_replacement_static(
             let affected = lower_world_affected_players(player, ctx)?;
             let mut exec_body = lower_effect_body(rider, ctx)?;
             normalize_inline_replacement_body(&mut exec_body);
-            if exec_body.target != BodyTarget::None {
+            if *exec_body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-skip-draw-step-with-rider",
                 ));
@@ -8556,7 +8558,7 @@ fn lower_player_replacement_static(
             let cond = lower_static_source_condition(condition, ctx)?;
             let mut exec_body = lower_effect_body(rider, ctx)?;
             normalize_inline_replacement_body(&mut exec_body);
-            if exec_body.target != BodyTarget::None {
+            if *exec_body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-may-skip-turn-if",
                 ));
@@ -8584,7 +8586,7 @@ fn lower_player_replacement_static(
             ctx.last_player_target = prev_last_player;
             let mut exec_body = body_res?;
             normalize_inline_replacement_body(&mut exec_body);
-            if exec_body.target != BodyTarget::None {
+            if *exec_body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-targeted-instead-body",
                 ));
@@ -9219,7 +9221,7 @@ fn try_lower_not_cast_enters_zone_replacement(
 
     let followup_body = if inner_effects.len() > 1 {
         let body = lower_effect_body(&inner_effects[1..], ctx)?;
-        if body.target != BodyTarget::None {
+        if *body.target != BodyTarget::None {
             return Err(LoweringError::Unsupported(
                 "v2:zone-replacement-targeted-followup",
             ));
@@ -10388,7 +10390,7 @@ fn try_lower_damage_event_instead(
         ctx.last_player_target = prev_last_player;
         if let Ok(mut body) = lowered {
             normalize_inline_replacement_body(&mut body);
-            if body.target == BodyTarget::None && is_supported_inline_replacement_body(&body) {
+            if *body.target == BodyTarget::None && is_supported_inline_replacement_body(&body) {
                 let (src_flt, src_ctrl) = lower_damage_event_source(event_source, ctx)?;
                 let recipient = match event_target {
                     Some(t) => lower_damage_recipient(t, ctx)?,
@@ -11044,7 +11046,7 @@ fn try_lower_zone_replacement(
         }
         ctx.last_player_target = prev_player;
         let body = body_res?;
-        if body.target != BodyTarget::None {
+        if *body.target != BodyTarget::None {
             return Err(LoweringError::Unsupported(
                 "v2:zone-replacement-targeted-followup",
             ));
@@ -11605,7 +11607,7 @@ fn try_lower_event_replacement_static(
     ctx.last_player_target = prev_last_player;
     let mut exec_body = body_res?;
     normalize_inline_replacement_body(&mut exec_body);
-    if exec_body.target != BodyTarget::None {
+    if *exec_body.target != BodyTarget::None {
         return Err(LoweringError::Unsupported(
             "v2:replacement-targeted-instead-body",
         ));

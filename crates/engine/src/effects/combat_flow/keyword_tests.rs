@@ -293,7 +293,7 @@ fn block_legality_reads_the_current_layer_six_removal_and_grant() {
     use KeywordAbility::{Flying, Reach, Shadow};
     let mut lord = creature(4, B);
     lord.program = Program::artifact(None, vec![]);
-    lord.program.continuous = Some(StaticContinuousAbility::Battlefield {
+    lord.program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -314,7 +314,7 @@ fn block_legality_reads_the_current_layer_six_removal_and_grant() {
             doesnt_untap: false,
             ..AbilityChange::default()
         })]),
-    });
+    }));
     let (state, turn) = defender_step(
         vec![
             combat_creature(1, A, &[Flying], 2, &[], false),
@@ -376,7 +376,7 @@ fn an_oversized_dynamic_grant_covers_all_real_attackers_until_a_restriction_appl
         StaticAbilityId, StaticContinuousAbility,
     };
     let mut blocker = creature(4, B);
-    blocker.program.continuous = Some(StaticContinuousAbility::CombatTargetRule {
+    blocker.program.continuous = Some(Box::new(StaticContinuousAbility::CombatTargetRule {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceItself,
@@ -387,7 +387,7 @@ fn an_oversized_dynamic_grant_covers_all_real_attackers_until_a_restriction_appl
                 RulesInteger::try_from("18446744073709551616".to_owned()).unwrap(),
             ),
         )),
-    });
+    }));
     let (state, _) = defender_step(
         vec![creature(1, A), creature(2, A), creature(3, A), blocker],
         &[1, 2, 3],
@@ -421,14 +421,14 @@ fn blocker_exchange_keeps_the_all_defending_creatures_minimum() {
     };
     let restricted = |n, seat, rule| {
         let mut card = creature(n, seat);
-        card.program.continuous = Some(StaticContinuousAbility::Battlefield {
+        card.program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(1),
             selector: PermanentSelector {
                 controller: ControllerSelector::SourceItself,
                 ..Default::default()
             },
             parts: StaticParts(vec![StaticPart::BlockingRestriction(rule)]),
-        });
+        }));
         card
     };
     let (mut state, _) = defender_step(

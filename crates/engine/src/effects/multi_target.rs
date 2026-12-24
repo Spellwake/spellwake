@@ -1894,7 +1894,8 @@ impl EffectWindow {
             matches!(o.zone, ObjectZone::Battlefield | ObjectZone::Command)
                 && o.printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&o.printed_text.additional_battlefield_abilities)
                     .any(cost_rule)
         }) || current.emblem_rules.iter().any(|(_, rule)| cost_rule(rule))
@@ -3590,11 +3591,11 @@ mod tests {
             )
         };
         let mut source = bearer().with_printed_keywords([KeywordAbility::Shroud]);
-        source.continuous = Some(StaticContinuousAbility::MustTargetFilter {
+        source.continuous = Some(Box::new(StaticContinuousAbility::MustTargetFilter {
             id: StaticAbilityId(1),
             chooser: crate::program::PlayerRelation::Opponent,
             filter: Box::new(ObjectFilter::any().with_subtype(subtype)),
-        });
+        }));
         let creature =
             |id| TargetSlotSpec::single(SingleTargetKind::SINGLE_CREATURE, BindingId(id));
         let slots = if per_opponent {

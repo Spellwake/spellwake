@@ -171,7 +171,7 @@ fn enchant_zone_any_zone_and_multiple_lower_faithfully() {
     };
     assert_eq!(
         def.attachment,
-        Some(AttachmentKind::Aura(EnchantRestriction::AnyZone))
+        Some(AttachmentKind::aura(EnchantRestriction::AnyZone))
     );
 
     let soulmates = make_card(
@@ -187,11 +187,10 @@ fn enchant_zone_any_zone_and_multiple_lower_faithfully() {
         panic!("expected permanent");
     };
     assert!(matches!(
-        def.attachment,
-        Some(AttachmentKind::Aura(EnchantRestriction::Multiple {
-            count: 2,
-            ..
-        }))
+        def.attachment
+            .as_ref()
+            .and_then(AttachmentKind::aura_restriction),
+        Some(EnchantRestriction::Multiple { count: 2, .. })
     ));
 
     let anim_lib = make_card(
@@ -208,7 +207,7 @@ fn enchant_zone_any_zone_and_multiple_lower_faithfully() {
     };
     assert_eq!(
         def.attachment,
-        Some(AttachmentKind::Aura(EnchantRestriction::Zone {
+        Some(AttachmentKind::aura(EnchantRestriction::Zone {
             zone: EnchantZoneKind::Library,
             owner: ControllerFilter::You,
         }))

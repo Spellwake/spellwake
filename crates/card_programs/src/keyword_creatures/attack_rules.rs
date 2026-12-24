@@ -19,12 +19,12 @@ pub(super) fn compile(
         use spellwake_engine::characteristics::StaticAbilityId;
         let mut program =
             Program::enchantment(Some(super::fixed_cost(face.mana_cost.as_deref()?)?));
-        program.continuous = Some(
+        program.continuous = Some(Box::new(
             spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(0),
                 rule: spellwake_engine::characteristics::StaticModifierRule::DoubleCreatedTokens,
             },
-        );
+        ));
         match remainder.trim() {
             "" => {}
             concat!(
@@ -87,14 +87,14 @@ pub(super) fn compile(
         };
         let mut program =
             super::ordinary_creature(card, vocabulary, Profile::Current, Some("")).ok()?;
-        program.continuous = Some(
+        program.continuous = Some(Box::new(
             spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(0),
                 rule: spellwake_engine::characteristics::StaticModifierRule::retain_single_mana(
                     kind,
                 ),
             },
-        );
+        ));
         super::army_grants::add_battlefield_ability(
             &mut program,
             PermanentSelector {
@@ -137,7 +137,7 @@ pub(super) fn compile(
         let mut reduced=card.clone(); reduced.faces[0].oracle_text=Some(other.to_owned());
         let mut base=super::compile(&reduced,vocabulary,Profile::Current).ok()?;
         if base.continuous.is_some() || !base.triggered.is_empty() {return None;}
-        base.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { subtype: vocabulary.resolve_label(subtype)?, amount: std::num::NonZeroU8::new(amount.parse().ok()?)? } });
+        base.continuous=Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { subtype: vocabulary.resolve_label(subtype)?, amount: std::num::NonZeroU8::new(amount.parse().ok()?)? } }));
         base.triggered.push(TriggeredAbility {id:TriggeredAbilityId(0),condition:spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::any(), spellwake_engine::program::AttackTriggerMode::GroupSubtype(vocabulary.resolve_label(attacker_type)?)),grouping:TriggerGrouping::EachOccurrence,
             body:ExecutableBody::new(BodyTarget::None,vec![crate::keyword_creatures::toolbox_emit::draw_controller(spellwake_engine::program::ValueExpr::event(spellwake_engine::program::EventValueKind::DeclaredSubtypeAttackers)),
                 Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::put_hand_permanents_onto_battlefield(ResolvingPlayer::Controller, [CardType::Land,CardType::Artifact,CardType::Battle,CardType::Creature,CardType::Enchantment,CardType::Planeswalker].into(), 1, false)))])});
@@ -163,7 +163,7 @@ pub(super) fn compile(
         let mut reduced = card.clone();
         reduced.faces[0].oracle_text = Some(String::new());
         let mut base = super::compile(&reduced, vocabulary, Profile::Current).ok()?;
-        base.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::CastPermission { id: spellwake_engine::characteristics::StaticAbilityId(0), permission: spellwake_engine::characteristics::CastPermissionRule::ColorlessHandSpellsHaveCascade { minimum_mana_value: minimum.parse().ok()?, count: std::num::NonZeroU8::new(count)? } });
+        base.continuous=Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::CastPermission { id: spellwake_engine::characteristics::StaticAbilityId(0), permission: spellwake_engine::characteristics::CastPermissionRule::ColorlessHandSpellsHaveCascade { minimum_mana_value: minimum.parse().ok()?, count: std::num::NonZeroU8::new(count)? } }));
         return Some(base);
     }
     if let Some((replicate, grant)) = text.trim().split_once('\n')
@@ -188,7 +188,7 @@ pub(super) fn compile(
             TriggeredAbilityId(0),
             CastCopyKeyword::Replicate(index),
         ));
-        base.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::CastPermission { id: StaticAbilityId(0), permission: spellwake_engine::characteristics::CastPermissionRule::SubtypeSpellsHaveReplicate(vocabulary.resolve_label(subtype)?) });
+        base.continuous=Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::CastPermission { id: StaticAbilityId(0), permission: spellwake_engine::characteristics::CastPermissionRule::SubtypeSpellsHaveReplicate(vocabulary.resolve_label(subtype)?) }));
         return Some(base);
     }
     if text.trim() == "Nonartifact spells you cast have improvise."
@@ -198,7 +198,7 @@ pub(super) fn compile(
     {
         let mut base =
             Program::artifact(Some(super::fixed_cost(face.mana_cost.as_deref()?)?), vec![]);
-        base.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: spellwake_engine::characteristics::StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::NonartifactSpellsHaveImprovise });
+        base.continuous=Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: spellwake_engine::characteristics::StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::NonartifactSpellsHaveImprovise }));
         return Some(base);
     }
     if let Some(printed) = text
@@ -280,7 +280,7 @@ pub(super) fn compile(
         if program.permanent().is_none() || program.continuous.is_some() {
             return None;
         }
-        program.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::Modifier { id: spellwake_engine::characteristics::StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticModifierRule::AdditionalSelfPlusOneCounter });
+        program.continuous=Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::Modifier { id: spellwake_engine::characteristics::StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticModifierRule::AdditionalSelfPlusOneCounter }));
         return Some(program);
     }
     let opponent_rule = "During your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments.";
@@ -296,7 +296,7 @@ pub(super) fn compile(
         if program.permanent().is_none() || program.continuous.is_some() {
             return None;
         }
-        program.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: spellwake_engine::characteristics::StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::RestrictOpponentsDuringOwnTurn });
+        program.continuous=Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: spellwake_engine::characteristics::StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::RestrictOpponentsDuringOwnTurn }));
         return Some(program);
     }
     let death_rule = "If a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.";
@@ -312,15 +312,16 @@ pub(super) fn compile(
         base.permanent()?;
         let id = base
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&base.additional_battlefield_abilities)
             .map(|a| a.id().0)
             .max()
             .unwrap_or(0)
             .checked_add(1)?;
         let death=spellwake_engine::characteristics::StaticContinuousAbility::Modifier { id: spellwake_engine::characteristics::StaticAbilityId(id), rule: spellwake_engine::characteristics::StaticModifierRule::AdditionalCreatureDeathTrigger };
-        if let Some(existing) = base.continuous.replace(death) {
-            base.additional_battlefield_abilities.push(existing);
+        if let Some(existing) = base.continuous.replace(Box::new(death)) {
+            base.additional_battlefield_abilities.push(*existing);
         }
         return Some(base);
     }
@@ -339,19 +340,19 @@ pub(super) fn compile(
         if program.permanent().is_none() || program.continuous.is_some() {
             return None;
         }
-        program.continuous = Some(
+        program.continuous = Some(Box::new(
             spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
                 id: spellwake_engine::characteristics::StaticAbilityId(0),
                 rule: spellwake_engine::characteristics::StaticRestriction::OpponentsCannotGainLife,
             },
-        );
+        ));
         return Some(program);
     }
     if let Some(remainder)=text.trim().strip_suffix("Lethal damage dealt to creatures you control is determined by their power rather than their toughness.") {
         let mut reduced=card.clone();reduced.faces[0].oracle_text=Some(remainder.trim_end().to_owned());
         let mut program=super::compile(&reduced,vocabulary,Profile::Current).ok()?;
         if program.continuous.is_some() || program.permanent().is_none() {return None;}
-        program.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: spellwake_engine::characteristics::StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::LethalUsesPower });
+        program.continuous=Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: spellwake_engine::characteristics::StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::LethalUsesPower }));
         return Some(program);
     }
     const DOUBLE_DAMAGE: &str = concat!(
@@ -371,12 +372,12 @@ pub(super) fn compile(
         if program.continuous.is_some() || !program.additional_battlefield_abilities.is_empty() {
             return None;
         }
-        program.continuous = Some(
+        program.continuous = Some(Box::new(
             spellwake_engine::characteristics::StaticContinuousAbility::DamageRule {
                 id: StaticAbilityId(0),
                 rule: spellwake_engine::characteristics::StaticDamageRule::DoubleToOpponents,
             },
-        );
+        ));
         program.additional_battlefield_abilities.push(
             spellwake_engine::characteristics::StaticContinuousAbility::DamageRule {
                 id: StaticAbilityId(1),
@@ -402,7 +403,7 @@ pub(super) fn compile(
         if program.continuous.is_some() || program.permanent().is_none() {
             return None;
         }
-        program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::PreventCombatToAttackingArtifacts });
+        program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::PreventCombatToAttackingArtifacts }));
         return Some(program);
     }
     if text.lines().any(|line| {
@@ -417,12 +418,12 @@ pub(super) fn compile(
         {
             return None;
         }
-        program.continuous = Some(
+        program.continuous = Some(Box::new(
             spellwake_engine::characteristics::StaticContinuousAbility::DamageRule {
                 id: spellwake_engine::characteristics::StaticAbilityId(0),
                 rule: spellwake_engine::characteristics::StaticDamageRule::PreventSourceCombat,
             },
-        );
+        ));
         return Some(program);
     }
     if card.layout == "normal"

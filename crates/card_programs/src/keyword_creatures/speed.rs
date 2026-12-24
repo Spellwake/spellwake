@@ -64,14 +64,14 @@ pub(super) fn compile(card: &InventoryCard, vocab: &CreatureTypeVocabulary) -> O
     if let Some(parts) = max
         && program
             .continuous
-            .replace(StaticContinuousAbility::Battlefield {
+            .replace(Box::new(StaticContinuousAbility::Battlefield {
                 id: StaticAbilityId(1),
                 selector: PermanentSelector {
                     controller: ControllerSelector::SelfAtMaxSpeed,
                     ..Default::default()
                 },
                 parts,
-            })
+            }))
             .is_some()
     {
         return None;

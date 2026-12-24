@@ -26,7 +26,7 @@ export type SharedPile = {
 };
 type DisplayPile = { title: string; cards: readonly StackBrowserCard[]; shared?: SharedPile };
 export type BrowsedPile =
-  { zone: "library" | "graveyard" | "exile" | "planar" | "scheme"; seatId: string; back?: string | undefined } | DisplayPile;
+  { zone: "library" | "graveyard" | "exile" | "planar" | "scheme"; seatId: string } | DisplayPile;
 
 /** A reveal describes a face, never a selectable object or a position in a hidden zone. */
 export function revealedPiles(player: PlayerSnapshot["players"][number], owner: string): DisplayPile[] {

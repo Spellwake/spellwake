@@ -33,7 +33,7 @@ impl EffectWindow {
         if !self.copiable_program(object).is_some_and(|p| {
             p.triggered.iter().any(|a| {
                 matches!(
-                    a.condition.event,
+                    &*a.condition.event,
                     TriggerEvent::Keyword(TriggerKeywordEvent::Counter(
                         CounterKeyword::Fading(_) | CounterKeyword::Vanishing(Some(_))
                     ))
@@ -49,13 +49,13 @@ impl EffectWindow {
             if !sheet.abilities.triggered.contains(&ability.id) {
                 continue;
             }
-            match ability.condition.event {
+            match &*ability.condition.event {
                 TriggerEvent::Keyword(TriggerKeywordEvent::Counter(CounterKeyword::Fading(n))) => {
-                    fade = fade.plus(&i64::from(n).into())
+                    fade = fade.plus(&i64::from(*n).into())
                 }
                 TriggerEvent::Keyword(TriggerKeywordEvent::Counter(CounterKeyword::Vanishing(
                     Some(n),
-                ))) => time = time.plus(&i64::from(n).into()),
+                ))) => time = time.plus(&i64::from(*n).into()),
                 _ => {}
             }
         }

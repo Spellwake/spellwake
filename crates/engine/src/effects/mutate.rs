@@ -283,13 +283,15 @@ impl Program {
         }
         for ability in lower
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&lower.additional_battlefield_abilities)
         {
             let id = next_component_id(
                 result
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&result.additional_battlefield_abilities)
                     .map(|a| a.id().0),
                 ability.id().0,
@@ -298,7 +300,7 @@ impl Program {
                 .clone()
                 .with_component_id(crate::characteristics::StaticAbilityId(id));
             if result.continuous.is_none() {
-                result.continuous = Some(ability);
+                result.continuous = Some(Box::new(ability));
             } else {
                 result.additional_battlefield_abilities.push(ability);
             }

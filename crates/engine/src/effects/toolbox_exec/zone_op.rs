@@ -2975,7 +2975,8 @@ impl EffectWindow {
                                 if p.zone == ObjectZone::Command {
                                     p.printed_text
                                         .continuous
-                                        .iter()
+                                        .as_deref()
+                                        .into_iter()
                                         .chain(&p.printed_text.additional_battlefield_abilities)
                                         .any(|ab| {
                                             matches_prohibition(ab, active_player, Some(p.object))
@@ -3010,7 +3011,9 @@ impl EffectWindow {
                         if attach_to.is_some()
                             && let Some(view) = eval_entry.get(id)
                             && matches!(
-                                view.attachment_kind.or_else(|| self.attachment_kind(id)),
+                                view.attachment_kind
+                                    .clone()
+                                    .or_else(|| self.attachment_kind(id)),
                                 Some(crate::attachment::AttachmentKind::Aura(_))
                             )
                             && !attach_hosts.iter().any(|&host| {
@@ -3589,6 +3592,7 @@ impl EffectWindow {
                                     ev.get(new_id).is_some_and(|v| {
                                         if matches!(
                                             v.attachment_kind
+                                                .clone()
                                                 .or_else(|| self.attachment_kind(new_id)),
                                             Some(crate::attachment::AttachmentKind::Aura(_))
                                         ) {

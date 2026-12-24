@@ -483,7 +483,8 @@ fn all_twelve_owned_cards_compile_with_faithful_primitives() {
         )
     }) || knight_prog
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&knight_prog.additional_battlefield_abilities)
         .any(|ab| {
             matches!(

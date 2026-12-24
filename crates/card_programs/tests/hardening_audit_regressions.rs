@@ -3411,7 +3411,7 @@ fn s2_defending_player_targeted_spell_and_intervening_if_attack_group() {
             None,
             None,
         );
-        opt_life_rep.continuous = Some(
+        opt_life_rep.continuous = Some(Box::new(
             spellwake_engine::characteristics::StaticContinuousAbility::EventReplacement {
                 id: spellwake_engine::characteristics::StaticAbilityId(0),
                 event: spellwake_engine::characteristics::ReplaceableEvent::LifeLoss {
@@ -3431,7 +3431,7 @@ fn s2_defending_player_targeted_spell_and_intervening_if_attack_group() {
                         )),
                     },
             },
-        );
+        ));
         opt_life_rep.validate(&vocab).expect("valid opt_life_rep");
 
         // Subcase C1: Accept optional replacement -> life becomes 5 BEFORE landfall evaluates -> draws 1!

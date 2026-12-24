@@ -45,7 +45,7 @@ pub(super) fn compile(
                 }],
             );
             let id = ActivatedAbilityId(0);
-            land.continuous = Some(ascend);
+            land.continuous = Some(Box::new(ascend));
             land.activated.push(ActivatedAbility {
                 id,
                 mana_cost: fixed_cost("{5}")?,
@@ -75,7 +75,7 @@ pub(super) fn compile(
         {
             let mut creature =
                 ordinary_creature(card, vocabulary, Profile::Current, Some("")).ok()?;
-            creature.continuous = Some(
+            creature.continuous = Some(Box::new(
                 spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
                     id: StaticAbilityId(1),
                     permission:
@@ -83,7 +83,7 @@ pub(super) fn compile(
                             std::num::NonZeroU8::new(1)?,
                         ),
                 },
-            );
+            ));
             creature.additional_battlefield_abilities.extend([
                 ascend,
                 spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(2), rule: spellwake_engine::characteristics::StaticRestriction::CombatRequiresCityBlessing },

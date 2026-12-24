@@ -98,7 +98,7 @@ impl EffectWindow {
             if c.required_counter_kind.is_some() || c.forbidden_counter_kind.is_some() {
                 return false;
             }
-            let attachment = program.permanent().and_then(|p| p.attachment);
+            let attachment = program.permanent().and_then(|p| p.attachment.as_ref());
             let is_aura = matches!(attachment, Some(crate::attachment::AttachmentKind::Aura(_)));
             let subtype_ok = c
                 .subtypes
@@ -678,13 +678,14 @@ impl EffectWindow {
                         source: Some(source.id()),
                         kind: *kind,
                     };
-                    definition.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
-                        id: StaticAbilityId(0),
-                        parts: DefiningParts(vec![DefiningPart::PowerToughness {
-                            power: Some(Box::new(count.clone())),
-                            toughness: Some(Box::new(count)),
-                        }]),
-                    });
+                    definition.continuous =
+                        Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
+                            id: StaticAbilityId(0),
+                            parts: DefiningParts(vec![DefiningPart::PowerToughness {
+                                power: Some(Box::new(count.clone())),
+                                toughness: Some(Box::new(count)),
+                            }]),
+                        }));
                 }
             }
             if creation.recipients == TokenRecipients::DestroyedPermanentControllers {
@@ -1446,7 +1447,7 @@ impl EffectWindow {
         {
             let is_aura = definition
                 .permanent()
-                .and_then(|perm| perm.attachment)
+                .and_then(|perm| perm.attachment.as_ref())
                 .is_some_and(|att| matches!(att, crate::attachment::AttachmentKind::Aura(_)));
             for _ in 0..count {
                 let member = TokenBatchMember::new(members.len());
@@ -2191,7 +2192,8 @@ impl EffectWindow {
         creator: SeatId,
         current: &EvaluatedCharacteristics,
     ) -> Option<Vec<TargetRef>> {
-        let crate::attachment::AttachmentKind::Aura(enchant) = definition.permanent()?.attachment?
+        let crate::attachment::AttachmentKind::Aura(enchant) =
+            definition.permanent()?.attachment.as_ref()?
         else {
             return None;
         };
@@ -2209,7 +2211,7 @@ impl EffectWindow {
             Vec::new()
         } else {
             self.aura_entry_domain(
-                enchant,
+                **enchant,
                 creator,
                 &super::protection::ProtectionSource::from(definition),
                 current,

@@ -664,7 +664,7 @@ impl EntryCopyPool {
                         })
                     )
                 };
-                if def.continuous.as_ref().is_some_and(is_pt_cda) {
+                if def.continuous.as_deref().is_some_and(is_pt_cda) {
                     def.continuous = None;
                 }
                 def.additional_battlefield_abilities
@@ -743,7 +743,7 @@ impl EntryCopyPool {
                         })
                     )
                 };
-                if def.continuous.as_ref().is_some_and(is_pt_cda) {
+                if def.continuous.as_deref().is_some_and(is_pt_cda) {
                     def.continuous = None;
                 }
                 def.additional_battlefield_abilities
@@ -800,7 +800,8 @@ impl EntryCopyPool {
             for extra_stat in &spec.extra_static {
                 let next = def
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&def.additional_battlefield_abilities)
                     .try_fold(0_u64, |candidate, ab| {
                         ab.id().0.checked_add(1).map(|n| n.max(candidate))
@@ -855,12 +856,14 @@ impl EntryCopyPool {
                 }
                 for own_stat in own
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&own.additional_battlefield_abilities)
                 {
                     let next = def
                         .continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&def.additional_battlefield_abilities)
                         .try_fold(0_u64, |candidate, ab| {
                             ab.id().0.checked_add(1).map(|n| n.max(candidate))
@@ -872,7 +875,7 @@ impl EntryCopyPool {
                         def.static_conditions.insert(new_id, cond.clone());
                     }
                     if def.continuous.is_none() {
-                        def.continuous = Some(cloned);
+                        def.continuous = Some(Box::new(cloned));
                     } else if cloned.allowed_as_additional() {
                         def.additional_battlefield_abilities.push(cloned);
                     }
@@ -1197,7 +1200,8 @@ impl EffectWindow {
         // Shapeshifter with Clone on top of its entering controller's graveyard).
         for ab in program
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&program.additional_battlefield_abilities)
         {
             if let crate::characteristics::StaticContinuousAbility::DynamicCardCopy {

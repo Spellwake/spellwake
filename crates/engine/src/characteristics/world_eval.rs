@@ -2596,13 +2596,15 @@ fn matches_world_clause_with_loop(
         .flags
         .contains(ObjectFilterFlags::HAS_ENCHANT_CREATURE)
         && !matches!(
-            p.attachment_kind,
-            Some(crate::attachment::AttachmentKind::Aura(
+            p.attachment_kind
+                .as_ref()
+                .and_then(crate::attachment::AttachmentKind::aura_restriction),
+            Some(
                 crate::attachment::EnchantRestriction::Creature
                     | crate::attachment::EnchantRestriction::NonblackCreature
                     | crate::attachment::EnchantRestriction::CreatureYouControl
                     | crate::attachment::EnchantRestriction::CreatureAnOpponentControls
-            ))
+            )
         )
     {
         return false;
@@ -4046,8 +4048,8 @@ fn matches_world_clause_with_loop(
         && !ctx
             .objects
             .get(&ctx.source)
-            .and_then(|src| match src.attachment_kind {
-                Some(crate::attachment::AttachmentKind::Aura(restriction)) => Some(restriction),
+            .and_then(|src| match &src.attachment_kind {
+                Some(crate::attachment::AttachmentKind::Aura(restriction)) => Some(**restriction),
                 _ => None,
             })
             .is_some_and(|restriction| {
@@ -4059,7 +4061,7 @@ fn matches_world_clause_with_loop(
     if clause.flags.contains(ObjectFilterFlags::CAN_ENCHANT_SOURCE)
         && !ctx.objects.get(&ctx.source).is_some_and(|src| {
             matches!(
-                p.attachment_kind,
+                &p.attachment_kind,
                 Some(crate::attachment::AttachmentKind::Aura(restriction))
                     if restriction.permits(
                         src,
@@ -9301,7 +9303,8 @@ pub(crate) fn graveyard_card_counts_as_named(
     candidate
         .printed_text
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&candidate.printed_text.additional_battlefield_abilities)
         .any(|ab| {
             let super::StaticContinuousAbility::GraveyardCountAsNamed {
@@ -10041,8 +10044,8 @@ pub(crate) fn matches_selector_extra_flags(
     if flags.contains(ObjectFilterFlags::CAN_BE_ENCHANTED_BY_SOURCE)
         && !objects
             .get(&source)
-            .and_then(|src| match src.attachment_kind {
-                Some(crate::attachment::AttachmentKind::Aura(restriction)) => Some(restriction),
+            .and_then(|src| match &src.attachment_kind {
+                Some(crate::attachment::AttachmentKind::Aura(restriction)) => Some(**restriction),
                 _ => None,
             })
             .is_some_and(|restriction| {
@@ -10054,7 +10057,7 @@ pub(crate) fn matches_selector_extra_flags(
     if flags.contains(ObjectFilterFlags::CAN_ENCHANT_SOURCE)
         && !objects.get(&source).is_some_and(|src| {
             matches!(
-                p.attachment_kind,
+                &p.attachment_kind,
                 Some(crate::attachment::AttachmentKind::Aura(restriction))
                     if restriction.permits(
                         src,
@@ -10068,13 +10071,15 @@ pub(crate) fn matches_selector_extra_flags(
     }
     if flags.contains(ObjectFilterFlags::HAS_ENCHANT_CREATURE)
         && !matches!(
-            p.attachment_kind,
-            Some(crate::attachment::AttachmentKind::Aura(
+            p.attachment_kind
+                .as_ref()
+                .and_then(crate::attachment::AttachmentKind::aura_restriction),
+            Some(
                 crate::attachment::EnchantRestriction::Creature
                     | crate::attachment::EnchantRestriction::CreatureYouControl
                     | crate::attachment::EnchantRestriction::CreatureAnOpponentControls
                     | crate::attachment::EnchantRestriction::NonblackCreature
-            ))
+            )
         )
     {
         return false;
@@ -12199,7 +12204,7 @@ pub(crate) fn objects_share_property(
         SharedObjectProperty::CanEnchant => {
             cand.object != reference.object
                 && matches!(
-                    cand.attachment_kind,
+                    &cand.attachment_kind,
                     Some(crate::attachment::AttachmentKind::Aura(restriction))
                         if restriction.permits(
                             reference,
@@ -12211,7 +12216,7 @@ pub(crate) fn objects_share_property(
         SharedObjectProperty::CanBeEnchantedBy => {
             cand.object != reference.object
                 && matches!(
-                    reference.attachment_kind,
+                    &reference.attachment_kind,
                     Some(crate::attachment::AttachmentKind::Aura(restriction))
                         if restriction.permits(
                             cand,

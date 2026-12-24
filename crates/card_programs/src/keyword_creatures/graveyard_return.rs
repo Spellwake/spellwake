@@ -74,7 +74,7 @@ pub(super) fn compile(
         use spellwake_engine::program::{ObjectFilter, PublicZoneDestination};
         let nightmare = vocabulary.resolve_label("Nightmare")?;
         let mut program = ordinary_creature(card, vocabulary, profile, Some("")).ok()?;
-        program.continuous = Some(StaticContinuousAbility::Battlefield {
+        program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(1),
             selector: PermanentSelector {
                 controller: ControllerSelector::Any,
@@ -85,7 +85,7 @@ pub(super) fn compile(
                 power: NumericExpression::Literal(1.into()),
                 toughness: NumericExpression::Literal(1.into()),
             })]),
-        });
+        }));
         program.activated.push(ActivatedAbility {
             id: ActivatedAbilityId(0),
             mana_cost: fixed_cost("{B}{B}{B}")?,

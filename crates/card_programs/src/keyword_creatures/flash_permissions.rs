@@ -45,7 +45,7 @@ pub(super) fn compile(
     if program.continuous.is_some() {
         return None;
     }
-    program.continuous = Some(
+    program.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
             id: StaticAbilityId(1),
             permission: spellwake_engine::characteristics::CastPermissionRule::Flash {
@@ -53,6 +53,6 @@ pub(super) fn compile(
                 matching,
             },
         },
-    );
+    ));
     Some(program)
 }

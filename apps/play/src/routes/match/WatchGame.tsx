@@ -19,6 +19,14 @@ import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { usePageTitle } from "../../atoms/page-title";
 import { browsePile } from "../../match/browsed-pile";
 import { useTableCameraHotkeys } from "../../match/camera-hotkeys";
+import {
+  MovementReconciler,
+  type ReconciledMovementFrame,
+} from "../../match/movement-reconciler";
+import {
+  createTrackedObjectInspectionState,
+  resolveTrackedObjectInspection,
+} from "../../match/inspection-continuity";
 import { viewingPriority, viewingSnapshot, type ReplaySource } from "../../match/replay-sources";
 import {
   resolveEffectiveSpectatorDelaySeconds,
@@ -146,6 +154,39 @@ export function WatchGame({
   const replay = mode.kind === "replay";
   const visible = replay || mode.policy.broadcastOverlayEnabled;
   const snapshot = useMemo(() => viewingSnapshot(frame), [frame]);
+  const reconcilerRef = useRef<MovementReconciler | null>(null);
+  if (!reconcilerRef.current) {
+    reconcilerRef.current = new MovementReconciler();
+  }
+  const disclosureKey = replay ? String(source.everyHand) : undefined;
+  const reconciledCacheRef = useRef<{
+    snapshot: PlayerSnapshot;
+    replay: boolean;
+    disclosureKey: string | undefined;
+    frame: ReconciledMovementFrame;
+  } | null>(null);
+  const movementFrame = useMemo(() => {
+    const cached = reconciledCacheRef.current;
+    if (
+      cached &&
+      cached.snapshot === snapshot &&
+      cached.replay === replay &&
+      cached.disclosureKey === disclosureKey
+    ) {
+      return cached.frame;
+    }
+    const next = reconcilerRef.current!.reconcile(snapshot, {
+      delivery: replay ? "replay" : "spectator",
+      ...(disclosureKey !== undefined ? { disclosureKey } : {}),
+    });
+    reconciledCacheRef.current = {
+      snapshot,
+      replay,
+      disclosureKey,
+      frame: next,
+    };
+    return next;
+  }, [snapshot, replay, disclosureKey]);
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
   const view = useGameView(snapshot, { spectating: !replay });
@@ -166,13 +207,24 @@ export function WatchGame({
   }, [snapshot.players, source.seatNames, replay]);
   usePageTitle(watchTitle);
   const { inspection, pile, setPile, setInspection } = view;
-  const inspected = inspection
-    ? (snapshot.visibleObjects.find((o) => o.handle === inspection.handle) ??
-      null)
-    : null;
   const pileView = pile
     ? browsePile(snapshot, pile, source.seatNames, undefined, !replay)
     : null;
+  const objectByHandle = useMemo(
+    () => new Map(snapshot.visibleObjects.map((o) => [o.handle, o] as const)),
+    [snapshot.visibleObjects],
+  );
+  const trackedInspectionRef = useRef(createTrackedObjectInspectionState());
+  const trackedInspection = resolveTrackedObjectInspection({
+    snapshot,
+    objectByHandle,
+    inspectedHandle: inspection?.handle,
+    source: inspection?.source,
+    pileView,
+    movementFrame,
+    state: trackedInspectionRef.current,
+  });
+  const inspected = trackedInspection.object;
   const viewingCards = !!(inspection || pile);
   const camera = useTableCameraHotkeys({
     seats: snapshot.players,
@@ -183,8 +235,20 @@ export function WatchGame({
   });
   useEffect(() => {
     if (viewingCards) setPlaying(false);
-    if (inspection?.handle && !inspected) setInspection(null);
-  }, [viewingCards, inspection, inspected, setInspection]);
+    trackedInspectionRef.current = trackedInspection.nextState;
+    if (trackedInspection.reboundHandle && inspection?.handle) {
+      setInspection({ ...inspection, handle: trackedInspection.reboundHandle });
+    } else if (trackedInspection.shouldDismiss) {
+      setInspection(null);
+    }
+  }, [
+    viewingCards,
+    inspection,
+    trackedInspection.nextState,
+    trackedInspection.reboundHandle,
+    trackedInspection.shouldDismiss,
+    setInspection,
+  ]);
   useLayoutEffect(() => {
     setInspection(null);
     setPile(null);
@@ -249,6 +313,7 @@ export function WatchGame({
       hidePlayers={!visible}
       inspected={inspected}
       pileView={pileView}
+      movementFrame={movementFrame}
       trayHeight={0}
       handBottomInset={height}
       leading={<WatchHeading source={source} mode={mode} onBack={onBack} />}

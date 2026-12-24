@@ -1927,7 +1927,8 @@ impl GameState {
                         && card
                             .program
                             .continuous
-                            .iter()
+                            .as_deref()
+                            .into_iter()
                             .chain(&card.program.additional_battlefield_abilities)
                             .any(|ab| {
                                 matches!(

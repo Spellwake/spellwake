@@ -563,8 +563,7 @@ impl EffectWindow {
                         match filter {
                             TurnPreventionFilter::ToAbilitySource
                             | TurnPreventionFilter::ToTarget => {
-                                matches!(
-                                    attempt.target, DamageRecipient::Creature(id) | DamageRecipient::Planeswalker(id) | DamageRecipient::Battle(id) if protected_source == Some(id)
+                                matches!(attempt.target, DamageRecipient::Creature(id) | DamageRecipient::Planeswalker(id) | DamageRecipient::Battle(id) if protected_source == Some(id)
                                 )
                             }
                             TurnPreventionFilter::FromAbilitySource
@@ -691,8 +690,7 @@ impl EffectWindow {
                             match source {
                                 ResolvedPreventionSource::ExactSources(sources) => {
                                     sources.contains(&attempt.source.id())
-                                        || matches!(
-                                            attempt.target,
+                                        || matches!(attempt.target,
                                             DamageRecipient::Creature(id)
                                                 | DamageRecipient::Planeswalker(id)
                                                 | DamageRecipient::Battle(id)

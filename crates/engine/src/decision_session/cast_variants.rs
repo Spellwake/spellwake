@@ -346,7 +346,7 @@ pub(crate) fn compound_groups(
         return None;
     };
     let body = def.body.for_target_payment(|cost| price.pays(cost));
-    let BodyTarget::MultiTarget(spec) = &body.target else {
+    let BodyTarget::MultiTarget(spec) = &*body.target else {
         return None;
     };
     let divided = spec.division_slot.is_some();
@@ -1637,7 +1637,7 @@ impl Variants<'_, '_> {
                             .filter(|i| matches!(i, Instruction::FixedTargetClause(_)))
                             .count();
                         let required =
-                            clauses.max(usize::from(!matches!(def.body.target, BodyTarget::None)));
+                            clauses.max(usize::from(!matches!(*def.body.target, BodyTarget::None)));
                         slots.extend((0..required).map(|_| self.targets.to_vec()));
                     }
                     if slots.len() < 2 || !target_capacity(self.session, slots.len()) {

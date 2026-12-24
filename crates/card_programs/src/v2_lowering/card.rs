@@ -442,7 +442,7 @@ fn lower_granted_face_inner(
 
     let mut statics = Vec::new();
     if let Some(primary) = scratch.continuous {
-        statics.push(primary);
+        statics.push(*primary);
     }
     statics.extend(scratch.additional_battlefield_abilities);
 
@@ -2566,7 +2566,7 @@ fn promote_modal_reflexive_triggers_in_body(body: &mut ExecutableBody) {
 fn try_promote_modal_reflexive_body(ref_body: &mut ExecutableBody) {
     let has_graveyard_or_exile_bounds = ref_body.permanent_target_bounds().is_some()
         && matches!(
-            ref_body.target.clone(),
+            *ref_body.target,
             BodyTarget::Object {
                 zone: TargetZone::OwnGraveyard
                     | TargetZone::AnyGraveyard { .. }
@@ -2609,9 +2609,9 @@ fn try_promote_modal_reflexive_body(ref_body: &mut ExecutableBody) {
                 && spec.option_branches.iter().all(|b| {
                     !b.instructions.is_empty()
                         && b.triggered_modes().is_none()
-                        && (ref_body.target.clone() == BodyTarget::None || b.target == BodyTarget::None)
+                        && (*ref_body.target == BodyTarget::None || *b.target == BodyTarget::None)
                 })
-                && (ref_body.target.clone() == BodyTarget::None
+                && (*ref_body.target == BodyTarget::None
                     || spec
                         .option_branches
                         .iter()
@@ -2644,7 +2644,7 @@ fn try_promote_modal_reflexive_body(ref_body: &mut ExecutableBody) {
     };
     let mut options = Vec::with_capacity(spec.option_branches.len());
     for mut opt in spec.option_branches {
-        if inherited_target != BodyTarget::None
+        if *inherited_target != BodyTarget::None
             && opt.instructions.iter().any(Instruction::uses_mode_target)
         {
             opt.target = inherited_target.clone();
@@ -3182,7 +3182,8 @@ impl<'a> OracleStep<'a> {
                 .chain(
                     program
                         .continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&program.additional_battlefield_abilities)
                         .skip(stat)
                         .map(|a| Id::Continuous(a.id())),
@@ -3864,7 +3865,8 @@ fn lower_face_v2_inner(
                 })
             ) || program
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&program.additional_battlefield_abilities)
                 .any(|ab| {
                     matches!(
@@ -3890,7 +3892,8 @@ fn lower_face_v2_inner(
                 } else {
                     for ab in program
                         .continuous
-                        .iter_mut()
+                        .as_deref_mut()
+                        .into_iter()
                         .chain(&mut program.additional_battlefield_abilities)
                     {
                         if let spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
@@ -4583,7 +4586,7 @@ fn lower_face_v2_inner(
             ctx.has_object_target = prev_has_obj_target;
             ctx.last_moved_binding = prev_last_moved;
             let each_body = each_res?;
-            if each_body.target != BodyTarget::None
+            if *each_body.target != BodyTarget::None
                 || each_body
                     .instructions
                     .iter()
@@ -4890,7 +4893,8 @@ fn lower_face_v2_inner(
                 spellwake_engine::characteristics::StaticAbilityId,
             > = program
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&program.additional_battlefield_abilities)
                 .map(StaticContinuousAbility::id)
                 .collect();
@@ -4905,7 +4909,8 @@ fn lower_face_v2_inner(
                     let added_ids: Vec<spellwake_engine::characteristics::StaticAbilityId> =
                         program
                             .continuous
-                            .iter()
+                            .as_deref()
+                            .into_iter()
                             .chain(&program.additional_battlefield_abilities)
                             .map(StaticContinuousAbility::id)
                             .filter(|id| !prev_ids_before_slice.contains(id))
@@ -4993,7 +4998,8 @@ fn lower_face_v2_inner(
             }
             let prev_ids: BTreeSet<spellwake_engine::characteristics::StaticAbilityId> = program
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&program.additional_battlefield_abilities)
                 .map(StaticContinuousAbility::id)
                 .collect();
@@ -5001,7 +5007,8 @@ fn lower_face_v2_inner(
             lower_static_into_program(&normalized, &mut program, &mut ctx)?;
             let added: Vec<(spellwake_engine::characteristics::StaticAbilityId, bool)> = program
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&program.additional_battlefield_abilities)
                 .filter(|ability| !prev_ids.contains(&ability.id()))
                 .map(|ability| {
@@ -5062,7 +5069,8 @@ fn lower_face_v2_inner(
             let mut folded = false;
             for st in program
                 .continuous
-                .iter_mut()
+                .as_deref_mut()
+                .into_iter()
                 .chain(program.additional_battlefield_abilities.iter_mut())
             {
                 if let StaticContinuousAbility::CastPermission { permission, .. } = st {
@@ -5317,14 +5325,14 @@ fn lower_face_v2_inner(
                                 ));
                             };
                             if spell.modes.is_some()
-                                || spell.body.target != BodyTarget::None
+                                || *spell.body.target != BodyTarget::None
                                 || program.conditional_cost.is_some()
                             {
                                 return Err(LoweringError::Unsupported(
                                     "v2:spell:delayed-bind-target-conflict",
                                 ));
                             }
-                            spell.body.target = bt;
+                            *spell.body.target = bt;
                             if tc == v2::TargetCount::UpTo(1) {
                                 spell.body = spell.body.clone().with_up_to_one_target();
                             }
@@ -5349,7 +5357,7 @@ fn lower_face_v2_inner(
                             };
                             let single_battlefield_target = spell.modes.is_none()
                                 && matches!(
-                                    spell.body.target,
+                                    *spell.body.target,
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -5421,7 +5429,10 @@ fn lower_face_v2_inner(
                 if is_spell {
                     clear_ctx_body_state(&mut ctx);
                 }
-                let is_attachment = program.permanent().and_then(|p| p.attachment).is_some()
+                let is_attachment = program
+                    .permanent()
+                    .and_then(|p| p.attachment.as_ref())
+                    .is_some()
                     || compiled
                         .keywords
                         .iter()
@@ -5525,13 +5536,13 @@ fn lower_face_v2_inner(
                 {
                     for tr in &mut lowered {
                         if matches!(
-                            tr.condition.event,
+                            *tr.condition.event,
                             TriggerEvent::PlayerAction {
                                 action: spellwake_engine::program::PlayerTriggerAction::Discarded,
                                 ..
                             }
                         ) {
-                            tr.condition.event = TriggerEvent::PlayerAction {
+                            *tr.condition.event = TriggerEvent::PlayerAction {
                                 player: PlayerRelation::Controller,
                                 action:
                                     spellwake_engine::program::PlayerTriggerAction::DiscardedMatching(
@@ -5550,7 +5561,7 @@ fn lower_face_v2_inner(
                 {
                     for tr in &mut lowered {
                         let watches_attached = matches!(
-                            &tr.condition.event,
+                            &*tr.condition.event,
                             TriggerEvent::Dies {
                                 subject: ObjectFilter::Clause(c),
                                 ..
@@ -5577,7 +5588,7 @@ fn lower_face_v2_inner(
                         spellwake_engine::toolbox::ConditionExpr::source_class_level_at_least(lvl);
                     for tr in &mut lowered {
                         let is_level_reached = matches!(
-                            tr.condition.event,
+                            *tr.condition.event,
                             TriggerEvent::StatusChanged {
                                 kind: StatusTriggerKind::ClassLevelReached(_),
                                 ..
@@ -5768,7 +5779,7 @@ fn lower_face_v2_inner(
     {
         let has_self_cast_trigger = program.triggered.iter().any(|t| {
             matches!(
-                t.condition.event,
+                *t.condition.event,
                 TriggerEvent::SpellCast {
                     self_cast: true,
                     ..
@@ -5863,7 +5874,7 @@ fn lower_face_v2_inner(
     if ctx.has_skip_upkeep_dice_rolls {
         for trig in &mut program.triggered {
             if matches!(
-                trig.condition.event,
+                *trig.condition.event,
                 spellwake_engine::program::TriggerEvent::StepBegan {
                     step: spellwake_engine::turn::Step::Upkeep,
                     ..
@@ -5905,7 +5916,7 @@ fn lower_face_v2_inner(
         let final_chapter = program
             .triggered
             .iter()
-            .filter_map(|t| match t.condition.event {
+            .filter_map(|t| match *t.condition.event {
                 spellwake_engine::program::TriggerEvent::CountersChanged {
                     kind: CounterTriggerKind::SagaChapter(n),
                     ..
@@ -6188,7 +6199,8 @@ fn program_reads_linked_exile(program: &Program) -> bool {
     }
     if program
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&program.additional_battlefield_abilities)
         .any(static_ability_reads_linked_exile)
     {
@@ -7471,14 +7483,14 @@ pub(crate) fn patch_missing_add_mana_player_target(
     effects: &[v2::Effect],
     body: &mut ExecutableBody,
 ) {
-    if body.target != BodyTarget::None {
+    if *body.target != BodyTarget::None {
         return;
     }
     let mut found = None;
     if scan_effects_add_mana_player_target(effects, &mut found)
         && let Some(target) = found
     {
-        body.target = target;
+        *body.target = target;
     }
 }
 
@@ -7777,7 +7789,7 @@ fn lower_spell_effects_v2(
             None
         } else {
             let pb = lower_effect_body(prefix_effs, ctx)?;
-            if pb.target != BodyTarget::None
+            if *pb.target != BodyTarget::None
                 || pb
                     .instructions
                     .iter()
@@ -7797,7 +7809,7 @@ fn lower_spell_effects_v2(
             None
         } else {
             let sb = lower_effect_body(suffix_effs, ctx)?;
-            if sb.target != BodyTarget::None
+            if *sb.target != BodyTarget::None
                 || sb
                     .instructions
                     .iter()
@@ -7908,7 +7920,7 @@ fn lower_loyalty_ability(
             None
         } else {
             let pb = lower_effect_body(prefix_effs, ctx)?;
-            if pb.target != BodyTarget::None {
+            if *pb.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported("v2:loyalty:modal-prefix-target"));
             }
             Some(Box::new(pb))
@@ -7917,7 +7929,7 @@ fn lower_loyalty_ability(
             None
         } else {
             let sb = lower_effect_body(suffix_effs, ctx)?;
-            if sb.target != BodyTarget::None {
+            if *sb.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported("v2:loyalty:modal-suffix-target"));
             }
             Some(Box::new(sb))
@@ -8325,7 +8337,10 @@ fn lower_status_gated_subface(
             }
             v2::Ability::Triggered { trigger, body } => {
                 let fused = normalize_triggered_body_effects(trigger, body);
-                let is_attachment = program.permanent().and_then(|p| p.attachment).is_some();
+                let is_attachment = program
+                    .permanent()
+                    .and_then(|p| p.attachment.as_ref())
+                    .is_some();
                 let lowered = lower_triggered_ability(trigger, &fused, is_attachment, ctx)?;
                 program.triggered.extend(lowered);
             }
@@ -8612,21 +8627,21 @@ fn body_has_empty_die_roll(body: &ExecutableBody) -> bool {
 fn find_die_roll_context(program: &Program) -> Option<(bool, BodyTarget)> {
     if let ProgramKind::Spell(spell) = &program.kind {
         if body_has_empty_die_roll(&spell.body) {
-            return Some((false, spell.body.target.clone()));
+            return Some((false, spell.body.target.as_ref().clone()));
         }
         if let Some(modes) = &spell.modes {
             if let Some(p) = modes.prefix.as_deref()
                 && body_has_empty_die_roll(p)
             {
-                return Some((false, p.target.clone()));
+                return Some((false, p.target.as_ref().clone()));
             }
             if let Some(s) = modes.suffix.as_deref()
                 && body_has_empty_die_roll(s)
             {
-                return Some((false, s.target.clone()));
+                return Some((false, s.target.as_ref().clone()));
             }
             if let Some(m) = modes.additional.iter().find(|b| body_has_empty_die_roll(b)) {
-                return Some((false, m.target.clone()));
+                return Some((false, m.target.as_ref().clone()));
             }
         }
     }
@@ -8635,14 +8650,14 @@ fn find_die_roll_context(program: &Program) -> Option<(bool, BodyTarget)> {
         .iter()
         .find(|tr| body_has_empty_die_roll(&tr.body))
     {
-        return Some((true, tr.body.target.clone()));
+        return Some((true, tr.body.target.as_ref().clone()));
     }
     if let Some(act) = program
         .activated
         .iter()
         .find(|act| body_has_empty_die_roll(&act.body))
     {
-        return Some((false, act.body.target.clone()));
+        return Some((false, act.body.target.as_ref().clone()));
     }
     None
 }
@@ -9151,6 +9166,7 @@ fn lower_leveler_table_rows(
             }
             let rep_statics: Vec<_> = rep_scratch
                 .continuous
+                .map(|c| *c)
                 .into_iter()
                 .chain(rep_scratch.additional_battlefield_abilities)
                 .collect();

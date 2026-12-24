@@ -228,7 +228,7 @@ fn cmm_mirrorpool_enters_tapped_produces_colorless_and_sacrifices_to_copy_an_own
         .iter()
         .find(|ab| {
             matches!(
-                ab.body.target,
+                *ab.body.target,
                 BodyTarget::Spell {
                     include_abilities: false,
                     ..

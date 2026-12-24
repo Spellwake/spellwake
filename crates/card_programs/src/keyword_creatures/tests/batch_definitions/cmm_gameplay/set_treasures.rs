@@ -265,7 +265,7 @@ fn cmm_storm_kiln_artist_makes_treasure_on_cast_and_copy_and_counts_only_own_art
         .iter()
         .find(|ability| {
             matches!(
-                ability.body.target,
+                *ability.body.target,
                 BodyTarget::Spell {
                     include_abilities: false,
                     ..

@@ -12,10 +12,10 @@ fn definition(colors: &[Color]) -> Program {
         3.into(),
         BTreeSet::new(),
     );
-    program.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+    program.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
         id: StaticAbilityId(9),
         parts: DefiningParts(vec![DefiningPart::Colors(colors.iter().copied().collect())]),
-    });
+    }));
     program
 }
 fn battlefield() -> ObjectDestination {

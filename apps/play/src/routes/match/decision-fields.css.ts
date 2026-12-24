@@ -21,6 +21,15 @@ export const zone = style({
       borderColor: t.ink.goldBright,
       boxShadow: `inset 0 0 0 2PX ${t.ink.goldBright}`,
     },
+    '&[data-physical-zone="true"]': {
+      background: "transparent",
+      backdropFilter: "none",
+      borderColor: `color-mix(in srgb, ${t.glass.border} 65%, transparent)`,
+      position: "fixed",
+      justifyContent: "space-between",
+      overflow: "visible",
+      boxSizing: "border-box",
+    },
   },
   flex: 1,
   minWidth: 0,
@@ -50,6 +59,16 @@ export const stackZone = style({
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
+  selectors: {
+    '&[data-physical-zone="true"]': {
+      background: "transparent",
+      backdropFilter: "none",
+      position: "fixed",
+      justifyContent: "space-between",
+      overflow: "visible",
+      boxSizing: "border-box",
+    },
+  },
 });
 export const stackHeader = style({
   display: "flex",
@@ -202,12 +221,29 @@ export const piece = style({
       outline: `3PX solid ${t.ink.goldBright}`,
       boxShadow: `0 0 12PX ${t.ink.gold}`,
     },
+    "&[data-physical-decision-card]": {
+      background: "transparent",
+      borderColor: "transparent",
+      boxShadow: "none",
+      outline: "none",
+      padding: 0,
+    },
+    '&[data-physical-slot="true"]': {
+      position: "fixed",
+      margin: 0,
+      minHeight: 0,
+      transformOrigin: "center center",
+      transform: "none",
+    },
+    '&[data-card-cursor="grab"]': { cursor: "grab" },
+    '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
+    '&[data-card-cursor="default"]': { cursor: "default" },
     "&:disabled": { opacity: 0.64, cursor: "default", outline: "none" },
-    "&:focus-visible, &:enabled:hover": {
+    "&:not([data-physical-slot='true']):focus-visible, &:not([data-physical-slot='true']):enabled:hover": {
       transform: "translateY(-1.1dvh) scale(1.055)",
       zIndex: 1,
     },
-    "&:focus-visible": { outlineOffset: "4PX" },
+    "&:focus-visible": { outline: `2PX solid ${t.color.focus}`, outlineOffset: "4PX" },
   },
   "@media": {
     [phone]: {
@@ -231,6 +267,15 @@ globalStyle(
     "@media": { "(min-width:661px)": { width: "min(19dvh,11.5vw)" } },
   },
 );
+export const srOnlyName = style({
+  position: "absolute",
+  width: "1PX",
+  height: "1PX",
+  overflow: "hidden",
+  clip: "rect(0 0 0 0)",
+  whiteSpace: "nowrap",
+});
+
 export const badge = style({
   "::before": { content: "var(--preview-order, attr(data-position))" },
   position: "absolute",

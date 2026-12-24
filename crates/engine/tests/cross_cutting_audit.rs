@@ -129,10 +129,10 @@ fn ping_artifact_with_damage_rule(rule: StaticDamageRule, amount: i64) -> Progra
         ),
     };
     let mut art = Program::artifact(None, vec![ping]);
-    art.continuous = Some(StaticContinuousAbility::DamageRule {
+    art.continuous = Some(Box::new(StaticContinuousAbility::DamageRule {
         id: StaticAbilityId(1),
         rule,
-    });
+    }));
     art
 }
 
@@ -209,7 +209,7 @@ fn phased_out_permanents_stop_layer_effects_static_rules_and_legend_rule() {
 
     // Glorious Anthem: creatures you control get +1/+1.
     let mut anthem = Program::enchantment(None);
-    anthem.continuous = Some(StaticContinuousAbility::Battlefield {
+    anthem.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceController,
@@ -220,7 +220,7 @@ fn phased_out_permanents_stop_layer_effects_static_rules_and_legend_rule() {
             power: NumericExpression::Literal(1.into()),
             toughness: NumericExpression::Literal(1.into()),
         })]),
-    });
+    }));
 
     // Legendary 2/2 creature.
     let mut legend = named(
@@ -231,13 +231,13 @@ fn phased_out_permanents_stop_layer_effects_static_rules_and_legend_rule() {
 
     // Lens of Clarity (LookAtFaceDown).
     let mut lens = Program::artifact(None, vec![]);
-    lens.continuous = Some(StaticContinuousAbility::CastPermission {
+    lens.continuous = Some(Box::new(StaticContinuousAbility::CastPermission {
         id: StaticAbilityId(1),
         permission: CastPermissionRule::LookAtFaceDown {
             players: PlayerRelation::Controller,
             selector: Box::default(),
         },
-    });
+    }));
 
     let mut game = world(
         vocab.clone(),
@@ -908,10 +908,10 @@ fn unplugged_damage_rules_ogre_enforcer_and_damaged_creatures_cannot_be_regenera
     // 1. Ogre Enforcer (4/4, LethalRequiresSingleSource): survives 2 dmg from A + 2 dmg from B,
     //    then dies when a single source deals 4 total damage (or 2 more from the same source).
     let mut ogre = Program::creature(None, 4.into(), 4.into(), BTreeSet::new());
-    ogre.continuous = Some(StaticContinuousAbility::DamageRule {
+    ogre.continuous = Some(Box::new(StaticContinuousAbility::DamageRule {
         id: StaticAbilityId(1),
         rule: StaticDamageRule::LethalRequiresSingleSource,
-    });
+    }));
     let g1 = world(
         vocab.clone(),
         vec![
@@ -1039,10 +1039,10 @@ fn unplugged_owner_may_cast_from_opponent_hand_works_for_owner_only() {
     let vocab = vocabulary();
 
     let mut x_card = Program::creature(Some(ManaCost::free()), 2.into(), 2.into(), BTreeSet::new());
-    x_card.continuous = Some(StaticContinuousAbility::CastPermission {
+    x_card.continuous = Some(Box::new(StaticContinuousAbility::CastPermission {
         id: StaticAbilityId(1),
         permission: CastPermissionRule::OwnerMayCastFromOpponentHand,
-    });
+    }));
     let normal_bear =
         Program::creature(Some(ManaCost::free()), 2.into(), 2.into(), BTreeSet::new());
 

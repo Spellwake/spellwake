@@ -788,7 +788,7 @@ fn combo_4_heliod_walking_ballista_positive_and_negative_control() {
         let ballista_ping_ab = ballista
             .activated
             .iter()
-            .find(|a| !matches!(a.body.target, BodyTarget::None))
+            .find(|a| !matches!(*a.body.target, BodyTarget::None))
             .expect("Ballista ping ability")
             .id;
 
@@ -7682,7 +7682,7 @@ fn try_pick_legal_action(
         };
         let target_candidates: Vec<Option<TargetRef>> = match &prog.kind {
             ProgramKind::Permanent(_) => vec![None],
-            ProgramKind::Spell(sp) => match &sp.body.target {
+            ProgramKind::Spell(sp) => match &*sp.body.target {
                 BodyTarget::None => vec![None],
                 BodyTarget::Player { .. } => {
                     vec![
@@ -7806,7 +7806,7 @@ fn try_pick_legal_action(
                         None => continue,
                     }
                 };
-                let cmd = match &ab.body.target {
+                let cmd = match &*ab.body.target {
                     BodyTarget::None => GameCommand::ActivateUntargetedAbility {
                         source: obj.id(),
                         ability: ab.id,

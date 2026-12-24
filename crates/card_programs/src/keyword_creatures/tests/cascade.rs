@@ -126,7 +126,7 @@ fn all_real_cascade_cards_resolve_each_printed_cast_trigger_before_the_original_
         .unwrap()
         .into_state();
         let target = match &bound.instruction.kind {
-            ProgramKind::Spell(spell) => match spell.body.target {
+            ProgramKind::Spell(spell) => match *spell.body.target {
                 BodyTarget::Spell {
                     include_abilities: false,
                     ..

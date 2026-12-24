@@ -592,7 +592,7 @@ mod tests {
                         panic!("instant expected")
                     };
                     assert_eq!(spell.cost, ManaCost::specific(ManaType::Black, 2.into()));
-                    assert_eq!(spell.body.target, BodyTarget::SINGLE_PLAYER);
+                    assert_eq!(*spell.body.target, BodyTarget::SINGLE_PLAYER);
                     assert_eq!(
                         spell.body.instructions,
                         vec![
@@ -615,7 +615,7 @@ mod tests {
                     assert_eq!(spell.body.instructions.len(), 1);
                     assert!(def.program.triggered.is_empty());
                     assert_eq!(
-                        spell.body.target == BodyTarget::SINGLE_PLAYER,
+                        *spell.body.target == BodyTarget::SINGLE_PLAYER,
                         matches!(card.kind, Kind::Edict | Kind::MindRot)
                     );
                     match (&spell.body.instructions[0], card.kind) {

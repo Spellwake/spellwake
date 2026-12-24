@@ -11,7 +11,7 @@ use crate::{
 pub(super) fn needs_echo_history(program: &Program) -> bool {
     super::entry_counters::definition_or_token_matches(program, |p| {
         p.triggered.iter().any(|a| {
-            a.condition.event
+            *a.condition.event
                 == TriggerEvent::Keyword(TriggerKeywordEvent::Upkeep(UpkeepKeyword::Echo))
         })
     })

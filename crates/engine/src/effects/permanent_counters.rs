@@ -252,7 +252,8 @@ impl EffectWindow {
             for ability in source
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&source.printed_text.additional_battlefield_abilities)
             {
                 let active = source.abilities.continuous == Some(ability.id())

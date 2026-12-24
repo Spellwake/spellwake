@@ -55,6 +55,12 @@ export interface TablePrizeSlot {
   physicalModelKind: string | null;
   externalPrintingRef: string | null;
   finish: string | null;
+  layout?: string | null;
+  typeLine?: string | null;
+  collectorNumber?: string | null;
+  backImageRef?: string | null;
+  serialNumber?: string | null;
+  oracleText?: string | null;
   promoTypes: readonly string[] | null;
   frameEffects: readonly string[] | null;
   borderColor: string | null;
@@ -275,6 +281,12 @@ export function parsePrizeSlot(raw: Record<string, unknown>): TablePrizeSlot {
       physicalModelKind: null,
       externalPrintingRef: nullableStr(printing.external_printing_ref),
       finish: nullableStr(printing.finish),
+      layout: nullableStr(printing.layout) ?? nullableStr(defObj?.layout),
+      typeLine: nullableStr(defObj?.type_line),
+      collectorNumber: nullableStr(printing.collector_number),
+      backImageRef: nullableStr(printing.back_image_ref),
+      serialNumber: nullableStr(printing.serial_number),
+      oracleText: nullableStr(defObj?.oracle_text) ?? nullableStr(defObj?.rules_text),
       promoTypes: strArr(printing.promo_types),
       frameEffects: strArr(printing.frame_effects),
       borderColor: nullableStr(printing.border_color),

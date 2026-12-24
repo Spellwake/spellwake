@@ -176,7 +176,8 @@ pub(crate) fn evaluate(
             };
             for ability in prog
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&prog.additional_battlefield_abilities)
             {
                 if let StaticContinuousAbility::DynamicCardCopy {
@@ -368,13 +369,13 @@ pub(crate) fn evaluate(
             attachment_kind: if world.state.bestowed_auras.contains_key(&physical_id)
                 || world.state.bestowed_spells.contains(&physical_id)
             {
-                Some(crate::attachment::AttachmentKind::Aura(
+                Some(crate::attachment::AttachmentKind::aura(
                     crate::attachment::EnchantRestriction::Creature,
                 ))
             } else {
                 program
                     .permanent()
-                    .and_then(|permanent| permanent.attachment)
+                    .and_then(|permanent| permanent.attachment.clone())
             },
             is_token: physical.is_token(),
             has_all_card_names: false,
@@ -574,7 +575,7 @@ pub(crate) fn evaluate(
                     .iter()
                     .filter(|a| {
                         !matches!(
-                            a.condition.event,
+                            &*a.condition.event,
                             crate::program::TriggerEvent::Dies {
                                 mode: crate::program::DiesTriggerMode::Blitz,
                                 ..
@@ -584,7 +585,10 @@ pub(crate) fn evaluate(
                     .map(|ability| ability.id)
                     .chain(program.synthetic_gift_trigger().map(|ability| ability.id))
                     .collect(),
-                continuous: program.continuous.as_ref().map(StaticContinuousAbility::id),
+                continuous: program
+                    .continuous
+                    .as_deref()
+                    .map(StaticContinuousAbility::id),
                 additional_battlefield_abilities: program
                     .additional_battlefield_abilities
                     .iter()
@@ -603,7 +607,7 @@ pub(crate) fn evaluate(
                         }
                     }
                 }
-                text
+                Box::new(text)
             },
             keywords: program.printed_keywords.clone(),
             toxic_value: program.printed_toxic.clone(),
@@ -717,7 +721,8 @@ pub(crate) fn evaluate(
             };
             for ab in program
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&program.additional_battlefield_abilities)
             {
                 if let StaticContinuousAbility::Battlefield {
@@ -779,7 +784,8 @@ pub(crate) fn evaluate(
             battlefield.insert(physical.id());
             for ability in program
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&program.additional_battlefield_abilities)
             {
                 match ability {
@@ -822,7 +828,8 @@ pub(crate) fn evaluate(
             if matches!(physical.zone(), ObjectZone::Graveyard(_)) {
                 for ability in program
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&program.additional_battlefield_abilities)
                 {
                     let StaticContinuousAbility::Battlefield {
@@ -887,7 +894,8 @@ pub(crate) fn evaluate(
             if command_static_active {
                 for ability in program
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&program.additional_battlefield_abilities)
                 {
                     let StaticContinuousAbility::Battlefield { parts, .. } = ability else {
@@ -926,7 +934,8 @@ pub(crate) fn evaluate(
             // on the battlefield (`InZone(Battlefield) == 0`) apply in every non-battlefield zone.
             for ability in program
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&program.additional_battlefield_abilities)
             {
                 let StaticContinuousAbility::Battlefield {
@@ -1289,7 +1298,8 @@ pub(crate) fn evaluate(
         for ability in current
             .printed_text
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(current.printed_text.additional_battlefield_abilities.iter())
         {
             if let StaticContinuousAbility::CharacteristicDefining { id, .. } = ability {
@@ -1432,7 +1442,8 @@ pub(crate) fn evaluate(
                 for ab in source
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&source.printed_text.additional_battlefield_abilities)
                 {
                     if let crate::characteristics::StaticContinuousAbility::Modifier {
@@ -1891,7 +1902,8 @@ pub(crate) fn evaluate(
                     for ability in obj
                         .printed_text
                         .continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&obj.printed_text.additional_battlefield_abilities)
                     {
                         let active = obj.abilities.continuous == Some(ability.id())
@@ -1940,7 +1952,8 @@ pub(crate) fn evaluate(
                 for ability in obj
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&obj.printed_text.additional_battlefield_abilities)
                 {
                     let active = obj.abilities.continuous == Some(ability.id())
@@ -2026,11 +2039,11 @@ pub(crate) fn evaluate(
                         if !world.state.bestowed_auras.contains_key(&id) {
                             obj.attachment_kind = donor_program
                                 .permanent()
-                                .and_then(|permanent| permanent.attachment);
+                                .and_then(|permanent| permanent.attachment.clone());
                         }
                         obj.keywords = donor_program.printed_keywords.clone();
                         obj.toxic_value = donor_program.printed_toxic.clone();
-                        obj.printed_text = PrintedText::from_program(donor_program);
+                        *obj.printed_text = PrintedText::from_program(donor_program);
                         obj.abilities = PrintedAbilityRoster {
                             entry_tap: donor_program
                                 .permanent()
@@ -2070,7 +2083,7 @@ pub(crate) fn evaluate(
                                 .collect(),
                             continuous: donor_program
                                 .continuous
-                                .as_ref()
+                                .as_deref()
                                 .map(StaticContinuousAbility::id),
                             additional_battlefield_abilities: donor_program
                                 .additional_battlefield_abilities
@@ -2090,7 +2103,8 @@ pub(crate) fn evaluate(
                         for ability in obj
                             .printed_text
                             .continuous
-                            .iter()
+                            .as_deref()
+                            .into_iter()
                             .chain(&obj.printed_text.additional_battlefield_abilities)
                         {
                             if matches!(ability, StaticContinuousAbility::Battlefield { .. }) {
@@ -2476,7 +2490,8 @@ pub(crate) fn evaluate(
             for ability in source
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&source.printed_text.additional_battlefield_abilities)
             {
                 let active = source.abilities.continuous == Some(ability.id())
@@ -2688,7 +2703,8 @@ pub(crate) fn evaluate(
             source
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&source.printed_text.additional_battlefield_abilities)
                     .filter_map(move |rule| {
                         let crate::characteristics::StaticContinuousAbility::CastPermission {
@@ -2773,7 +2789,8 @@ pub(crate) fn evaluate(
         for rule in source
             .printed_text
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&source.printed_text.additional_battlefield_abilities)
         {
             let crate::characteristics::StaticContinuousAbility::CastPermission {
@@ -2985,7 +3002,8 @@ pub(crate) fn evaluate(
         for ability in perm
             .printed_text
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&perm.printed_text.additional_battlefield_abilities)
         {
             if let StaticContinuousAbility::PlayerKeywordGrant { keywords, .. } = ability
@@ -3170,7 +3188,8 @@ fn apply_definitions(
         let authored_parts = current
             .printed_text
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(current.printed_text.additional_battlefield_abilities.iter())
             .filter_map(|ability| {
                 let StaticContinuousAbility::CharacteristicDefining { id, parts } = ability else {
@@ -4288,21 +4307,24 @@ pub(super) fn select_affected(
                         state,
                         cards,
                     ))
-                && selector.extra_filter.is_none_or(|extra_filter| {
-                    super::world_eval::matches_selector_extra_filter(
-                        extra_filter,
-                        *id,
-                        object,
-                        source,
-                        controller,
-                        objects,
-                        battlefield,
-                        name_rules,
-                        combat,
-                        state,
-                        cards,
-                    )
-                })
+                && selector
+                    .extra_filter
+                    .as_deref()
+                    .is_none_or(|&extra_filter| {
+                        super::world_eval::matches_selector_extra_filter(
+                            extra_filter,
+                            *id,
+                            object,
+                            source,
+                            controller,
+                            objects,
+                            battlefield,
+                            name_rules,
+                            combat,
+                            state,
+                            cards,
+                        )
+                    })
         })
         .collect();
     if selector.lowest_collector_number_among_matching {
@@ -5242,7 +5264,7 @@ pub(crate) fn selector_matches_activation_source_with_state(
         .map(|card| card.id())
         .collect();
     let matches_any_zone_by_name = selector.name == NameFilter::MatchesSourceChosenName
-        || selector.extra_filter.is_some_and(|ef| {
+        || selector.extra_filter.as_deref().is_some_and(|ef| {
             ef.any_clause(|c| {
                 c.flags
                     .contains(crate::program::ObjectFilterFlags::MATCHES_CHOSEN_NAME)
@@ -6417,7 +6439,8 @@ fn generate(
                 ability
             } else {
                 text.continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&text.additional_battlefield_abilities)
                     .find(|current| current.id() == ability.id())
                     .ok_or(CharacteristicInvariantError::InvalidStaticParts(source))?
@@ -7507,7 +7530,8 @@ fn generate(
                                     }
                                     src.printed_text
                                     .continuous
-                                    .iter()
+                                    .as_deref()
+                                    .into_iter()
                                     .chain(&src.printed_text.additional_battlefield_abilities)
                                     .any(|ab| {
                                         matches!(
@@ -8015,8 +8039,8 @@ fn apply_part(
                     .granted_combat_keywords
                     .insert(key, change.granted_combat_keywords.clone());
             }
-            if let Some(attachment) = change.granted_attachment {
-                object.attachment_kind = Some(attachment);
+            if let Some(attachment) = &change.granted_attachment {
+                object.attachment_kind = Some(attachment.clone());
             }
             if change.granted_exalted != 0 {
                 object.granted_exalted.insert(key, change.granted_exalted);
@@ -8272,7 +8296,7 @@ pub(crate) fn qualification_static_probe(
         ))?;
     let ability = program
         .continuous
-        .as_ref()
+        .as_deref()
         .ok_or(CharacteristicInvariantError::InvalidStaticParts(source))?;
     let timestamp = world.state.object_timestamp(source).ok_or(
         CharacteristicInvariantError::MissingBattlefieldTimestamp(source),

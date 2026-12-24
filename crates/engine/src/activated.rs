@@ -1293,7 +1293,7 @@ impl ActivatedAbility {
     }
     pub(crate) fn valid_cycling_body(&self) -> bool {
         use crate::program::{BodyTarget, Instruction};
-        if self.body.target != BodyTarget::None {
+        if *self.body.target != BodyTarget::None {
             return false;
         }
         match self.body.instructions.as_slice() {

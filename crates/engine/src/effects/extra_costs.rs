@@ -372,7 +372,8 @@ impl EffectWindow {
                     .map(|program| {
                         program
                             .continuous
-                            .iter()
+                            .as_deref()
+                            .into_iter()
                             .chain(&program.additional_battlefield_abilities)
                             .filter_map(|ab| match ab {
                                 crate::characteristics::StaticContinuousAbility::Modifier {

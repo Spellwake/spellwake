@@ -846,7 +846,7 @@ fn scheme_pool(
                 || program
                     .triggered
                     .iter()
-                    .any(|t| matches!(t.condition.event, TriggerEvent::SchemeSetInMotion)))
+                    .any(|t| matches!(&*t.condition.event, TriggerEvent::SchemeSetInMotion)))
             && seen.insert(&card.name)
         {
             pool.push((oracle, card));

@@ -1,12 +1,19 @@
-import type { ReactElement, ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+  type WheelEvent as ReactWheelEvent,
+} from "react";
 import { Minus, Plus } from "@spellwake/ui/icons";
 import {
   ActionButton,
-  OriginalCardFace,
   QuantityControl,
   TextField,
 } from "@spellwake/ui";
-import { CompositedTriggerCard } from "./CompositedTriggerCard";
 import { manaSymbols } from "../../match/seat-counters";
 import { parseRulesInteger } from "../../match/decision-drafts";
 import {
@@ -15,7 +22,11 @@ import {
   splitManaRows,
 } from "../../match/decision-mana";
 import { DecisionWorkspace, RulesText, type ChoiceFace } from "./DecisionStage";
-import { useCardMove, type CardMove } from "./use-card-move";
+import {
+  usePhysicalCardMove,
+  usePhysicalDecisionHost,
+  type PhysicalCardMove,
+} from "./PhysicalDecisionHost";
 import { handPosition } from "./hand-position";
 import * as opening from "./opening.css";
 import * as ui from "./decision-fields.css";
@@ -24,6 +35,8 @@ import type {
   PlayerDecision,
   PlayerTarget,
 } from "@spellwake/application-contracts";
+
+type CardMove = PhysicalCardMove;
 
 export type Domain<Kind extends PlayerDecision["domain"]["kind"]> = Extract<
   PlayerDecision["domain"],
@@ -60,40 +73,119 @@ export const range = (least: number, most: number): string =>
       ? `up to ${most}`
       : `${least} to ${most}`;
 
+const DecisionZoneContext = createContext<{ id: string; label: string }>({
+  id: "default",
+  label: "Cards",
+});
+
 export function DecisionCardChoice({
   face,
   selected,
   disabled,
   onClick,
   index,
+  orderPosition,
   oracleText,
   label,
   hint,
   move,
   hand,
+  cardKey,
+  zoneId,
 }: {
   face: ChoiceFace;
   selected: boolean;
   disabled: boolean;
   onClick: () => void;
   index?: number | undefined;
+  orderPosition?: number | undefined;
   oracleText?: string | undefined;
   label?: string;
   hint?: string;
   move?: CardMove | undefined;
   hand?: { slot: number; count: number } | undefined;
+  cardKey?: string | undefined;
+  zoneId?: string | undefined;
 }) {
-  const movement = useCardMove(disabled ? undefined : move, onClick);
+  const host = usePhysicalDecisionHost();
+  const zoneCtx = useContext(DecisionZoneContext);
+  const autoKey = useId();
+  const resolvedZoneId = zoneId ?? zoneCtx.id;
+  const resolvedKey = cardKey ?? `${resolvedZoneId}:${face.name}:${orderPosition ?? index ?? 0}:${autoKey}`;
+  const movement = usePhysicalCardMove(
+    resolvedKey,
+    disabled ? undefined : move,
+    onClick,
+  );
   const isCardVisual = Boolean(face.trigger || (!oracleText && face.src));
+  const usePhysical3D = Boolean(host?.active && !oracleText);
+  const slot = usePhysical3D ? host?.layout?.slotsByKey.get(resolvedKey) : undefined;
+
+  useEffect(() => {
+    if (!host?.active || !usePhysical3D) return;
+    return host.registerCard({
+      zoneId: resolvedZoneId,
+      zoneLabel: zoneCtx.label,
+      index: orderPosition ?? index ?? hand?.slot ?? 0,
+      card: {
+        key: resolvedKey,
+        faceUrl: face.src ?? undefined,
+        fallback: {
+          name: face.name,
+          rulesText: face.rulesText ?? face.trigger?.oracleText,
+        },
+        deck: host.defaultDeck,
+        selected,
+        disabled,
+        orderIndex: index != null ? index + 1 : undefined,
+        rim: selected ? "gold" : null,
+      },
+      triggerSpec: face.trigger,
+    });
+  }, [
+    host,
+    usePhysical3D,
+    resolvedZoneId,
+    zoneCtx.label,
+    orderPosition,
+    index,
+    hand?.slot,
+    resolvedKey,
+    face.src,
+    face.name,
+    face.rulesText,
+    face.trigger,
+    selected,
+    disabled,
+  ]);
+
+  const slotStyle: CSSProperties | undefined = slot
+    ? {
+        left: `${slot.stageCenterX - slot.stageWidth / 2}px`,
+        top: `${slot.stageCenterY - slot.stageHeight / 2}px`,
+        width: `${slot.stageWidth}px`,
+        height: `${slot.stageHeight}px`,
+        zIndex: slot.depthOrder,
+        display: slot.visible ? undefined : "none",
+      }
+    : hand
+      ? handPosition(hand.slot, hand.count, true)
+      : undefined;
+
+  const isDraggingThis = host?.activeDragKey === resolvedKey;
+
   return (
     <button
       type="button"
-      className={hand ? opening.face : ui.piece}
-      style={hand && handPosition(hand.slot, hand.count, true)}
+      className={hand && !slot ? opening.face : ui.piece}
+      style={slotStyle}
       data-selectable={hand && !disabled ? true : undefined}
       data-order={index}
       data-print={isCardVisual}
+      data-physical-decision-card={usePhysical3D ? resolvedKey : undefined}
+      data-physical-slot={slot ? "true" : undefined}
       data-trigger-card={Boolean(face.trigger) || undefined}
+      data-card-cursor={isDraggingThis ? "grabbing" : disabled ? "default" : "grab"}
       aria-label={label ?? face.name}
       aria-pressed={selected}
       disabled={disabled}
@@ -102,16 +194,18 @@ export function DecisionCardChoice({
           ? [hint ?? oracleText ?? face.trigger?.oracleText, move.reorder && "Drag to reorder"].filter(Boolean).join(" · ")
           : (hint ?? face.name)
       }
+      onPointerEnter={() => {
+        if (usePhysical3D) host?.setHover(resolvedKey);
+      }}
+      onPointerLeave={() => {
+        if (usePhysical3D) host?.setHover(null);
+      }}
       {...movement}
     >
-      {face.trigger ? (
-        <CompositedTriggerCard spec={face.trigger} />
+      {usePhysical3D ? (
+        <span className={ui.srOnlyName}>{face.name}</span>
       ) : oracleText ? (
         <span className={ui.orderText}><RulesText text={oracleText} /></span>
-      ) : face.src ? (
-        <OriginalCardFace
-          image={{ name: face.name, src: face.src, width: 488, height: 680 }}
-        />
       ) : (
         face.name
       )}
@@ -142,8 +236,8 @@ export function DraftCards({
       onConfirm={onConfirm} confirmLabel={confirmLabel} onCancel={onCancel} onBack={onBack}
       {...(onUndo && { onUndo })}>
       <CardZone title={`${selected.length} selected`}>
-        {cards.map(({ id, face, disabled }) => (
-          <DecisionCardChoice key={id} face={face} selected={selected.includes(id)}
+        {cards.map(({ id, face, disabled }, idx) => (
+          <DecisionCardChoice key={id} cardKey={id} orderPosition={idx} face={face} selected={selected.includes(id)}
             disabled={pending || !!disabled} onClick={() => onPick(id)} />
         ))}
       </CardZone>
@@ -168,24 +262,71 @@ export function CardZone({
   hand?: boolean;
   frameless?: boolean;
 }) {
+  const host = usePhysicalDecisionHost();
+  const autoZoneId = useId();
+  const resolvedZoneId = zone ?? autoZoneId;
+  const resolvedLabel =
+    ariaLabel ?? (typeof title === "string" ? title : resolvedZoneId);
+
+  useEffect(() => {
+    if (!host?.active) return;
+    return host.registerZone(resolvedZoneId, resolvedLabel);
+  }, [host, resolvedZoneId, resolvedLabel]);
+
+  const zoneRect = host?.hasPhysicalCards
+    ? host.layout?.zonesById.get(resolvedZoneId)
+    : undefined;
+
+  const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
+    if (!host || !zoneRect || zoneRect.maxScroll <= 0 || event.ctrlKey) return;
+    event.stopPropagation();
+    const raw =
+      Math.abs(event.deltaX) > Math.abs(event.deltaY)
+        ? event.deltaX
+        : event.deltaY;
+    const px = raw * (event.deltaMode ? 32 : 1);
+    const current = host.getZoneScroll(resolvedZoneId);
+    const next = Math.max(
+      0,
+      Math.min(zoneRect.maxScroll, current + px / 120),
+    );
+    host.setZoneScroll(resolvedZoneId, next);
+  };
+
   return (
-    <div
-      className={hand ? ui.handZone : frameless ? ui.stackZone : ui.zone}
-      data-card-zone={zone}
-      role="group"
-      aria-label={ariaLabel ?? (typeof title === "string" ? title : undefined)}
+    <DecisionZoneContext.Provider
+      value={{ id: resolvedZoneId, label: resolvedLabel }}
     >
-      {frameless ? (
-        <div className={ui.stackHeader}>
-          <div className={ui.stackImprint}>Stack</div>
-          {title && <div className={ui.stackOrderSub}>{title}</div>}
-        </div>
-      ) : (
-        <div className={ui.zoneTitle}>{title}</div>
-      )}
-      <div className={hand ? opening.hand : ui.cards}>{children}</div>
-      {controls && <div className={ui.controls}>{controls}</div>}
-    </div>
+      <div
+        className={hand && !zoneRect ? ui.handZone : frameless ? ui.stackZone : ui.zone}
+        data-card-zone={resolvedZoneId}
+        data-physical-zone={zoneRect ? "true" : undefined}
+        style={
+          zoneRect
+            ? {
+                left: `${zoneRect.left}px`,
+                top: `${zoneRect.top}px`,
+                width: `${zoneRect.width}px`,
+                height: `${zoneRect.height}px`,
+              }
+            : undefined
+        }
+        onWheel={zoneRect && zoneRect.maxScroll > 0 ? handleWheel : undefined}
+        role="group"
+        aria-label={ariaLabel ?? (typeof title === "string" ? title : undefined)}
+      >
+        {frameless ? (
+          <div className={ui.stackHeader}>
+            <div className={ui.stackImprint}>Stack</div>
+            {title && <div className={ui.stackOrderSub}>{title}</div>}
+          </div>
+        ) : (
+          <div className={ui.zoneTitle}>{title}</div>
+        )}
+        <div className={hand && !zoneRect ? opening.hand : ui.cards}>{children}</div>
+        {controls && <div className={ui.controls}>{controls}</div>}
+      </div>
+    </DecisionZoneContext.Provider>
   );
 }
 const allMana = Object.values(manaSymbols);
