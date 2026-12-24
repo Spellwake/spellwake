@@ -194,13 +194,15 @@ function hasActiveLiveFoilStage(container: HTMLElement | null): boolean {
   if (!container) return false;
   if (
     container.dataset.interactiveStage === "true" ||
-    container.dataset.foilStageActive === "true"
+    container.dataset.foilStageActive === "true" ||
+    container.dataset.physicalMenuStage === "true" ||
+    container.dataset.physical3dStage === "true"
   ) {
     return true;
   }
   return Boolean(
     container.querySelector(
-      '[data-interactive-stage="true"], [data-foil-stage-active="true"]',
+      '[data-interactive-stage="true"], [data-foil-stage-active="true"], [data-physical-menu-stage="true"], [data-physical-3d-stage="true"]',
     ),
   );
 }

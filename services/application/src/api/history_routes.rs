@@ -59,26 +59,101 @@ async fn own(state: ApiState, request: Request, kind: OwnKind) -> Response {
     {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let cache_key = match kind {
+        OwnKind::Matches => format!("matches:{after:?}:{limit}"),
+        OwnKind::Competitive => {
+            format!("competitive:{after:?}:{limit}:{format:?}:{season:?}")
+        }
+        OwnKind::DailyWins => format!("daily_wins:{after:?}:{limit}"),
+    };
+    let cache = state.read_cache.clone();
+    if let Some(account_id) = cache.cached_account_id(&token)
+        && let Some(cached) = cache.get_account_json(account_id, &cache_key)
+    {
+        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+    }
+    let lobby_permit = match cache.acquire_lobby_read_permit().await {
+        Ok(permit) => permit,
+        Err(()) => {
+            if let Some(account_id) = cache.cached_account_id(&token)
+                && let Some(cached) = cache.get_account_json_any(account_id, &cache_key)
+            {
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            return unavailable();
+        }
+    };
     state
-        .blocking(move |config| match kind {
-            OwnKind::Matches => economy_routes::projection(
-                config
-                    .actor()
-                    .and_then(|c| c.match_list(&token, after, limit)),
-                None,
-            ),
-            OwnKind::Competitive => economy_routes::projection(
-                config
-                    .actor()
-                    .and_then(|c| c.competitive_results(&token, after, limit, format, season)),
-                None,
-            ),
-            OwnKind::DailyWins => economy_routes::projection(
-                config
-                    .actor()
-                    .and_then(|c| c.daily_wins(&token, after, limit)),
-                None,
-            ),
+        .blocking(move |config| {
+            let _lobby_permit = lobby_permit;
+            let cached_account = if cache.is_enabled() {
+                match cache.verify_active_caller_account(config, &token) {
+                    Ok(account_id) => {
+                        if let Some(cached) = cache.get_account_json(account_id, &cache_key) {
+                            return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                                .into_response();
+                        }
+                        Some(account_id)
+                    }
+                    Err(resp) => return resp,
+                }
+            } else {
+                None
+            };
+            match kind {
+                OwnKind::Matches => {
+                    let result = config
+                        .actor()
+                        .and_then(|c| c.match_list(&token, after, limit));
+                    if let Some(account_id) = cached_account
+                        && let Ok(ApiResponse::Success { ref data }) = result
+                        && let Ok(value) = serde_json::to_value(data)
+                    {
+                        cache.put_account_json(
+                            account_id,
+                            cache_key,
+                            value,
+                            Duration::from_secs(60),
+                        );
+                    }
+                    economy_routes::projection(result, None)
+                }
+                OwnKind::Competitive => {
+                    let result = config
+                        .actor()
+                        .and_then(|c| c.competitive_results(&token, after, limit, format, season));
+                    if let Some(account_id) = cached_account
+                        && let Ok(ApiResponse::Success { ref data }) = result
+                        && let Ok(value) = serde_json::to_value(data)
+                    {
+                        cache.put_account_json(
+                            account_id,
+                            cache_key,
+                            value,
+                            Duration::from_secs(60),
+                        );
+                    }
+                    economy_routes::projection(result, None)
+                }
+                OwnKind::DailyWins => {
+                    let result = config
+                        .actor()
+                        .and_then(|c| c.daily_wins(&token, after, limit));
+                    if let Some(account_id) = cached_account
+                        && let Ok(ApiResponse::Success { ref data }) = result
+                        && let Ok(value) = serde_json::to_value(data)
+                    {
+                        cache.put_account_json(
+                            account_id,
+                            cache_key,
+                            value,
+                            Duration::from_secs(60),
+                        );
+                    }
+                    economy_routes::projection(result, None)
+                }
+            }
         })
         .await
 }

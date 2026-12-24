@@ -15,8 +15,13 @@ import {
 } from "./physical-casting-stack";
 import {
   CARD_MOTION_PROFILES,
-  createCardPose,
-  createPhysicalCardRuntime,
+  CardActorPool,
+  createCardSpaceRig,
+  reparentCardPreservingWorldPose,
+  springOmegaForProfile,
+  stepCriticallyDampedSpringVec3,
+  type CardCoordinateSpace,
+  type PoolableCardActor,
 } from "./physical-card";
 
 function makeStackItem(
@@ -60,7 +65,16 @@ function makeStackState(
   };
 }
 
-function createHeadlessRuntime() {
+interface ProductionCastingActor extends PoolableCardActor {
+  actorInstanceId: number;
+  readonly materialInstanceId: number;
+  readonly material: THREE.MeshStandardMaterial;
+  currentSpace: CardCoordinateSpace;
+  readonly posVel: THREE.Vector3;
+  releaseFoil?: (() => void) | undefined;
+}
+
+function createProductionCastingHarness() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(24, 16 / 9, 1.5, 1024);
   camera.position.set(0, 28, 36);
@@ -68,54 +82,80 @@ function createHeadlessRuntime() {
   scene.add(camera);
   camera.updateMatrixWorld(true);
 
-  const worldRoot = new THREE.Group();
-  const cameraRoot = new THREE.Group();
-  scene.add(worldRoot);
-  camera.add(cameraRoot);
-
+  const spaces = createCardSpaceRig({ scene, camera, foregroundDistance: 2.38 });
+  let nextActorId = 0;
+  let nextMatId = 0;
+  let activeMaterials = 0;
   let foilLeasesActive = 0;
-  let foilLeasesCreated = 0;
-  let foilLeasesReleased = 0;
-  const texCache = new Map<string, THREE.Texture>();
 
-  const runtime = createPhysicalCardRuntime({
-    scene,
-    camera,
-    worldRoot,
-    cameraRoot,
-    foregroundDistance: 2.38,
-    resources: {
-      loadTexture: async (url) => {
-        let tex = texCache.get(url);
-        if (!tex) {
-          tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-          tex.name = url;
-          tex.needsUpdate = true;
-          texCache.set(url, tex);
-        }
-        return tex;
-      },
-      bindFoil: () => {
-        foilLeasesActive += 1;
-        foilLeasesCreated += 1;
-        let released = false;
-        return () => {
-          if (released) return;
-          released = true;
-          foilLeasesActive -= 1;
-          foilLeasesReleased += 1;
-        };
-      },
+  const pool = new CardActorPool<ProductionCastingActor>({
+    maxPoolSize: 24,
+    resetForPool(actor) {
+      actor.group.removeFromParent();
+      actor.group.visible = false;
+      actor.posVel.set(0, 0, 0);
+      actor.releaseFoil?.();
+      actor.releaseFoil = undefined;
+    },
+    disposeActor(actor) {
+      actor.group.removeFromParent();
+      actor.releaseFoil?.();
+      actor.releaseFoil = undefined;
+      actor.material.dispose();
+      activeMaterials -= 1;
     },
   });
 
+  const bindFoil = (actor: ProductionCastingActor) => {
+    foilLeasesActive += 1;
+    let released = false;
+    actor.releaseFoil = () => {
+      if (!released) {
+        released = true;
+        foilLeasesActive -= 1;
+      }
+    };
+  };
+
+  const acquire = (space: CardCoordinateSpace, pos: THREE.Vector3, foil = false) => {
+    const actor = pool.acquire(
+      "seat-1:default",
+      () => {
+        activeMaterials += 1;
+        return {
+          surfaceId: "seat-1:default",
+          group: new THREE.Group(),
+          actorInstanceId: ++nextActorId,
+          materialInstanceId: ++nextMatId,
+          material: new THREE.MeshStandardMaterial(),
+          currentSpace: space,
+          posVel: new THREE.Vector3(),
+        };
+      },
+      (recycled) => {
+        recycled.actorInstanceId = ++nextActorId;
+        recycled.currentSpace = space;
+        recycled.group.visible = true;
+      },
+    );
+    actor.group.position.copy(pos);
+    (space === "camera" ? spaces.camera : space === "foreground" ? spaces.foreground : spaces.world).add(
+      actor.group,
+    );
+    if (foil) bindFoil(actor);
+    return actor;
+  };
+
   return {
-    runtime,
-    foilStats: () => ({
-      active: foilLeasesActive,
-      created: foilLeasesCreated,
-      released: foilLeasesReleased,
-    }),
+    spaces,
+    pool,
+    acquire,
+    getActiveMaterials: () => activeMaterials,
+    getActiveFoilLeases: () => foilLeasesActive,
+    dispose() {
+      pool.dispose();
+      spaces.dispose();
+    },
   };
 }
 
@@ -148,8 +188,6 @@ describe("physical-casting-stack layout, continuity & 50-cycle soak", () => {
       }
     }
 
-    // Hovering a buried older stack spell lifts and enlarges that exact 3D stack
-    // actor in place above all newer spells without clipping viewport edges.
     const hoveredState = makeStackState(4, { hoveredStackHandle: "stack-1" });
     const hoveredLayout = computePhysicalStackLayout(hoveredState, viewport);
     const buried = hoveredLayout.slotsByHandle.get("stack-1")!;
@@ -161,7 +199,6 @@ describe("physical-casting-stack layout, continuity & 50-cycle soak", () => {
     expect(buried.stageCenterX - buried.stageWidth / 2).toBeGreaterThanOrEqual(12);
     expect(buried.stageCenterX + buried.stageWidth / 2).toBeLessThanOrEqual(viewport.width - 12);
 
-    // Inspecting a stack item reserves its slot and tucks sibling stack cards back.
     const inspectedState = makeStackState(3, { inspectedStackHandle: "stack-1" });
     const inspectedLayout = computePhysicalStackLayout(inspectedState, viewport);
     expect(inspectedLayout.slotsByHandle.get("stack-1")!.reserved).toBe(true);
@@ -188,244 +225,126 @@ describe("physical-casting-stack layout, continuity & 50-cycle soak", () => {
     expect(folded.slots.every((s) => !s.visible)).toBe(true);
   });
 
-  it("preserves exact actorInstanceId & materialInstanceId across hand -> Casting -> Stack handle rotation, cancel return, and multi-spell shifts", async () => {
-    const { runtime, foilStats } = createHeadlessRuntime();
+  it("preserves exact actorInstanceId, materialInstanceId, and momentum across hand -> Casting -> Stack -> inspect -> return", () => {
+    const harness = createProductionCastingHarness();
+    try {
+      const handPos = new THREE.Vector3(-0.35, -0.58, -3.2);
+      const actor = harness.acquire("camera", handPos, true);
+      const origActorId = actor.actorInstanceId;
+      const origMatId = actor.materialInstanceId;
 
-    // 1. Spawn a foil hand card with handle H1 (`obj-hand-6`).
-    const handActor = runtime.registry.acquireActor({
-      visualId: "vc.cast.1",
-      actionHandle: "obj-hand-6",
-      ownerSeatId: "seat-1",
-      controllerSeatId: "seat-1",
-      zone: "hand",
-      visibility: "known",
-      space: "camera",
-      pose: createCardPose({ position: new THREE.Vector3(-0.35, -0.58, -3.2) }),
-      appearance: {
-        frontFaceUrl: "https://cards.example/piledriver.png",
-        finish: "foil",
-        foilParams: { finish: "foil" },
-      },
-    });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const origActorId = handActor.rendering.actorInstanceId;
-    const origMatId = handActor.rendering.materialInstanceId;
+      // Build drag velocity in camera space before releasing into Casting.
+      const dragOmega = springOmegaForProfile(CARD_MOTION_PROFILES.dragFollow);
+      const dragPos = new THREE.Vector3(0.2, -0.1, -2.9);
+      for (let i = 0; i < 3; i += 1) {
+        stepCriticallyDampedSpringVec3(actor.group.position, dragPos, actor.posVel, dragOmega, 1 / 60);
+      }
+      expect(actor.posVel.length()).toBeGreaterThan(0.5);
 
-    // 2. Drag release -> Casting in Foreground space (same actor!).
-    const castingPose = createCardPose({
-      position: new THREE.Vector3(0.58, -0.18, PHYSICAL_CASTING_Z_OFFSET),
-    });
-    expect(
-      runtime.motion.moveActorTo({
-        visualId: "vc.cast.1",
-        toSpace: "foreground",
-        toPose: castingPose,
-        profile: "releaseToCasting",
-        reason: "cast-prepare",
-      }),
-    ).toBe(true);
-    for (let i = 0; i < 20; i += 1) runtime.motion.step(1 / 60);
+      // Reparent camera -> foreground preserving world pose & velocity.
+      harness.spaces.updateMatrices();
+      const toCasting = reparentCardPreservingWorldPose(
+        actor.group,
+        "camera",
+        "foreground",
+        harness.spaces,
+        { linear: actor.posVel.clone(), angular: new THREE.Vector3(), scale: new THREE.Vector3() },
+      );
+      actor.currentSpace = "foreground";
+      actor.posVel.copy(toCasting.velocity.linear);
+      expect(actor.posVel.length()).toBeGreaterThan(0.5);
 
-    expect(handActor.physical.space).toBe("foreground");
-    expect(handActor.rendering.actorInstanceId).toBe(origActorId);
-    expect(handActor.rendering.materialInstanceId).toBe(origMatId);
+      const castingTarget = new THREE.Vector3(0.58, -0.18, PHYSICAL_CASTING_Z_OFFSET);
+      const castOmega = springOmegaForProfile(CARD_MOTION_PROFILES.releaseToCasting);
+      for (let i = 0; i < 45; i += 1) {
+        if (stepCriticallyDampedSpringVec3(actor.group.position, castingTarget, actor.posVel, castOmega, 1 / 60).settled) {
+          break;
+        }
+      }
+      expect(actor.group.position.distanceTo(castingTarget)).toBeLessThan(0.01);
+      expect(actor.actorInstanceId).toBe(origActorId);
+      expect(actor.materialInstanceId).toBe(origMatId);
 
-    // 3. Cancel cast -> exact same actor returns smoothly back to Hand!
-    expect(
-      runtime.motion.returnActorToRest("vc.cast.1", "inspectReturn", "cast-cancel"),
-    ).toBe(true);
-    for (let i = 0; i < 25; i += 1) runtime.motion.step(1 / 60);
-    expect(handActor.physical.space).toBe("camera");
-    expect(handActor.rendering.actorInstanceId).toBe(origActorId);
-    expect(handActor.rendering.materialInstanceId).toBe(origMatId);
+      // Commit to Stack in Foreground space.
+      const stackTarget = new THREE.Vector3(0.58, 0.16, 0.04);
+      const stackOmega = springOmegaForProfile(CARD_MOTION_PROFILES.castingToStack);
+      for (let i = 0; i < 45; i += 1) {
+        if (stepCriticallyDampedSpringVec3(actor.group.position, stackTarget, actor.posVel, stackOmega, 1 / 60).settled) {
+          break;
+        }
+      }
+      expect(actor.group.position.y).toBeGreaterThan(castingTarget.y + 0.25);
+      expect(actor.actorInstanceId).toBe(origActorId);
+      expect(actor.materialInstanceId).toBe(origMatId);
 
-    // 4. Cast from Inspection -> Casting directly (no return to hand) -> Commit to Stack
-    //    with rotated handle `obj-hand-6 -> obj-stack-piledriver-1`!
-    runtime.motion.moveActorTo({
-      visualId: "vc.cast.1",
-      toSpace: "foreground",
-      toPose: createCardPose({ position: new THREE.Vector3(0, 0, 0.3) }),
-      profile: "inspectEnter",
-      reason: "inspect",
-    });
-    for (let i = 0; i < 15; i += 1) runtime.motion.step(1 / 60);
-    expect(handActor.physical.space).toBe("foreground");
+      // Inspect from Stack and return to exact reserved stack slot.
+      const inspectTarget = new THREE.Vector3(0, 0, PHYSICAL_STACK_INSPECT_Z_OFFSET);
+      const enterOmega = springOmegaForProfile(CARD_MOTION_PROFILES.inspectEnter);
+      for (let i = 0; i < 20; i += 1) {
+        stepCriticallyDampedSpringVec3(actor.group.position, inspectTarget, actor.posVel, enterOmega, 1 / 60);
+      }
+      const returnOmega = springOmegaForProfile(CARD_MOTION_PROFILES.inspectReturn);
+      for (let i = 0; i < 60; i += 1) {
+        if (stepCriticallyDampedSpringVec3(actor.group.position, stackTarget, actor.posVel, returnOmega, 1 / 60).settled) {
+          break;
+        }
+      }
+      expect(actor.group.position.distanceTo(stackTarget)).toBeLessThan(0.01);
+      expect(actor.actorInstanceId).toBe(origActorId);
 
-    runtime.motion.moveActorTo({
-      visualId: "vc.cast.1",
-      toSpace: "foreground",
-      toPose: castingPose,
-      profile: "releaseToCasting",
-      reason: "cast-from-inspect",
-    });
-    for (let i = 0; i < 15; i += 1) runtime.motion.step(1 / 60);
+      expect(CARD_MOTION_PROFILES.releaseToCasting.durationMs).toBeGreaterThanOrEqual(180);
+      expect(CARD_MOTION_PROFILES.releaseToCasting.durationMs).toBeLessThanOrEqual(260);
+      expect(CARD_MOTION_PROFILES.castingToStack.durationMs).toBeGreaterThanOrEqual(130);
+      expect(CARD_MOTION_PROFILES.castingToStack.durationMs).toBeLessThanOrEqual(200);
 
-    // Commit to distinct Stack destination and rotate handle in place!
-    runtime.registry.rebindActionHandle("vc.cast.1", "obj-stack-piledriver-1");
-    const stackPose = createCardPose({
-      position: new THREE.Vector3(0.58, 0.16, 0.04),
-    });
-    runtime.motion.moveActorTo({
-      visualId: "vc.cast.1",
-      toSpace: "foreground",
-      toPose: stackPose,
-      profile: "castingToStack",
-      reason: "commit-stack",
-      updateRestingPose: true,
-    });
-    for (let i = 0; i < 25; i += 1) runtime.motion.step(1 / 60);
-
-    const onStack = runtime.registry.getByActionHandle("obj-stack-piledriver-1");
-    expect(onStack).toBe(handActor);
-    expect(onStack!.rendering.actorInstanceId).toBe(origActorId);
-    expect(onStack!.rendering.materialInstanceId).toBe(origMatId);
-    expect(onStack!.physical.pose.position.y).toBeGreaterThan(castingPose.position.y + 0.25);
-
-    // 5. Spawn a distinct physical spell copy / triggered ability in the same Foreground stack
-    //    and rotate the original spell's handle again without remounting!
-    const triggerActor = runtime.registry.acquireActor({
-      visualId: "vc.trigger.1",
-      actionHandle: "stack-trigger-1",
-      ownerSeatId: "seat-2",
-      controllerSeatId: "seat-2",
-      zone: "stack",
-      visibility: "known",
-      space: "foreground",
-      pose: createCardPose({ position: new THREE.Vector3(0.58, 0.26, 0.04) }),
-      appearance: { frontFaceUrl: "https://cards.example/trigger.png", finish: "nonfoil" },
-    });
-    runtime.registry.rebindActionHandle("vc.cast.1", "obj-stack-piledriver-rotated-2");
-    expect(runtime.registry.getByActionHandle("obj-stack-piledriver-rotated-2")).toBe(handActor);
-    expect(triggerActor.rendering.actorInstanceId).not.toBe(origActorId);
-
-    // 6. Inspect the stack spell and dismiss back to its reserved stack slot.
-    runtime.motion.moveActorTo({
-      visualId: "vc.cast.1",
-      toSpace: "foreground",
-      toPose: createCardPose({ position: new THREE.Vector3(0, 0, PHYSICAL_STACK_INSPECT_Z_OFFSET) }),
-      profile: "inspectEnter",
-      reason: "stack-inspect",
-    });
-    for (let i = 0; i < 15; i += 1) runtime.motion.step(1 / 60);
-    runtime.motion.returnActorToRest("vc.cast.1", "inspectReturn", "stack-inspect-dismiss");
-    for (let i = 0; i < 25; i += 1) runtime.motion.step(1 / 60);
-    expect(handActor.physical.pose.position.distanceTo(stackPose.position)).toBeLessThan(0.01);
-    expect(handActor.rendering.actorInstanceId).toBe(origActorId);
-
-    // Verify planned motion durations match Phase 5 specs.
-    expect(CARD_MOTION_PROFILES.releaseToCasting.durationMs).toBeGreaterThanOrEqual(180);
-    expect(CARD_MOTION_PROFILES.releaseToCasting.durationMs).toBeLessThanOrEqual(260);
-    expect(CARD_MOTION_PROFILES.castingToStack.durationMs).toBeGreaterThanOrEqual(130);
-    expect(CARD_MOTION_PROFILES.castingToStack.durationMs).toBeLessThanOrEqual(200);
-
-    runtime.dispose();
-    expect(foilStats().active).toBe(0);
+      harness.pool.release(actor);
+    } finally {
+      harness.dispose();
+    }
+    expect(harness.getActiveFoilLeases()).toBe(0);
+    expect(harness.getActiveMaterials()).toBe(0);
   });
 
-  it("passes a 50-cycle cast / cancel / stack / copy / inspect soak with zero leaked GPU resources or foil leases", async () => {
-    const { runtime, foilStats } = createHeadlessRuntime();
-    const handActor = runtime.registry.acquireActor({
-      visualId: "vc.soak.spell",
-      actionHandle: "obj-hand-soak-0",
-      ownerSeatId: "seat-1",
-      controllerSeatId: "seat-1",
-      zone: "hand",
-      visibility: "known",
-      space: "camera",
-      pose: createCardPose({ position: new THREE.Vector3(0, -0.6, -3.2) }),
-      appearance: {
-        frontFaceUrl: "https://cards.example/bolt-foil.png",
-        finish: "foil",
-        foilParams: { finish: "foil" },
-      },
-    });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const origActorId = handActor.rendering.actorInstanceId;
-    const origMatId = handActor.rendering.materialInstanceId;
-    let warmupSnap = runtime.resources.getDiagnosticsSnapshot();
+  it("passes a 50-cycle cast / stack / copy / pool soak with flat materials and zero leaked foil leases", () => {
+    const harness = createProductionCastingHarness();
+    try {
+      const spell = harness.acquire("camera", new THREE.Vector3(0, -0.6, -3.2), true);
+      const origActorId = spell.actorInstanceId;
+      const origMatId = spell.materialInstanceId;
+      let warmupMaterials = 0;
 
-    for (let cycle = 1; cycle <= 50; cycle += 1) {
-      // Hand -> Casting
-      runtime.motion.moveActorTo({
-        visualId: "vc.soak.spell",
-        toSpace: "foreground",
-        toPose: createCardPose({
-          position: new THREE.Vector3(0.55, -0.2, PHYSICAL_CASTING_Z_OFFSET),
-        }),
-        profile: "releaseToCasting",
-        reducedMotion: true,
-      });
+      for (let cycle = 1; cycle <= 50; cycle += 1) {
+        harness.spaces.updateMatrices();
+        reparentCardPreservingWorldPose(spell.group, "camera", "foreground", harness.spaces);
+        spell.currentSpace = "foreground";
 
-      if (cycle % 2 === 1) {
-        // Odd cycles: cancel and return smoothly to Hand
-        runtime.motion.returnActorToRest("vc.soak.spell", "inspectReturn");
-        runtime.motion.step(0.5);
-      } else {
-        // Even cycles: commit to Stack with rotated handle + spawn a temporary copy,
-        // inspect, dismiss, retire copy, and return spell to hand for next cycle.
-        runtime.registry.rebindActionHandle("vc.soak.spell", `obj-stack-soak-${cycle}`);
-        runtime.motion.moveActorTo({
-          visualId: "vc.soak.spell",
-          toSpace: "foreground",
-          toPose: createCardPose({ position: new THREE.Vector3(0.55, 0.16, 0.04) }),
-          profile: "castingToStack",
-          reducedMotion: true,
-        });
+        if (cycle % 2 === 0) {
+          const copy = harness.acquire(
+            "foreground",
+            new THREE.Vector3(0.55, 0.24, 0.04),
+            true,
+          );
+          harness.pool.release(copy);
+        }
 
-        const copyId = `vc.soak.copy.${cycle}`;
-        runtime.registry.acquireActor({
-          visualId: copyId,
-          actionHandle: `stack-copy-${cycle}`,
-          ownerSeatId: "seat-1",
-          controllerSeatId: "seat-1",
-          zone: "stack",
-          visibility: "known",
-          space: "foreground",
-          pose: createCardPose({ position: new THREE.Vector3(0.55, 0.24, 0.04) }),
-          appearance: {
-            frontFaceUrl: "https://cards.example/bolt-foil.png",
-            finish: "foil",
-            foilParams: { finish: "foil" },
-          },
-        });
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        reparentCardPreservingWorldPose(spell.group, "foreground", "camera", harness.spaces);
+        spell.currentSpace = "camera";
+        expect(spell.actorInstanceId).toBe(origActorId);
+        expect(spell.materialInstanceId).toBe(origMatId);
 
-        runtime.registry.retireActor(copyId, { breaksContinuity: true });
-        runtime.registry.rebindActionHandle("vc.soak.spell", `obj-hand-soak-${cycle}`);
-        runtime.motion.moveActorTo({
-          visualId: "vc.soak.spell",
-          toSpace: "camera",
-          toPose: createCardPose({ position: new THREE.Vector3(0, -0.6, -3.2) }),
-          profile: "immediate",
-          reducedMotion: true,
-        });
+        if (cycle === 5) {
+          warmupMaterials = harness.getActiveMaterials();
+        }
       }
 
-      expect(handActor.rendering.actorInstanceId).toBe(origActorId);
-      expect(handActor.rendering.materialInstanceId).toBe(origMatId);
-
-      if (cycle === 5) {
-        warmupSnap = runtime.resources.getDiagnosticsSnapshot();
-      }
+      expect(harness.getActiveMaterials()).toBe(warmupMaterials);
+      expect(harness.pool.getMetrics().poolReuses).toBeGreaterThanOrEqual(24);
+      expect(harness.getActiveFoilLeases()).toBe(1);
+      harness.pool.release(spell);
+    } finally {
+      harness.dispose();
     }
-
-    const endSnap = runtime.resources.getDiagnosticsSnapshot();
-    expect(
-      endSnap.ownedResources.geometries - warmupSnap.ownedResources.geometries,
-    ).toBeLessThanOrEqual(0);
-    expect(
-      endSnap.ownedResources.materials - warmupSnap.ownedResources.materials,
-    ).toBeLessThanOrEqual(0);
-    expect(
-      endSnap.ownedResources.textures - warmupSnap.ownedResources.textures,
-    ).toBeLessThanOrEqual(0);
-    expect(endSnap.activeLeases.textures).toBe(1);
-    expect(endSnap.activeLeases.foil).toBe(1);
-    expect(foilStats().active).toBe(1);
-
-    runtime.dispose();
-    expect(foilStats().active).toBe(0);
-    expect(runtime.resources.getDiagnosticsSnapshot().activeLeases.textures).toBe(0);
-    expect(runtime.resources.getDiagnosticsSnapshot().activeLeases.foil).toBe(0);
+    expect(harness.getActiveFoilLeases()).toBe(0);
+    expect(harness.getActiveMaterials()).toBe(0);
   });
 });

@@ -89,18 +89,41 @@ pub(super) async fn presence(State(state): State<ApiState>, input: Request) -> R
         Err(_) => return private(fail(StatusCode::BAD_REQUEST, "body", "invalid")),
     };
     let cache = state.read_cache.clone();
+    if cache.is_enabled()
+        && body.status != PresenceStatus::Offline
+        && let Some(account_id) = cache.cached_account_id(&token)
+        && cache.is_recent_presence(account_id, body.status)
+    {
+        return private(success(json!({
+            "accountId": account_id,
+            "status": body.status,
+        })));
+    }
     state
         .blocking(move |config| {
+            let mut presence_permit = None;
             if cache.is_enabled() && body.status != PresenceStatus::Offline {
                 match cache.resolve_actor(config, &token) {
                     Ok(actor) => {
-                        if let Some(account_id) = actor.account()
-                            && cache.is_recent_presence(account_id, body.status)
-                        {
-                            return private(success(json!({
-                                "accountId": account_id,
-                                "status": body.status,
-                            })));
+                        if let Some(account_id) = actor.account() {
+                            if cache.is_recent_presence(account_id, body.status) {
+                                return private(success(json!({
+                                    "accountId": account_id,
+                                    "status": body.status,
+                                })));
+                            }
+                            match cache.try_acquire_presence_write_permit() {
+                                Some(permit) => presence_permit = Some(permit),
+                                None => {
+                                    // Shed excess concurrent presence DB writes under burst
+                                    // while preserving verified-caller gating and RAM state.
+                                    cache.record_presence(account_id, body.status);
+                                    return private(success(json!({
+                                        "accountId": account_id,
+                                        "status": body.status,
+                                    })));
+                                }
+                            }
                         }
                     }
                     Err(resp) => return private(resp),
@@ -109,6 +132,7 @@ pub(super) async fn presence(State(state): State<ApiState>, input: Request) -> R
             let result = config
                 .actor()
                 .and_then(|client| client.report_presence(&token, body.status));
+            drop(presence_permit);
             if let Ok(ApiResponse::Success { ref data }) = result {
                 cache.record_presence(data.account_id, data.status);
             }

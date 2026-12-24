@@ -23,9 +23,9 @@ use std::{
 };
 
 const ENTROPY_REFILL_THRESHOLD: usize = 256;
-const RAM_FLUSH_INTERVAL: Duration = Duration::from_secs(60);
-const RAM_FLUSH_IDLE: Duration = Duration::from_secs(30);
-const RAM_FLUSH_STEP_THRESHOLD: usize = 64;
+const RAM_FLUSH_INTERVAL: Duration = Duration::from_secs(120);
+const RAM_FLUSH_IDLE: Duration = Duration::from_secs(45);
+const RAM_FLUSH_STEP_THRESHOLD: usize = 128;
 const RAM_EVICT_IDLE: Duration = Duration::from_secs(600);
 const RAM_MAX_BATCH_CHUNK: usize = 128;
 const RAM_MAX_RECEIPTS_PER_GAME: usize = 512;
@@ -164,10 +164,15 @@ impl LiveGameSession {
     }
 
     fn needs_background_flush(&self) -> bool {
-        !self.pending.is_empty()
-            && (self.pending.len() >= RAM_FLUSH_STEP_THRESHOLD
-                || self.last_flushed_at.elapsed() >= RAM_FLUSH_INTERVAL
-                || self.last_activity_at.elapsed() >= RAM_FLUSH_IDLE)
+        if self.pending.is_empty() {
+            return false;
+        }
+        // Deterministic per-game jitter (0..59s) spreads background SQL flushes evenly
+        // instead of creating synchronized 60s checkpoint bursts on small Postgres tiers.
+        let jitter = Duration::from_secs((self.game_id.as_u128() % 60) as u64);
+        self.pending.len() >= RAM_FLUSH_STEP_THRESHOLD
+            || self.last_flushed_at.elapsed() >= RAM_FLUSH_INTERVAL + jitter
+            || self.last_activity_at.elapsed() >= RAM_FLUSH_IDLE
     }
 
     fn is_evictable(&self) -> bool {
@@ -996,7 +1001,9 @@ impl NativeGameRuntime {
                 .collect()
         };
         let to_evict: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
-        let worker_count = candidates.len().clamp(1, 8);
+        // Bound background SQL batch flush concurrency to 2 per VM so checkpoints never
+        // starve foreground interactive RPCs on small Postgres tiers.
+        let worker_count = candidates.len().clamp(1, 2);
         let chunk_size = candidates.len().div_ceil(worker_count).max(1);
         std::thread::scope(|scope| {
             let evict_ref = &to_evict;
@@ -1082,7 +1089,9 @@ impl NativeGameRuntime {
             return 0;
         }
         let flushed = std::sync::atomic::AtomicUsize::new(0);
-        let chunk_size = sessions.len().div_ceil(16).max(1);
+        // Cap shutdown flush workers at 8 so draining many dirty RAM games does not
+        // exhaust PostgREST's connection pool on small Postgres instances.
+        let chunk_size = sessions.len().div_ceil(8).max(1);
         std::thread::scope(|scope| {
             for chunk in sessions.chunks(chunk_size) {
                 let flushed_ref = &flushed;
@@ -1365,11 +1374,13 @@ mod tests {
             revision: NativeRevision::from(1_u64),
             ..basis_0.clone()
         };
-        let c0 = IssuedNativeCursor::from_ram(basis_0, seat_id, Amount::from(0));
+        let c0 = IssuedNativeCursor::from_ram(basis_0.clone(), seat_id, Amount::from(0));
+        let c0_again = IssuedNativeCursor::from_ram(basis_0, seat_id, Amount::from(0));
         let c1 = IssuedNativeCursor::from_ram(basis_1, seat_id, Amount::from(1));
 
         assert!(c0.cursor().token.as_str().starts_with("n1."));
         assert!(c1.cursor().token.as_str().starts_with("n1."));
+        assert_eq!(c0.cursor().token.as_str(), c0_again.cursor().token.as_str());
         assert_ne!(c0.cursor().token.as_str(), c1.cursor().token.as_str());
         assert!(c1.cursor().validate_progress_from(&c0.cursor()).is_ok());
         assert!(c0.cursor().validate_progress_from(&c1.cursor()).is_err());

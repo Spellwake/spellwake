@@ -217,4 +217,144 @@ describe("Zero-legacy unified physical card architecture", () => {
       ).toBe(false);
     }
   });
+
+  test("every module in packages/game-scene/src/physical-card/ has real non-test production callers (zero dead runtime abstractions)", () => {
+    const physicalCardDir = join(
+      REPO_ROOT,
+      "packages/game-scene/src/physical-card",
+    );
+    const retiredDeadFiles = [
+      "packages/game-scene/src/physical-card/actor-registry.ts",
+      "packages/game-scene/src/physical-card/resource-manager.ts",
+      "packages/game-scene/src/physical-card/resource-manager.test.ts",
+    ];
+    for (const rel of retiredDeadFiles) {
+      expect(existsSync(join(REPO_ROOT, rel)), `${rel} must stay deleted`).toBe(
+        false,
+      );
+    }
+
+    const forbiddenDeadSymbols = [
+      "CardActorRegistry",
+      "PhysicalCardResourceManager",
+      "CardMotionEngine",
+      "createPhysicalCardRuntime",
+    ];
+    for (const file of listSourceFiles(physicalCardDir)) {
+      const code = stripComments(readFileSync(file, "utf8"));
+      const rel = relative(REPO_ROOT, file).replace(/\\/g, "/");
+      for (const symbol of forbiddenDeadSymbols) {
+        expect(
+          code.includes(symbol),
+          `${rel} must not contain unused dead runtime symbol ${symbol}`,
+        ).toBe(false);
+      }
+    }
+
+    // Gather all non-test production source files across game-scene (outside physical-card/),
+    // apps/play/src, and apps/site/src.
+    const productionFiles = [
+      ...listSourceFiles(join(REPO_ROOT, "packages/game-scene/src")).filter(
+        (f) => !f.replace(/\\/g, "/").includes("/physical-card/"),
+      ),
+      ...listSourceFiles(join(REPO_ROOT, "apps/play/src")),
+      ...listSourceFiles(join(REPO_ROOT, "apps/site/src")),
+    ];
+    const productionCode = productionFiles
+      .map((f) => stripComments(readFileSync(f, "utf8")))
+      .join("\n");
+
+    const physicalCardModules = listSourceFiles(physicalCardDir)
+      .map((f) => relative(physicalCardDir, f).replace(/\\/g, "/"))
+      .filter((rel) => rel !== "index.ts");
+
+    expect(physicalCardModules.length).toBeGreaterThan(0);
+    for (const modRel of physicalCardModules) {
+      const stem = modRel.replace(/\.ts$/, "");
+      const directImport =
+        productionCode.includes(`./physical-card/${stem}`) ||
+        productionCode.includes(`physical-card/${stem}`);
+      expect(
+        directImport,
+        `physical-card/${modRel} must be imported by non-test production code`,
+      ).toBe(true);
+    }
+  });
+
+  test("@spellwake/ui and control-gallery contain zero legacy CompactSpellStack or OriginalCardFace files or exports", () => {
+    expect(
+      existsSync(join(REPO_ROOT, "packages/ui/src/stack/CompactSpellStack.tsx")),
+    ).toBe(false);
+    expect(
+      existsSync(join(REPO_ROOT, "packages/ui/src/cards/OriginalCardFace.tsx")),
+    ).toBe(false);
+
+    const uiIndex = stripComments(
+      readFileSync(join(REPO_ROOT, "packages/ui/src/index.ts"), "utf8"),
+    );
+    expect(uiIndex).not.toContain("CompactSpellStack");
+    expect(uiIndex).not.toContain("OriginalCardFace");
+
+    for (const rel of [
+      "apps/control-gallery/src/StackSpecimens.tsx",
+      "apps/control-gallery/src/ModeSpecimens.tsx",
+    ]) {
+      const code = stripComments(readFileSync(join(REPO_ROOT, rel), "utf8"));
+      expect(code, `${rel} must not reference CompactSpellStack`).not.toContain(
+        "CompactSpellStack",
+      );
+      expect(code, `${rel} must not reference OriginalCardFace`).not.toContain(
+        "OriginalCardFace",
+      );
+    }
+  });
+
+  test("live-match-scene uses production pooling, critically-damped spring velocity continuity, drag grip sway, hover structural equality, and idle inspect sleep", () => {
+    const liveScene = stripComments(
+      readFileSync(
+        join(REPO_ROOT, "packages/game-scene/src/live-match-scene.ts"),
+        "utf8",
+      ),
+    );
+    expect(liveScene).toContain("CardActorPool");
+    expect(liveScene).toContain("stepCriticallyDampedSpringVec3");
+    expect(liveScene).toContain("springOmegaForProfile");
+    expect(liveScene).toContain("createCardDragGripState");
+    expect(liveScene).toContain("updateCardDragGrip");
+    expect(liveScene).toContain("sameOpeningHandState");
+    expect(liveScene).toContain("sameDecisionTrayState");
+    expect(liveScene).toContain("actorHasLiveInspectEffect");
+    // Ensure the old velocity-zeroing lerp fallback branch is permanently gone.
+    expect(liveScene).not.toContain(
+      "reducedMotion || isActivelyDragged || inHand || isInspecting || actor.inspectReturning",
+    );
+
+    const matchTable = stripComments(
+      readFileSync(
+        join(REPO_ROOT, "apps/play/src/routes/match/MatchTable.tsx"),
+        "utf8",
+      ),
+    );
+    expect(matchTable).toContain("interaction.beginPointerDown");
+    expect(matchTable).toContain("interaction.handlePointerMove");
+    expect(matchTable).toContain("effectiveOpeningHand");
+    expect(matchTable).toContain("effectiveDecisionTray");
+
+    for (const rel of [
+      "apps/play/src/routes/match/PhysicalPileChrome.tsx",
+      "apps/play/src/routes/match/OpeningHand.tsx",
+      "apps/play/src/routes/match/PhysicalDecisionHost.tsx",
+    ]) {
+      const code = stripComments(readFileSync(join(REPO_ROOT, rel), "utf8"));
+      expect(code, `${rel} must use CardInteractionController`).toContain(
+        "CardInteractionController",
+      );
+      expect(code, `${rel} must route pointerdown via interaction controller`).toContain(
+        "beginPointerDown",
+      );
+      expect(code, `${rel} must route pointermove via interaction controller`).toContain(
+        "handlePointerMove",
+      );
+    }
+  });
 });

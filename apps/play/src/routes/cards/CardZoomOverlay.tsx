@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import { RefreshCw, RotateCcw, RotateCw } from "@spellwake/ui/icons";
+import type { CardWearTierId } from "@spellwake/booster-pack";
 import {
   zoomRotationStep,
   splitFaceNames,
@@ -71,6 +72,8 @@ export type CardZoomCard = {
   serialNumber?: string | null | undefined;
   borderColor?: CardBorderColor | null | undefined;
   squareCorners?: boolean | undefined;
+  wearTier?: CardWearTierId | null | undefined;
+  wearSeed?: number | undefined;
   contentWarning?: boolean | undefined;
   rotation?: 0 | 90 | 180 | 270 | undefined;
 };
@@ -358,15 +361,23 @@ export function StageZoomOverlay({
                     scale: origin?.scale ?? 0.5,
                     rotate: initialRotateOffset,
                     transition: {
-                      duration: 0.24,
-                      ease: [0.22, 1, 0.36, 1],
+                      type: "spring",
+                      stiffness: 440,
+                      damping: 38,
+                      mass: 0.85,
                     },
                   }
             }
-            transition={{
-              duration: reduce ? 0 : 0.26,
-              ease: [0.22, 1, 0.36, 1],
-            }}
+            transition={
+              reduce
+                ? { duration: 0 }
+                : {
+                    type: "spring",
+                    stiffness: 400,
+                    damping: 34,
+                    mass: 0.85,
+                  }
+            }
             onClick={(event) => event.stopPropagation()}
           >
             {children}
@@ -861,9 +872,6 @@ export function ZoomCardFace({
   const isFlipped = Boolean(card.flipped && flipResolution.canFlip);
   const faceNames = splitFaceNames(card.name);
   const activeUrl = isFlipped ? resolvedBackUrl : card.url;
-  const activeName = isFlipped
-    ? (card.backName ?? faceNames.back ?? card.name)
-    : faceNames.front;
 
   return (
     <div
@@ -886,8 +894,10 @@ export function ZoomCardFace({
         <CardPreviewFace
           key={`${card.url ?? ""}|${resolvedBackUrl ?? ""}`}
           flipped={isFlipped}
-          url={activeUrl}
-          name={activeName}
+          url={flipResolution.canFlip ? card.url : activeUrl}
+          backUrl={resolvedBackUrl}
+          name={faceNames.front}
+          backName={card.backName ?? faceNames.back ?? card.name}
           finish={card.finish}
           setCode={card.setCode}
           collectorNumber={card.collectorNumber}
@@ -898,6 +908,8 @@ export function ZoomCardFace({
           serialNumber={card.serialNumber}
           borderColor={card.borderColor}
           squareCorners={card.squareCorners}
+          wearTier={card.wearTier}
+          wearSeed={card.wearSeed}
           contentWarning={card.contentWarning}
           interactiveFoil
           hideFinishTag

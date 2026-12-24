@@ -16,7 +16,10 @@ import {
 } from "react";
 import { ImageOff } from "@spellwake/ui/icons";
 import { CardsIcon } from "@spellwake/ui";
-import { loadFoilCardStage } from "@spellwake/booster-pack";
+import {
+  loadFoilCardStage,
+  type CardWearTierId,
+} from "@spellwake/booster-pack";
 import {
   originalFoilFrame,
   parseCardTreatment,
@@ -97,6 +100,8 @@ function initialArtState(url: string | null): ArtState {
  */
 export function CardFace({
   url,
+  backUrl,
+  flipped = false,
   name,
   finish,
   setCode,
@@ -108,15 +113,22 @@ export function CardFace({
   serialNumber,
   borderColor,
   squareCorners = false,
+  wearTier,
+  wearSeed,
   contentWarning = false,
   interactiveFoil = false,
   foilIdleMotion,
   reportStatus = false,
   pending = false,
   onStateChange,
+  onStageFallbackChange,
   loading = "lazy",
 }: {
   url: string | null;
+  /** Optional back-face URL for true 180° physical 3D DFC flips on the pooled stage. */
+  backUrl?: string | null | undefined;
+  /** True when the card should physically display its back face (180° Y rotation). */
+  flipped?: boolean | undefined;
   name: string;
   /** Optional card finish label covering all 18 WebGL2 foil treatments. */
   finish?: string | null | undefined;
@@ -135,9 +147,13 @@ export function CardFace({
   borderColor?: CardBorderColor | null | undefined;
   /** Square-corner geometry for Collector's Edition (CED/CEI). */
   squareCorners?: boolean | undefined;
+  /** Optional physical cardstock wear tier matching match renderer parity. */
+  wearTier?: CardWearTierId | null | undefined;
+  /** Deterministic wear pattern seed. */
+  wearSeed?: number | undefined;
   /** Dynamic Scryfall `content_warning` flag (also matched automatically for the 7 canonical cards). */
   contentWarning?: boolean | undefined;
-  /** Mounts the real interactive 3D WebGL2 foil shader (used in CardInspector & Live Opener). */
+  /** Mounts the unified pooled 3D WebGL2 physical card stage (used in inspection, previews, and Live Opener). */
   interactiveFoil?: boolean;
   /** Controls passive idle animation when `interactiveFoil` is enabled. */
   foilIdleMotion?: "shimmer" | "hover-only";
@@ -148,32 +164,59 @@ export function CardFace({
   /** True while the host is still resolving/baking `url`, showing a quiet loading shimmer instead of a missing-art placeholder. */
   pending?: boolean;
   onStateChange?: (state: ArtState) => void;
+  /** Notifies parent wrappers when WebGL2 is unavailable and CSS 3D fallback took over. */
+  onStageFallbackChange?: (fallback: boolean) => void;
   loading?: "lazy" | "eager";
 }): ReactElement {
-  // Key load state by `url` synchronously during render so URL changes never
-  // commit a stale `state` or `stageReady` from the previous card face.
+  const displayedUrl = flipped && backUrl ? backUrl : url;
+  // Key load state by `url` + `backUrl` synchronously during render so card
+  // swaps never commit stale `state`, `stageReady`, or `stageFailed` from the
+  // previous printing, while keeping the pooled 3D stage mounted across DFC flips.
+  const cardIdentityKey = `${url ?? ""}|${backUrl ?? ""}`;
   const [loadState, setLoadState] = useState<{
+    identity: string;
     url: string | null;
-    attempt: number;
+    frontAttempt: number;
+    backAttempt: number;
     state: ArtState;
     stageReady: boolean;
+    stageFailed: boolean;
   }>(() => ({
-    url,
-    attempt: 0,
-    state: initialArtState(url),
+    identity: cardIdentityKey,
+    url: displayedUrl,
+    frontAttempt: 0,
+    backAttempt: 0,
+    state: initialArtState(displayedUrl),
     stageReady: false,
+    stageFailed: false,
   }));
-  const urlMatches = loadState.url === url;
-  const attempt = urlMatches ? loadState.attempt : 0;
-  const state: ArtState = urlMatches ? loadState.state : initialArtState(url);
-  const stageReady = urlMatches ? loadState.stageReady : false;
-  if (!urlMatches) {
+  const isShowingBack = Boolean(flipped && backUrl);
+  const identityMatches = loadState.identity === cardIdentityKey;
+  const displayedUrlMatches = identityMatches && loadState.url === displayedUrl;
+  const frontAttempt = identityMatches ? loadState.frontAttempt : 0;
+  const backAttempt = identityMatches ? loadState.backAttempt : 0;
+  const attempt = isShowingBack ? backAttempt : frontAttempt;
+  const state: ArtState = displayedUrlMatches
+    ? loadState.state
+    : initialArtState(displayedUrl);
+  const stageReady = identityMatches ? loadState.stageReady : false;
+  const stageFailed = identityMatches ? loadState.stageFailed : false;
+  if (!identityMatches) {
     setLoadState({
-      url,
-      attempt: 0,
-      state: initialArtState(url),
+      identity: cardIdentityKey,
+      url: displayedUrl,
+      frontAttempt: 0,
+      backAttempt: 0,
+      state: initialArtState(displayedUrl),
       stageReady: false,
+      stageFailed: false,
     });
+  } else if (!displayedUrlMatches) {
+    setLoadState((current) => ({
+      ...current,
+      url: displayedUrl,
+      state: initialArtState(displayedUrl),
+    }));
   }
 
   const [isHovered, setIsHovered] = useState(false);
@@ -210,40 +253,47 @@ export function CardFace({
     event.stopPropagation();
   };
   const resolvedSerial = treatment.serialNumber ?? serialNumber ?? null;
-  const hasSpecialBorder =
-    Boolean(borderColor) &&
-    borderColor !== "black" &&
-    borderColor !== "borderless";
-  // Mount the live WebGL2 foil shader for foil finishes, serialized plaques, or
-  // special printed borders/corners; plain nonfoil cards use GPU CSS 3D tilt so
-  // inspecting cards never stalls for a WebGL shader compile or Sobel CPU bake.
-  const needsWebGLStage =
-    isFoil || Boolean(resolvedSerial) || hasSpecialBorder || Boolean(squareCorners);
+  // Unify BOTH foil and non-foil interactive inspections onto the shared pooled
+  // 3D WebGL2 physical card stage (true 3D lighting, thickness/bevel/corner
+  // geometry, real 180° DFC flips, wear/border/serial/finish parity), falling
+  // back instantly to CSS 3D tilt only when WebGL2 is unavailable.
+  // Non-interactive gallery tiles remain lightweight 2D thumbnails / cached stills
+  // until hovered (foils) or promoted into inspection.
   const wantsInteractiveStage =
-    interactiveFoil && needsWebGLStage && !isContentWarningBlurred;
+    interactiveFoil && !isContentWarningBlurred && !stageFailed;
   const wantsCssTilt =
-    interactiveFoil && !needsWebGLStage && !isContentWarningBlurred;
+    interactiveFoil && !isContentWarningBlurred && stageFailed;
   const wantsHoverFoilStage =
-    !interactiveFoil && isFoil && isHovered && !isContentWarningBlurred;
+    !interactiveFoil &&
+    isFoil &&
+    isHovered &&
+    !isContentWarningBlurred &&
+    !stageFailed;
   const mountLiveStage = wantsInteractiveStage || wantsHoverFoilStage;
   const effectiveStageReady = mountLiveStage && stageReady;
 
-  const setStageReadyForUrl = useCallback(
-    (ready: boolean) => {
-      setLoadState((current) =>
-        current.url === url && current.stageReady !== ready
-          ? { ...current, stageReady: ready }
-          : current,
-      );
+  const setStageReadyForCard = useCallback(
+    (ready: boolean, failed = false) => {
+      setLoadState((current) => {
+        if (current.identity !== cardIdentityKey) return current;
+        if (current.stageReady === ready && current.stageFailed === failed) {
+          return current;
+        }
+        return { ...current, stageReady: ready, stageFailed: failed };
+      });
     },
-    [url],
+    [cardIdentityKey],
   );
 
   useEffect(() => {
-    if (!mountLiveStage) {
-      setStageReadyForUrl(false);
+    onStageFallbackChange?.(stageFailed);
+  }, [stageFailed, onStageFallbackChange]);
+
+  useEffect(() => {
+    if (!mountLiveStage && !stageFailed) {
+      setStageReadyForCard(false, false);
     }
-  }, [mountLiveStage, setStageReadyForUrl]);
+  }, [mountLiveStage, stageFailed, setStageReadyForCard]);
 
   useEffect(() => {
     const el = faceRef.current;
@@ -252,7 +302,7 @@ export function CardFace({
       el.style.transform = "";
       el.style.transition = "";
     }
-  }, [wantsCssTilt, url]);
+  }, [wantsCssTilt, cardIdentityKey]);
 
   useEffect(() => {
     return () => {
@@ -261,7 +311,7 @@ export function CardFace({
         retryTimerRef.current = null;
       }
     };
-  }, [url]);
+  }, [displayedUrl]);
 
   useEffect(() => {
     if (!onStateChange) return;
@@ -280,24 +330,38 @@ export function CardFace({
     return () => {
       active = false;
     };
-  }, [state, url, attempt, onStateChange]);
+  }, [state, displayedUrl, attempt, onStateChange]);
 
   useEffect(() => {
     const img = imgRef.current;
     if (state === "loading" && img && img.complete && img.naturalWidth > 0) {
-      rememberImageUrlDecoded(url);
+      rememberImageUrlDecoded(displayedUrl);
       setLoadState((current) =>
-        current.url === url ? { ...current, state: "loaded" } : current,
+        current.identity === cardIdentityKey && current.url === displayedUrl
+          ? { ...current, state: "loaded" }
+          : current,
       );
     }
-  }, [state, url, attempt]);
+  }, [state, cardIdentityKey, displayedUrl, attempt]);
 
   const isLocalBlobOrData =
-    url !== null && (url.startsWith("blob:") || url.startsWith("data:"));
+    displayedUrl !== null &&
+    (displayedUrl.startsWith("blob:") || displayedUrl.startsWith("data:"));
   const source =
-    url && attempt > 0 && !isLocalBlobOrData
-      ? `${url}${url.includes("?") ? "&" : "?"}try=${attempt}`
-      : url;
+    displayedUrl && attempt > 0 && !isLocalBlobOrData
+      ? `${displayedUrl}${displayedUrl.includes("?") ? "&" : "?"}try=${attempt}`
+      : displayedUrl;
+  const stageFrontUrl = url
+    ? frontAttempt > 0 && !(url.startsWith("blob:") || url.startsWith("data:"))
+      ? `${url}${url.includes("?") ? "&" : "?"}try=${frontAttempt}`
+      : url
+    : null;
+  const stageBackUrl = backUrl
+    ? backAttempt > 0 &&
+      !(backUrl.startsWith("blob:") || backUrl.startsWith("data:"))
+      ? `${backUrl}${backUrl.includes("?") ? "&" : "?"}try=${backAttempt}`
+      : backUrl
+    : null;
 
   const stillKey =
     source && isFoil
@@ -376,7 +440,7 @@ export function CardFace({
     const onEnter = () => setIsHovered(true);
     const onLeave = () => {
       setIsHovered(false);
-      setStageReadyForUrl(false);
+      setStageReadyForCard(false, false);
     };
     container.addEventListener("pointerenter", onEnter);
     container.addEventListener("pointerleave", onLeave);
@@ -384,15 +448,15 @@ export function CardFace({
       container.removeEventListener("pointerenter", onEnter);
       container.removeEventListener("pointerleave", onLeave);
     };
-  }, [wantsInteractiveStage, isFoil, setStageReadyForUrl]);
+  }, [wantsInteractiveStage, isFoil, setStageReadyForCard]);
 
   const handleStageReady = useCallback(
-    () => setStageReadyForUrl(true),
-    [setStageReadyForUrl],
+    () => setStageReadyForCard(true, false),
+    [setStageReadyForCard],
   );
   const handleStageError = useCallback(
-    () => setStageReadyForUrl(false),
-    [setStageReadyForUrl],
+    () => setStageReadyForCard(false, true),
+    [setStageReadyForCard],
   );
 
   const face = (
@@ -403,6 +467,7 @@ export function CardFace({
       data-foil={foilId}
       data-border={borderColor ?? undefined}
       data-square-corners={squareCorners ? "true" : undefined}
+      data-physical-3d-stage={wantsInteractiveStage ? "true" : undefined}
       data-interactive-stage={
         effectiveStageReady && wantsInteractiveStage ? "true" : undefined
       }
@@ -425,13 +490,16 @@ export function CardFace({
           decoding="async"
           draggable={false}
           onLoad={() => {
-            rememberImageUrlDecoded(url);
+            rememberImageUrlDecoded(displayedUrl);
             setLoadState((current) =>
-              current.url === url ? { ...current, state: "loaded" } : current,
+              current.identity === cardIdentityKey &&
+              current.url === displayedUrl
+                ? { ...current, state: "loaded" }
+                : current,
             );
           }}
           onError={() => {
-            setStageReadyForUrl(false);
+            setStageReadyForCard(false, false);
             if (!isLocalBlobOrData && attempt + 1 < ART_ATTEMPTS) {
               if (retryTimerRef.current !== null) {
                 window.clearTimeout(retryTimerRef.current);
@@ -439,14 +507,18 @@ export function CardFace({
               retryTimerRef.current = window.setTimeout(() => {
                 retryTimerRef.current = null;
                 setLoadState((current) =>
-                  current.url === url
-                    ? { ...current, attempt: current.attempt + 1 }
+                  current.identity === cardIdentityKey &&
+                  current.url === displayedUrl
+                    ? isShowingBack
+                      ? { ...current, backAttempt: current.backAttempt + 1 }
+                      : { ...current, frontAttempt: current.frontAttempt + 1 }
                     : current,
                 );
               }, 400);
             } else {
               setLoadState((current) =>
-                current.url === url
+                current.identity === cardIdentityKey &&
+                current.url === displayedUrl
                   ? { ...current, state: "failed", stageReady: false }
                   : current,
               );
@@ -467,14 +539,17 @@ export function CardFace({
           draggable={false}
         />
       )}
-      {source && state === "loaded" && mountLiveStage && (
+      {stageFrontUrl && (state === "loaded" || stageReady) && mountLiveStage && (
         <FoilCanvasErrorBoundary
-          resetKey={`${source}|${foilId}|${resolvedNeon ?? ""}|${resolvedPattern ?? ""}`}
+          resetKey={`${stageFrontUrl}|${stageBackUrl ?? ""}|${foilId}|${resolvedNeon ?? ""}|${resolvedPattern ?? ""}`}
           onError={handleStageError}
         >
           <Suspense fallback={null}>
             <FoilCardCanvas
-              url={source}
+              key={cardIdentityKey}
+              url={stageFrontUrl}
+              {...(stageBackUrl ? { backUrl: stageBackUrl } : {})}
+              frontImageRef={imgRef}
               finish={foilId}
               originalFrame={originalFrame}
               {...(resolvedNeon ? { neonColor: resolvedNeon } : {})}
@@ -482,6 +557,9 @@ export function CardFace({
               {...(resolvedSerial ? { serialNumber: resolvedSerial } : {})}
               {...(borderColor ? { borderColor } : {})}
               {...(squareCorners ? { squareCorners } : {})}
+              {...(wearTier ? { wearTier } : {})}
+              {...(wearSeed !== undefined ? { wearSeed } : {})}
+              flipped={flipped}
               {...(foilIdleMotion ? { idleMotion: foilIdleMotion } : {})}
               tiltMode={wantsInteractiveStage ? "inspect" : "browse"}
               pointerTarget={hoverContainer}
@@ -501,7 +579,8 @@ export function CardFace({
           </span>
         )}
       {((pending && !source) || (Boolean(source) && state === "loading")) &&
-        state !== "failed" && (
+        state !== "failed" &&
+        !effectiveStageReady && (
           <span
             className={s.pendingSurface}
             role="img"
@@ -527,7 +606,7 @@ export function CardFace({
           <span className={s.placeholderName}>{name}</span>
         </span>
       )}
-      {reportStatus && state === "loading" && (
+      {reportStatus && state === "loading" && !effectiveStageReady && (
         <span className={s.artStatus} role="status">
           <span className={s.smallSpinner} aria-hidden="true" />
           Loading artwork…

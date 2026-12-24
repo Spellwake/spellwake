@@ -20,6 +20,7 @@ import {
   nextTurn,
   previousTurn,
   readReplayFrame,
+  replayForwardFromSequence,
   replayRequest,
   replayFrameKey,
   mayKeepReplayFrame,
@@ -105,6 +106,7 @@ export function useConnectedReplay(
   const line = history.data ?? emptyTimeline;
 
   const [step, setStep] = useState(0);
+  const [fromStep, setFromStep] = useState<number | null>(null);
   const completed = match.data?.detail.match.state === "completed" &&
     game?.state === "completed";
   const [everyHand, setEveryHand] = useState(true);
@@ -115,14 +117,29 @@ export function useConnectedReplay(
   if (scope !== currentGame) {
     setCurrentGame(scope);
     setStep(0);
+    setFromStep(null);
     setEveryHand(true);
     setEveryHandOffered(true);
   }
   const canReveal = completed && everyHandOffered;
   const full = canReveal && everyHand;
+  const [currentFull, setCurrentFull] = useState(full);
+  if (full !== currentFull) {
+    setCurrentFull(full);
+    setFromStep(null);
+  }
   const sequence = line.steps[step] ?? null;
+  const fromSequence = replayForwardFromSequence(line.steps, fromStep, step);
 
-  const frameKey = replayFrameKey(owner?.accountId, game?.id, game?.contextId, ownSeat, sequence, full);
+  const frameKey = replayFrameKey(
+    owner?.accountId,
+    game?.id,
+    game?.contextId,
+    ownSeat,
+    sequence,
+    full,
+    fromSequence,
+  );
   const frame = useQuery<PlayerSnapshot | null>({
     queryKey: frameKey,
     enabled: read && !!game?.contextId && !!ownSeat && sequence !== null,
@@ -138,6 +155,7 @@ export function useConnectedReplay(
         gameId: game.id,
         contextId: game.contextId,
         atEventSequence: sequence,
+        fromEventSequence: fromSequence,
         perspectiveSeatId: ownSeat,
         everyHand: full,
       });
@@ -202,11 +220,25 @@ export function useConnectedReplay(
     snapshot: frame.data ?? null,
     step,
     steps: history.isPending ? 0 : line.steps.length,
-    go: (to) => setStep(Math.max(0, Math.min(last, to))),
-    nextTurn: () => setStep((at) => nextTurn(line, at)),
-    previousTurn: () => setStep((at) => previousTurn(line, at)),
+    go: (to) => {
+      const clamped = Math.max(0, Math.min(last, to));
+      if (clamped === step) return;
+      setFromStep(frame.isPlaceholderData || frame.isPending ? null : step);
+      setStep(clamped);
+    },
+    nextTurn: () => {
+      setFromStep(null);
+      setStep((at) => nextTurn(line, at));
+    },
+    previousTurn: () => {
+      setFromStep(null);
+      setStep((at) => previousTurn(line, at));
+    },
     everyHand: canReveal ? full : null,
-    setEveryHand,
+    setEveryHand: (next) => {
+      setFromStep(null);
+      setEveryHand(next);
+    },
     notice:
       history.isError || frame.isError
         ? "Part of this game couldn’t be read."

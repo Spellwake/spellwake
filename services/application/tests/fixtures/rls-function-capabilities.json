@@ -1449,6 +1449,13 @@
     ]
   },
   {
+    "name": "provision_and_read_event_room",
+    "arguments": "p_event_id uuid, p_profile_id uuid, p_legality uuid, p_release uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "provision_event_backing_room",
     "arguments": "p_event_id uuid, p_profile_id uuid, p_legality uuid, p_release uuid",
     "roles": [
@@ -3551,6 +3558,13 @@
     "arguments": "p_session uuid, p_expected_revision bigint, p_ready boolean",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "start_and_finalize_event_match",
+    "arguments": "p_event_id uuid, p_room uuid, p_expected numeric, p_release uuid, p_legality uuid, p_qualification text, p_inputs jsonb, p_request uuid",
+    "roles": [
+      "service_role"
     ]
   },
   {

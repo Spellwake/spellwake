@@ -840,9 +840,14 @@ struct ApiState {
     match_presence: match_presence::MatchPresenceTracker,
     sealed_stills: SealedStillCache,
     read_cache: shared_read_cache::SharedReadCache,
+    shutdown: tokio::sync::watch::Receiver<bool>,
 }
 impl ApiState {
     fn new(config: ApiConfig) -> Self {
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        Self::new_with_shutdown(config, rx)
+    }
+    fn new_with_shutdown(config: ApiConfig, shutdown: tokio::sync::watch::Receiver<bool>) -> Self {
         let read_cache_enabled = config.read_cache_enabled;
         let verified_actors = config.verified_actors.clone();
         let max_requests = configured_limit(
@@ -870,6 +875,7 @@ impl ApiState {
                 read_cache_enabled,
                 verified_actors,
             ),
+            shutdown,
         }
     }
     fn overload_watchdog(&self) -> crate::overload_monitor::OverloadWatchdog {
@@ -938,6 +944,18 @@ pub fn router_with_watchdog(
     config: ApiConfig,
 ) -> (Router, crate::overload_monitor::OverloadWatchdog) {
     let state = ApiState::new(config);
+    let watchdog = state.overload_watchdog();
+    (router_with_state(state), watchdog)
+}
+
+/// Build the API router alongside its bound production overload watchdog and a
+/// graceful-shutdown signal so long-lived SSE streams close immediately on `SIGTERM`
+/// before RAM-authoritative live games flush to durable storage.
+pub fn router_with_watchdog_and_shutdown(
+    config: ApiConfig,
+    shutdown: tokio::sync::watch::Receiver<bool>,
+) -> (Router, crate::overload_monitor::OverloadWatchdog) {
+    let state = ApiState::new_with_shutdown(config, shutdown);
     let watchdog = state.overload_watchdog();
     (router_with_state(state), watchdog)
 }
@@ -2210,13 +2228,59 @@ async fn deck_library(State(state): State<ApiState>, request: Request) -> Respon
     if !(1..=100).contains(&limit) || query.after.is_some_and(|id| id.is_nil()) {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let cache_key = format!("decks:{:?}:{limit}", query.after);
+    let cache = state.read_cache.clone();
+    if let Some(account_id) = cache.cached_account_id(&token)
+        && let Some(cached) = cache.get_account_json(account_id, &cache_key)
+    {
+        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+    }
+    let lobby_permit = match cache.acquire_lobby_read_permit().await {
+        Ok(permit) => permit,
+        Err(()) => {
+            if let Some(account_id) = cache.cached_account_id(&token)
+                && let Some(cached) = cache.get_account_json_any(account_id, &cache_key)
+            {
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            return unavailable();
+        }
+    };
     state
         .blocking(move |config| {
+            let _lobby_permit = lobby_permit;
+            let cached_account = if cache.is_enabled() {
+                match cache.verify_active_caller_account(config, &token) {
+                    Ok(account_id) => {
+                        if let Some(cached) = cache.get_account_json(account_id, &cache_key) {
+                            return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                                .into_response();
+                        }
+                        Some(account_id)
+                    }
+                    Err(resp) => return resp,
+                }
+            } else {
+                None
+            };
             match config
                 .actor()
                 .and_then(|client| client.deck_library(&token, query.after, limit))
             {
-                Ok(ApiResponse::Success { data }) => success(data),
+                Ok(ApiResponse::Success { data }) => {
+                    if let Some(account_id) = cached_account
+                        && let Ok(value) = serde_json::to_value(&data)
+                    {
+                        cache.put_account_json(
+                            account_id,
+                            cache_key,
+                            value,
+                            Duration::from_secs(120),
+                        );
+                    }
+                    success(data)
+                }
                 Ok(ApiResponse::Fail { .. }) => {
                     fail(StatusCode::CONFLICT, "account", "unavailable")
                 }
