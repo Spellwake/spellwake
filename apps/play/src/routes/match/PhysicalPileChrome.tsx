@@ -64,6 +64,7 @@ export function PhysicalPileChrome({
   inspectedKey,
   onSelectCard,
   onInspectCard,
+  onInspectHistoryCard,
   onClose,
 }: {
   kind: LivePhysicalPileKind;
@@ -78,6 +79,7 @@ export function PhysicalPileChrome({
   inspectedKey: string | null;
   onSelectCard: (object: PlayerObject, rect?: DOMRect) => void;
   onInspectCard: (object: PlayerObject, rect?: DOMRect) => void;
+  onInspectHistoryCard?: ((card: StackBrowserCard, rect?: DOMRect) => void) | undefined;
   onClose: () => void;
 }): ReactElement {
   const layerRef = useRef<HTMLDivElement>(null);
@@ -176,15 +178,21 @@ export function PhysicalPileChrome({
     (index: number, readOnly: boolean, element?: Element | null) => {
       const card = cards[index];
       // Strict concealment privacy: concealed cards can never be inspected or selected.
-      if (!card?.faceUp || card.object?.identity.kind !== "known") return;
+      if (!card?.faceUp) return;
       const rect = element?.getBoundingClientRect();
-      if (readOnly) {
-        onInspectCard(card.object, rect);
-      } else {
-        onSelectCard(card.object, rect);
+      if (card.object?.identity.kind === "known") {
+        if (readOnly) {
+          onInspectCard(card.object, rect);
+        } else {
+          onSelectCard(card.object, rect);
+        }
+        return;
+      }
+      if (card.fallbackTitle || card.planarName || card.schemeName || card.revealedFace) {
+        onInspectHistoryCard?.(card, rect);
       }
     },
-    [cards, onInspectCard, onSelectCard],
+    [cards, onInspectCard, onInspectHistoryCard, onSelectCard],
   );
 
   const handleWheel = useCallback(
@@ -491,35 +499,38 @@ export function PhysicalPileChrome({
               value={clampedScroll}
               onChange={(event) => {
                 const next = Number(event.currentTarget.value);
-                if (Number.isFinite(next)) scrollTo(next);
+                if (Number.isFinite(next)) {
+                  scrollTo(next);
+                  setFocusedIndex(
+                    Math.min(Math.max(0, count - 1), Math.max(0, Math.round(next))),
+                  );
+                }
               }}
               onKeyDown={(event) => {
                 // Step by whole cards on keyboard navigation while keeping
                 // continuous float scrubbing for pointer & touch gestures.
+                let nextScroll: number | null = null;
                 if (event.key === "ArrowRight" || event.key === "ArrowUp") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  scrollTo(Math.floor(clampedScroll) + 1);
+                  nextScroll = Math.floor(clampedScroll) + 1;
                 } else if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  scrollTo(Math.ceil(clampedScroll) - 1);
+                  nextScroll = Math.ceil(clampedScroll) - 1;
                 } else if (event.key === "PageUp") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  scrollTo(clampedScroll - 7);
+                  nextScroll = clampedScroll - 7;
                 } else if (event.key === "PageDown") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  scrollTo(clampedScroll + 7);
+                  nextScroll = clampedScroll + 7;
                 } else if (event.key === "Home") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  scrollTo(0);
+                  nextScroll = 0;
                 } else if (event.key === "End") {
+                  nextScroll = maxScroll;
+                }
+                if (nextScroll !== null) {
                   event.preventDefault();
                   event.stopPropagation();
-                  scrollTo(maxScroll);
+                  const clampedNext = clampPhysicalPileScroll(nextScroll, count);
+                  scrollTo(clampedNext);
+                  setFocusedIndex(
+                    Math.min(Math.max(0, count - 1), Math.max(0, Math.round(clampedNext))),
+                  );
                 }
               }}
             />

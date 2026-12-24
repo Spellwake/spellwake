@@ -153,6 +153,8 @@ function Ordering({
           return (
             <DecisionCardChoice
               key={handle}
+              cardKey={handle}
+              orderPosition={index}
               face={
                 trigger
                   ? { name: displayName, trigger: { ...trigger, name: displayName } }
@@ -370,9 +372,9 @@ function KeepTapped({
       <CardZone title={<span aria-live="polite">{instruction}</span>} ariaLabel="Permanents to keep tapped"
         controls={<ActionButton treatment="compact-form" disabled={pending}
           onClick={() => setKept(() => initial)}>Reset</ActionButton>}>
-        {domain.objects.map((id) => {
+        {domain.objects.map((id, idx) => {
           const selected = kept.includes(id);
-          return <DecisionCardChoice key={id} face={cardFace!(id)} disabled={pending}
+          return <DecisionCardChoice key={id} cardKey={id} orderPosition={idx} face={cardFace!(id)} disabled={pending}
             selected={selected} onClick={() => setKept(curr => selected ? curr.filter((h) => h !== id) : [...curr, id])} />;
         })}
       </CardZone>

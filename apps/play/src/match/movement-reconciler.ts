@@ -52,6 +52,8 @@ export type ReconciledMovementFrame = {
   readonly applied: boolean;
   /** True when this frame repeated an already-applied event sequence. */
   readonly deduplicated: boolean;
+  /** Delivery channel that produced this frame (e.g. "reconnect", "replay", "stream"). */
+  readonly delivery?: MovementDeliveryKind | undefined;
   /** Authoritative continuity mode for this reconciled frame. */
   readonly continuityMode: PlayerMovementContinuityMode;
   /** Exclusive start sequence covered by `events` (equals `toEventSequence` on reset/seek/dup). */
@@ -137,7 +139,7 @@ export class MovementReconciler {
     // Scope change (new game, context, epoch, viewer, or replay disclosure toggle)
     // always performs a clean reset with zero invented movements.
     if (this.scopeKey !== incomingScope || this.lastEventSequence === null) {
-      return this.applyReset(snapshot, incomingScope, incomingSeq, incomingRev, resetMode);
+      return this.applyReset(snapshot, incomingScope, incomingSeq, incomingRev, resetMode, delivery);
     }
 
     // Deduplicate equal or regressed sequences.
@@ -149,12 +151,14 @@ export class MovementReconciler {
           incomingSeq,
           incomingRev,
           "replay-seek",
+          delivery,
         );
       }
       // Stale out-of-order live snapshot (e.g. delayed poll arriving after SSE): ignore cleanly.
       return {
         applied: false,
         deduplicated: true,
+        delivery,
         continuityMode: "forward",
         fromEventSequence: this.lastEventSequence.toString(),
         toEventSequence: this.lastEventSequence.toString(),
@@ -173,11 +177,13 @@ export class MovementReconciler {
             incomingSeq,
             incomingRev,
             "replay-seek",
+            delivery,
           );
         }
         return {
           applied: false,
           deduplicated: true,
+          delivery,
           continuityMode: "forward",
           fromEventSequence: this.lastEventSequence.toString(),
           toEventSequence: this.lastEventSequence.toString(),
@@ -202,6 +208,7 @@ export class MovementReconciler {
       const frame: ReconciledMovementFrame = {
         applied: true,
         deduplicated: true,
+        delivery,
         continuityMode: "forward",
         fromEventSequence: snapshot.throughEventSequence,
         toEventSequence: snapshot.throughEventSequence,
@@ -222,6 +229,7 @@ export class MovementReconciler {
         incomingSeq,
         incomingRev,
         "snapshot-reset",
+        delivery,
       );
     }
 
@@ -229,7 +237,7 @@ export class MovementReconciler {
     if (!batch || batch.continuityMode !== "forward") {
       const mode =
         batch?.continuityMode === "replay-seek" ? "replay-seek" : resetMode;
-      return this.applyReset(snapshot, incomingScope, incomingSeq, incomingRev, mode);
+      return this.applyReset(snapshot, incomingScope, incomingSeq, incomingRev, mode, delivery);
     }
 
     const batchFrom = BigInt(batch.fromEventSequence);
@@ -238,7 +246,7 @@ export class MovementReconciler {
     // Sequence mismatch or gap: fall back cleanly to snapshot-reset / replay-seek
     // without fabricating transitions.
     if (batchTo !== incomingSeq || batchFrom > this.lastEventSequence) {
-      return this.applyReset(snapshot, incomingScope, incomingSeq, incomingRev, resetMode);
+      return this.applyReset(snapshot, incomingScope, incomingSeq, incomingRev, resetMode, delivery);
     }
 
     // Filter out any already-applied prefix events if the server batch started
@@ -250,21 +258,35 @@ export class MovementReconciler {
           )
         : batch.events;
 
-    // If overlapping delivery trimmed prefix events, verify that we aren't
-    // missing required source handle bindings; otherwise reset cleanly.
-    if (batchFrom < this.lastEventSequence && activeEvents.length > 0) {
+    // If overlapping delivery trimmed prefix events (or supplied handleContinuity
+    // from an earlier sequence), verify frontier handle bindings are coherent;
+    // otherwise reset cleanly.
+    if (batchFrom < this.lastEventSequence) {
       const knownInSlice = new Set<string>([
         ...this.objectToVisual.keys(),
         ...this.stackToVisual.keys(),
       ]);
-      for (const link of batch.handleContinuity ?? []) {
+      const links = batch.handleContinuity ?? [];
+      if (activeEvents.length === 0 && links.length > 0) {
+        const allKnown = links.every((link) => knownInSlice.has(link.previousHandle));
+        if (!allKnown) {
+          return this.applyReset(snapshot, incomingScope, incomingSeq, incomingRev, resetMode, delivery);
+        }
+      }
+      for (const link of links) {
         if (knownInSlice.has(link.previousHandle)) {
           knownInSlice.add(link.currentHandle);
         }
       }
       let coherent = true;
       for (const ev of activeEvents) {
-        if (!ev.breaksContinuity && ev.reason !== "combat-damage") {
+        const isCombatInteraction =
+          ev.category === "combat" ||
+          ev.reason === "combat-damage" ||
+          ev.reason === "declare-attacker" ||
+          ev.reason === "declare-blocker" ||
+          ev.reason === "remove-from-combat";
+        if (!ev.breaksContinuity && !isCombatInteraction) {
           for (const src of ev.sources) {
             if (
               src.visibility === "known" &&
@@ -286,7 +308,7 @@ export class MovementReconciler {
         }
       }
       if (!coherent) {
-        return this.applyReset(snapshot, incomingScope, incomingSeq, incomingRev, resetMode);
+        return this.applyReset(snapshot, incomingScope, incomingSeq, incomingRev, resetMode, delivery);
       }
     }
 
@@ -320,6 +342,7 @@ export class MovementReconciler {
     const frame: ReconciledMovementFrame = {
       applied: true,
       deduplicated: false,
+      delivery,
       continuityMode: "forward",
       fromEventSequence:
         batchFrom < previousSeq
@@ -348,6 +371,7 @@ export class MovementReconciler {
     seq: bigint,
     rev: bigint,
     mode: PlayerMovementContinuityMode,
+    delivery: MovementDeliveryKind,
   ): ReconciledMovementFrame {
     this.scopeKey = scopeKey;
     this.lastEventSequence = seq;
@@ -359,6 +383,7 @@ export class MovementReconciler {
     const frame: ReconciledMovementFrame = {
       applied: true,
       deduplicated: false,
+      delivery,
       continuityMode: mode,
       fromEventSequence: snapshot.throughEventSequence,
       toEventSequence: snapshot.throughEventSequence,
@@ -444,9 +469,16 @@ export class MovementReconciler {
     preRotationObjects: Map<string, VisualCardId>,
     preRotationStack: Map<string, VisualCardId>,
   ): ReconciledMovementEvent {
-    // Combat damage is an interaction between two distinct actors (attacker -> target),
-    // never an identity transfer from source to destination.
-    if (event.reason === "combat-damage") {
+    // Combat interactions (declare-attacker, declare-blocker, combat-damage,
+    // remove-from-combat) relate distinct actors and NEVER transfer visual
+    // identity from source to destination.
+    const isCombatInteraction =
+      event.category === "combat" ||
+      event.reason === "combat-damage" ||
+      event.reason === "declare-attacker" ||
+      event.reason === "declare-blocker" ||
+      event.reason === "remove-from-combat";
+    if (isCombatInteraction) {
       const resolveActor = (ep: PlayerMovementEndpoint): VisualCardId | null => {
         const current = this.lookupEndpointVisual(ep);
         if (current !== null) return current;
@@ -519,7 +551,7 @@ export class MovementReconciler {
     for (const src of resolvedSources) {
       if (src.visualId !== null) {
         knownSourceIds.push(src.visualId);
-        if (src.zone === "battlefield") {
+        if (src.zone === "battlefield" && preferredMergeId === null) {
           preferredMergeId = src.visualId;
         }
       }

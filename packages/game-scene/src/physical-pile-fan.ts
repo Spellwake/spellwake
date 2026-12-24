@@ -3,7 +3,14 @@ import { foldedFan } from "./folded-fan";
 import type { TablePrint } from "@spellwake/booster-pack/table-foil";
 import type { LiveCardFallback, LiveSceneCard } from "./live-match-scene";
 
-export type LivePhysicalPileKind = "graveyard" | "exile" | "library";
+export type LivePhysicalPileKind =
+  | "graveyard"
+  | "exile"
+  | "library"
+  | "group"
+  | "reveal"
+  | "planar"
+  | "scheme";
 
 export type LivePhysicalPileCard = {
   /** Unique card key (object handle for visible cards, anonymous slot key for concealed cards). */
@@ -12,6 +19,8 @@ export type LivePhysicalPileCard = {
   index: number;
   /** True when the viewer is not authorized to see this card's identity. */
   faceDown: boolean;
+  /** True for landscape planar cards rotated 90 degrees in Foreground space. */
+  landscape?: boolean | undefined;
   /** Card front artwork URL (strictly omitted when faceDown is true). */
   faceUrl?: string | undefined;
   /** Reverse face URL for double-faced cards when face-up. */
@@ -208,7 +217,7 @@ export function computePhysicalPileLayout(options: {
     : cardWidthPx * 0.57;
 
   // Library leaves clean bottom breathing room for the tactile scrub slider;
-  // graveyard and exile center directly with zero surrounding chrome.
+  // other physical fans center directly with zero surrounding chrome.
   const stageCenterY = options.kind === "library" ? height * 0.45 : height * 0.5;
   const stageCenterX = width * 0.5;
 

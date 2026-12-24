@@ -26,6 +26,9 @@ import {
   registerWindowSceneHarness,
   type CameraEventCue,
   type LiveMatchSceneHandle,
+  type LivePhysicalOpeningHandDrag,
+  type LivePhysicalOpeningHandState,
+  type LiveSceneCard,
   type SceneHarnessBridge,
   type SceneMetrics,
 } from "@spellwake/game-scene";
@@ -166,8 +169,12 @@ import {
   type SpecialActionItem,
 } from "../../match/action-wiring";
 import { ActionSheet, type ActionSheetRequest } from "./ActionSheet";
-import { resolveDeckSleeve } from "../../cosmetics/sleeve-catalog";
-import { usePaintedSleeveDataUrl } from "../../cosmetics/use-painted-sleeve";
+import {
+  resolveDeckSleeve,
+  resolveSleeve3DSpec,
+} from "../../cosmetics/sleeve-catalog";
+import { resolveSleeveFinish } from "../../cosmetics/card-backs";
+import { wearTierOf } from "../../cosmetics/wear-effects";
 import { browsePile } from "../../match/browsed-pile";
 import * as overlay from "./card-overlays.css";
 import * as hud from "./match-hud.css";
@@ -476,6 +483,8 @@ function DecisionPanel({
             return (
               <DecisionCardChoice
                 key={handle}
+                cardKey={handle}
+                orderPosition={i}
                 hand={hand ? { slot: i, count: d.objects.length } : undefined}
                 face={{ name, src: obj ? faceOf(obj) : undefined }}
                 selected={selected}
@@ -780,7 +789,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   const [sceneMetrics, setSceneMetrics] = useState<SceneMetrics | null>(null);
   const [loaded, setTableReady] = useState(false);
   const tableReady = loaded && arrived;
-  const [deal, setDeal] = useState<{ back: string | undefined }>();
+  const [deal, setDeal] = useState(false);
   const motion = useAllowsControlMotion();
   const handleSceneHandle = useCallback((handle: LiveMatchSceneHandle | null) => {
     sceneHandleRef.current = handle;
@@ -976,41 +985,46 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     (tableReady || (dealing && !!deal && presentingHand));
   const feedbackOutcome: "victory" | "defeat" | null =
     result?.outcome === "won" ? "victory" : result?.outcome === "lost" ? "defeat" : null;
-  const viewerOpeningAppearance = source.seatAppearances?.get(snapshot.viewerSeatId);
-  const viewerOpeningSleeve = viewerOpeningAppearance
-    ? resolveDeckSleeve(viewerOpeningAppearance)
-    : null;
-  const needOpeningBack = Boolean(
-    prepared &&
-      !arrived &&
-      loaded &&
-      motion &&
-      !preferences.spikeFastMode &&
-      hasOpeningHand &&
-      !choosingCompanion &&
-      !deal,
+  const [physicalOpeningHand, setPhysicalOpeningHand] =
+    useState<LivePhysicalOpeningHandState | null>(null);
+  const [openingPeeking, setOpeningPeeking] = useState(false);
+  useEffect(() => {
+    if (!presentingHand) setOpeningPeeking(false);
+  }, [presentingHand]);
+  const handleOpeningHover = useCallback((key: string | null) => {
+    sceneHandleRef.current?.setOpeningHandHover(key);
+  }, []);
+  const handleOpeningDrag = useCallback(
+    (drag: LivePhysicalOpeningHandDrag | null) => {
+      sceneHandleRef.current?.setOpeningHandDrag(drag);
+    },
+    [],
   );
-  const paintedOpeningBack = usePaintedSleeveDataUrl(
-    viewerOpeningSleeve,
-    needOpeningBack,
-    384,
-  );
-  // Prepare the 2D painted sleeve back with zero GPU readbacks before starting
-  // the opening hand deal pullback.
+  const viewerOpeningDeck = useMemo((): LiveSceneCard["deck"] | undefined => {
+    const app = source.seatAppearances?.get(snapshot.viewerSeatId);
+    if (!app) return undefined;
+    const sleeve = resolveSleeve3DSpec(app.sleeveId);
+    const cardTier = app.cardEffectId ? wearTierOf(app.cardEffectId, "card") : null;
+    const sleeveTier = app.sleeveEffectId ? wearTierOf(app.sleeveEffectId, "sleeve") : null;
+    return {
+      sleeve,
+      back: resolveDeckSleeve(app),
+      printedBack: resolveDeckSleeve({ sleeveId: null, backId: app.backId }),
+      finish: resolveSleeveFinish(sleeve?.id ?? app.sleeveId),
+      viewer: true,
+      ...(cardTier ? { cardEffect: { tier: cardTier, seed: 1 } } : {}),
+      ...(sleeveTier ? { sleeveEffect: { tier: sleeveTier, seed: 1 } } : {}),
+    };
+  }, [source.seatAppearances, snapshot.viewerSeatId]);
+  // Deal opening cards directly from the resident 3D library pile with zero GPU
+  // readbacks or 2D back-image generation.
   useEffect(() => {
     if (!prepared || arrived || !loaded) return;
     if (motion && !preferences.spikeFastMode && hasOpeningHand && !choosingCompanion && !deal) {
-      if (!viewerOpeningSleeve || paintedOpeningBack) {
-        setDeal({ back: paintedOpeningBack });
-        return undefined;
-      }
-      const fallbackTimer = window.setTimeout(() => {
-        setDeal((current) => current ?? { back: undefined });
-      }, 160);
-      return () => window.clearTimeout(fallbackTimer);
+      setDeal(true);
+      return;
     }
     onBoardReady?.(true);
-    return undefined;
   }, [
     prepared,
     arrived,
@@ -1021,8 +1035,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     hasOpeningHand,
     choosingCompanion,
     deal,
-    viewerOpeningSleeve,
-    paintedOpeningBack,
   ]);
   const combat = useCombat(activeDecision ?? null, source);
   const attacks = useMemo(() => new Set((combat.ui?.lines ?? combat.confirmed)
@@ -1954,7 +1966,11 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     currentView: tableView,
     onChangeView: setView,
     disabled:
-      modalBlockingShortcuts || chatOpen || effectiveFreeLook || !!previewView,
+      modalBlockingShortcuts ||
+      (presentingHand && !openingPeeking) ||
+      chatOpen ||
+      effectiveFreeLook ||
+      !!previewView,
   });
 
   useMatchGamepad({
@@ -2179,9 +2195,29 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
         faceOf={rawArtFor}
         reconstructed={reconstructed}
         movementFrame={source.movementFrame}
+        activeDecisionId={
+          activeDecision && !manaChoices && !openingHand && !rail && !casting.dividing
+            ? activeDecision.decision
+            : casting.panel
+              ? `casting:${casting.activeSource ?? "draft"}`
+              : casting.modeChoice
+                ? `mode-choice:${casting.activeSource ?? "draft"}`
+                : abilityTarget.panel
+                  ? `ability-target:${abilityTarget.sourceFace?.source ?? "ability"}`
+                  : actionSheet
+                    ? `action-sheet:${actionSheet.kind}:${actionSheet.object.handle}`
+                    : null
+        }
+        decisionOriginPileKey={
+          activeDecision &&
+          (activeDecision.domain.kind === "library-top" ||
+            activeDecision.domain.kind === "library-search")
+            ? `${snapshot.viewerSeatId}:library`
+            : undefined
+        }
         view={gameView}
         camera={camera}
-        cameraDisabled={modalBlockingShortcuts}
+        cameraDisabled={modalBlockingShortcuts || (presentingHand && !openingPeeking)}
         ready={tableReady}
         setReady={setTableReady}
         onLeave={handleLeaveTable}
@@ -2249,6 +2285,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
             canActivate: canActivateMana && !source.commandPending,
             isPlayable: playableNow,
             presentingHand: presentingHand,
+            physicalOpeningHand: presentingHand ? physicalOpeningHand : null,
             handTucked: casting.prompt !== null || declaring !== null,
             targetingActive: casting.prompt !== null || declaring !== null,
             individualCards: taxUi ? new Set(tax?.extraCosts?.flatMap(c => c.candidates ?? []))
@@ -2602,21 +2639,27 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
               firstName={source.opening?.firstSeatId ? seatNames.get(source.opening.firstSeatId) : undefined}
               viewerSeatId={snapshot.viewerSeatId}
               prints={prints}
+              movementFrame={source.movementFrame}
+              deck={viewerOpeningDeck}
               hidden={!presentingHand}
               key={choosingCompanion || openingHand?.kind === "bottom" ? openingHand?.decision : "opening"}
               decision={openingHand}
               deal={!choosingCompanion && !!deal}
-              backUrl={deal?.back}
               fastMode={preferences.spikeFastMode}
               choosingCompanion={choosingCompanion}
               revealedCompanions={snapshot.visibleObjects.filter(o => o.revealedCompanion)}
               seatNames={seatNames}
               kingdomFace={choosingCompanion ? undefined : kingdomFace}
               inspectRole={rect => setInspection({ role: true, rect })}
+              inspectedKey={inspection?.handle ?? (inspection?.role ? `${snapshot.viewerSeatId}:role` : null)}
               cards={choosingCompanion ? companionCards : objectsIn(zoneByType.viewerHand)}
               pending={!arrived || source.commandPending || interrupted}
               faceOf={artFor}
               inspect={handleCardInspect}
+              onPhysicalStateChange={setPhysicalOpeningHand}
+              onHoverCard={handleOpeningHover}
+              onDragCard={handleOpeningDrag}
+              onPeekingChange={setOpeningPeeking}
               answer={(response) => {
                 if (openingHand) void source.sendAction({
                   kind: "choose", decision: openingHand.decision, response,
@@ -2661,9 +2704,19 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           onSeen={seeChat}
           onClose={() => setChatOpen(false)}
         />
+        <ModeChoice choice={casting.modeChoice} />
+        {abilityTarget.panel}
+        <ActionSheet
+          faceOf={artFor}
+          request={actionSheet}
+          snapshot={snapshot}
+          seatNames={seatNames}
+          pending={source.commandPending || interrupted}
+          onSubmit={(action) => void source.sendAction(action, () => setActionSheet(null))}
+          onClose={() => setActionSheet(null)}
+        />
       </GameExperience>
 
-      <ModeChoice choice={casting.modeChoice} />
       <MatchSettings
         open={settingsOpen}
         fullControl={watching || result ? undefined : {
@@ -2713,17 +2766,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           setConceding("sending");
           void source.sendAction({ kind: "concede" });
         }}
-      />
-
-      {abilityTarget.panel}
-      <ActionSheet
-        faceOf={artFor}
-        request={actionSheet}
-        snapshot={snapshot}
-        seatNames={seatNames}
-        pending={source.commandPending || interrupted}
-        onSubmit={(action) => void source.sendAction(action, () => setActionSheet(null))}
-        onClose={() => setActionSheet(null)}
       />
 
       {/* Leave / Concede confirmation */}

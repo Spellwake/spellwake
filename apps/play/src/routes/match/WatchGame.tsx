@@ -19,6 +19,7 @@ import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { usePageTitle } from "../../atoms/page-title";
 import { browsePile } from "../../match/browsed-pile";
 import { useTableCameraHotkeys } from "../../match/camera-hotkeys";
+import { MovementReconciler } from "../../match/movement-reconciler";
 import { viewingPriority, viewingSnapshot, type ReplaySource } from "../../match/replay-sources";
 import {
   resolveEffectiveSpectatorDelaySeconds,
@@ -146,6 +147,19 @@ export function WatchGame({
   const replay = mode.kind === "replay";
   const visible = replay || mode.policy.broadcastOverlayEnabled;
   const snapshot = useMemo(() => viewingSnapshot(frame), [frame]);
+  const reconcilerRef = useRef<MovementReconciler | null>(null);
+  if (!reconcilerRef.current) {
+    reconcilerRef.current = new MovementReconciler();
+  }
+  const disclosureKey = replay ? String(source.everyHand) : undefined;
+  const movementFrame = useMemo(
+    () =>
+      reconcilerRef.current!.reconcile(snapshot, {
+        delivery: replay ? "replay" : "spectator",
+        ...(disclosureKey !== undefined ? { disclosureKey } : {}),
+      }),
+    [snapshot, replay, disclosureKey],
+  );
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
   const view = useGameView(snapshot, { spectating: !replay });
@@ -249,6 +263,7 @@ export function WatchGame({
       hidePlayers={!visible}
       inspected={inspected}
       pileView={pileView}
+      movementFrame={movementFrame}
       trayHeight={0}
       handBottomInset={height}
       leading={<WatchHeading source={source} mode={mode} onBack={onBack} />}
