@@ -50,12 +50,29 @@ BEGIN
     gen_random_uuid(),
     gen_random_uuid(),
     'qual:test',
-    '{}'::jsonb,
+    '[]'::jsonb,
     gen_random_uuid()
   );
   IF start_res->>'status' IS DISTINCT FROM 'fail' THEN
     RAISE EXCEPTION 'expected fail response for missing room, got: %', start_res;
   END IF;
+
+  -- Malformed non-array p_inputs propagates SQLSTATE 22023 from start_room_match.
+  BEGIN
+    PERFORM app.start_and_finalize_event_match(
+      gen_random_uuid(),
+      gen_random_uuid(),
+      1,
+      gen_random_uuid(),
+      gen_random_uuid(),
+      'qual:test',
+      '{}'::jsonb,
+      gen_random_uuid()
+    );
+    RAISE EXCEPTION 'expected SQLSTATE 22023 for non-array p_inputs';
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    NULL;
+  END;
 END
 $test$;
 ROLLBACK;
