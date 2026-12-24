@@ -120,23 +120,50 @@ pub(super) async fn list(
         Ok(v) => v,
         Err(e) => return actor_error(e),
     };
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "read_tables_directory",
-                        &json!({
-                            "p_play_mode": query.play_mode,
-                            "p_state": query.state,
-                            "p_limit": limit,
-                        }),
-                    )
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
+            let cache_key = format!(
+                "events:{}:{}:{limit}",
+                query.play_mode.as_deref().unwrap_or("*"),
+                query.state.as_deref().unwrap_or("*")
+            );
+            let cached_account = if cache.is_enabled() {
+                match cache.verify_active_caller_account(config, &token) {
+                    Ok(account_id) => {
+                        if let Some(cached) = cache.get_account_json(account_id, &cache_key) {
+                            return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                                .into_response();
+                        }
+                        Some(account_id)
+                    }
+                    Err(resp) => return resp,
+                }
+            } else {
+                None
+            };
+            let result = config.actor().and_then(|c| {
+                c.authenticated_rpc(
+                    &token,
+                    "read_tables_directory",
+                    &json!({
+                        "p_play_mode": query.play_mode,
+                        "p_state": query.state,
+                        "p_limit": limit,
+                    }),
+                )
+            });
+            if let Some(account_id) = cached_account
+                && let Ok(ApiResponse::Success { ref data }) = result
+            {
+                cache.put_account_json(
+                    account_id,
+                    cache_key,
+                    data.clone(),
+                    Duration::from_secs(15),
+                );
+            }
+            relay_event_rpc(result, &["event"], StatusCode::OK)
         })
         .await
 }
