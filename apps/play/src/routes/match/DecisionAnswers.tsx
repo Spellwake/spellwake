@@ -10,7 +10,7 @@ import { immediateSpell } from "../../match/cast-draft";
 import type { MatchPrints } from "../../match/match-prints";
 import { ArrowRight } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
-import type { CompositedTriggerCardSpec } from "./CompositedTriggerCard";
+import type { CompositedTriggerCardSpec } from "./trigger-card-spec";
 import {
   playerCounterKindKey,
   playerTargetKey,

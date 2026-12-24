@@ -81,7 +81,7 @@ import {
   cardHasHoverFoilStage,
   clearElementTilt,
   unifiedTileTilt,
-} from "./browse-tile-tilt";
+} from "../cards/card-tilt";
 import { useShellLayout } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import * as m from "./market.css";

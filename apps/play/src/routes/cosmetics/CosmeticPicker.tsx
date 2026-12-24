@@ -999,7 +999,7 @@ export function TileGrid({
               selected={isSelected}
               className={s.cosmeticTile}
               artBoxClassName={s.cosmeticTileArtBox}
-              tiltOptions={{ maxX: 12, maxY: 14, scale: 1.04 }}
+              tiltOptions={{ scale: 1.04 }}
               art={<ItemLook item={item} kind={kind} />}
               artOverlay={
                 isTicked ? (

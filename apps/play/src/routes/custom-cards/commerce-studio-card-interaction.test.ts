@@ -8,7 +8,7 @@ import {
   clearElementTilt,
   shouldApplyTileCssTilt,
   unifiedTileTilt,
-} from "../market/browse-tile-tilt";
+} from "../cards/card-tilt";
 import {
   hasTradeOfferSlot,
   isSidewaysTradeCard,

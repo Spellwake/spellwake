@@ -837,7 +837,7 @@ export function CardZoomOverlay({
   );
 }
 
-/** The interactive printing shared by menu zoom and the table inspector. */
+/** The interactive printing used by menu card zoom. */
 export function ZoomCardFace({
   card,
   fallback,

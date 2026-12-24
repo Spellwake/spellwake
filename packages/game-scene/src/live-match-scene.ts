@@ -597,7 +597,7 @@ export type LiveMatchSceneHandle = {
   /** Update dragged card pose inside the physical 3D decision tray without rebuilding the scene. */
   setDecisionDrag(drag: LivePhysicalDecisionDrag | null): void;
   /** Returns true when a live 3D card actor currently exists for `key` (tabletop, pile, casting, or stack). */
-  hasCardActor(key: string): boolean;
+  hasCardActor(key: string, visualId?: string | null): boolean;
   /** Returns the latest projected stage-space rect for `key`, or null. */
   getProjectedCardRect(key: string): ProjectedCardRect | null;
   captureScreenshot(
@@ -8042,6 +8042,10 @@ export function mountLiveMatchScene(
             urlTextures.set(nextOverlayUrl, cachedOverlay);
             bindOverlay(cachedOverlay);
           } else {
+            if (actor.faceDownOverlayMaterial.map !== null) {
+              actor.faceDownOverlayMaterial.map = null;
+              actor.faceDownOverlayMaterial.needsUpdate = true;
+            }
             actor.faceDownOverlayMesh.visible = false;
             void loadFaceTexture(nextOverlayUrl).then(bindOverlay);
           }
@@ -11541,16 +11545,30 @@ export function mountLiveMatchScene(
       forceProject = true;
       scheduleRender();
     },
-    hasCardActor(key: string): boolean {
-      return (
-        !lifetime.disposed &&
-        (actors.has(key) ||
-          pileActors.has(key) ||
-          stackActors.has(key) ||
-          openingActors.has(key) ||
-          decisionActors.has(key) ||
-          castingActor?.key === key)
-      );
+    hasCardActor(key: string, visualId?: string | null): boolean {
+      if (lifetime.disposed) return false;
+      if (
+        actors.has(key) ||
+        pileActors.has(key) ||
+        stackActors.has(key) ||
+        openingActors.has(key) ||
+        decisionActors.has(key) ||
+        castingActor?.key === key
+      ) {
+        return true;
+      }
+      if (!visualId) return false;
+      for (const actor of actors.values()) {
+        if (actor.visualId === visualId) return true;
+      }
+      for (const actor of stackActors.values()) {
+        if (actor.visualId === visualId) return true;
+      }
+      for (const actor of openingActors.values()) {
+        if (actor.visualId === visualId) return true;
+      }
+      if (castingActor?.visualId === visualId) return true;
+      return false;
     },
     getProjectedCardRect(key: string): ProjectedCardRect | null {
       return lastProjectedRects.get(key) ?? null;

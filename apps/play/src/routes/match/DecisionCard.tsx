@@ -14,7 +14,6 @@ import {
   QuantityControl,
   TextField,
 } from "@spellwake/ui";
-import { CompositedTriggerCard } from "./CompositedTriggerCard";
 import { manaSymbols } from "../../match/seat-counters";
 import { parseRulesInteger } from "../../match/decision-drafts";
 import {
@@ -205,8 +204,6 @@ export function DecisionCardChoice({
     >
       {usePhysical3D ? (
         <span className={ui.srOnlyName}>{face.name}</span>
-      ) : face.trigger ? (
-        <CompositedTriggerCard spec={face.trigger} />
       ) : oracleText ? (
         <span className={ui.orderText}><RulesText text={oracleText} /></span>
       ) : (

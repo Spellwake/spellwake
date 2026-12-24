@@ -94,7 +94,7 @@ import {
   cardHasHoverFoilStage,
   clearElementTilt,
   unifiedTileTilt,
-} from "../market/browse-tile-tilt";
+} from "../cards/card-tilt";
 import {
   ImportCardModal,
   type ImportedStudioCardPayload,

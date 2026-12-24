@@ -180,11 +180,6 @@ export interface CastSourceView {
   /** Keep the same mounted face while a mana command rotates opaque handles. */
   submittedFrom?: string;
   face: CastFace;
-  highlights: readonly {
-    id: string;
-    region: PrintedModeRegion;
-    tone: "available" | "selected" | "earlier";
-  }[];
   /** A line from a sentence to what was chosen for it. */
   links: readonly { id: string; region: PrintedModeRegion; to: string }[];
 }
@@ -347,7 +342,6 @@ export function useCasting(
           const { handle } = promptSpell;
           const sf = {
             source: handle,
-            highlights: [],
             links: [],
             face: castFace(handle) ?? promptSpell.face,
           };
@@ -929,15 +923,17 @@ export function useCasting(
   const announced = snapshot.stack.find(entry => entry.awaitingPayment);
   const sourceFace = useMemo((): CastSourceView | null => {
     if (announced?.sourceObject) {
-      return { source: announced.sourceObject, face: castFace(announced.sourceObject) ?? { name: announced.label },
-        highlights: [], links: [] };
+      return {
+        source: announced.sourceObject,
+        face: castFace(announced.sourceObject) ?? { name: announced.label },
+        links: [],
+      };
     }
     if (pending?.entry.sourceObject && sent?.spell?.entry.sourceObject) {
       return {
         source: pending.entry.sourceObject,
         submittedFrom: sent.spell.entry.sourceObject,
         face: sent.face ?? { name: "Spell" },
-        highlights: [],
         links: [],
       };
     }
@@ -947,7 +943,6 @@ export function useCasting(
         return {
           source: handle,
           face: castFace(handle) ?? { name: "Spell" },
-          highlights: [],
           links: [],
         };
       }
@@ -955,42 +950,18 @@ export function useCasting(
     }
     const resolvedFace: CastFace = face ?? { name: "Spell" };
     const paying = draft.stage === "payment";
-    const several = steps.length > 1;
-    const highlights: CastSourceView["highlights"][number][] = [];
     const links: CastSourceView["links"][number][] = [];
-    const stepOf = new Map<number, number>();
     steps.forEach((entry, index) => {
       const region = regionOf(offer, resolvedFace, entry.of);
       if (!region) return;
       const target = draft.targets[index];
       const done = paying || index < draft.step;
       const current = !paying && index === draft.step;
-      if (entry.of?.kind === "mode" && stepOf.get(entry.of.mode) !== draft.step) stepOf.set(entry.of.mode, index);
-      if (entry.of?.kind === "slot" && (done || current))
-        highlights.push({
-          id: `slot:${index}`,
-          region,
-          tone: current ? "available" : "earlier",
-        });
       // A choice already made, or one gone back to, keeps its line.
       if (target && (done || current))
         links.push({ id: `link:${index}`, region, to: anchorOf(target) });
     });
-    offer.modes?.forEach((mode, index) => {
-      const region = resolvedFace.printed?.regions[index];
-      if (!region || !draft.modes.includes(mode.mode)) return;
-      const at = stepOf.get(mode.mode);
-      const tone =
-        !several || at === undefined || paying
-          ? "selected"
-          : at === draft.step
-            ? "available"
-            : at < draft.step
-              ? "earlier"
-              : "selected";
-      highlights.push({ id: `mode:${mode.mode}`, region, tone });
-    });
-    return { source: draft.source, face: resolvedFace, highlights, links };
+    return { source: draft.source, face: resolvedFace, links };
     // The draft and offer carry everything the face shows.
   }, [
     announced,

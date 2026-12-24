@@ -21,7 +21,7 @@ import {
   type LiveSceneCard,
   type PhysicalDecisionTrayLayout,
 } from "@spellwake/game-scene";
-import type { CompositedTriggerCardSpec } from "./CompositedTriggerCard";
+import type { CompositedTriggerCardSpec } from "./trigger-card-spec";
 import {
   useStackAbilityFaces,
   type StackAbilitySpecEntry,

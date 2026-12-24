@@ -84,7 +84,7 @@ import {
   cardHasHoverFoilStage,
   clearElementTilt,
   unifiedTileTilt,
-} from "./browse-tile-tilt";
+} from "../cards/card-tilt";
 import * as s from "./market.css";
 
 function ListingGridTile({

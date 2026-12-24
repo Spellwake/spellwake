@@ -11,7 +11,7 @@ import {
   ALL_COSMETIC_DICE_3D_SPECS,
   STORE_DICE_CANONICAL_IDS,
   resolveDice3DSpec,
-} from "@spellwake/game-scene";
+} from "@spellwake/game-scene/dice";
 import {
   FEATURED_STORE_PLAYMATS,
   PATREON_PLAYMATS,

@@ -47,6 +47,7 @@ export const physicalPileCardHit = style({
   selectors: {
     '&[data-card-cursor="grab"]': { cursor: "grab" },
     '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
+    '&[data-card-cursor="crosshair"]': { cursor: "crosshair" },
     '&[data-card-cursor="default"]': { cursor: "default" },
     "&:focus-visible": {
       outline: `2px solid ${t.ink.goldBright}`,
@@ -166,6 +167,7 @@ export const physicalInspectCardHit = style({
   selectors: {
     '&[data-card-cursor="grab"]': { cursor: "grab" },
     '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
+    '&[data-card-cursor="crosshair"]': { cursor: "crosshair" },
     '&[data-card-cursor="default"]': { cursor: "default" },
   },
 });

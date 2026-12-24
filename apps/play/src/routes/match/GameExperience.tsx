@@ -745,19 +745,30 @@ export function GameExperience({
             ? `${snapshot.viewerSeatId}:role`
             : inspected?.handle ?? null
           : null;
+  const inspectVisualId = isPhysicalStackInspect
+    ? (movementFrame?.stackVisualIds.get(stackEntry!.handle) ?? null)
+    : inspected
+      ? (movementFrame?.objectVisualIds.get(inspected.handle) ?? null)
+      : null;
   const isPhysicalTabletopInspect = Boolean(
     candidatePhysicalKey &&
       (isPhysicalStackInspect ||
         isPhysicalPileInspect ||
         isPhysicalOpeningInspect ||
-        tableSceneRef.current?.hasCardActor(candidatePhysicalKey)),
+        tableSceneRef.current?.hasCardActor(
+          candidatePhysicalKey,
+          inspectVisualId,
+        )),
   );
   const physicalInspectKey = isPhysicalTabletopInspect
     ? candidatePhysicalKey
     : null;
+  const physicalInspectIdentity = physicalInspectKey
+    ? (inspectVisualId ?? physicalInspectKey)
+    : null;
   useEffect(() => {
     setInspectFlipped(false);
-  }, [physicalInspectKey]);
+  }, [physicalInspectIdentity]);
 
   const castingView = play?.casting?.view ?? null;
   const hasCasting = Boolean(castingView || play?.stack.casting);
@@ -1356,7 +1367,6 @@ export function GameExperience({
           onRoomFailure={room.onFailure}
           onReadyChange={setReady}
           onLoadProgress={onProgress}
-          inspectingHandle={isPhysicalTabletopInspect ? undefined : inspection?.handle}
           physicalInspection={physicalInspection}
           physicalPile={physicalPile}
           physicalCasting={physicalCasting}

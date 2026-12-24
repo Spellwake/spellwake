@@ -51,7 +51,11 @@ import {
   useAllowsControlMotion,
 } from "@spellwake/ui";
 import { toArtCropUrl } from "../../data/scryfall-images";
-import type { CompositedTriggerCardSpec } from "./CompositedTriggerCard";
+import {
+  createTrackedObjectInspectionState,
+  resolveTrackedObjectInspection,
+} from "../../match/inspection-continuity";
+import type { CompositedTriggerCardSpec } from "./trigger-card-spec";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import type { MatchActionCommand, MatchSource, ReadyMatch } from "../../match/match-sources";
 import {
@@ -1405,12 +1409,35 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   const pileView = pile
     ? browsePile(snapshot, pile, seatNames, casting.playable)
     : null;
-  const inspected = inspectedHandle
-    ? (objectByHandle.get(inspectedHandle) ?? null)
-    : null;
+  const trackedInspectionRef = useRef(createTrackedObjectInspectionState());
+  const trackedInspection = resolveTrackedObjectInspection({
+    snapshot,
+    objectByHandle,
+    inspectedHandle: inspectedHandle ?? undefined,
+    source: inspection?.source,
+    pileView,
+    movementFrame: source.movementFrame,
+    state: trackedInspectionRef.current,
+  });
+  const inspected = trackedInspection.object;
   useEffect(() => {
-    if ((inspectedHandle && !inspected) || (inspection?.role && !kingdomFace)) setInspection(null);
-  }, [inspectedHandle, inspected, inspection, kingdomFace, setInspection]);
+    trackedInspectionRef.current = trackedInspection.nextState;
+    if (trackedInspection.reboundHandle && inspection?.handle) {
+      setInspection({ ...inspection, handle: trackedInspection.reboundHandle });
+    } else if (
+      trackedInspection.shouldDismiss ||
+      (inspection?.role && !kingdomFace)
+    ) {
+      setInspection(null);
+    }
+  }, [
+    trackedInspection.nextState,
+    trackedInspection.reboundHandle,
+    trackedInspection.shouldDismiss,
+    inspection,
+    kingdomFace,
+    setInspection,
+  ]);
   const inspectedZoneType = inspected
     ? resolveObjectZoneType(snapshot, inspected)
     : null;

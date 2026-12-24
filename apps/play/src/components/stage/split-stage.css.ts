@@ -214,7 +214,11 @@ export const tileArtInner = style({
   minWidth: 0,
   transform:
     "perspective(780px) rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
-  transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
+  "@media": {
+    "(prefers-reduced-motion: no-preference)": {
+      transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
+    },
+  },
   selectors: {
     [`${tile}:hover &, ${tile}:focus-visible &`]: {
       willChange: "transform",

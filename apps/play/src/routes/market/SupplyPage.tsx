@@ -22,7 +22,7 @@ import {
   SplitStageSkeleton,
   useSignalFoldReady,
 } from "../../components/stage";
-import { unifiedTileTilt } from "./browse-tile-tilt";
+import { unifiedTileTilt } from "../cards/card-tilt";
 import { ProductTypeSelector } from "../../components/ProductTypeSelector";
 import { SetBadge } from "../../components/SetBadge";
 import { stripLeadingSetName } from "../../data/sealed-product-name";
