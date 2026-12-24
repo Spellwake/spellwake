@@ -47,6 +47,7 @@ import {
 } from "@spellwake/rank-emblem";
 import { useDefaultPortraitArt } from "../../account/default-portrait";
 import { useTableRenderer, type TableRenderer } from "./use-table-renderer";
+import { usePhysicalDecisionHost } from "./PhysicalDecisionHost";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
 import type { ReconstructedCardDescriptor } from "../../match/reconstructed-card";
 import { faceDownScryfallUrl } from "../../match/face-down-art";
@@ -512,13 +513,25 @@ export function MatchTable({
   const [readyScene, setReadyScene] = useState<LiveMatchSceneHandle | null>(null);
   const [readyUrl, setReadyUrl] = useState<string | null>(null);
   const [playmatsReady, setPlaymatsReady] = useState(prepared?.playmatsReady ?? false);
+  const decisionHost = usePhysicalDecisionHost();
+  const localInteractionRef = useRef<CardInteractionController | null>(null);
+  if (!decisionHost && !localInteractionRef.current) {
+    localInteractionRef.current = new CardInteractionController();
+  }
+  const interaction = decisionHost?.interaction ?? localInteractionRef.current!;
+
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [draggedCard, setDraggedCard] = useState<LiveDraggedCard | null>(null);
   const releaseHand = useCallback(() => {
+    const active = handDragRef.current;
+    if (active) {
+      interaction.endPointer(active.pointerId, true);
+    }
     handDragRef.current = null;
     setDraggedCard(null);
     setHoveredKey(null);
-  }, []);
+  }, [interaction]);
+  useEffect(() => releaseHand, [releaseHand]);
   useLayoutEffect(() => {
     // Cancel a captured drag if the engine retired its handle. A routine
     // priority or payment update must leave a resting pointer alone.
@@ -562,6 +575,7 @@ export function MatchTable({
     startY: number;
     lastX: number;
     lastY: number;
+    lastMoveMs: number;
     gripOffsetX: number;
     gripOffsetY: number;
     active: boolean;
@@ -1033,11 +1047,6 @@ export function MatchTable({
     return decks;
   }, [seatAppearances, snapshot.viewerSeatId]);
 
-  const interactionRef = useRef<CardInteractionController | null>(null);
-  if (!interactionRef.current) {
-    interactionRef.current = new CardInteractionController();
-  }
-  const interaction = interactionRef.current;
   interaction.setMandatoryDecision(Boolean(cameraDisabled && !activeInspectKey && !physicalPile));
   interaction.setTargetingActive(Boolean(targetingActive));
   interaction.setCombatSelectionActive(Boolean(eligibleAttackers?.size));
@@ -1339,6 +1348,57 @@ export function MatchTable({
     [layout.planarDie, planechase, snapshot.basis.gameId, snapshot.turn?.number, roll],
   );
 
+  const effectivePile = useMemo(
+    () =>
+      cosmeticsOverride && physicalPile
+        ? {
+            ...physicalPile,
+            cards: physicalPile.cards.map((c) => ({ ...c, deck: undefined })),
+          }
+        : physicalPile,
+    [cosmeticsOverride, physicalPile],
+  );
+  const effectiveCasting = useMemo(
+    () =>
+      cosmeticsOverride && physicalCasting
+        ? { ...physicalCasting, deck: undefined }
+        : physicalCasting,
+    [cosmeticsOverride, physicalCasting],
+  );
+  const effectiveStack = useMemo(
+    () =>
+      cosmeticsOverride && physicalStack
+        ? {
+            ...physicalStack,
+            items: physicalStack.items.map((item) => ({ ...item, deck: undefined })),
+          }
+        : physicalStack,
+    [cosmeticsOverride, physicalStack],
+  );
+  const effectiveOpeningHand = useMemo(
+    () =>
+      cosmeticsOverride && physicalOpeningHand
+        ? {
+            ...physicalOpeningHand,
+            cards: physicalOpeningHand.cards.map((c) => ({ ...c, deck: undefined })),
+          }
+        : physicalOpeningHand,
+    [cosmeticsOverride, physicalOpeningHand],
+  );
+  const effectiveDecisionTray = useMemo(
+    () =>
+      cosmeticsOverride && physicalDecisionTray
+        ? {
+            ...physicalDecisionTray,
+            zones: physicalDecisionTray.zones.map((z) => ({
+              ...z,
+              cards: z.cards.map((c) => ({ ...c, deck: undefined })),
+            })),
+          }
+        : physicalDecisionTray,
+    [cosmeticsOverride, physicalDecisionTray],
+  );
+
   useEffect(() => {
     if (!mountedScene || stage.width <= 0 || stage.height <= 0) return;
     mountedScene.update({
@@ -1366,41 +1426,11 @@ export function MatchTable({
           ? null
           : hoveredKey,
       inspection: physicalInspection,
-      pile:
-        cosmeticsOverride && physicalPile
-          ? {
-              ...physicalPile,
-              cards: physicalPile.cards.map((c) => ({ ...c, deck: undefined })),
-            }
-          : physicalPile,
-      casting:
-        cosmeticsOverride && physicalCasting
-          ? { ...physicalCasting, deck: undefined }
-          : physicalCasting,
-      stack:
-        cosmeticsOverride && physicalStack
-          ? {
-              ...physicalStack,
-              items: physicalStack.items.map((item) => ({ ...item, deck: undefined })),
-            }
-          : physicalStack,
-      openingHand:
-        cosmeticsOverride && physicalOpeningHand
-          ? {
-              ...physicalOpeningHand,
-              cards: physicalOpeningHand.cards.map((c) => ({ ...c, deck: undefined })),
-            }
-          : physicalOpeningHand,
-      decisionTray:
-        cosmeticsOverride && physicalDecisionTray
-          ? {
-              ...physicalDecisionTray,
-              zones: physicalDecisionTray.zones.map((z) => ({
-                ...z,
-                cards: z.cards.map((c) => ({ ...c, deck: undefined })),
-              })),
-            }
-          : physicalDecisionTray,
+      pile: effectivePile,
+      casting: effectiveCasting,
+      stack: effectiveStack,
+      openingHand: effectiveOpeningHand,
+      decisionTray: effectiveDecisionTray,
       combat: combatState,
       movementFrame: liveMovementFrame,
       reducedMotion: reduced,
@@ -1436,12 +1466,11 @@ export function MatchTable({
     hoveredKey,
     activeInspectKey,
     physicalInspection,
-    physicalPile,
-    physicalCasting,
-    physicalStack,
-    physicalOpeningHand,
-    physicalDecisionTray,
-    cosmeticsOverride,
+    effectivePile,
+    effectiveCasting,
+    effectiveStack,
+    effectiveOpeningHand,
+    effectiveDecisionTray,
     combatState,
     liveMovementFrame,
     reduced,
@@ -1644,6 +1673,24 @@ export function MatchTable({
           onPointerDown={(event) => {
             if (!canDrag || !object) return;
             if (!event.isPrimary || event.button !== 0) return;
+            const decision = interaction.beginPointerDown({
+              targetKind: "card",
+              visualId: placement.key,
+              pointerId: event.pointerId,
+              pointerType: event.pointerType,
+              clientX: event.clientX,
+              clientY: event.clientY,
+              thresholdPx: 7,
+              holdDelayMs: Number.POSITIVE_INFINITY,
+            });
+            if (
+              !decision.allowCardClick &&
+              decision.owner !== "ordinary-card" &&
+              decision.owner !== "targeting-combat"
+            ) {
+              interaction.endPointer(event.pointerId, true);
+              return;
+            }
             try {
               event.currentTarget.setPointerCapture(event.pointerId);
             } catch {
@@ -1668,6 +1715,7 @@ export function MatchTable({
               startY: event.clientY,
               lastX: event.clientX,
               lastY: event.clientY,
+              lastMoveMs: performance.now(),
               gripOffsetX,
               gripOffsetY,
               active: false,
@@ -1677,11 +1725,19 @@ export function MatchTable({
             if (event.pointerType === "mouse" && !event.buttons && !activeInspectKey) setHoveredKey(placement.key);
             const drag = handDragRef.current;
             if (!drag || drag.key !== placement.key || drag.pointerId !== event.pointerId) return;
-            const dist = Math.hypot(
-              event.clientX - drag.startX,
-              event.clientY - drag.startY,
-            );
-            if (!drag.active && dist >= 7) {
+            const nowMs = performance.now();
+            const dtSec = Math.min(0.05, Math.max(1 / 120, (nowMs - drag.lastMoveMs) / 1000));
+            drag.lastMoveMs = nowMs;
+            const proj = projectedRef.current.get(placement.key);
+            const dragStep = interaction.handlePointerMove({
+              pointerId: event.pointerId,
+              clientX: event.clientX,
+              clientY: event.clientY,
+              dtSec,
+              cardHalfWidthPx: Math.max(40, (proj?.width ?? placement.width) * 0.5),
+              reducedMotion: reduced,
+            });
+            if (!drag.active && dragStep?.held) {
               drag.active = true;
               skipHandClick.current = true;
             }
@@ -1713,8 +1769,18 @@ export function MatchTable({
             } catch {
               // Ignore if pointer capture was not active.
             }
+            const proj = projectedRef.current.get(placement.key);
             // A quick flick can be coalesced to down/up with no intervening move.
-            if (drag.active || Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= 7) {
+            const finalStep = interaction.handlePointerMove({
+              pointerId: event.pointerId,
+              clientX: event.clientX,
+              clientY: event.clientY,
+              dtSec: 1 / 60,
+              cardHalfWidthPx: Math.max(40, (proj?.width ?? placement.width) * 0.5),
+              reducedMotion: reduced,
+            });
+            const releaseResult = interaction.endPointer(event.pointerId, false);
+            if (drag.active || finalStep?.held || releaseResult?.wasHeld) {
               skipHandClick.current = true;
               const bounds = root.current?.getBoundingClientRect();
               const x = bounds ? event.clientX - bounds.left : event.clientX;
@@ -1788,7 +1854,12 @@ export function MatchTable({
               if (role) onInspectRole?.(sourceRect(event.currentTarget));
               return;
             }
-            if (inFan && skipHandClick.current && event.detail !== 0) {
+            if (
+              inFan &&
+              event.detail !== 0 &&
+              (skipHandClick.current ||
+                !interaction.shouldAcceptCardClick(placement.key, false))
+            ) {
               skipHandClick.current = false;
               return;
             }

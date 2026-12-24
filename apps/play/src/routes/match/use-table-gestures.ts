@@ -28,13 +28,15 @@ interface GestureOptions {
 
 function classifyTablePointerTarget(target: EventTarget | null): PointerTargetKind {
   if (!(target instanceof Element)) return "ui-control";
-  if (target.closest("[data-pile]")) return "pile";
+  if (target.closest("[data-pile]") || target.closest("[data-physical-pile]")) return "pile";
   if (
     target.closest("[data-board-card]") ||
     target.closest('[data-zone="hand"]') ||
     target.closest('[data-zone="command"]') ||
     target.closest('[data-zone="exile"]') ||
-    target.closest("[data-physical-inspect-card]")
+    target.closest("[data-physical-inspect-card]") ||
+    target.closest("[data-opening-card]") ||
+    target.closest("[data-card-zone]")
   ) {
     return "card";
   }
