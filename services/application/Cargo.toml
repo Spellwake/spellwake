@@ -3,9 +3,22 @@ name = "spellwake-application"
 version = "0.1.0"
 edition = "2024"
 publish = false
+autotests = false
 
 # Own lockfile/target while the native engine's qualification work is in flight.
 [workspace]
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[[test]]
+name = "formats"
+path = "tests/formats.rs"
+
+[[test]]
+name = "database"
+path = "tests/database.rs"
 
 [features]
 # An isolated, loopback-only stack for browser integration tests.

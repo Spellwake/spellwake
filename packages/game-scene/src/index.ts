@@ -116,6 +116,26 @@ export {
 } from "./harness";
 
 export {
+  CARD_DIAGNOSTICS_WINDOW_KEY,
+  getCardDiagnosticsSnapshot,
+  getFoilStageDiagnostics,
+  getLibraryBackDiagnostics,
+  isCardDiagnosticsEnabled,
+  registerLiveSceneDiagnostics,
+  resetCardDiagnosticsCounters,
+  resetFoilStageDiagnostics,
+  resetLibraryBackDiagnostics,
+  setCardDiagnosticsEnabled,
+  type CardActorDiagnosticSnapshot,
+  type CardDiagnosticsSnapshot,
+  type FoilStageDiagnostics,
+  type LibraryBackDiagnostics,
+  type LiveSceneDiagnosticsProvider,
+  type LiveSceneDiagnosticsSnapshot,
+  type SpellwakeCardDiagnosticsBridge,
+} from "./card-diagnostics";
+
+export {
   mountCosmeticSleeve3D,
   paintCosmeticSleeve2D,
   renderCosmeticSleeveTile3D,

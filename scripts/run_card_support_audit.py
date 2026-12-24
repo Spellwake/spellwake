@@ -99,7 +99,7 @@ def main():
                     "--lib","--",*filters,"--include-ignored","--nocapture","--test-threads=4"],
                     cwd=ROOT,env=env,stdout=log,stderr=subprocess.STDOUT,check=True)
                 subprocess.run(["cargo","test","--offline","--locked","-p","spellwake-card-programs",
-                    "--test","batch_combat","--","--include-ignored","--nocapture","--test-threads=2"],
+                    "--test","integration","batch_combat::","--","--include-ignored","--nocapture","--test-threads=2"],
                     cwd=ROOT,env=env,stdout=log,stderr=subprocess.STDOUT,check=True)
             except subprocess.CalledProcessError:
                 log.flush()

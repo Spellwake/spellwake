@@ -52,4 +52,24 @@ test("an answer cannot be reused for a changed declaration, viewer, decision or 
   }
   expect(playerCombatProbeSchema.safeParse({ ...response, hiddenAssignments: [blocker] }).success).toBe(false);
   expect(playerCombatProbeSchema.safeParse({ ...response, canSubmit: null }).success).toBe(false);
+
+  const structured = playerCombatProbeSchema.parse({
+    ...response,
+    requiresDeclaration: true,
+    reasons: [
+      { kind: "menace-deficit", attacker: "a", required: 2, assigned: 1 },
+      { kind: "unpayable-combat-tax" },
+    ],
+    menaceDeficits: [{ attacker: "a", required: 2, assigned: 1, missing: 1 }],
+    banding: { valid: false, bandCount: 1, invalidBands: [0] },
+    remainingCaps: {
+      maxAttackers: 1,
+      defenderLimits: [{ defender, remaining: 1 }],
+      blockerLimits: [{ attacker: "a", remaining: 1 }],
+    },
+    taxes: { generic: "2", whitePhyrexian: "0", life: "0", extraCostCount: 0, payable: false },
+    legalAttackers: [{ attacker: "a", defenders: [defender], banding: false, required: true }],
+    legalBlockers: [{ blocker: "b", attackers: ["a"], maximumBlocks: 1, required: false }],
+  });
+  expect(validPlayerCombatProbe(structured, issued)).toBe(true);
 });

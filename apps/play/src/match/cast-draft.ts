@@ -1,15 +1,179 @@
-import { type DivisionAmount, divisionAmount, divisionAmountSchema } from "@spellwake/application-contracts";
-import { setDivisionShare } from "./target-list";
-import { indispensable } from "./object-cost";
 import {
+  type DivisionAmount,
+  divisionAmount,
+  divisionAmountSchema,
   playerTargetKey,
   type PlayerCastResource,
   type PlayerCastOffer,
   type PlayerCastCostOption,
+  type PlayerChoice,
+  type PlayerDecision,
+  type PlayerDecisionProbe,
+  type PlayerDomain,
+  type PlayerObject,
+  type PlayerPayment,
+  type PlayerSnapshot,
   type PlayerTarget,
 } from "@spellwake/application-contracts";
-import { activationTargets, independentGroup, requiredTargetProgress, undoActivationTarget } from "./activation-targets";
+import { setDivisionShare } from "./target-list";
+import { usesResolutionCasting } from "./decision-routing";
+import { printedModeLabels } from "./cast-mode-labels";
+import type { DecisionManaSource } from "./action-wiring";
 import type { MatchActionCommand } from "./match-sources";
+
+export type TargetStepProbe = Extract<PlayerDecisionProbe, { kind: "target-step" }>;
+
+export function targetGroupLabel(current: number, width: number) {
+  return width > 1 ? `Group ${current} / ${width}` : "Targets";
+}
+
+export function undoTargetGroup(groups: PlayerTarget[][]) {
+  const current = groups.at(-1);
+  if (!current?.length) return groups.length > 1 ? groups.slice(0, -1) : undefined;
+  return [...groups.slice(0, -1), current.slice(0, -1)];
+}
+
+/** Pure prefix lookup over engine-emitted `targetPlans` (zero client solver). */
+export function planNextTargets(
+  plans: PlayerTarget[][][],
+  groups: PlayerTarget[][],
+  singleSet = false,
+) {
+  const index = groups.length - 1;
+  const width = plans[0]?.length ?? 0;
+  const next = new Map<string, PlayerTarget>();
+  const size = plans[0]?.[0]?.length ?? 0;
+  if (
+    singleSet &&
+    width === 1 &&
+    index === 0 &&
+    size >= 3 &&
+    plans.every((plan) => plan.length === 1 && plan[0]?.length === size)
+  ) {
+    const picked = new Set(groups[0]!.map(playerTargetKey));
+    let witness: PlayerTarget[][] | undefined;
+    for (const plan of plans) {
+      const remaining = plan[0]!.filter(
+        (target) => !picked.has(playerTargetKey(target)),
+      );
+      if (remaining.length + groups[0]!.length !== size) continue;
+      if (!remaining.length) witness = plan;
+      for (const target of remaining) next.set(playerTargetKey(target), target);
+    }
+    return { targets: [...next.values()], ready: !!witness, last: true, width, witness };
+  }
+  let ready = false;
+  for (const plan of plans) {
+    if (index < 0 || index >= width || plan.length !== width) continue;
+    if (
+      !groups.every((group, i) => {
+        const offered = plan[i]!;
+        return (
+          (i === index || group.length === offered.length) &&
+          group.every(
+            (target, j) =>
+              offered[j] &&
+              playerTargetKey(target) === playerTargetKey(offered[j]!),
+          )
+        );
+      })
+    ) {
+      continue;
+    }
+    const target = plan[index]![groups[index]!.length];
+    if (target) next.set(playerTargetKey(target), target);
+    else ready = true;
+  }
+  return { targets: [...next.values()], ready, last: groups.length === width, width };
+}
+
+/**
+ * Simple distinct target-group UI state (engine `/decision-probe` `target-step`
+ * supplies authoritative `legalNextTargets` and `canSubmit` for any constrained slots).
+ */
+export function simpleSlotGroup(route: {
+  slots?: readonly {
+    group?: number | undefined;
+    minimum?: number | undefined;
+    maximum?: number | undefined;
+    tuples?: readonly unknown[] | undefined;
+    division?: unknown;
+    targets: readonly PlayerTarget[];
+  }[] | undefined;
+  useSlotTargets?: boolean | undefined;
+  targetPlans?: readonly unknown[] | undefined;
+}) {
+  const { slots } = route;
+  const first = slots?.[0];
+  if (
+    !first ||
+    first.group === undefined ||
+    route.useSlotTargets ||
+    route.targetPlans?.length ||
+    !slots.every(
+      (slot) =>
+        slot.group === first.group &&
+        !slot.tuples?.length &&
+        !slot.division &&
+        slot.targets.length === first.targets.length &&
+        slot.targets.every(
+          (t, i) => playerTargetKey(t) === playerTargetKey(first.targets[i]!),
+        ),
+    )
+  ) {
+    return undefined;
+  }
+  const maximum = first.maximum ?? slots.length;
+  const minimum = first.minimum ?? maximum;
+  if (
+    minimum > maximum ||
+    (first.maximum !== undefined &&
+      (slots.length !== 1 ||
+        first.minimum === undefined ||
+        maximum > first.targets.length))
+  ) {
+    return undefined;
+  }
+  const legal = new Map(first.targets.map((t) => [playerTargetKey(t), t]));
+  return (picked: readonly PlayerTarget[], probe?: TargetStepProbe | null) => {
+    const remaining = new Map(legal);
+    const valid =
+      picked.length <= maximum &&
+      picked.every((t) => remaining.delete(playerTargetKey(t)));
+    if (probe) {
+      return {
+        ready: probe.canSubmit,
+        last: true,
+        width: 1,
+        targets: valid && picked.length < maximum ? probe.legalNextTargets : [],
+        witness: undefined,
+      };
+    }
+    return {
+      ready: valid && picked.length >= minimum,
+      last: true,
+      width: 1,
+      targets: valid && picked.length < maximum ? [...remaining.values()] : [],
+      witness: undefined,
+    };
+  };
+}
+
+/** True when a route carries engine-constrained slot metadata that `/decision-probe` evaluates. */
+export function needsTargetStepProbe(route?: {
+  slots?: readonly CastSlotOffer[] | undefined;
+} | null): boolean {
+  return Boolean(
+    route?.slots?.some(
+      (s) =>
+        s.distinctSlots ||
+        s.requireEachOf?.length ||
+        s.division?.requireOneOf?.length ||
+        s.secondTargetMasks?.length ||
+        s.thirdTargetMasks?.length,
+    ),
+  );
+}
 
 /**
  * Casting a spell from hand, as approved (BC-01 to BC-09, MC-01 to MC-06,
@@ -417,14 +581,13 @@ function targetPrices(offer: CastOffer, x?: number) {
     const keys = new Set(a.targets.map(castTargetKey));
     if (!b.targets.some(t => keys.has(castTargetKey(t)))) return rows;
   }
-  if (independentGroup(a) && independentGroup(b)) {
-    const excluded = (row: CastCostOption, other: CastCostOption) => {
-      const keys = new Set(other.slots![0]!.targets.map(castTargetKey));
-      const first = row.slots![0]!;
-      return (first.minimum ?? first.maximum ?? row.slots!.length) > 0 &&
-        first.requireEachOf?.some(set => set.every(t => !keys.has(castTargetKey(t))));
-    };
-    if (excluded(a,b) || excluded(b,a)) return rows;
+  if (simpleSlotGroup(a) && simpleSlotGroup(b)) {
+    const aKeys = new Set(a.slots![0]!.targets.map(castTargetKey));
+    const bKeys = new Set(b.slots![0]!.targets.map(castTargetKey));
+    if (!a.slots![0]!.targets.some((t) => bKeys.has(castTargetKey(t))) &&
+        !b.slots![0]!.targets.some((t) => aKeys.has(castTargetKey(t)))) {
+      return rows;
+    }
   }
   if (a.useSlotTargets && b.useSlotTargets && a.slots?.length === b.slots?.length &&
       a.slots?.[0]?.tuples?.length && b.slots?.[0]?.tuples?.length) {
@@ -439,7 +602,7 @@ function startTargetPrices(offer: CastOffer, draft: CastDraft): CastStep | undef
   const prices = targetPrices(offer, draft.chosenX);
   if (!prices) return;
   const next: CastDraft = { ...draft, stage: "target", targetQuotes: JSON.stringify(prices) };
-  if (independentGroup(prices[0]!)) return continueGroups(offer, withGroups(next, [[]]));
+  if (simpleSlotGroup(prices[0]!)) return continueGroups(offer, withGroups(next, [[]]));
   return { kind: "draft", draft: { ...next, targets: Array(prices[0]!.slots?.length ?? 1).fill(null) } };
 }
 
@@ -448,7 +611,7 @@ const unionTargets = (rows: readonly (readonly CastTarget[])[]) =>
 
 function pricedGroups(offer: CastOffer, draft: Pick<CastDraft, "chosenX" | "groups">) {
   return castOptionsAt(offer, draft.chosenX).flatMap(price => {
-    const progress = independentGroup(price)?.(draft.groups?.[0] ?? []);
+    const progress = simpleSlotGroup(price)?.(draft.groups?.[0] ?? []);
     return progress && (progress.ready || progress.targets.length) ? [{price, progress}] : [];
   });
 }
@@ -554,17 +717,28 @@ export function targetRoute(offer: CastOffer, draft?: Pick<CastDraft, "chosenX" 
 }
 
 /** Both spells and abilities follow only prefixes of complete engine announcements. */
-export function castGroupProgress(offer: CastOffer, draft: CastDraft) {
+export function castGroupProgress(
+  offer: CastOffer,
+  draft: CastDraft,
+  probe?: TargetStepProbe | null,
+) {
   if (draft.targetQuotes && !draft.costOptionId && draft.groups) {
     const rows = pricedGroups(offer, draft);
-    return { width: 1, last: true, ready: rows.some(r => r.progress.ready),
-      targets: unionTargets(rows.map(r => r.progress.targets)), witness: undefined };
+    return {
+      width: 1,
+      last: true,
+      ready: rows.some((r) => r.progress.ready),
+      targets: unionTargets(rows.map((r) => r.progress.targets)),
+      witness: undefined,
+    };
   }
   const route = targetRoute(offer, draft);
-  const independent = independentGroup(route);
-  if (independent && draft.groups?.length === 1) return independent(draft.groups[0]!);
+  const group = simpleSlotGroup(route);
+  if (group && draft.groups?.length === 1) return group(draft.groups[0]!, probe);
   const plans = route.targetPlans;
-  return plans && draft.groups ? activationTargets(plans, draft.groups, route.targetQuery === undefined) : undefined;
+  return plans && draft.groups
+    ? planNextTargets(plans, draft.groups, route.targetQuery === undefined)
+    : undefined;
 }
 
 function withGroups(draft: CastDraft, groups: CastTarget[][]): CastDraft {
@@ -589,84 +763,45 @@ export function finishCastGroup(offer: CastOffer, draft: CastDraft): CastStep {
   return continueGroups(offer, withGroups(draft, [...draft.groups, []]));
 }
 
-export function targetRequirements(slots: readonly CastSlotOffer[] | undefined) {
-  const single = slots?.find(slot => slot.division)?.division?.requireOneOf;
-  return slots?.[0]?.requireEachOf ?? (single ? [single] : []);
-}
-
-function requirementProgress(
-  slots: readonly CastSlotOffer[] | undefined,
-  shares: readonly CastShare[] = [],
-  fixed: readonly (CastTarget | null)[] = [],
-  openShares = 0,
-) {
-  const divided = slots?.find(s => s.division);
-  const rows = targetRequirements(slots);
-  if (!rows.length || !slots) return;
-  const remaining = slots.filter(s => !s.division).slice(fixed.length)
-    .map(slot => ({ targets: slot.targets, count: 1 }));
-  if (openShares && divided) remaining.push({ targets: divided.targets, count: openShares });
-  return requiredTargetProgress(rows, [...shares.map(s => s.target), ...fixed], remaining);
-}
-
-/** Keep bit positions in offer order. A joint triple indexes its final
- * choices by both preceding positions, a chain only by the last one. */
-export function linkedTargets(slots: readonly CastSlotOffer[], prefix: readonly (CastTarget | null)[]) {
-  const at = (i: number) => {
-    const pick = prefix[i];
-    return pick ? slots[i]!.targets.findIndex(t => castTargetKey(t) === castTargetKey(pick)) : -1;
-  };
-  const last = prefix.length - 1;
-  const index = at(last);
-  const targets = slots[prefix.length]!.targets;
-  const joint = slots[0]!.thirdTargetMasks;
-  if (last === 1 && joint) {
-    const i = at(0);
-    if (i < 0 || index < 0) return [];
-    const offset = (i * slots[1]!.targets.length + index) * Math.ceil(targets.length / 32);
-    return targets.filter((_, k) => (joint[offset + (k >>> 5)]! & (1 << (k & 31))) !== 0);
-  }
-  const row = slots[last]!.secondTargetMasks?.[index];
-  return row ? targets.filter((_, j) => (row[j >>> 5]! & (1 << (j & 31))) !== 0) : [];
-}
-
-/** Use the same exact matching as object costs. Required targets can be
- * reassigned along an augmenting path without losing their coverage. */
-function distinctContinuation(
-  later: readonly CastSlotOffer[], prefix: readonly (CastTarget | null)[],
-) {
-  const used = new Set(prefix.flatMap(t => t ? [castTargetKey(t)] : []));
-  const reserved = indispensable(later.map(slot => ({ candidates: slot.targets.map(castTargetKey) })), used);
-  return (target: CastTarget) => !!reserved && !used.has(castTargetKey(target)) &&
-    !reserved.has(castTargetKey(target));
-}
-
 /** The targets a draft will be asked for, in printed order. */
 export function castSteps(
   offer: CastOffer,
   modes: readonly number[],
-  draft?: Pick<CastDraft, "chosenX" | "kicker" | "costOptionId"> & Partial<Pick<CastDraft, "targets" | "groups" | "shares" | "targetQuotes">>,
+  draft?: Pick<CastDraft, "chosenX" | "kicker" | "costOptionId"> &
+    Partial<Pick<CastDraft, "targets" | "groups" | "shares" | "targetQuotes">>,
   activeIndex?: number,
+  probe?: TargetStepProbe | null,
 ): CastTargetStep[] {
   if (offer.divide) return [];
   if (draft?.targetQuotes && !draft.costOptionId) {
     if (!draft.groups) {
       const rows = pricedSteps(offer, draft);
-      return rows[0]?.steps.map((step, i) => ({ ...step,
-        targets: unionTargets(rows.map(row => row.steps[i]!.targets)) })) ?? [];
+      return (
+        rows[0]?.steps.map((step, i) => ({
+          ...step,
+          targets: unionTargets(rows.map((row) => row.steps[i]!.targets)),
+        })) ?? []
+      );
     }
-    const targets = unionTargets(pricedGroups(offer, draft).map(row => row.progress.targets));
-    const steps: CastTargetStep[] = draft.groups.flat().map(t => ({ask: ASK, targets: [t], of: null}));
-    if (targets.length) steps.push({ask: ASK, targets, of: null});
+    const targets = unionTargets(
+      pricedGroups(offer, draft).map((row) => row.progress.targets),
+    );
+    const steps: CastTargetStep[] = draft.groups
+      .flat()
+      .map((t) => ({ ask: ASK, targets: [t], of: null }));
+    if (targets.length) steps.push({ ask: ASK, targets, of: null });
     return steps;
   }
   const route = targetRoute(offer, draft);
   const plans = route.targetPlans;
-  const independent = independentGroup(route);
-  if (draft?.groups && (plans || independent)) {
-    const picked: CastTargetStep[] = draft.groups.flatMap(group =>
-      group.map(target => ({ ask: ASK, targets: [target], of: null })));
-    const { targets } = independent ? independent(draft.groups[0]!) : activationTargets(plans!, draft.groups, route.targetQuery === undefined);
+  const group = simpleSlotGroup(route);
+  if (draft?.groups && (plans || group)) {
+    const picked: CastTargetStep[] = draft.groups.flatMap((g) =>
+      g.map((target) => ({ ask: ASK, targets: [target], of: null })),
+    );
+    const { targets } = group
+      ? group(draft.groups[0]!, probe)
+      : planNextTargets(plans!, draft.groups, route.targetQuery === undefined);
     if (targets.length) picked.push({ ask: ASK, targets, of: null });
     return picked;
   }
@@ -682,43 +817,58 @@ export function castSteps(
           ]
         : [],
     );
-  const activeSlots = route.slots?.filter(slot => !slot.division);
+  const activeSlots = route.slots?.filter((slot) => !slot.division);
   if (activeSlots) {
     const tuples = activeSlots[0]?.tuples;
     return activeSlots.map((slot, index) => {
-      // During a click only the active continuation is needed. Reconciliation
-      // still rechecks every position when a new quote arrives.
-      if (activeIndex !== undefined && activeIndex !== index)
-        return { ask: slot.ask, targets: [], of: { kind: "slot" as const, slot: slot.group ?? index } };
-      const prefix = draft?.targets?.slice(0, index) ?? [];
-      if (index && activeSlots[0]?.secondTargetMasks && prefix.length === index) {
-        return { ask: slot.ask, targets: linkedTargets(activeSlots, prefix),
-          of: { kind: "slot" as const, slot: index } };
+      if (activeIndex !== undefined && activeIndex !== index) {
+        return {
+          ask: slot.ask,
+          targets: [],
+          of: { kind: "slot" as const, slot: slot.group ?? index },
+        };
       }
-      // Reserve this position for the candidate and look ahead through all later slots.
-      const distinct = activeSlots[0]?.distinctSlots && prefix.length === index
-        ? distinctContinuation(activeSlots.slice(index + 1), prefix) : undefined;
-      const rule = prefix.length === index && prefix.every(Boolean)
-        ? requirementProgress(route.slots, draft?.shares, [...prefix, null]) : undefined;
+      if (probe && activeIndex === index) {
+        return {
+          ask: slot.ask,
+          targets: probe.legalNextTargets,
+          of: { kind: "slot" as const, slot: slot.group ?? index },
+        };
+      }
       return {
         ask: slot.ask,
-        targets: tuples?.length ? slot.targets.filter(target => tuples.some(row =>
-          row.length === activeSlots.length && row.every((candidate, j) => {
-            const pick = j === index ? target : draft?.targets?.[j];
-            return j > index || !pick || castTargetKey(pick) === castTargetKey(candidate);
-          }))) : slot.targets.filter(target =>
-            (!rule || rule.allows(target)) &&
-            (distinct ? distinct(target) : slot.group === undefined || !draft?.targets?.some((pick, i) =>
-              i < index && activeSlots[i]?.group === slot.group && pick &&
-              castTargetKey(pick) === castTargetKey(target)))),
+        targets: tuples?.length
+          ? slot.targets.filter((target) =>
+              tuples.some(
+                (row) =>
+                  row.length === activeSlots.length &&
+                  row.every((candidate, j) => {
+                    const pick = j === index ? target : draft?.targets?.[j];
+                    return (
+                      j > index ||
+                      !pick ||
+                      castTargetKey(pick) === castTargetKey(candidate)
+                    );
+                  }),
+              ),
+            )
+          : slot.targets.filter(
+              (target) =>
+                slot.group === undefined ||
+                !draft?.targets?.some(
+                  (pick, i) =>
+                    i < index &&
+                    activeSlots[i]?.group === slot.group &&
+                    pick &&
+                    castTargetKey(pick) === castTargetKey(target),
+                ),
+            ),
         of: { kind: "slot" as const, slot: slot.group ?? index },
       };
     });
   }
   const targets = effectiveTargets(offer, draft);
-  return targets === null
-    ? []
-    : [{ ask: ASK, targets, of: null }];
+  return targets === null ? [] : [{ ask: ASK, targets, of: null }];
 }
 
 const offered = (targets: readonly CastTarget[], target: CastTarget) =>
@@ -874,7 +1024,7 @@ function settle(offer: CastOffer, draft: CastDraft): CastStep {
 /** Go on to the first target, or finish when nothing is targeted. */
 function toTargets(offer: CastOffer, draft: CastDraft): CastStep {
   const route = targetRoute(offer, draft);
-  if (route.targetPlans?.length || independentGroup(route))
+  if (route.targetPlans?.length || simpleSlotGroup(route))
     return continueGroups(offer, withGroups(draft, [[]]));
   const steps = castSteps(offer, draft.modes, draft);
   if (steps.length === 0) return settle(offer, draft);
@@ -1183,7 +1333,7 @@ export const canGoBack = (draft: CastDraft | null): boolean =>
 export function backCast(draft: CastDraft): CastStep {
   if (!canGoBack(draft)) return IGNORED;
   if (draft.groups) {
-    const groups = undoActivationTarget(draft.groups);
+    const groups = undoTargetGroup(draft.groups);
     if (groups) return { kind: "draft", draft: withGroups(draft, groups) };
     draft = { ...draft };
     delete draft.groups;
@@ -1283,10 +1433,6 @@ export function canAddShare(
   if (!division || !draft || !offered(division.targets, target)) return false;
   if (shareOf(draft, target) || draft.shares.length >= division.most)
     return false;
-  const offer = offerFor(offers, draft.source)!;
-  const rule = requirementProgress(targetRoute(offer, draft).slots, draft.shares, [],
-    division.most - draft.shares.length - 1);
-  if (rule && !rule.allows(target)) return false;
   return (
     BigInt(sharedOut(draft)) < BigInt(division.total) ||
     donor(division, draft.shares, target) !== undefined
@@ -1423,7 +1569,6 @@ export function canConfirmShares(
     division &&
     draft &&
     offer &&
-    requirementProgress(targetRoute(offer, draft).slots, draft.shares)?.ready !== false &&
     draft.shares.length >= 1 &&
     draft.shares.length <= division.most &&
     new Set(draft.shares.map(s => castTargetKey(s.target))).size === draft.shares.length &&
@@ -1506,9 +1651,6 @@ export function reconcileCast(
         !divisionAmountSchema.safeParse(share.amount).success || BigInt(share.amount) < BigInt(division.minimum)) ||
       BigInt(sharedOut(draft)) > BigInt(division.total)
     )
-      return null;
-    const remaining = draft.stage === "divide" ? division.most - draft.shares.length : 0;
-    if (requirementProgress(targetRoute(offer, draft).slots, draft.shares, [], remaining)?.ready === false)
       return null;
     if (draft.stage === "divide") return draft;
     if (BigInt(sharedOut(draft)) !== BigInt(division.total)) return null;
@@ -1621,4 +1763,539 @@ export function mapCastOffers(offers: readonly PlayerCastOffer[], autoTap: boole
       payment: autoTap ? "automatic" : "paused",
       paySources: offer.paySources ?? [],
     }));
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Unified mid-resolution casting adapter (same CastOffer / CastDraft flow)  */
+/* -------------------------------------------------------------------------- */
+
+export type ResolutionFaceDomain = Extract<
+  PlayerDomain,
+  {
+    kind:
+      | "impulse-cast"
+      | "madness-cast"
+      | "suspended-cast"
+      | "rebound-cast"
+      | "cascade-cast";
+  }
+>;
+
+export type ResolutionRouteSpec = {
+  id: string;
+  label: string;
+  face: ResolutionFaceDomain;
+  variant?: { face?: "split-left" | "split-right"; adventure?: boolean };
+};
+
+export type ResolutionManaChoice = DecisionManaSource & {
+  output: NonNullable<DecisionManaSource["castMana"]>[number];
+  id: string;
+};
+
+/** Use only this decision's visible spell when a prompt-choice wraps an immediate cast. */
+export function immediateSpell(
+  { castingSource, domain }: Pick<PlayerDecision, "castingSource" | "domain">,
+  objects: readonly PlayerObject[],
+) {
+  if (!castingSource || domain.kind !== "prompt-choice") return;
+  const prompt = domain.prompt;
+  if (prompt.kind === "objects") {
+    if (
+      domain.category !== "generic" ||
+      prompt.hidden ||
+      prompt.candidates.length !== 1 ||
+      prompt.candidates[0] !== castingSource ||
+      prompt.minimum !== "0" ||
+      prompt.maximum !== "1"
+    ) {
+      return;
+    }
+  } else if (prompt.kind !== "targets" && prompt.kind !== "options") {
+    return;
+  }
+  const card = objects.find((object) => object.handle === castingSource);
+  if (
+    card?.identity.kind !== "known" ||
+    card.faceDown ||
+    card.exiledFaceDown ||
+    card.foretoldOnTurn !== undefined
+  ) {
+    return;
+  }
+  return {
+    handle: castingSource,
+    face: card.identity.characteristics,
+    offer: prompt.kind === "objects",
+  };
+}
+
+export function resolutionRoutesFor(
+  domain: PlayerDomain,
+  faceOf: (id: string) => { name: string } | null,
+): ResolutionRouteSpec[] {
+  if (!usesResolutionCasting(domain)) return [];
+  if (domain.kind === "split-cast") {
+    const names = faceOf(domain.right.spell)?.name.split(" // ");
+    const result: ResolutionRouteSpec[] = [];
+    if (domain.left) {
+      result.push({
+        id: "left",
+        label: names?.[1] ? names[0]! : "Left half",
+        face: domain.left,
+        variant: { face: "split-left" },
+      });
+    }
+    result.push({
+      id: "right",
+      label: names?.[1] ?? "Right half",
+      face: domain.right,
+      variant: { face: "split-right" },
+    });
+    return result;
+  }
+  if (domain.kind === "adventure-cast") {
+    const names = faceOf(domain.adventure.spell)?.name.split(" // ");
+    const result: ResolutionRouteSpec[] = [];
+    if (domain.normal) {
+      result.push({
+        id: "normal",
+        label: names?.[0] ?? "Main spell",
+        face: domain.normal,
+      });
+    }
+    result.push({
+      id: "adventure",
+      label: names?.[1] ?? "Adventure",
+      face: domain.adventure,
+      variant: { adventure: true },
+    });
+    return result;
+  }
+  return [
+    {
+      id: "cast",
+      face: domain,
+      label: "Cast " + (faceOf(domain.spell)?.name ?? "spell"),
+    },
+  ];
+}
+
+export function resolutionManaChoices(
+  sources: readonly DecisionManaSource[],
+): ResolutionManaChoice[] {
+  return sources.flatMap((src) =>
+    (src.castMana ?? []).map((output, i) => ({
+      ...src,
+      output,
+      id: JSON.stringify([src.source, src.ability, i]),
+    })),
+  );
+}
+
+export function toggleResolutionManaChoice(
+  sources: readonly ResolutionManaChoice[],
+  taps: readonly string[],
+  choice: string,
+): readonly string[] {
+  const selected = sources.find((option) => option.id === choice);
+  if (!selected) return taps;
+  const rest = taps.filter((id) =>
+    sources.some(
+      (option) => option.id === id && option.source !== selected.source,
+    ),
+  );
+  return taps.includes(choice) ? rest : [...rest, choice];
+}
+
+function formatSimplePrice(
+  generic: number,
+  required: readonly { color: string; amount: string }[],
+): string {
+  const code: Record<string, string> = {
+    white: "W",
+    blue: "U",
+    black: "B",
+    red: "R",
+    green: "G",
+    colourless: "C",
+  };
+  const parts: string[] = [];
+  if (generic > 0) parts.push(`{${generic}}`);
+  for (const row of required) {
+    const n = Number(row.amount);
+    const sym = code[row.color] ?? row.color;
+    for (let i = 0; i < Math.min(n, 8); i++) parts.push(`{${sym}}`);
+    if (n > 8) parts.push(`${n}{${sym}}`);
+  }
+  return parts.join("") || "{0}";
+}
+
+function resolutionSlotsOf(face: ResolutionFaceDomain): {
+  slots?: CastSlotOffer[];
+  useSlotTargets?: boolean;
+  targets: readonly CastTarget[] | null;
+} {
+  const impulse = face.kind === "impulse-cast" ? face : null;
+  if (face.targetSlots?.length) {
+    return {
+      useSlotTargets: true,
+      targets: null,
+      slots: face.targetSlots.map((slot) => ({
+        ask: ASK,
+        group: slot.slotIndex,
+        minimum: slot.minimum,
+        maximum: slot.maximum,
+        targets: slot.targets,
+        ...(slot.divisionTotal !== undefined
+          ? { division: { total: slot.divisionTotal, maximum: slot.maximum } }
+          : {}),
+      })),
+    };
+  }
+  if (impulse?.fixedTargets?.length) {
+    return {
+      targets: null,
+      slots: impulse.fixedTargets.map((targets) => ({ ask: ASK, targets })),
+    };
+  }
+  if (impulse?.permanentTargets) {
+    const pt = impulse.permanentTargets;
+    return {
+      targets: null,
+      slots: [
+        {
+          ask: ASK,
+          group: 0,
+          minimum: pt.minimum,
+          maximum: pt.maximum,
+          targets: pt.targets,
+          ...(pt.divisionTotal !== undefined
+            ? { division: { total: pt.divisionTotal, maximum: pt.maximum } }
+            : {}),
+        },
+      ],
+    };
+  }
+  return { targets: face.targetRequired ? face.targets : null };
+}
+
+/**
+ * Project a mid-resolution cast decision onto the ONE unified `CastOffer` schema
+ * shared with priority casting (`cast-draft.ts` + `casting.tsx`).
+ */
+export function resolutionDecisionToCastOffer(
+  domain: PlayerDomain,
+  snapshot: Pick<PlayerSnapshot, "players" | "viewerSeatId" | "visibleObjects">,
+  faceOf: (id: string) => { name: string; rulesText?: string | undefined } | null,
+  manaOptions: readonly ResolutionManaChoice[],
+): { offer: CastOffer; routes: ResolutionRouteSpec[] } | null {
+  const routes = resolutionRoutesFor(domain, faceOf);
+  if (!routes.length) return null;
+  const primary = routes[0]!.face;
+  const card = faceOf(primary.spell);
+  const viewer = snapshot.players.find((p) => p.seatId === snapshot.viewerSeatId);
+  const poolTotal =
+    (viewer?.manaPool.reduce((n, row) => n + Number(row.amount), 0) ?? 0) +
+    [
+      ...manaOptions.reduce((bySrc, opt) => {
+        const amt = opt.output.produces.reduce(
+          (sum, p) => sum + Number(p.amount),
+          0,
+        );
+        bySrc.set(opt.source, Math.max(bySrc.get(opt.source) ?? 0, amt));
+        return bySrc;
+      }, new Map<string, number>()).values(),
+    ].reduce((a, b) => a + b, 0);
+
+  const hasCost = (face: ResolutionFaceDomain) =>
+    (face.kind === "impulse-cast" || face.kind === "madness-cast") &&
+    (Number(face.generic) > 0 ||
+      face.required.length > 0 ||
+      Boolean(face.allowsX) ||
+      (face.kind === "impulse-cast" && Boolean(face.allowsAlternative)));
+
+  const buildOption = (
+    route: ResolutionRouteSpec,
+    id: string,
+    label: string,
+    useAlternative: boolean,
+    x?: number,
+    entwine?: boolean,
+  ): CastCostOption => {
+    const face = route.face;
+    const impulse = face.kind === "impulse-cast" ? face : null;
+    const altPrice =
+      useAlternative && impulse?.alternativePrice ? impulse.alternativePrice : null;
+    const baseGeneric =
+      face.kind === "impulse-cast" || face.kind === "madness-cast"
+        ? Number(altPrice?.generic ?? face.generic) +
+          Number(altPrice?.genericOffset ?? face.genericOffset ?? 0) +
+          (x !== undefined
+            ? x * (altPrice?.xManaSymbols ?? face.xManaSymbols ?? 1)
+            : 0) +
+          (entwine && impulse?.modes?.entwinePrice
+            ? Number(impulse.modes.entwinePrice.generic)
+            : 0)
+        : 0;
+    const required =
+      face.kind === "impulse-cast" || face.kind === "madness-cast"
+        ? [
+            ...(altPrice?.required ?? face.required),
+            ...(entwine && impulse?.modes?.entwinePrice
+              ? impulse.modes.entwinePrice.required
+              : []),
+          ]
+        : [];
+    const targetlessAlt = useAlternative && Boolean(impulse?.alternativeTargetless);
+    const slotInfo = targetlessAlt
+      ? { targets: null }
+      : resolutionSlotsOf(face);
+    return {
+      id,
+      label,
+      cost: formatSimplePrice(Math.max(0, baseGeneric), required),
+      resources: [],
+      paySources: [],
+      targets: slotInfo.targets,
+      ...(slotInfo.slots ? { slots: slotInfo.slots } : {}),
+      ...(slotInfo.useSlotTargets ? { useSlotTargets: true } : {}),
+      ...(route.variant?.face ? { face: route.variant.face } : {}),
+      ...(route.variant?.adventure ? { adventure: true } : {}),
+      ...(useAlternative ? { useAlternative: true } : {}),
+      ...(x !== undefined ? { x } : {}),
+      ...(entwine && impulse?.modes?.entwineIndex !== undefined
+        ? { additional: [{ index: impulse.modes.entwineIndex, times: "1" }] }
+        : {}),
+    };
+  };
+
+  const singleRoute = routes.length === 1 ? routes[0]! : null;
+  const singleImpulse =
+    singleRoute?.face.kind === "impulse-cast" ? singleRoute.face : null;
+  const costOptions: CastCostOption[] = [];
+  if (routes.length > 1) {
+    for (const route of routes) {
+      costOptions.push(buildOption(route, route.id, route.label, false));
+      if (route.face.kind === "impulse-cast" && route.face.allowsAlternative) {
+        costOptions.push(
+          buildOption(route, `${route.id}:alt`, `${route.label} (alt)`, true),
+        );
+      }
+    }
+  } else if (singleRoute && singleImpulse?.allowsAlternative) {
+    costOptions.push(buildOption(singleRoute, "standard", "Standard cost", false));
+    costOptions.push(buildOption(singleRoute, "alternative", "Alternative cost", true));
+  } else if (
+    singleRoute &&
+    singleImpulse?.modes?.entwineIndex !== undefined
+  ) {
+    costOptions.push(buildOption(singleRoute, "normal", "Choose mode", false));
+    costOptions.push(
+      buildOption(singleRoute, "entwine", "Entwine (all modes)", false, undefined, true),
+    );
+  }
+
+  const maxX = primary.allowsX ? Math.max(0, Math.min(poolTotal, 20)) : 0;
+  const xChoices: CastXOffer[] | undefined = primary.allowsX
+    ? Array.from({ length: maxX + 1 }, (_, x) => {
+        const opt = buildOption(routes[0]!, `x:${x}`, `X = ${x}`, false, x);
+        return {
+          x,
+          cost: opt.cost,
+          targets: opt.targets,
+          ...(opt.slots ? { slots: opt.slots } : {}),
+          ...(opt.useSlotTargets ? { useSlotTargets: true } : {}),
+          paySources: [],
+        };
+      })
+    : undefined;
+
+  const modes: CastModeOffer[] | undefined =
+    singleImpulse?.modes?.modes.map((m) => {
+      const names = printedModeLabels(card?.rulesText, singleImpulse.modes!.modes);
+      return {
+        mode: m.index,
+        allowRepeat: singleImpulse.modes!.allowRepeat || undefined,
+        label: names.get(m.index) ?? `Mode ${m.index + 1}`,
+        targets: m.targetRequired ? m.targets : null,
+      };
+    });
+
+  const primarySlots = resolutionSlotsOf(primary);
+  const baseCost =
+    primary.kind === "impulse-cast" || primary.kind === "madness-cast"
+      ? formatSimplePrice(Number(primary.generic), primary.required)
+      : "{0}";
+
+  const offer: CastOffer = {
+    source: primary.spell,
+    targets: primarySlots.targets,
+    ...(primarySlots.slots ? { slots: primarySlots.slots } : {}),
+    ...(primarySlots.useSlotTargets ? { useSlotTargets: true } : {}),
+    ...(modes?.length ? { modes, choose: singleImpulse?.modes?.minimum ?? 1 } : {}),
+    ...(xChoices?.length ? { xChoices } : {}),
+    ...(costOptions.length ? { costOptions } : {}),
+    cost: baseCost,
+    payment: routes.some((r) => hasCost(r.face)) ? "paused" : "automatic",
+    paySources: [],
+  };
+
+  return { offer, routes };
+}
+
+/**
+ * Serialize a completed unified `CastDraft` into the exact resolution-cast
+ * `PlayerChoice` wire reply (with optional atomic `manaAbilities`).
+ */
+export function resolutionCastReply(
+  domain: PlayerDomain,
+  offer: CastOffer,
+  draft: CastDraft,
+  routes: readonly ResolutionRouteSpec[],
+  snapshot: Pick<PlayerSnapshot, "players" | "viewerSeatId">,
+  selectedTaps: readonly ResolutionManaChoice[],
+): PlayerChoice {
+  const opt = selectedCostOption(offer, draft);
+  const route =
+    routes.find(
+      (r) =>
+        (opt?.face && r.variant?.face === opt.face) ||
+        (opt?.adventure && r.variant?.adventure) ||
+        opt?.id === r.id ||
+        opt?.id.startsWith(`${r.id}:`),
+    ) ?? routes[0]!;
+  const face = route.face;
+  const action = castAction(offer, draft);
+  const viewer = snapshot.players.find((p) => p.seatId === snapshot.viewerSeatId);
+  const available = new Map<string, number>(
+    viewer?.manaPool.map(({ color, amount }) => [color, Number(amount)]) ?? [],
+  );
+  const manaAbilities = selectedTaps.map(({ source, ability, output }) => {
+    for (const { color, amount } of output.produces) {
+      available.set(color, (available.get(color) ?? 0) + Number(amount));
+    }
+    return {
+      source,
+      ability,
+      ...(output.chosenColor ? { color: output.chosenColor } : {}),
+    };
+  });
+
+  // Build simple pool spend covering printed generic + required colors (engine validates exact legality).
+  let payment: PlayerPayment | null = null;
+  if (face.kind === "impulse-cast" || face.kind === "madness-cast") {
+    const useAlt =
+      Boolean(opt?.useAlternative) &&
+      face.kind === "impulse-cast" &&
+      Boolean(face.alternativePrice);
+    const price = useAlt && face.kind === "impulse-cast" && face.alternativePrice
+      ? face.alternativePrice
+      : face;
+    const xVal = draft.chosenX ?? 0;
+    const mult = face.allowsX ? (price.xManaSymbols ?? face.xManaSymbols ?? 1) : 0;
+    let generic = Math.max(
+      0,
+      Number(price.generic) +
+        Number(price.genericOffset ?? 0) +
+        mult * xVal,
+    );
+    const spend = new Map<string, number>();
+    const take = (color: string, amt: number) => {
+      const got = Math.min(amt, available.get(color) ?? 0);
+      if (got > 0) {
+        available.set(color, (available.get(color) ?? 0) - got);
+        spend.set(color, (spend.get(color) ?? 0) + got);
+      }
+      return got;
+    };
+    let ok = true;
+    for (const req of price.required) {
+      if (take(req.color, Number(req.amount)) < Number(req.amount)) ok = false;
+    }
+    for (const color of available.keys()) {
+      if (generic <= 0) break;
+      generic -= take(color, generic);
+    }
+    if (ok && generic <= 0 && spend.size > 0) {
+      payment = {
+        spend: Array.from(spend, ([color, amount]) => ({
+          color: color as PlayerPayment["spend"][number]["color"],
+          amount: String(amount),
+        })),
+      };
+    } else if (spend.size === 0 && generic === 0 && price.required.length === 0) {
+      payment = null;
+    }
+  }
+
+  const activations = payment && manaAbilities.length ? { manaAbilities } : {};
+  const variantFields =
+    domain.kind === "adventure-cast" && route.variant?.adventure
+      ? { adventure: true as const }
+      : domain.kind === "split-cast" && route.variant?.face
+        ? { face: route.variant.face }
+        : {};
+  const chosenX = face.allowsX ? String(draft.chosenX ?? 0) : undefined;
+  const target =
+    action.kind === "cast-targeted"
+      ? action.target
+      : action.kind === "cast-with-resources"
+        ? action.target
+        : null;
+  const slotTargets =
+    action.kind === "cast-with-resources" ? action.slotTargets : undefined;
+  const targetDivision =
+    action.kind === "cast-with-resources" ? action.targetDivision : undefined;
+  const fixedTargets =
+    action.kind === "cast-with-resources" ? action.fixedTargets : undefined;
+  const permanentTargets =
+    action.kind === "cast-with-resources" ? action.permanentTargets : undefined;
+  const modes =
+    action.kind === "cast-with-resources" ? action.modes : undefined;
+  const additional =
+    action.kind === "cast-with-resources" ? action.additional : undefined;
+
+  if (face.kind === "impulse-cast") {
+    return {
+      kind: "impulse-cast",
+      ...activations,
+      ...variantFields,
+      ...(chosenX !== undefined ? { chosenX } : {}),
+      ...(opt?.useAlternative ? { useAlternative: true } : {}),
+      ...(additional?.length ? { additional } : {}),
+      ...(slotTargets ? { slotTargets } : {}),
+      ...(targetDivision?.length ? { targetDivision } : {}),
+      ...(fixedTargets ? { fixedTargets } : {}),
+      ...(permanentTargets ? { permanentTargets } : {}),
+      ...(modes ? { modes } : {}),
+      target:
+        slotTargets || fixedTargets || permanentTargets || modes
+          ? null
+          : target,
+      payment,
+    };
+  }
+  if (face.kind === "madness-cast") {
+    return {
+      kind: "madness-cast",
+      ...activations,
+      ...variantFields,
+      ...(slotTargets ? { slotTargets } : {}),
+      ...(targetDivision?.length ? { targetDivision } : {}),
+      ...(chosenX !== undefined ? { chosenX } : {}),
+      target,
+      payment,
+    };
+  }
+  const kind = face.kind === "suspended-cast" ? "suspend-cast" : face.kind;
+  return {
+    kind,
+    ...variantFields,
+    ...(slotTargets ? { slotTargets } : {}),
+    ...(targetDivision?.length ? { targetDivision } : {}),
+    ...(chosenX !== undefined ? { chosenX } : {}),
+    target,
+    payment: null,
+  };
 }

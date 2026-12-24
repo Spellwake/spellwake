@@ -1,11 +1,21 @@
 import { useEffect, useState, type ReactElement } from "react";
 import {
   playerTargetKey,
+  type PlayerDecisionProbe,
+  type PlayerDecisionProbeRequest,
   type PlayerObject,
   type PlayerTarget,
 } from "@spellwake/application-contracts";
-import { activationTargets, independentGroup, targetGroupLabel, undoActivationTarget } from "../../match/activation-targets";
-import { objectSelection } from "../../match/object-cost";
+import {
+  needsTargetStepProbe,
+  planNextTargets,
+  simpleSlotGroup,
+  targetGroupLabel,
+  undoTargetGroup,
+  type TargetStepProbe,
+} from "../../match/cast-draft";
+import { followDecisionRead } from "../../match/decision-read";
+import { objectCostView } from "../../match/mana-allocation";
 import { abilityVariant } from "../../match/ability-variant";
 import {
   activationCreatures,
@@ -66,6 +76,53 @@ export function useAbilityTarget(
     focus({query, groups:draft.groups});
     return () => focus(null);
   }, [focus, query, draft]);
+
+  const { probeDecision, snapshot: { viewerSeatId, basis } } = source;
+  const [costProbe, setCostProbe] = useState<{ key: string; result: Extract<PlayerDecisionProbe, { kind: "object-cost" }> | null } | null>(null);
+  const needsCostProbe = Boolean(draft && ability?.objectCostSteps?.length && !draft.aiming && probeDecision);
+  const costProbeKey = needsCostProbe && draft
+    ? JSON.stringify([basis, viewerSeatId, draft.source, draft.ability, draft.picks])
+    : null;
+  useEffect(() => {
+    if (!needsCostProbe || !draft || !probeDecision || !costProbeKey) return;
+    const req: PlayerDecisionProbeRequest = {
+      kind: "object-cost",
+      viewerSeatId,
+      basis,
+      requestId: crypto.randomUUID(),
+      source: draft.source,
+      ability: draft.ability,
+      selected: [...draft.picks],
+    };
+    return followDecisionRead(
+      (signal) => probeDecision(req, signal),
+      (res) => setCostProbe({ key: costProbeKey, result: res?.kind === "object-cost" ? res : null }),
+    );
+  }, [needsCostProbe, draft, probeDecision, costProbeKey, viewerSeatId, basis]);
+  const liveCostProbe = costProbe && costProbe.key === costProbeKey ? costProbe.result : null;
+
+  const [targetProbe, setTargetProbe] = useState<{ key: string; result: TargetStepProbe | null } | null>(null);
+  const needsTgtProbe = Boolean(draft && ability?.activation && needsTargetStepProbe(ability.activation) && probeDecision);
+  const targetProbeKey = needsTgtProbe && draft
+    ? JSON.stringify([basis, viewerSeatId, draft.source, draft.ability, draft.groups])
+    : null;
+  useEffect(() => {
+    if (!needsTgtProbe || !draft || !probeDecision || !targetProbeKey) return;
+    const req: PlayerDecisionProbeRequest = {
+      kind: "target-step",
+      viewerSeatId,
+      basis,
+      requestId: crypto.randomUUID(),
+      source: draft.source,
+      ability: draft.ability,
+      picked: draft.groups.flat(),
+    };
+    return followDecisionRead(
+      (signal) => probeDecision(req, signal),
+      (res) => setTargetProbe({ key: targetProbeKey, result: res?.kind === "target-step" ? res : null }),
+    );
+  }, [needsTgtProbe, draft, probeDecision, targetProbeKey, viewerSeatId, basis]);
+  const liveTargetProbe = targetProbe && targetProbe.key === targetProbeKey ? targetProbe.result : null;
   const valid = !!variant;
   const cancel = () => setDraft(null);
   useEffect(() => {
@@ -158,16 +215,16 @@ export function useAbilityTarget(
       return { ui, controls, panel, sourceFace, stack, cancel, start };
     }
     const costs = mode === "cost-objects" && ability.objectCostSteps;
-    const optional = ability.activation?.slots ? independentGroup(ability.activation) : undefined;
+    const optional = ability.activation?.slots ? simpleSlotGroup(ability.activation) : undefined;
     const targetFirst = !!optional && !!ability.objectCostOnTarget;
     if ((optional || ability.activation?.targetPlans?.length) && (!costs || draft.aiming)) {
       const grouped = ability.activation?.useSlotTargets;
       const { groups } = draft;
-      const { targets, ready, last, width } = optional?.(groups[0]!) ??
-        activationTargets(ability.activation?.targetPlans ?? [], groups);
+      const { targets, ready, last, width } = optional?.(groups[0]!, liveTargetProbe) ??
+        planNextTargets(ability.activation?.targetPlans ?? [], groups);
       const backToCost = () => setDraft({ ...draft, aiming: false, fallback: null, groups: [[]] });
       const locked = groups.flat();
-      const prior = undoActivationTarget(groups);
+      const prior = undoTargetGroup(groups);
       const needsPayment = targetFirst && locked.length > 0;
       const confirmLabel = !last ? "Next" : needsPayment ? "Continue" : "Confirm";
       const choose = (target?: PlayerTarget) => {
@@ -257,7 +314,7 @@ export function useAbilityTarget(
     }
     if (costs && !draft.aiming) {
       const picks = [...draft.picks];
-      const step = objectSelection(costs, picks);
+      const step = objectCostView(costs, picks, liveCostProbe);
       if (!step) return { ui, controls, panel, sourceFace, stack, cancel, start };
       const targets = variant.targets;
       const paidTarget = targetFirst ? draft.groups[0]?.[0] : undefined;

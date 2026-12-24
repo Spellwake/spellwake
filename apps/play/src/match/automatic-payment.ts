@@ -7,9 +7,7 @@ import type {
 } from "@spellwake/application-contracts";
 import type { MatchActionCommand } from "./match-sources";
 import { manaSymbols } from "./seat-counters";
-import { independentGroup } from "./activation-targets";
-import { objectSelection } from "./object-cost";
-import { castSlotGroups, linkedTargets, targetRequirements } from "./cast-draft";
+import { castSlotGroups, simpleSlotGroup } from "./cast-draft";
 import { sameView } from "./snapshot-progress";
 
 type Offer = NonNullable<PlayerSnapshot["castOffers"]>[number];
@@ -398,27 +396,15 @@ function matchesGroups(
   action: Extract<PaidAction, { kind: "cast-with-resources" | "activate-permanent-targets" }>,
 ) {
   if (action.kind === "cast-with-resources" && quote.useSlotTargets && !quote.targetPlans?.length &&
-      quote.slots && quote.slots.length >= 2 && !quote.slots[0]?.secondTargetMasks &&
+      quote.slots && quote.slots.length >= 2 &&
       quote.slots.every((slot, i) => slot.group === i && !slot.division)) {
-    if (action.kind !== "cast-with-resources" || action.target || action.fixedTargets?.length ||
+    if (action.target || action.fixedTargets?.length ||
         action.permanentTargets?.length || action.modes?.length || action.targetDivision?.length ||
         action.slotTargets?.length !== quote.slots.length ||
         action.slotTargets.some(group => group.length !== 1)) return false;
     const picks = action.slotTargets.flat();
-    return picks.every((pick, i) => quote.slots![i]!.targets.some(t => samePaymentValue(t, pick)) &&
-      (!quote.slots![0]?.distinctSlots || !picks.slice(0, i).some(t => samePaymentValue(t, pick)))) &&
-      (!quote.slots[0]?.tuples?.length || quote.slots[0].tuples.some(row => samePaymentValue(row, picks))) &&
-      targetRequirements(quote.slots).every(row => row.some(t => picks.some(p => samePaymentValue(t, p))));
-  }
-  if (quote.slots?.[0]?.secondTargetMasks) {
-    if (action.kind !== "cast-with-resources" || action.target || action.fixedTargets?.length ||
-        action.permanentTargets?.length || action.modes?.length || action.targetDivision?.length ||
-        action.slotTargets?.length !== quote.slots.length ||
-        action.slotTargets.some(group => group.length !== 1)) return false;
-    const picks = action.slotTargets.flat();
-    return picks.every((target,i) => !i ||
-      linkedTargets(quote.slots!,picks.slice(0, i))
-        .some(choice => samePaymentValue(choice,target)));
+    return picks.every((pick, i) => quote.slots![i]!.targets.some(t => samePaymentValue(t, pick))) &&
+      (!quote.slots[0]?.tuples?.length || quote.slots[0].tuples.some(row => samePaymentValue(row, picks)));
   }
   const slot = quote.slots?.find(s => s.division);
   if (action.kind === "cast-with-resources" && (slot?.division || action.targetDivision?.length)) {
@@ -428,8 +414,6 @@ function matchesGroups(
     if (quote.useSlotTargets ? action.permanentTargets?.length : action.slotTargets?.length) return false;
     const groups = castSlotGroups(quote.slots!);
     const picks = quote.useSlotTargets ? action.slotTargets : [action.permanentTargets ?? []];
-    if (!targetRequirements(quote.slots).every(required =>
-      picks?.some(group => group.some(t => required.some(r => samePaymentValue(t, r)))))) return false;
     return picks?.length === groups.length && validDivision(parts, parts.length, slot.division.total) &&
       groups.every((group, index) => {
         const targets = picks[index]!;
@@ -439,12 +423,12 @@ function matchesGroups(
             !targets.slice(0, i).some(t => samePaymentValue(t, target)));
       });
   }
-  const independent = independentGroup(quote);
-  if (independent && action.kind === "activate-permanent-targets")
-    return !action.slotTargets?.length && independent(action.targets).ready;
-  if (independent && action.kind === "cast-with-resources")
+  const group = simpleSlotGroup(quote);
+  if (group && action.kind === "activate-permanent-targets")
+    return !action.slotTargets?.length && group(action.targets).ready;
+  if (group && action.kind === "cast-with-resources")
     return !action.target && !action.slotTargets?.length && !action.fixedTargets?.length &&
-      !action.modes?.length && independent(action.permanentTargets ?? []).ready;
+      !action.modes?.length && group(action.permanentTargets ?? []).ready;
   if (!quote.targetPlans?.length) return true;
   const flat = action.kind === "activate-permanent-targets" ? action.targets : action.permanentTargets ?? [];
   if (action.kind === "cast-with-resources" && (action.target || action.fixedTargets?.length || action.modes?.length))
@@ -576,17 +560,18 @@ export function paymentOffer(view: PlayerSnapshot, action: MatchActionCommand) {
         ?.abilities.find((row) => row.handle === action.ability);
       const base = ability?.activation;
       if (base && ability?.objectCostSteps) {
+        const expectedCount = ability.objectCostSteps.reduce((sum, s) => sum + s.count, 0);
         if (ability.objectCostOnTarget) {
           if (action.kind === "activate-permanent-targets")
-            return !action.targets.length && !action.slotTargets?.length && independentGroup(base)?.([]).ready
+            return !action.targets.length && !action.slotTargets?.length && simpleSlotGroup(base)?.([]).ready
               ? base : undefined;
           if (action.kind !== "activate-with-cost-objects" || !action.target) return undefined;
         }
         if (action.kind !== "activate-with-cost-objects" ||
-            !objectSelection(ability.objectCostSteps, action.objects)?.ready) return undefined;
+            action.objects.length !== expectedCount) return undefined;
         const picks = action.target ? [action.target] : [];
         const valid = base.slots
-          ? independentGroup(base)?.(picks).ready
+          ? simpleSlotGroup(base)?.(picks).ready
           : base.targets ? base.targets.some(t => samePaymentValue(t, action.target)) : !action.target;
         return valid ? base : undefined;
       }

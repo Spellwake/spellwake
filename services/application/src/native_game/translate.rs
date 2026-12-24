@@ -38,7 +38,7 @@ fn native_card_type(
         Wire::HelperCard => CardType::HelperCard,
     }
 }
-fn native_mana_color(color: ManaColor) -> ManaType {
+pub(crate) fn native_mana_color(color: ManaColor) -> ManaType {
     match color {
         ManaColor::White => ManaType::White,
         ManaColor::Blue => ManaType::Blue,
@@ -47,6 +47,51 @@ fn native_mana_color(color: ManaColor) -> ManaType {
         ManaColor::Green => ManaType::Green,
         ManaColor::Colourless => ManaType::Colourless,
     }
+}
+
+pub(crate) fn wire_mana_color(color: ManaType) -> ManaColor {
+    match color {
+        ManaType::White => ManaColor::White,
+        ManaType::Blue => ManaColor::Blue,
+        ManaType::Black => ManaColor::Black,
+        ManaType::Red => ManaColor::Red,
+        ManaType::Green => ManaColor::Green,
+        ManaType::Colourless => ManaColor::Colourless,
+    }
+}
+
+pub(crate) fn empty_payment() -> PlayerPayment {
+    PlayerPayment {
+        spend: Vec::new(),
+        from_lots: std::collections::BTreeMap::new(),
+        restricted_mana: Vec::new(),
+        exile_cast_type: None,
+        graveyard_permission: None,
+        alternative_cost_source: None,
+        use_granted_flashback: false,
+    }
+}
+
+pub(super) fn translate_wire_payment(
+    scope: &NativeScope<'_>,
+    value: &PlayerPayment,
+) -> Result<spellwake_engine::decision_session::NativePayment, NativeBridgeError> {
+    Ok(spellwake_engine::decision_session::NativePayment {
+        payment: payment(value),
+        restricted_mana: translate_restricted_mana(scope, value)?,
+        exile_cast_type: None,
+        graveyard_permission: value
+            .graveyard_permission
+            .as_ref()
+            .map(|h| scope.object(h))
+            .transpose()?,
+        alternative_cost_source: value
+            .alternative_cost_source
+            .as_ref()
+            .map(|h| scope.object(h))
+            .transpose()?,
+        use_granted_flashback: value.use_granted_flashback,
+    })
 }
 fn apply_cast_face(
     payment: &mut spellwake_engine::mana::CastingPayment,
@@ -935,7 +980,7 @@ impl NativeScope<'_> {
         }
         Ok((source, ability))
     }
-    pub(super) fn translate_action(
+    pub(crate) fn translate_action(
         &self,
         action: &PlayerAction,
     ) -> Result<GameCommand, NativeBridgeError> {
@@ -1943,7 +1988,7 @@ impl NativeScope<'_> {
             .collect()
     }
 
-    pub(super) fn target(&self, target: &PlayerTarget) -> Result<TargetRef, NativeBridgeError> {
+    pub(crate) fn target(&self, target: &PlayerTarget) -> Result<TargetRef, NativeBridgeError> {
         match target {
             PlayerTarget::Object { handle } => Ok(TargetRef::Object(self.object(handle)?)),
             PlayerTarget::Stack { handle } => Ok(TargetRef::Stack(self.stack(handle)?)),
@@ -3634,6 +3679,1210 @@ fn translate_supertype_mask(
         mask = mask.union(bit);
     }
     Ok(mask)
+}
+
+fn opt_map<T, U>(val: Option<T>, f: impl FnOnce(T) -> Option<U>) -> Option<Option<U>> {
+    match val {
+        Some(v) => Some(Some(f(v)?)),
+        None => Some(None),
+    }
+}
+
+#[cfg(test)]
+pub(super) fn translate_restricted_for_test(
+    value: &PlayerPayment,
+    vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+) -> Result<Vec<spellwake_engine::mana::RestrictedManaSpend>, NativeBridgeError> {
+    translate_restricted_payment(value, vocabulary, |_| Ok(SeatId(1)))
+}
+
+pub(crate) fn translate_restricted_mana(
+    scope: &NativeScope<'_>,
+    value: &PlayerPayment,
+) -> Result<Vec<spellwake_engine::mana::RestrictedManaSpend>, NativeBridgeError> {
+    translate_restricted_payment(
+        value,
+        scope.source.execution().creature_vocabulary(),
+        |seat| scope.seat(seat),
+    )
+}
+
+pub(super) fn project_hybrid_side(
+    side: spellwake_engine::mana::HybridSide,
+) -> crate::player_wire::PlayerHybridSide {
+    use crate::player_wire::PlayerHybridSide;
+    use spellwake_engine::mana::HybridSide;
+    match side {
+        HybridSide::First => PlayerHybridSide::First,
+        HybridSide::Second => PlayerHybridSide::Second,
+        HybridSide::Third => PlayerHybridSide::Third,
+    }
+}
+
+pub(super) fn project_cast_face(
+    face: spellwake_engine::decision_session::CastFace,
+) -> crate::player_wire::PlayerCastFace {
+    use crate::player_wire::PlayerCastFace;
+    use spellwake_engine::decision_session::CastFace;
+    match face {
+        CastFace::SplitLeft => PlayerCastFace::SplitLeft,
+        CastFace::SplitRight => PlayerCastFace::SplitRight,
+        CastFace::SplitBoth => PlayerCastFace::SplitBoth,
+        CastFace::SplitExtra { index } => PlayerCastFace::SplitExtra { index },
+        CastFace::Disturb => PlayerCastFace::Disturb,
+        CastFace::ModalBack => PlayerCastFace::ModalBack,
+        CastFace::Prototype => PlayerCastFace::Prototype,
+        CastFace::Prepare => PlayerCastFace::Prepare,
+    }
+}
+
+pub(super) fn project_cast_intent(
+    scope: &NativeScope<'_>,
+    intent: &spellwake_engine::decision_session::CastIntent,
+) -> Option<crate::player_wire::PlayerCastIntent> {
+    Some(crate::player_wire::PlayerCastIntent {
+        creature_type: intent.creature_type.clone(),
+        life_source: opt_map(intent.life_source, |id| scope.handle_of_object(id))?,
+        extra_life_sources: intent
+            .extra_life_sources
+            .iter()
+            .map(|&id| scope.handle_of_object(id))
+            .collect::<Option<Vec<_>>>()?,
+        extra_counter_payments: intent
+            .extra_counter_payments
+            .iter()
+            .map(|&(id, n)| Some((scope.handle_of_object(id)?, n)))
+            .collect::<Option<Vec<_>>>()?,
+        counter_source: opt_map(intent.counter_source, |id| scope.handle_of_object(id))?,
+        counter_mana: intent.counter_mana,
+        assistant_seat_id: opt_map(intent.assistant_seat, |s| scope.app_seat(s))?,
+        open_mana_window: intent.open_mana_window,
+    })
+}
+
+pub(super) fn project_plain_payment(p: &ManaPayment) -> PlayerPayment {
+    let mut out = legal_surface::empty_payment();
+    out.from_lots = p
+        .from_lots
+        .iter()
+        .filter_map(|(&id, n)| {
+            Some((
+                id,
+                crate::player_wire::RulesCount::try_from(String::from(n.clone())).ok()?,
+            ))
+        })
+        .collect();
+    out.spend = p
+        .spend
+        .iter()
+        .filter_map(|s| {
+            Some(crate::player_wire::ManaSpend {
+                color: legal_surface::wire_mana_color(s.mana_type),
+                amount: crate::player_wire::RulesCount::try_from(String::from(s.amount.clone()))
+                    .ok()?,
+            })
+        })
+        .collect();
+    out
+}
+
+pub(crate) fn project_restricted_list(
+    scope: &NativeScope<'_>,
+    list: &[spellwake_engine::mana::RestrictedManaSpend],
+) -> Option<Vec<crate::player_wire::PlayerRestrictedManaSpend>> {
+    let vocab = scope.source.execution().creature_vocabulary();
+    list.iter()
+        .map(|entry| {
+            projection::project_restricted_mana_spend(
+                entry.mana_type,
+                &entry.restriction,
+                &entry.amount,
+                vocab,
+                |seat| {
+                    scope
+                        .app_seat(seat)
+                        .ok_or(NativeProjectionError::MissingNativeValue)
+                },
+            )
+            .ok()
+        })
+        .collect()
+}
+
+pub(super) fn project_native_payment(
+    scope: &NativeScope<'_>,
+    p: &spellwake_engine::decision_session::NativePayment,
+) -> Option<PlayerPayment> {
+    let mut out = project_plain_payment(&p.payment);
+    out.restricted_mana = project_restricted_list(scope, &p.restricted_mana)?;
+    out.exile_cast_type = p.exile_cast_type.map(projection::values::card_type);
+    out.graveyard_permission = opt_map(p.graveyard_permission, |id| scope.handle_of_object(id))?;
+    out.alternative_cost_source =
+        opt_map(p.alternative_cost_source, |id| scope.handle_of_object(id))?;
+    out.use_granted_flashback = p.use_granted_flashback;
+    Some(out)
+}
+
+fn wire_char_color(c: spellwake_engine::characteristics::Color) -> ManaColor {
+    use spellwake_engine::characteristics::Color;
+    match c {
+        Color::White => ManaColor::White,
+        Color::Blue => ManaColor::Blue,
+        Color::Black => ManaColor::Black,
+        Color::Red => ManaColor::Red,
+        Color::Green => ManaColor::Green,
+    }
+}
+
+pub(super) fn project_cast_resource(
+    scope: &NativeScope<'_>,
+    res: &spellwake_engine::decision_session::NativeCastResource,
+) -> Option<crate::player_wire::PlayerCastResource> {
+    use crate::player_wire::PlayerCastResource;
+    use spellwake_engine::decision_session::NativeCastResource;
+    use spellwake_engine::mana::CastResource;
+    let obj = |id: ObjectId| scope.handle_of_object(id);
+    Some(match res {
+        NativeCastResource::Splice { card, target } => PlayerCastResource::Splice {
+            source: obj(*card)?,
+            target: opt_map(*target, |t| scope.target_handle(t))?,
+        },
+        NativeCastResource::Resource(r) => match *r {
+            CastResource::Offering(id) => PlayerCastResource::Offering { source: obj(id)? },
+            CastResource::Casualty(id) => PlayerCastResource::Casualty { source: obj(id)? },
+            CastResource::RemoveCounterForReduction { permanent, count } => {
+                PlayerCastResource::RemoveCounterForReduction {
+                    source: obj(permanent)?,
+                    count,
+                }
+            }
+            CastResource::WebSlinging(id) => PlayerCastResource::WebSlinging { source: obj(id)? },
+            CastResource::Emerge(id) => PlayerCastResource::Emerge { source: obj(id)? },
+            CastResource::Sneak(id) => PlayerCastResource::Sneak { source: obj(id)? },
+            CastResource::Bargain(id) => PlayerCastResource::Bargain { source: obj(id)? },
+            CastResource::Convoke { creature, color } => PlayerCastResource::Convoke {
+                source: obj(creature)?,
+                color: color.map(wire_char_color),
+            },
+            CastResource::Improvise(id) => PlayerCastResource::Improvise { source: obj(id)? },
+            CastResource::Retrace(id) => PlayerCastResource::Retrace { source: obj(id)? },
+            CastResource::JumpStart(id) => PlayerCastResource::JumpStart { source: obj(id)? },
+            CastResource::Escape(id) => PlayerCastResource::Escape { source: obj(id)? },
+            CastResource::DiscardForSpell(id) => {
+                PlayerCastResource::DiscardForSpell { source: obj(id)? }
+            }
+            CastResource::SacrificeForSpell(id) => {
+                PlayerCastResource::SacrificeForSpell { source: obj(id)? }
+            }
+            CastResource::ExileGraveyardCreatureForSpell(id) => {
+                PlayerCastResource::ExileGraveyardCreatureForSpell { source: obj(id)? }
+            }
+            CastResource::ExileGraveyardCardForSpell(id) => {
+                PlayerCastResource::ExileGraveyardCardForSpell { source: obj(id)? }
+            }
+            CastResource::RevealColorlessCreature(id) => {
+                PlayerCastResource::RevealColorlessCreature { source: obj(id)? }
+            }
+            CastResource::ExileHandForAlternative(id) => {
+                PlayerCastResource::ExileHandForAlternative { source: obj(id)? }
+            }
+            CastResource::TapForAlternative(id) => {
+                PlayerCastResource::TapForAlternative { source: obj(id)? }
+            }
+            CastResource::TapForFlashback(id) => {
+                PlayerCastResource::TapForFlashback { source: obj(id)? }
+            }
+            CastResource::TapCreatureForSpell(id) => {
+                PlayerCastResource::TapCreatureForSpell { source: obj(id)? }
+            }
+            CastResource::FlashbackSacrifice(id) => {
+                PlayerCastResource::FlashbackSacrifice { source: obj(id)? }
+            }
+            CastResource::ExileCreatureForReduction(id) => {
+                PlayerCastResource::ExileCreatureForReduction { source: obj(id)? }
+            }
+            CastResource::Delve(id) => PlayerCastResource::Delve { source: obj(id)? },
+            CastResource::ExtraCost(id) => PlayerCastResource::ExtraCost { source: obj(id)? },
+        },
+    })
+}
+
+fn project_bundle(
+    bundle: &std::collections::BTreeMap<ManaType, spellwake_contracts::RulesInteger>,
+) -> Option<PlayerPayment> {
+    let mut out = legal_surface::empty_payment();
+    for (&k, v) in bundle {
+        out.spend.push(crate::player_wire::ManaSpend {
+            color: legal_surface::wire_mana_color(k),
+            amount: crate::player_wire::RulesCount::try_from(String::from(v.clone())).ok()?,
+        });
+    }
+    Some(out)
+}
+
+fn project_cast_modes(
+    scope: &NativeScope<'_>,
+    modes: &[spellwake_engine::mana::CastMode],
+) -> Option<Vec<crate::player_wire::PlayerCastMode>> {
+    modes
+        .iter()
+        .map(|m| {
+            Some(crate::player_wire::PlayerCastMode {
+                mode: m.mode,
+                target: opt_map(m.target, |t| scope.target_handle(t))?,
+                targets: m
+                    .targets
+                    .iter()
+                    .map(|&t| scope.target_handle(t))
+                    .collect::<Option<Vec<_>>>()?,
+            })
+        })
+        .collect()
+}
+
+fn project_casting_face(
+    p: &spellwake_engine::mana::CastingPayment,
+) -> Option<crate::player_wire::PlayerCastFace> {
+    use crate::player_wire::PlayerCastFace;
+    use spellwake_engine::program::SplitHalf;
+    if p.fused {
+        Some(PlayerCastFace::SplitBoth)
+    } else if p.disturb {
+        Some(PlayerCastFace::Disturb)
+    } else if p.modal_back {
+        Some(PlayerCastFace::ModalBack)
+    } else if p.prototype {
+        Some(PlayerCastFace::Prototype)
+    } else if p.prepare {
+        Some(PlayerCastFace::Prepare)
+    } else {
+        match p.split_half {
+            Some(SplitHalf::Left) => Some(PlayerCastFace::SplitLeft),
+            Some(SplitHalf::Right) => Some(PlayerCastFace::SplitRight),
+            Some(SplitHalf::Extra(index)) => Some(PlayerCastFace::SplitExtra { index }),
+            None => None,
+        }
+    }
+}
+
+/// Bind a native engine `GameCommand` to its viewer-scoped `PlayerAction` wire representation.
+/// Returns `None` if any referenced object, stack entry, ability, or seat is hidden from the viewer.
+pub(crate) fn command_to_action(
+    scope: &NativeScope<'_>,
+    cmd: &GameCommand,
+) -> Option<PlayerAction> {
+    use crate::player_wire::{
+        PlayerAdditionalCost, PlayerCastIntent, PlayerFaceDownKind, RulesCount,
+    };
+    use spellwake_engine::{
+        activated::{ActivatedAbilityId, ActivationOrigin},
+        characteristics::{ActivatedAbilityKey, EffectInstanceKey},
+        decision_session::NativeCastResource,
+        face_down::FaceDownKind,
+    };
+    let obj = |id: ObjectId| scope.handle_of_object(id);
+    let act_ab =
+        |source: ObjectId, ability: ActivatedAbilityId, grant: Option<EffectInstanceKey>| {
+            let key = match grant {
+                Some(effect) => ActivatedAbilityKey::Granted { effect, ability },
+                None => ActivatedAbilityKey::Printed(ability),
+            };
+            scope.handle_of(NativeReference::ActivatedAbility {
+                source,
+                ability: key,
+            })
+        };
+    let mana_ab = |source: ObjectId, ability| {
+        scope.handle_of(NativeReference::ManaAbility { source, ability })
+    };
+    let opt_pay = |p: &Option<ManaPayment>| p.as_ref().map(project_plain_payment);
+    let rc =
+        |v: &spellwake_contracts::RulesInteger| RulesCount::try_from(String::from(v.clone())).ok();
+
+    Some(match cmd {
+        GameCommand::PlayLand { land } => PlayerAction::PlayLand {
+            source: obj(*land)?,
+        },
+        GameCommand::PlayLandWithEntryColor { land, color } => {
+            PlayerAction::PlayLandWithEntryColor {
+                source: obj(*land)?,
+                color: legal_surface::wire_mana_color(*color),
+            }
+        }
+        GameCommand::PlayLandWithEntryReveal { land, reveal } => {
+            PlayerAction::PlayLandWithEntryReveal {
+                source: obj(*land)?,
+                reveal: opt_map(*reveal, obj)?,
+            }
+        }
+        GameCommand::RollPlanarDie => PlayerAction::RollPlanarDie {},
+        GameCommand::DiscardSpecialAction { source } => PlayerAction::DiscardSpecialAction {
+            source: obj(*source)?,
+        },
+        GameCommand::RevealCompanion { card } => {
+            PlayerAction::RevealCompanion { card: obj(*card)? }
+        }
+        GameCommand::CompanionPutIntoHand { card, payment } => PlayerAction::CompanionPutIntoHand {
+            card: obj(*card)?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::PayToIgnoreStatic {
+            source,
+            ability,
+            payment,
+        } => PlayerAction::PayToIgnoreStatic {
+            source: obj(*source)?,
+            ability: ability.0,
+            payment: opt_pay(payment),
+        },
+        GameCommand::Augment {
+            source,
+            host,
+            payment,
+        } => PlayerAction::Augment {
+            source: obj(*source)?,
+            host: obj(*host)?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::Plot { source, payment } => PlayerAction::Plot {
+            source: obj(*source)?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::Foretell { source, payment } => PlayerAction::Foretell {
+            source: obj(*source)?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::Suspend { source, payment } => PlayerAction::Suspend {
+            source: obj(*source)?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::CastFaceDown {
+            spell,
+            kind,
+            payment,
+            restricted_mana,
+        } => {
+            let mut pay = payment.as_ref().map(project_plain_payment);
+            if !restricted_mana.is_empty() {
+                let p = pay.get_or_insert_with(legal_surface::empty_payment);
+                p.restricted_mana = project_restricted_list(scope, restricted_mana)?;
+            }
+            PlayerAction::CastFaceDown {
+                source: obj(*spell)?,
+                appearance: match kind {
+                    FaceDownKind::Manifest => PlayerFaceDownKind::Manifest,
+                    FaceDownKind::Cloak => PlayerFaceDownKind::Cloak,
+                    FaceDownKind::Forest => PlayerFaceDownKind::Forest,
+                    FaceDownKind::Morph => PlayerFaceDownKind::Morph,
+                    FaceDownKind::Disguise => PlayerFaceDownKind::Disguise,
+                    FaceDownKind::HiddenAgenda | FaceDownKind::FaceDownCreature => return None,
+                },
+                payment: pay,
+            }
+        }
+        GameCommand::TurnFaceUp {
+            permanent,
+            ability,
+            payment,
+            selected_objects,
+        } => PlayerAction::TurnFaceUp {
+            source: obj(*permanent)?,
+            ability: u16::try_from(*ability).ok()?,
+            payment: opt_pay(payment),
+            selected_objects: selected_objects
+                .iter()
+                .copied()
+                .map(obj)
+                .collect::<Option<_>>()?,
+        },
+        GameCommand::CastUntargeted { spell, payment } => PlayerAction::CastUntargeted {
+            source: obj(*spell)?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::Cast { spell, target } => PlayerAction::CastTargeted {
+            source: obj(*spell)?,
+            target: scope.target_handle(*target)?,
+            payment: None,
+        },
+        GameCommand::CastPaid {
+            spell,
+            target,
+            payment,
+        } => PlayerAction::CastTargeted {
+            source: obj(*spell)?,
+            target: scope.target_handle(*target)?,
+            payment: Some(project_plain_payment(payment)),
+        },
+        GameCommand::CastWithResources {
+            spell,
+            target,
+            payment,
+        } => {
+            let mut wire_pay = payment
+                .mana
+                .as_ref()
+                .map(project_plain_payment)
+                .unwrap_or_else(legal_surface::empty_payment);
+            wire_pay.restricted_mana = project_restricted_list(scope, &payment.restricted_mana)?;
+            wire_pay.exile_cast_type = payment.exile_cast_type.map(projection::values::card_type);
+            wire_pay.graveyard_permission = opt_map(payment.graveyard_permission, obj)?;
+            wire_pay.alternative_cost_source = opt_map(payment.alternative_cost_source, obj)?;
+            wire_pay.use_granted_flashback = payment.use_granted_flashback;
+            let has_pay = payment.mana.is_some()
+                || !wire_pay.restricted_mana.is_empty()
+                || wire_pay.exile_cast_type.is_some()
+                || wire_pay.graveyard_permission.is_some()
+                || wire_pay.alternative_cost_source.is_some()
+                || wire_pay.use_granted_flashback;
+            let mut resources = Vec::new();
+            for r in &payment.objects {
+                resources.push(project_cast_resource(
+                    scope,
+                    &NativeCastResource::Resource(*r),
+                )?);
+            }
+            for s in &payment.splice {
+                resources.push(project_cast_resource(
+                    scope,
+                    &NativeCastResource::Splice {
+                        card: s.card,
+                        target: s.target,
+                    },
+                )?);
+            }
+            let has_intent = payment.chosen_creature_type.is_some()
+                || !payment.static_optional_life.is_empty()
+                || !payment.static_optional_mana.is_empty()
+                || payment.assist_player.is_some()
+                || payment.open_mana_window;
+            let intent = if has_intent {
+                let mut life_iter = payment.static_optional_life.iter().copied();
+                let life_source = opt_map(life_iter.next(), obj)?;
+                let extra_life_sources = life_iter.map(obj).collect::<Option<Vec<_>>>()?;
+                let mut counter_iter = payment
+                    .static_optional_mana
+                    .iter()
+                    .map(|(&id, n)| (id, legal_surface::rules_int_to_u32(n)));
+                let (counter_source, counter_mana) = match counter_iter.next() {
+                    Some((id, n)) => (Some(obj(id)?), Some(n)),
+                    None => (None, None),
+                };
+                let extra_counter_payments = counter_iter
+                    .map(|(id, n)| Some((obj(id)?, n)))
+                    .collect::<Option<Vec<_>>>()?;
+                Some(PlayerCastIntent {
+                    creature_type: payment
+                        .chosen_creature_type
+                        .and_then(|ct| scope.source.execution().creature_vocabulary().label(ct))
+                        .map(str::to_owned),
+                    life_source,
+                    extra_life_sources,
+                    extra_counter_payments,
+                    counter_source,
+                    counter_mana,
+                    assistant_seat_id: opt_map(payment.assist_player, |s| scope.app_seat(s))?,
+                    open_mana_window: payment.open_mana_window,
+                })
+            } else {
+                None
+            };
+            PlayerAction::CastWithResources {
+                adventure: payment.adventure,
+                face: project_casting_face(payment),
+                hybrid_choices: payment
+                    .hybrid_choices
+                    .iter()
+                    .copied()
+                    .map(project_hybrid_side)
+                    .collect(),
+                fixed_targets: payment
+                    .fixed_targets
+                    .iter()
+                    .map(|&t| scope.target_handle(t))
+                    .collect::<Option<_>>()?,
+                permanent_targets: payment
+                    .permanent_targets
+                    .iter()
+                    .map(|&t| scope.target_handle(t))
+                    .collect::<Option<_>>()?,
+                slot_targets: payment
+                    .slot_targets
+                    .iter()
+                    .map(|g| g.iter().map(|&t| scope.target_handle(t)).collect())
+                    .collect::<Option<_>>()?,
+                target_division: payment.target_division.clone(),
+                chosen_x: opt_map(payment.chosen_x.as_ref(), rc)?,
+                modes: project_cast_modes(scope, &payment.modes)?,
+                use_alternative: payment.use_alternative,
+                additional: payment
+                    .additional
+                    .iter()
+                    .map(|(&i, n)| {
+                        Some(PlayerAdditionalCost {
+                            index: u16::try_from(i).ok()?,
+                            times: rc(n)?,
+                        })
+                    })
+                    .collect::<Option<_>>()?,
+                gift_recipient_seat_id: opt_map(payment.gift_recipient, |s| scope.app_seat(s))?,
+                intent,
+                sticker_kicker: payment.sticker_kicker,
+                source: obj(*spell)?,
+                target: opt_map(*target, |t| scope.target_handle(t))?,
+                payment: has_pay.then_some(wire_pay),
+                resources,
+            }
+        }
+        GameCommand::ActivateMana { source, ability } => PlayerAction::ActivateMana {
+            source: obj(*source)?,
+            ability: mana_ab(*source, *ability)?,
+        },
+        GameCommand::ActivateManaWithPayment {
+            source,
+            ability,
+            payment,
+        } => PlayerAction::ActivateManaWithPayment {
+            source: obj(*source)?,
+            ability: mana_ab(*source, *ability)?,
+            payment: project_plain_payment(payment),
+        },
+        GameCommand::ActivateManaWithBundle {
+            source,
+            ability,
+            bundle,
+        } => PlayerAction::ActivateManaWithBundle {
+            source: obj(*source)?,
+            ability: mana_ab(*source, *ability)?,
+            bundle: project_bundle(bundle)?,
+        },
+        GameCommand::ActivateHybridMana {
+            source,
+            ability,
+            payment,
+            bundle,
+        } => PlayerAction::ActivateHybridMana {
+            source: obj(*source)?,
+            ability: mana_ab(*source, *ability)?,
+            payment: project_plain_payment(payment),
+            bundle: project_bundle(bundle)?,
+        },
+        GameCommand::ActivateManaWithCostObjects {
+            source,
+            ability,
+            objects,
+        } => PlayerAction::ActivateManaWithCostObjects {
+            source: obj(*source)?,
+            ability: mana_ab(*source, *ability)?,
+            objects: objects.iter().copied().map(obj).collect::<Option<_>>()?,
+            payment: None,
+            bundle: None,
+        },
+        GameCommand::ActivateManaWithRestrictedPayment {
+            source,
+            ability,
+            cost_objects,
+            payment,
+            restricted_mana,
+            bundle,
+        } => {
+            let mut pay = project_plain_payment(payment);
+            pay.restricted_mana = project_restricted_list(scope, restricted_mana)?;
+            let wire_bundle = opt_map(bundle.as_ref(), project_bundle)?;
+            if !cost_objects.is_empty() {
+                PlayerAction::ActivateManaWithCostObjects {
+                    source: obj(*source)?,
+                    ability: mana_ab(*source, *ability)?,
+                    objects: cost_objects
+                        .iter()
+                        .copied()
+                        .map(obj)
+                        .collect::<Option<_>>()?,
+                    payment: Some(pay),
+                    bundle: wire_bundle,
+                }
+            } else if let Some(b) = wire_bundle {
+                PlayerAction::ActivateHybridMana {
+                    source: obj(*source)?,
+                    ability: mana_ab(*source, *ability)?,
+                    payment: pay,
+                    bundle: b,
+                }
+            } else {
+                PlayerAction::ActivateManaWithPayment {
+                    source: obj(*source)?,
+                    ability: mana_ab(*source, *ability)?,
+                    payment: pay,
+                }
+            }
+        }
+        GameCommand::ActivateManaForPlayer {
+            source,
+            ability,
+            recipient,
+        } => PlayerAction::ActivateManaForPlayer {
+            source: obj(*source)?,
+            ability: mana_ab(*source, *ability)?,
+            recipient_seat_id: scope.app_seat(*recipient)?,
+        },
+        GameCommand::ActivateUntargetedAbility {
+            source,
+            ability,
+            payment,
+        } => PlayerAction::ActivateUntargetedAbility {
+            source: obj(*source)?,
+            ability: act_ab(*source, *ability, None)?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::ActivateAbility {
+            source,
+            ability,
+            target,
+            payment,
+        } => PlayerAction::ActivateAbility {
+            source: obj(*source)?,
+            ability: act_ab(*source, *ability, None)?,
+            target: scope.target_handle(*target)?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::ActivatePermanentTargets {
+            source,
+            ability,
+            targets,
+            payment,
+        } => PlayerAction::ActivatePermanentTargets {
+            source: obj(*source)?,
+            ability: act_ab(*source, *ability, None)?,
+            targets: targets
+                .iter()
+                .map(|&t| scope.target_handle(t))
+                .collect::<Option<_>>()?,
+            slot_targets: Vec::new(),
+            payment: opt_pay(payment),
+        },
+        GameCommand::ActivateSlotTargets {
+            source,
+            ability,
+            slot_targets,
+            payment,
+        } => PlayerAction::ActivatePermanentTargets {
+            source: obj(*source)?,
+            ability: act_ab(*source, *ability, None)?,
+            targets: Vec::new(),
+            slot_targets: slot_targets
+                .iter()
+                .map(|g| g.iter().map(|&t| scope.target_handle(t)).collect())
+                .collect::<Option<_>>()?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::ActivateModalAbility {
+            source,
+            ability,
+            modes,
+            payment,
+        } => PlayerAction::ActivateModalAbility {
+            source: obj(*source)?,
+            ability: act_ab(*source, *ability, None)?,
+            modes: project_cast_modes(scope, modes)?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::ActivateLoyaltyX {
+            source,
+            ability,
+            target,
+            chosen_x,
+            payment,
+        } => PlayerAction::ActivateLoyaltyX {
+            source: obj(*source)?,
+            ability: act_ab(*source, *ability, None)?,
+            target: scope.target_handle(*target)?,
+            chosen_x: rc(chosen_x)?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::ActivateWithCreatures {
+            source,
+            ability,
+            creatures,
+        } => PlayerAction::ActivateWithCreatures {
+            source: obj(*source)?,
+            ability: act_ab(*source, *ability, None)?,
+            creatures: creatures.iter().copied().map(obj).collect::<Option<_>>()?,
+            use_counter: false,
+        },
+        GameCommand::ActivateWithCostObjects {
+            source,
+            ability,
+            granting_effect,
+            target,
+            objects,
+            payment,
+        } => PlayerAction::ActivateWithCostObjects {
+            source: obj(*source)?,
+            ability: act_ab(*source, *ability, *granting_effect)?,
+            target: opt_map(*target, |t| scope.target_handle(t))?,
+            objects: objects.iter().copied().map(obj).collect::<Option<_>>()?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::ActivateEmblem {
+            emblem,
+            creature,
+            payment,
+        } => PlayerAction::ActivateEmblem {
+            emblem_index: u32::try_from(emblem.sequence()).ok()?,
+            creature: obj(*creature)?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::Cycle {
+            source,
+            ability,
+            payment,
+        } => PlayerAction::Cycle {
+            source: obj(*source)?,
+            ability: act_ab(*source, *ability, None)?,
+            chosen_x: None,
+            payment: opt_pay(payment),
+        },
+        GameCommand::CycleWithX {
+            source,
+            ability,
+            chosen_x,
+            payment,
+        } => PlayerAction::Cycle {
+            source: obj(*source)?,
+            ability: act_ab(*source, *ability, None)?,
+            chosen_x: Some(rc(chosen_x)?),
+            payment: opt_pay(payment),
+        },
+        GameCommand::Ninjutsu {
+            source,
+            ability,
+            attacker,
+            payment,
+        } => PlayerAction::Ninjutsu {
+            source: obj(*source)?,
+            ability: act_ab(*source, *ability, None)?,
+            attacker: obj(*attacker)?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::Transmute {
+            source,
+            ability,
+            payment,
+        } => PlayerAction::Transmute {
+            source: obj(*source)?,
+            ability: act_ab(*source, *ability, None)?,
+            payment: opt_pay(payment),
+        },
+        GameCommand::ActivateWithRestrictedMana {
+            source,
+            ability,
+            granting_effect,
+            origin,
+            chosen_x,
+            payment,
+            restricted_mana,
+        } => {
+            let mut pay = payment.as_ref().map(project_plain_payment);
+            if !restricted_mana.is_empty() {
+                let p = pay.get_or_insert_with(legal_surface::empty_payment);
+                p.restricted_mana = project_restricted_list(scope, restricted_mana)?;
+            }
+            let sh = obj(*source)?;
+            let ah = act_ab(*source, *ability, *granting_effect)?;
+            match origin {
+                ActivationOrigin::Untargeted => match chosen_x {
+                    Some(x) => PlayerAction::ActivateUntargetedX {
+                        source: sh,
+                        ability: ah,
+                        chosen_x: rc(x)?,
+                        payment: pay,
+                    },
+                    None => PlayerAction::ActivateUntargetedAbility {
+                        source: sh,
+                        ability: ah,
+                        payment: pay,
+                    },
+                },
+                ActivationOrigin::Targeted(t) => match chosen_x {
+                    Some(x) => PlayerAction::ActivateLoyaltyX {
+                        source: sh,
+                        ability: ah,
+                        target: scope.target_handle(*t)?,
+                        chosen_x: rc(x)?,
+                        payment: pay,
+                    },
+                    None => PlayerAction::ActivateAbility {
+                        source: sh,
+                        ability: ah,
+                        target: scope.target_handle(*t)?,
+                        payment: pay,
+                    },
+                },
+                ActivationOrigin::PermanentTargets(ts) => PlayerAction::ActivatePermanentTargets {
+                    source: sh,
+                    ability: ah,
+                    targets: ts
+                        .iter()
+                        .map(|&t| scope.target_handle(t))
+                        .collect::<Option<_>>()?,
+                    slot_targets: Vec::new(),
+                    payment: pay,
+                },
+                ActivationOrigin::SlotTargets { slot_targets, .. } => {
+                    PlayerAction::ActivatePermanentTargets {
+                        source: sh,
+                        ability: ah,
+                        targets: Vec::new(),
+                        slot_targets: slot_targets
+                            .iter()
+                            .map(|g| g.iter().map(|&t| scope.target_handle(t)).collect())
+                            .collect::<Option<_>>()?,
+                        payment: pay,
+                    }
+                }
+                ActivationOrigin::Contributors(cs) => PlayerAction::ActivateWithCreatures {
+                    source: sh,
+                    ability: ah,
+                    creatures: cs.iter().copied().map(obj).collect::<Option<_>>()?,
+                    use_counter: false,
+                },
+                ActivationOrigin::PowerCounter(c) => PlayerAction::ActivateWithCreatures {
+                    source: sh,
+                    ability: ah,
+                    creatures: vec![obj(*c)?],
+                    use_counter: true,
+                },
+                ActivationOrigin::SelectedCost { target, objects } => {
+                    PlayerAction::ActivateWithCostObjects {
+                        source: sh,
+                        ability: ah,
+                        target: opt_map(*target, |t| scope.target_handle(t))?,
+                        objects: objects.iter().copied().map(obj).collect::<Option<_>>()?,
+                        payment: pay,
+                    }
+                }
+                ActivationOrigin::Modal(ms) => PlayerAction::ActivateModalAbility {
+                    source: sh,
+                    ability: ah,
+                    modes: project_cast_modes(scope, ms)?,
+                    payment: pay,
+                },
+                ActivationOrigin::Cycling => PlayerAction::Cycle {
+                    source: sh,
+                    ability: ah,
+                    chosen_x: opt_map(chosen_x.as_ref(), rc)?,
+                    payment: pay,
+                },
+                ActivationOrigin::Ninjutsu(a) => PlayerAction::Ninjutsu {
+                    source: sh,
+                    ability: ah,
+                    attacker: obj(*a)?,
+                    payment: pay,
+                },
+                ActivationOrigin::Transmute => PlayerAction::Transmute {
+                    source: sh,
+                    ability: ah,
+                    payment: pay,
+                },
+                _ => return None,
+            }
+        }
+        _ => return None,
+    })
+}
+
+pub(super) fn project_zone_kind(
+    zone: spellwake_engine::object_identity::ObjectZone,
+) -> crate::player_wire::PlayerZoneKind {
+    use crate::player_wire::PlayerZoneKind;
+    use spellwake_engine::object_identity::ObjectZone;
+    match zone {
+        ObjectZone::Library(_) => PlayerZoneKind::Library,
+        ObjectZone::Hand(_) => PlayerZoneKind::Hand,
+        ObjectZone::Battlefield => PlayerZoneKind::Battlefield,
+        ObjectZone::Graveyard(_) => PlayerZoneKind::Graveyard,
+        ObjectZone::Stack => PlayerZoneKind::Stack,
+        ObjectZone::Exile => PlayerZoneKind::Exile,
+        ObjectZone::Command => PlayerZoneKind::Command,
+        ObjectZone::OutsideTheGame(_)
+        | ObjectZone::Ante
+        | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => PlayerZoneKind::OutsideTheGame,
+    }
+}
+
+pub(super) fn project_objs(
+    s: &NativeScope<'_>,
+    ids: Vec<ObjectId>,
+) -> Option<Vec<crate::player_wire::PlayerHandle>> {
+    ids.into_iter().map(|id| s.handle_of_object(id)).collect()
+}
+
+pub(super) fn project_targets(
+    s: &NativeScope<'_>,
+    ts: Vec<TargetRef>,
+) -> Option<Vec<PlayerTarget>> {
+    ts.into_iter().map(|t| s.target_handle(t)).collect()
+}
+
+pub(super) fn project_taps(
+    s: &NativeScope<'_>,
+    taps: &[spellwake_engine::decision_session::PlannedTap],
+) -> Option<Vec<crate::player_wire::PlayerManaTap>> {
+    taps.iter()
+        .map(|t| {
+            Some(crate::player_wire::PlayerManaTap {
+                source: s.handle_of_object(t.source)?,
+                ability: s.handle_of(NativeReference::ManaAbility {
+                    source: t.source,
+                    ability: t.ability,
+                })?,
+                chosen_color: t.chosen_color.map(wire_mana_color),
+            })
+        })
+        .collect()
+}
+
+pub(super) fn project_target_plans(
+    s: &NativeScope<'_>,
+    plans: &[Vec<Vec<TargetRef>>],
+) -> Option<Vec<Vec<Vec<PlayerTarget>>>> {
+    plans
+        .iter()
+        .map(|p| {
+            p.iter()
+                .map(|g| g.iter().map(|&t| s.target_handle(t)).collect())
+                .collect()
+        })
+        .collect()
+}
+
+pub(super) fn project_slots(
+    s: &NativeScope<'_>,
+    slots: Vec<spellwake_engine::decision_session::CastSlotOffer>,
+) -> Option<Vec<crate::player_wire::PlayerCastSlotOffer>> {
+    slots
+        .into_iter()
+        .map(|slot| {
+            Some(crate::player_wire::PlayerCastSlotOffer {
+                require_each_of: slot
+                    .require_each_of
+                    .into_iter()
+                    .map(|v| project_targets(s, v))
+                    .collect::<Option<_>>()?,
+                minimum: slot.minimum,
+                maximum: slot.maximum,
+                group: slot.group,
+                tuples: slot
+                    .tuples
+                    .into_iter()
+                    .map(|v| project_targets(s, v))
+                    .collect::<Option<_>>()?,
+                second_target_masks: slot.second_target_masks,
+                third_target_masks: slot.third_target_masks,
+                distinct_slots: slot.distinct_slots,
+                division: opt_map(slot.division, |d| {
+                    Some(crate::player_wire::PlayerCastDivision {
+                        total: d.total,
+                        maximum: d.maximum,
+                        require_one_of: project_targets(s, d.require_one_of)?,
+                    })
+                })?,
+                ask: slot.ask,
+                targets: project_targets(s, slot.targets)?,
+            })
+        })
+        .collect()
+}
+
+pub(super) fn project_cost_option(
+    s: &NativeScope<'_>,
+    o: spellwake_engine::decision_session::CastCostOption,
+) -> Option<crate::player_wire::PlayerCastCostOption> {
+    Some(crate::player_wire::PlayerCastCostOption {
+        mode_slots: o.mode_slots,
+        target_query: o.target_query,
+        target_plans: project_target_plans(s, &o.target_plans)?,
+        intent: opt_map(o.intent.as_ref(), |i| project_cast_intent(s, i))?,
+        x: o.x,
+        additional: o
+            .additional
+            .into_iter()
+            .map(|c| {
+                Some(crate::player_wire::PlayerAdditionalCost {
+                    index: c.index,
+                    times: crate::player_wire::RulesCount::try_from(c.times.to_string()).ok()?,
+                })
+            })
+            .collect::<Option<_>>()?,
+        gift_recipient_seat_id: opt_map(o.gift_recipient, |seat| s.app_seat(seat))?,
+        face: o.face.map(project_cast_face),
+        adventure: o.adventure,
+        use_alternative: o.use_alternative,
+        hybrid_choices: o
+            .hybrid_choices
+            .into_iter()
+            .map(project_hybrid_side)
+            .collect(),
+        candidates: project_objs(s, o.candidates)?,
+        id: o.id,
+        label: o.label,
+        cost: o.cost,
+        taps: project_taps(s, &o.taps)?,
+        pay_sources: project_objs(s, o.pay_sources)?,
+        payment: opt_map(o.payment.as_ref(), |p| project_native_payment(s, p))?,
+        resources: o
+            .resources
+            .iter()
+            .map(|r| project_cast_resource(s, r))
+            .collect::<Option<_>>()?,
+        targets: opt_map(o.targets, |ts| project_targets(s, ts))?,
+        slots: opt_map(o.slots, |ss| project_slots(s, ss))?,
+        use_slot_targets: o.use_slot_targets,
+    })
+}
+
+pub(super) fn project_x_offer(
+    s: &NativeScope<'_>,
+    x: spellwake_engine::decision_session::CastXOffer,
+) -> Option<crate::player_wire::PlayerCastXOffer> {
+    Some(crate::player_wire::PlayerCastXOffer {
+        slots: opt_map(x.slots, |ss| project_slots(s, ss))?,
+        target_query: x.target_query,
+        target_plans: project_target_plans(s, &x.target_plans)?,
+        use_slot_targets: x.use_slot_targets,
+        hybrid_choices: x
+            .hybrid_choices
+            .into_iter()
+            .map(project_hybrid_side)
+            .collect(),
+        x: x.x,
+        cost: x.cost,
+        taps: project_taps(s, &x.taps)?,
+        pay_sources: project_objs(s, x.pay_sources)?,
+        payment: opt_map(x.payment.as_ref(), |p| project_native_payment(s, p))?,
+        targets: opt_map(x.targets, |ts| project_targets(s, ts))?,
+    })
+}
+
+pub(super) fn project_kicker_offer(
+    s: &NativeScope<'_>,
+    k: spellwake_engine::decision_session::CastKickerOffer,
+) -> Option<crate::player_wire::PlayerCastKickerOffer> {
+    Some(crate::player_wire::PlayerCastKickerOffer {
+        hybrid_choices: k
+            .hybrid_choices
+            .into_iter()
+            .map(project_hybrid_side)
+            .collect(),
+        index: k.index,
+        second_index: k.second_index,
+        times: k.times,
+        label: k.label,
+        cost: k.cost,
+        taps: project_taps(s, &k.taps)?,
+        pay_sources: project_objs(s, k.pay_sources)?,
+        payment: opt_map(k.payment.as_ref(), |p| project_native_payment(s, p))?,
+        targets: opt_map(k.targets, |ts| project_targets(s, ts))?,
+    })
+}
+
+pub(super) fn project_mode_offer(
+    s: &NativeScope<'_>,
+    m: spellwake_engine::decision_session::CastModeOffer,
+) -> Option<crate::player_wire::PlayerCastModeOffer> {
+    Some(crate::player_wire::PlayerCastModeOffer {
+        mode: m.mode,
+        allow_repeat: m.allow_repeat,
+        label: m.label,
+        targets: opt_map(m.targets, |ts| project_targets(s, ts))?,
+        ask: None,
+        unavailable_reason: m.unavailable_reason,
+    })
+}
+
+pub(super) fn project_object_step(
+    s: &NativeScope<'_>,
+    step: spellwake_engine::decision_session::ObjectCostStep,
+) -> Option<crate::player_wire::PlayerObjectCostStep> {
+    use crate::player_wire::PlayerObjectCostKind;
+    use spellwake_engine::decision_session::ObjectCostKind;
+    Some(crate::player_wire::PlayerObjectCostStep {
+        kind: match step.kind {
+            ObjectCostKind::Tap => PlayerObjectCostKind::Tap,
+            ObjectCostKind::Untap => PlayerObjectCostKind::Untap,
+            ObjectCostKind::Reveal => PlayerObjectCostKind::Reveal,
+            ObjectCostKind::Sacrifice => PlayerObjectCostKind::Sacrifice,
+            ObjectCostKind::Discard => PlayerObjectCostKind::Discard,
+            ObjectCostKind::Return => PlayerObjectCostKind::Return,
+            ObjectCostKind::Exile => PlayerObjectCostKind::Exile,
+        },
+        count: step.count,
+        candidates: project_objs(s, step.candidates)?,
+    })
+}
+
+pub(super) fn project_power_cost(
+    s: &NativeScope<'_>,
+    p: spellwake_engine::decision_session::PowerCostOffer,
+) -> Option<crate::player_wire::PlayerPowerCost> {
+    use crate::player_wire::{PlayerCounter, PlayerPowerContributor, PlayerPowerCost, RulesCount};
+    Some(PlayerPowerCost {
+        minimum: RulesCount::try_from(p.minimum_power.to_string()).ok()?,
+        contributors: p
+            .contributors
+            .into_iter()
+            .filter_map(|c| {
+                Some(PlayerPowerContributor {
+                    source: s.handle_of_object(c.source)?,
+                    power: c.power,
+                    alternative: c.alternative.and_then(|(k, n)| {
+                        Some(PlayerCounter {
+                            name: k.oracle_label().into_owned(),
+                            count: RulesCount::try_from(n.to_string()).ok()?,
+                        })
+                    }),
+                })
+            })
+            .collect(),
+    })
+}
+
+pub(super) fn project_action_offer(
+    s: &NativeScope<'_>,
+    o: spellwake_engine::decision_session::ActionOffer,
+) -> Option<crate::player_wire::PlayerActionOffer> {
+    use crate::player_wire::{PlayerActionOffer, PlayerManaBundle, PlayerManaInput, RulesCount};
+    Some(PlayerActionOffer {
+        quote_mana_output: o.quote_mana_output,
+        mana_inputs: o
+            .mana_inputs
+            .into_iter()
+            .map(|m| {
+                Some(PlayerManaInput {
+                    color: wire_mana_color(m.color),
+                    minimum: RulesCount::try_from(String::from(m.minimum)).ok()?,
+                    maximum: RulesCount::try_from(String::from(m.maximum)).ok()?,
+                    unrestricted: RulesCount::try_from(String::from(m.unrestricted)).ok()?,
+                    restricted: project_restricted_list(s, &m.restricted)?,
+                })
+            })
+            .collect::<Option<_>>()?,
+        mana_bundle: opt_map(o.mana_bundle, |b| {
+            Some(PlayerManaBundle {
+                colors: b.colors.into_iter().map(wire_mana_color).collect(),
+                minimum: RulesCount::try_from(String::from(b.minimum)).ok()?,
+                maximum: RulesCount::try_from(String::from(b.maximum)).ok()?,
+            })
+        })?,
+        action: command_to_action(s, &o.command)?,
+        object_candidates: project_objs(s, o.object_candidates)?,
+        object_cost_steps: o
+            .object_cost_steps
+            .into_iter()
+            .map(|st| project_object_step(s, st))
+            .collect::<Option<_>>()?,
+        sacrifice_to_turn_up: o.sacrifice_to_turn_up,
+        taps: project_taps(s, &o.taps)?,
+    })
 }
 
 #[cfg(test)]

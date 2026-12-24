@@ -73,7 +73,8 @@
           "--manifest-path",
           "{APP_MANIFEST}",
           "--test",
-          "stripe_webhooks"
+          "integration",
+          "stripe_webhooks::"
         ],
         "cwd": ".",
         "envExtra": {}

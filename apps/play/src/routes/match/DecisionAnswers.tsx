@@ -6,7 +6,7 @@ import type { DecisionManaSource } from "../../match/action-wiring";
 import { decisionOrder, orderTitle, timestampNames, type ViewerFace } from "../../match/decision-display";
 import type { WorkspaceDomain } from "../../match/decision-routing";
 import { useDecisionPrints } from "../../match/use-decision-prints";
-import { immediateSpell } from "../../match/resolution-cast";
+import { immediateSpell } from "../../match/cast-draft";
 import type { MatchPrints } from "../../match/match-prints";
 import { ArrowRight } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
@@ -14,7 +14,6 @@ import type { CompositedTriggerCardSpec } from "./CompositedTriggerCard";
 import {
   playerCounterKindKey,
   playerTargetKey,
-  untapSelectionIssue,
   type PlayerChoice,
   type PlayerCounterKind,
   type PlayerDecision,
@@ -362,13 +361,9 @@ function KeepTapped({
   const constraints = domain.untapConstraints!;
   const initial = constraints.defaultKeepTapped ?? [];
   const [kept, setKept, undo] = useDecisionHistory(() => initial);
-  const issue = untapSelectionIssue(constraints, kept);
-  const ready = !issue && BigInt(kept.length) >= BigInt(domain.minimum) &&
+  const ready = BigInt(kept.length) >= BigInt(domain.minimum) &&
     BigInt(kept.length) <= BigInt(domain.maximum);
-  const instruction = issue === "cap" ? "Keep more permanents tapped to meet the untap limit"
-    : issue === "type" ? "Untap only permanents of the chosen type"
-      : issue === "required" ? "Some selected permanents must untap"
-        : `${kept.length} staying tapped · ${domain.objects.length - kept.length} untapping`;
+  const instruction = `${kept.length} staying tapped · ${domain.objects.length - kept.length} untapping`;
   return (
     <DecisionWorkspace title="Choose what stays tapped" onUndo={undo} wide pending={pending} enabled={ready}
       onConfirm={() => { if (ready) onChoose({ kind: "objects", objects: kept }); }}>

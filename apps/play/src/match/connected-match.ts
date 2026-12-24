@@ -1,7 +1,7 @@
 import { expandTargetPage, readContinuations, type TargetPrefix } from "./target-pages";
 import { appendLoadedPrices, expandPricePages, readNextPricePage, type LoadedPrices } from "./price-pages";
-import { paymentActionOffer } from "./object-cost";
-import { plannedCommands, type PlannedMana } from "./mana-plan";
+import { findActionOffer } from "./mana-allocation";
+import { requiresCommittedManaBeforeDraft, type StagedManaTap } from "./staged-mana";
 import { customMatchPrint } from "./match-prints";
 import { useMatchPrints } from "./use-match-prints";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -19,6 +19,8 @@ import {
   type PlayerManaQuoteRequest,
   validPlayerCombatProbe,
   type PlayerCombatProbeRequest,
+  validPlayerDecisionProbe,
+  type PlayerDecisionProbeRequest,
   matchDetailSchema,
   gamePageSchema,
   decisionPageSchema,
@@ -1203,7 +1205,21 @@ export function useConnectedMatch(
       if (signal.aborted || connectionStateRef.current !== "live") return null;
       const result = await services.api.gameCombatProbe(bearer, request, signal);
       return result.status === "success" && validPlayerCombatProbe(result.data, request)
-        ? result.data.canSubmit : null;
+        ? result.data : null;
+    },
+    [owner, services, target?.gameId, target?.contextId],
+  );
+
+  const probeDecision = useCallback(
+    async (request: PlayerDecisionProbeRequest, signal: AbortSignal) => {
+      const { basis } = request;
+      if (!owner || !services || target?.gameId !== basis.gameId ||
+          target.contextId !== basis.contextId || connectionStateRef.current !== "live") return null;
+      const bearer = await ownerBearer(services, owner);
+      if (signal.aborted || connectionStateRef.current !== "live") return null;
+      const result = await services.api.gameDecisionProbe(bearer, request, signal);
+      return result.status === "success" && validPlayerDecisionProbe(result.data, request)
+        ? result.data : null;
     },
     [owner, services, target?.gameId, target?.contextId],
   );
@@ -1322,7 +1338,7 @@ export function useConnectedMatch(
   );
 
   const sendAction = useCallback(
-    async (action: MatchActionCommand, onAccepted?: () => void, mana?: readonly PlannedMana[]) => {
+    async (action: MatchActionCommand, onAccepted?: () => void, mana?: readonly StagedManaTap[]) => {
       if (!owner || !services || !target || !snapshot || commandPending || submitting.current ||
           connectionStateRef.current !== "live") return;
       if (action.kind === "developer" && !approved) return;
@@ -1393,7 +1409,40 @@ export function useConnectedMatch(
           // Passing with floating mana and playing another land require a
           // separate command. Continue only from the exact acknowledged view.
           const follow = action.kind === "pass" || action.kind === "play-land";
-          const commands = plannedCommands(current, mana, follow ? mana.at(-1)! : action, autoTap);
+          const flushAction: MatchActionCommand =
+            follow || requiresCommittedManaBeforeDraft(action)
+              ? { kind: "activate-mana", source: mana.at(-1)!.source, ability: mana.at(-1)!.ability }
+              : action;
+          const planReq: PlayerDecisionProbeRequest = {
+            kind: "mana-plan",
+            viewerSeatId: current.viewerSeatId,
+            basis: current.basis,
+            requestId: crypto.randomUUID(),
+            stagedTaps: mana.map(({ source, ability }) => ({ source, ability })),
+            action: flushAction,
+            autoTap,
+          };
+          const planRes = await services.api.gameDecisionProbe(
+            bearer,
+            planReq,
+            AbortSignal.timeout(15000),
+          );
+          const plannedActions =
+            planRes.status === "success" &&
+            validPlayerDecisionProbe(planRes.data, planReq) &&
+            planRes.data.kind === "mana-plan" &&
+            planRes.data.valid &&
+            planRes.data.actions?.length
+              ? planRes.data.actions
+              : null;
+          const commands: import("@spellwake/application-contracts").PlayerCommand[] | null =
+            plannedActions
+              ? plannedActions.map((act) => ({
+                  action: act,
+                  basis: current.basis,
+                  requestId: crypto.randomUUID(),
+                }))
+              : null;
           if (!commands) {
             setCommandError("These lands cannot pay for that action.");
             return;
@@ -1421,7 +1470,7 @@ export function useConnectedMatch(
             return;
           }
         }
-        const extra = paymentActionOffer(current.actionOffers, action);
+        const extra = findActionOffer(current.actionOffers, action);
         if (extra?.taps?.length) {
           // These special actions can spend floating mana, but cannot end a cast batch.
           const manual = action.kind === "foretell" || action.kind === "suspend" ||
@@ -1793,6 +1842,7 @@ export function useConnectedMatch(
     reconnect,
     quoteMana,
     probeCombat,
+    probeDecision,
     result: target.matchId && !standingQuery.data ? null : result,
     series,
     commandPending: commandPending || connectionState !== "live",

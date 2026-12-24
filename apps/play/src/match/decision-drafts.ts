@@ -1,12 +1,8 @@
-import { type DivisionAmount, validDivision } from "@spellwake/application-contracts";
 import {
-  assignRequiredManaSpend,
   playerCounterKindKey,
   playerTargetKey,
-  satisfiesManaSpend,
   type PlayerCounterKind,
   playerPromptNameSchema,
-  validTargetSlots,
   type PlayerChoice,
   type PlayerDomain,
   type PlayerPayment,
@@ -793,17 +789,20 @@ export function availablePayment(
   };
   const generic = Number(domain.total) -
     domain.minimumSpend.reduce((sum, entry) => sum + Number(entry.amount), 0);
-  const shortColor = !satisfiesManaSpend(
-    domain.minimumSpend,
-    limited.maximumSpend,
-    domain.manaSpend,
-  );
+  const limitedTotal = limited.maximumSpend.reduce((sum, entry) => sum + Number(entry.amount), 0);
+  const shortColor = domain.manaSpend
+    ? limitedTotal < Number(domain.total)
+    : domain.minimumSpend.some(
+        (entry) =>
+          Number(
+            limited.maximumSpend.find((row) => row.color === entry.color)?.amount ?? 0,
+          ) < Number(entry.amount),
+      );
   const flexible = domain.manaSpend
     ? limited.maximumSpend.filter(entry => Number(entry.amount) > 0)
     : limited.maximumSpend.filter(
         entry => Number(entry.amount) > paymentMinOf(domain, entry.color),
       );
-  const limitedTotal = limited.maximumSpend.reduce((sum, entry) => sum + Number(entry.amount), 0);
   // With no alternative assignment, the fixed payment is already filled.
   const adjustable = domain.manaSpend
     ? !shortColor && (domain.upTo || (flexible.length > 1 && limitedTotal > Number(domain.total)))
@@ -819,31 +818,22 @@ export function paymentTotal(draft: PaymentDraft): number {
 export function initialPaymentDraft(domain: Domain<"payment">): PaymentDraft {
   const next: Partial<Record<ManaColor, number>> = {};
   if (domain.manaSpend) {
-    const avail = new Map<string, number>(
-      domain.maximumSpend.map(entry => [entry.color, Number(entry.amount)]),
-    );
-    const assigned = assignRequiredManaSpend(
-      domain.minimumSpend.map(entry => ({ color: entry.color, amount: Number(entry.amount) })),
-      avail,
-      domain.manaSpend,
-    );
-    let assignedTotal = 0;
+    let remaining = domain.upTo ? 0 : Number(domain.total);
     for (const entry of domain.maximumSpend) {
-      const amt = assigned?.get(entry.color) ?? 0;
-      next[entry.color] = amt;
-      assignedTotal += amt;
+      const avail = Number(entry.amount);
+      const min = paymentMinOf(domain, entry.color);
+      const take = Math.min(avail, min, remaining);
+      next[entry.color] = take;
+      remaining -= take;
     }
-    if (!domain.upTo && assigned) {
-      let remaining = Number(domain.total) - assignedTotal;
-      for (const entry of domain.maximumSpend) {
-        if (remaining <= 0) break;
-        const current = next[entry.color] ?? 0;
-        const room = Number(entry.amount) - current;
-        const add = Math.min(remaining, room);
-        if (add > 0) {
-          next[entry.color] = current + add;
-          remaining -= add;
-        }
+    for (const entry of domain.maximumSpend) {
+      if (remaining <= 0) break;
+      const current = next[entry.color] ?? 0;
+      const room = Number(entry.amount) - current;
+      const add = Math.min(remaining, room);
+      if (add > 0) {
+        next[entry.color] = current + add;
+        remaining -= add;
       }
     }
     return next;
@@ -893,10 +883,6 @@ export function paymentReady(
   if (Object.entries(draft).some(([color, value]) => !Number.isSafeInteger(value) ||
       (value ?? 0) < 0 || (value && !domain.maximumSpend.some(entry => entry.color === color)))) return false;
   if (!totalOk) return false;
-  const offered = Object.entries(draft)
-    .filter(([, amount]) => (amount ?? 0) > 0)
-    .map(([color, amount]) => ({ color, amount: String(amount) }));
-  if (!satisfiesManaSpend(domain.minimumSpend, offered, domain.manaSpend)) return false;
   return domain.maximumSpend.every((entry) => {
     const value = draft[entry.color] ?? 0;
     const min = domain.manaSpend ? 0 : paymentMinOf(domain, entry.color);
@@ -1161,350 +1147,4 @@ export function libraryTopReply(
   return surveil
     ? { kind: "surveil", top: draft.top, graveyard: draft.other }
     : { kind: "scry", top: draft.top, bottom: draft.other };
-}
-
-/* -------------------------------------------------------------------------- */
-/*  Cast-on-resolution domains                                                */
-/* -------------------------------------------------------------------------- */
-
-export type CastFaceDomain = Extract<
-  PlayerDomain,
-  {
-    kind:
-      | "impulse-cast"
-      | "madness-cast"
-      | "suspended-cast"
-      | "rebound-cast"
-      | "cascade-cast";
-  }
->;
-
-export type ResolutionCastDraft = {
-  target: PlayerTarget | null;
-  chosenX: string;
-  useAlternative: boolean;
-  fixedTargets: (PlayerTarget | null)[];
-  permanentTargets: PlayerTarget[];
-  slotTargets: PlayerTarget[][];
-  targetDivision: DivisionAmount[];
-  modes: ModesDraft;
-  entwine?: boolean;
-  hybridChoices: ("first" | "second" | "third")[];
-};
-
-export function initialCastDraft(face: CastFaceDomain): ResolutionCastDraft {
-  return {
-    target: null,
-    chosenX: "0",
-    useAlternative: false,
-    fixedTargets:
-      face.kind === "impulse-cast" && face.fixedTargets
-        ? face.fixedTargets.map((slot) => (slot.length === 1 ? slot[0]! : null))
-        : [],
-    permanentTargets: [],
-    slotTargets: face.targetSlots?.map(() => []) ?? [],
-    targetDivision: [],
-    modes: [],
-    entwine: false,
-    hybridChoices:
-      face.kind === "impulse-cast" && face.hybridSymbols
-        ? face.hybridSymbols.map(() => "first")
-        : [],
-  };
-}
-
-export function castFacePrice(
-  face: CastFaceDomain,
-  draft: Pick<ResolutionCastDraft, "chosenX" | "hybridChoices" | "useAlternative"> & {
-    entwine?: boolean;
-  },
-) {
-  if (face.kind !== "madness-cast" && face.kind !== "impulse-cast") return null;
-  const useAlt = face.kind === "impulse-cast" && draft.useAlternative && !!face.alternativePrice;
-  const price = useAlt && face.alternativePrice ? face.alternativePrice : face;
-  let generic = Number(price.generic);
-  const offset = useAlt ? face.alternativePrice?.genericOffset : face.genericOffset;
-  if (offset !== undefined) {
-    generic += Number(offset);
-  }
-  const multiplier = face.allowsX ? (price.xManaSymbols ?? face.xManaSymbols ?? 1) : 0;
-  if (multiplier > 0) generic += multiplier * Number(parseRulesCount(draft.chosenX) ?? 0n);
-  const amounts = new Map(price.required.map(({ color, amount }) => [color, Number(amount)]));
-  if (face.kind === "impulse-cast" && !draft.useAlternative) {
-    // Printed prices already contain the first side of every hybrid symbol.
-    for (const [i, symbol] of (face.hybridSymbols ?? []).entries()) {
-      const side = draft.hybridChoices[i] ?? "first";
-      if (side === "first") continue;
-      amounts.set(symbol.first, (amounts.get(symbol.first) ?? 0) - 1);
-      if (side === "third" || symbol.secondIsLife) continue;
-      const color = symbol.alternateColor;
-      if (color) amounts.set(color, (amounts.get(color) ?? 0) + 1);
-      else generic += 2;
-    }
-  }
-  if (
-    face.kind === "impulse-cast" &&
-    !(draft.useAlternative && face.alternativeTargetless) &&
-    draft.entwine &&
-    face.modes?.entwineIndex !== undefined &&
-    face.modes.entwinePrice
-  ) {
-    generic += Number(face.modes.entwinePrice.generic);
-    for (const { color, amount } of face.modes.entwinePrice.required) {
-      amounts.set(color, (amounts.get(color) ?? 0) + Number(amount));
-    }
-  }
-  generic = Math.max(0, generic);
-  const required = [...amounts].filter(([, amount]) => amount > 0);
-  if (face.minimumTotal !== undefined) {
-    const minTotal = Number(face.minimumTotal);
-    const reqTotal = required.reduce((sum, [, amt]) => sum + amt, 0);
-    if (generic + reqTotal < minTotal) {
-      generic += minTotal - (generic + reqTotal);
-    }
-  }
-  return generic || required.length ? { generic, required } : null;
-}
-
-export function castFacePayment(
-  face: CastFaceDomain,
-  pool: readonly { color: string; amount: number }[],
-  useAlternative: boolean,
-  draft?: Pick<ResolutionCastDraft, "chosenX" | "hybridChoices"> & {
-    entwine?: boolean;
-  },
-  restricted: readonly { color: string; amount: number }[] = [],
-): PlayerPayment | null {
-  const price = castFacePrice(face, { ...(draft ?? initialCastDraft(face)), useAlternative });
-  if (!price) return null;
-  let { generic } = price;
-  const restrictedByColor = new Map<string, number>();
-  for (const row of restricted) {
-    restrictedByColor.set(row.color, (restrictedByColor.get(row.color) ?? 0) + row.amount);
-  }
-  const left = new Map(pool.map((entry) => [entry.color, entry.amount]));
-  const spend = new Map<string, number>();
-  const take = (color: string, amount: number): number => {
-    const taken = Math.min(amount, left.get(color) ?? 0);
-    if (taken > 0) {
-      left.set(color, (left.get(color) ?? 0) - taken);
-      spend.set(color, (spend.get(color) ?? 0) + taken);
-    }
-    return taken;
-  };
-  const policy =
-    face.kind === "impulse-cast" || face.kind === "madness-cast"
-      ? face.manaSpend
-      : undefined;
-  const assignedRequired = assignRequiredManaSpend(
-    price.required.map(([color, amount]) => ({ color, amount })),
-    left,
-    policy,
-  );
-  if (!assignedRequired) return null;
-  for (const [color, needed] of assignedRequired) {
-    if (take(color, needed) < needed) return null;
-  }
-  // Spend unrestricted mana for generic costs before touching restricted lots.
-  for (const [color, remaining] of left) {
-    if (generic <= 0) break;
-    const free = Math.max(0, remaining - (restrictedByColor.get(color) ?? 0));
-    if (free > 0) generic -= take(color, Math.min(generic, free));
-  }
-  for (const color of left.keys()) {
-    if (generic <= 0) break;
-    generic -= take(color, generic);
-  }
-  if (generic > 0) return null;
-  return {
-    spend: [...spend].map(([color, amount]) => ({
-      color: color as ManaColor,
-      amount: String(amount),
-    })),
-  };
-}
-
-export function castFaceReady(
-  face: CastFaceDomain,
-  draft: ResolutionCastDraft,
-): boolean {
-  if (face.allowsX && parseRulesCount(draft.chosenX) === null) return false;
-  if (face.kind === "impulse-cast" && draft.useAlternative && face.alternativeTargetless) return true;
-  if (face.targetSlots) return validTargetSlots(face.targetSlots, draft.slotTargets, draft.targetDivision);
-  if (face.kind === "impulse-cast") {
-    if (face.fixedTargets) {
-      return (
-        draft.fixedTargets.length === face.fixedTargets.length &&
-        face.fixedTargets.every((slot, index) => {
-          const picked = draft.fixedTargets[index];
-          return picked !== null && picked !== undefined && has(slot, picked);
-        })
-      );
-    }
-    if (face.permanentTargets) {
-      return (
-        validDivision(draft.targetDivision, draft.permanentTargets.length, face.permanentTargets.divisionTotal) &&
-        (face.permanentTargets.divisionTotal === undefined || draft.permanentTargets.length > 0) &&
-        new Set(draft.permanentTargets.map(playerTargetKey)).size === draft.permanentTargets.length &&
-        draft.permanentTargets.length >= face.permanentTargets.minimum &&
-        draft.permanentTargets.length <= face.permanentTargets.maximum &&
-        draft.permanentTargets.every((t) =>
-          has(face.permanentTargets!.targets, t),
-        )
-      );
-    }
-    if (face.modes) {
-      const m = face.modes;
-      const entwined = Boolean(draft.entwine && m.entwineIndex !== undefined);
-      const min = entwined ? m.modes.length : m.minimum;
-      const max = entwined ? m.modes.length : m.maximum;
-      if (draft.modes.length < min || draft.modes.length > max) {
-        return false;
-      }
-      if (
-        !m.allowRepeat &&
-        new Set(draft.modes.map((entry) => entry.mode)).size !==
-          draft.modes.length
-      ) {
-        return false;
-      }
-      return draft.modes.every((entry) => {
-        const offered = m.modes.find((opt) => opt.index === entry.mode);
-        if (!offered) return false;
-        const [least, most] =
-          offered.multiple ?? (offered.targetRequired ? [1, 1] : [0, 0]);
-        return entry.targets.length >= least && entry.targets.length <= most &&
-          entry.targets.every(target => has(offered.targets, target));
-      });
-    }
-  }
-  if (face.targetRequired) {
-    return draft.target !== null && has(face.targets, draft.target);
-  }
-  return true;
-}
-
-export function castFaceReply(
-  face: CastFaceDomain,
-  draft: ResolutionCastDraft,
-  pool: readonly { color: string; amount: number }[],
-  variant?: { face?: "split-left" | "split-right"; adventure?: boolean },
-  sources: readonly {
-    source: string;
-    ability: string;
-    output: NonNullable<import("./action-wiring").DecisionManaSource["castMana"]>[number];
-  }[] = [],
-  restricted: readonly { color: string; amount: number }[] = [],
-): PlayerChoice {
-  const chosenX = face.allowsX
-    ? (parseRulesCount(draft.chosenX) ?? 0n).toString()
-    : undefined;
-  const available = new Map(pool.map(({ color, amount }) => [color, amount]));
-  const manaAbilities = sources.map(({ source, ability, output }) => {
-    for (const { color, amount } of output.produces) {
-      available.set(color, (available.get(color) ?? 0) + Number(amount));
-    }
-    return { source, ability, ...(output.chosenColor && { color: output.chosenColor }) };
-  });
-  const payment = castFacePayment(
-    face,
-    Array.from(available, ([color, amount]) => ({ color, amount })),
-    draft.useAlternative,
-    draft,
-    restricted,
-  );
-  const activations = payment && manaAbilities.length ? { manaAbilities } : {};
-  const variantFields = variant?.adventure
-    ? { adventure: true as const }
-    : variant?.face
-      ? { face: variant.face }
-      : {};
-
-  if (face.kind === "impulse-cast") {
-    const targetlessAlt = draft.useAlternative && !!face.alternativeTargetless;
-    const entwined = Boolean(
-      !targetlessAlt && draft.entwine && face.modes?.entwineIndex !== undefined,
-    );
-    const base: Reply<"impulse-cast"> = {
-      kind: "impulse-cast",
-      ...activations,
-      ...variantFields,
-      ...(chosenX !== undefined ? { chosenX } : {}),
-      ...(draft.useAlternative ? { useAlternative: true } : {}),
-      ...(entwined && face.modes?.entwineIndex !== undefined
-        ? { additional: [{ index: face.modes.entwineIndex, times: "1" }] }
-        : {}),
-      ...(!draft.useAlternative &&
-      face.hybridSymbols?.length &&
-      draft.hybridChoices.length === face.hybridSymbols.length
-        ? { hybridChoices: [...draft.hybridChoices] }
-        : {}),
-      ...(!targetlessAlt && face.targetSlots ? { slotTargets: draft.slotTargets } : {}),
-      ...(!targetlessAlt && draft.targetDivision.length ? { targetDivision: draft.targetDivision } : {}),
-      ...(!targetlessAlt && face.fixedTargets
-        ? {
-            fixedTargets: draft.fixedTargets.filter(
-              (t): t is PlayerTarget => t !== null,
-            ),
-          }
-        : {}),
-      ...(!targetlessAlt && face.permanentTargets
-        ? { permanentTargets: [...draft.permanentTargets] }
-        : {}),
-      ...(!targetlessAlt && face.modes
-        ? {
-            modes: draft.modes.map((entry) => {
-              const offered = face.modes!.modes.find(
-                (opt) => opt.index === entry.mode,
-              );
-              return offered?.multiple
-                ? {
-                    mode: entry.mode,
-                    target: null,
-                    targets: [...entry.targets],
-                  }
-                : { mode: entry.mode, target: entry.targets[0] ?? null };
-            }),
-          }
-        : {}),
-      target:
-        targetlessAlt ||
-        face.targetSlots ||
-        face.fixedTargets ||
-        face.permanentTargets ||
-        face.modes
-          ? null
-          : face.targetRequired
-            ? draft.target
-            : null,
-      payment,
-    };
-    return base;
-  }
-
-  const slotFields = face.targetSlots ? {
-    slotTargets: draft.slotTargets,
-    ...(draft.targetDivision.length ? { targetDivision: draft.targetDivision } : {}),
-  } : {};
-  if (face.kind === "madness-cast") {
-    return {
-      kind: "madness-cast",
-      ...activations,
-      ...variantFields,
-      ...slotFields,
-      ...(chosenX !== undefined ? { chosenX } : {}),
-      target: face.targetRequired ? draft.target : null,
-      payment,
-    };
-  }
-
-  const kind = face.kind === "suspended-cast" ? "suspend-cast" : face.kind;
-  return {
-    kind,
-    ...variantFields,
-    ...slotFields,
-    ...(chosenX !== undefined ? { chosenX } : {}),
-    target: face.targetRequired ? draft.target : null,
-    payment: null,
-  };
 }

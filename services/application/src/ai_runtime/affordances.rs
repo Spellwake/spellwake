@@ -18,10 +18,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 pub use crate::native_game::legal_surface::{
-    CastableSpell, HybridPip, LegalActionSurface, LegalLandPlay, MAX_CAST_BATCH_TAPS, ManaPlan,
-    ManaProduction, ManaSourceInfo, ParsedManaCost, PlannedTap, build_payment_from_pool,
-    current_mana_pool, mana_color_name, max_affordable_x, probe_legal_surface, solve_mana_for_cost,
-    solve_mana_plan,
+    CastableSpell, HybridPip, LegalActionSurface, MAX_CAST_BATCH_TAPS, ManaPlan, ManaProduction,
+    ManaSourceInfo, ParsedManaCost, PlannedTap, build_payment_from_pool, current_mana_pool,
+    mana_color_name, probe_legal_surface, solve_mana_plan,
 };
 
 /// Verified legal priority affordances computed on the exact current `NativeScope`.
@@ -42,6 +41,9 @@ pub struct PriorityAffordances {
     pub special_actions: Vec<PlayerAction>,
     /// Sound boolean: `true` whenever ANY non-pass priority action is legal right now.
     pub has_any_legal_non_pass: bool,
+    /// Authoritative engine-backed verifier from `DecisionSession::verify_action_and_taps`.
+    #[doc(hidden)]
+    pub verifier: Option<std::sync::Arc<crate::native_game::legal_surface::EngineActionVerifier>>,
 }
 
 /// The player projection already retains the verified activation quote.
@@ -76,6 +78,7 @@ impl PriorityAffordances {
             activatable_abilities: surface.activatable_abilities.clone(),
             special_actions: surface.special_actions.clone(),
             has_any_legal_non_pass: surface.has_any_legal_non_pass,
+            verifier: surface.verifier.clone(),
         }
     }
 
@@ -104,11 +107,44 @@ impl PriorityAffordances {
 
     /// Aggregate currently available mana (pool + verified untapped mana sources) by color.
     pub fn available_mana_counts(&self, snapshot: &PlayerSnapshot) -> BTreeMap<&'static str, u32> {
-        let surface = LegalActionSurface {
-            mana_sources: self.mana_sources.clone(),
-            ..LegalActionSurface::default()
-        };
-        surface.available_mana_counts(snapshot)
+        let mut counts = BTreeMap::new();
+        for (color, amt) in current_mana_pool(snapshot) {
+            if amt > 0 {
+                *counts.entry(mana_color_name(color)).or_insert(0) += amt;
+            }
+        }
+        let mut per_perm: std::collections::HashMap<&str, Vec<&ManaSourceInfo>> =
+            std::collections::HashMap::new();
+        for src in &self.mana_sources {
+            per_perm.entry(src.source.as_str()).or_default().push(src);
+        }
+        for abilities in per_perm.values() {
+            if abilities.len() == 1 {
+                match &abilities[0].production {
+                    ManaProduction::Fixed(b) => {
+                        for (&c, &amt) in b {
+                            if amt > 0 {
+                                *counts.entry(mana_color_name(c)).or_insert(0) += amt;
+                            }
+                        }
+                    }
+                    ManaProduction::ChooseColor { amount, .. } if *amount > 0 => {
+                        *counts.entry("any").or_insert(0) += *amount;
+                    }
+                    _ => {}
+                }
+            } else {
+                let best = abilities
+                    .iter()
+                    .map(|a| a.total_amount())
+                    .max()
+                    .unwrap_or(0);
+                if best > 0 {
+                    *counts.entry("any").or_insert(0) += best;
+                }
+            }
+        }
+        counts
     }
 }
 
@@ -122,6 +158,7 @@ impl From<LegalActionSurface> for PriorityAffordances {
             activatable_abilities: surface.activatable_abilities,
             special_actions: surface.special_actions,
             has_any_legal_non_pass: surface.has_any_legal_non_pass,
+            verifier: surface.verifier,
         }
     }
 }
@@ -237,10 +274,9 @@ pub fn auto_tap_plan_with_affordances(
     if let PlayerAction::ActivatePermanentTargets {
         source,
         ability,
-        targets,
-        slot_targets,
         payment,
-    } = &mut cmd.action
+        ..
+    } = &cmd.action
     {
         if affordances
             .activatable_abilities
@@ -248,39 +284,28 @@ pub fn auto_tap_plan_with_affordances(
             .any(|(s, a)| s == source && a == ability)
             && let Some(offer) = activation_quote(snapshot, source, ability)
             && (payment.is_none() || *payment == offer.payment)
-            && if offer.target_plans.is_empty() {
-                slot_targets.is_empty()
-                    && !offer.use_slot_targets
-                    && offer
-                        .slots
-                        .as_deref()
-                        .is_some_and(|slots| independent_picks(slots, targets))
-            } else if offer.use_slot_targets {
-                targets.is_empty() && offer.target_plans.contains(slot_targets)
-            } else {
-                slot_targets.is_empty()
-                    && offer
-                        .target_plans
-                        .iter()
-                        .any(|groups| matches!(groups.as_slice(), [group] if group == targets))
-            }
+            && let Some(verifier) = affordances.verifier.as_ref()
+            && let Some((verified, taps)) = verifier.verify(
+                &cmd.action,
+                &[(offer.taps.as_slice(), offer.payment.as_ref(), true)],
+            )
         {
-            payment.clone_from(&offer.payment);
-            return verified_cast_plan(cmd, &offer.taps, basis);
+            cmd.action = verified;
+            return verified_cast_plan(cmd, &taps, basis);
         }
         return (AiActionPlan::Single(cmd), None);
     }
     // A complex quote already fixes X, modes, objects and the exact
-    // post-tap price. Never use a printed-cost estimate for that action.
+    // post-tap price. Verify directly through the engine's `DecisionSession`.
     if let PlayerAction::CastWithResources { source, .. } = &cmd.action {
         if let Some(spell) = affordances
             .castable_spells
             .iter()
             .find(|sp| &sp.source == source)
-            && let Some((verified, taps)) = match_resource_sample(spell, &cmd.action)
+            && let Some((verified, taps)) = verify_spell_action(affordances, spell, &cmd.action)
         {
             cmd.action = verified;
-            return verified_cast_plan(cmd, taps, basis);
+            return verified_cast_plan(cmd, &taps, basis);
         }
         return (AiActionPlan::Single(cmd), None);
     }
@@ -300,26 +325,21 @@ pub fn auto_tap_plan_with_affordances(
         return (AiActionPlan::Single(cmd), None);
     };
     // Two ordinary target sets can have different mandatory prices.
-    // Never replace either one with the printed cost or the other's taps.
-    if let PlayerAction::CastTargeted {
-        target, payment, ..
-    } = &mut cmd.action
+    // Verify the exact requested target and payment against `DecisionSession`.
+    if let PlayerAction::CastTargeted { .. } = &cmd.action
         && let Some(spell) = affordances
             .castable_spells
             .iter()
             .find(|sp| sp.source == source_handle)
         && matches!(spell.sample_action, Some(PlayerAction::CastTargeted { .. }))
-        && let Some(options) = spell.target_prices()
+        && spell
+            .cost_options
+            .as_deref()
+            .is_some_and(|opts| opts.len() >= 2)
     {
-        if let Some(price) = options.iter().find(|option| {
-            option
-                .targets
-                .as_ref()
-                .is_some_and(|ts| ts.contains(target))
-        }) && (payment.is_none() || *payment == price.payment)
-        {
-            payment.clone_from(&price.payment);
-            return verified_cast_plan(cmd, &price.taps, basis);
+        if let Some((verified, taps)) = verify_spell_action(affordances, spell, &cmd.action) {
+            cmd.action = verified;
+            return verified_cast_plan(cmd, &taps, basis);
         }
         return (AiActionPlan::Single(cmd), None);
     }
@@ -329,7 +349,10 @@ pub fn auto_tap_plan_with_affordances(
         s.source == source_handle
             && !s.untargeted
             && s.legal_targets.is_empty()
-            && !s.ordered_prices().is_empty()
+            && matches!(
+                s.sample_action,
+                Some(PlayerAction::CastWithResources { .. })
+            )
     }) {
         return (AiActionPlan::Single(cmd), None);
     }
@@ -491,231 +514,26 @@ fn verified_cast_plan(
     (AiActionPlan::CastBatch(cmds), None)
 }
 
-fn independent_picks(
-    slots: &[crate::player_wire::PlayerCastSlotOffer],
-    picks: &[PlayerTarget],
-) -> bool {
-    let Some(first) = slots.first() else {
-        return false;
-    };
-    let max = first.maximum.map_or(slots.len(), usize::from);
-    let min = first.minimum.map_or(max, usize::from);
-    first.group.is_some()
-        && slots.iter().all(|slot| {
-            slot.group == first.group
-                && slot.targets == first.targets
-                && slot.division.is_none()
-                && slot.tuples.is_empty()
-                && slot.second_target_masks.is_empty()
-                && slot.third_target_masks.is_empty()
-        })
-        && (min..=max).contains(&picks.len())
-        && picks.iter().collect::<BTreeSet<_>>().len() == picks.len()
-        && picks.iter().all(|t| first.targets.contains(t))
-        && (picks.is_empty()
-            || first
-                .require_each_of
-                .iter()
-                .all(|set| set.iter().any(|t| picks.contains(t))))
-}
-
-fn match_resource_sample<'a>(
-    spell: &'a CastableSpell,
+/// Verify an AI-proposed spell action and resolve its exact tap & payment plan directly
+/// through the authoritative engine `DecisionSession::verify_action_and_taps`.
+fn verify_spell_action(
+    affordances: &PriorityAffordances,
+    spell: &CastableSpell,
     action: &PlayerAction,
-) -> Option<(PlayerAction, &'a [PlannedTap])> {
-    use crate::player_wire::PlayerCastResource;
-    let PlayerAction::CastWithResources {
-        slot_targets,
-        permanent_targets,
-        resources,
-        ..
-    } = action
-    else {
-        return None;
-    };
-    let compare = |verified: PlayerAction| {
-        let mut requested = action.clone();
-        if let (
-            PlayerAction::CastWithResources { payment, .. },
-            PlayerAction::CastWithResources { payment: price, .. },
-        ) = (&mut requested, &verified)
-            && payment.is_none()
-        {
-            payment.clone_from(price);
-        }
-        (verified == requested).then_some(verified)
-    };
-    if let Some(prices) = spell.scalar_x_prices() {
-        let PlayerAction::CastWithResources {
-            target: Some(recipient),
-            chosen_x: Some(x),
-            ..
-        } = action
-        else {
-            return None;
-        };
-        let selected = String::from(x.clone()).parse::<u32>().ok()?;
-        let price = prices
-            .into_iter()
-            .find(|p| p.x == selected && p.targets.contains(recipient))?;
-        let mut sample = spell.sample_action.clone()?;
-        let PlayerAction::CastWithResources {
-            target,
-            chosen_x,
-            payment,
-            ..
-        } = &mut sample
-        else {
-            return None;
-        };
-        *target = Some(recipient.clone());
-        *chosen_x = Some(x.clone());
-        payment.clone_from(price.payment);
-        return compare(sample).map(|command| (command, price.taps));
+) -> Option<(PlayerAction, Vec<PlannedTap>)> {
+    let verifier = affordances.verifier.as_ref()?;
+    let mut candidates: Vec<(&[PlannedTap], Option<&PlayerPayment>, bool)> = Vec::new();
+    for opt in spell.cost_options.iter().flatten() {
+        candidates.push((opt.taps.as_slice(), opt.payment.as_ref(), true));
     }
-    if let Some(options) = spell.target_prices() {
-        let mut sample = spell.sample_action.clone()?;
-        let PlayerAction::CastWithResources {
-            permanent_targets: picks,
-            payment,
-            ..
-        } = &mut sample
-        else {
-            return None;
-        };
-        let price = options.iter().find(|price| {
-            price
-                .slots
-                .as_deref()
-                .is_some_and(|slots| independent_picks(slots, permanent_targets))
-        })?;
-        picks.clone_from(permanent_targets);
-        payment.clone_from(&price.payment);
-        return compare(sample).map(|verified| (verified, price.taps.as_slice()));
+    for x in spell.x_choices.iter().flatten() {
+        candidates.push((x.taps.as_slice(), x.payment.as_ref(), true));
     }
-    let prices = spell.ordered_prices();
-    if let Some(found) = prices.into_iter().find_map(|price| {
-        let mut sample = price.action;
-        let PlayerAction::CastWithResources {
-            slot_targets: groups,
-            resources: priced,
-            ..
-        } = &mut sample
-        else {
-            return None;
-        };
-        let slots = price.slots;
-        if slot_targets.len() != slots.len() || slot_targets.iter().any(|g| g.len() != 1) {
-            return None;
-        }
-        groups.clone_from(slot_targets);
-        if !price.candidates.is_empty() || !price.x_resources.is_empty() {
-            let mut used = std::collections::BTreeSet::new();
-            if priced.len() != resources.len()
-                || !resources.iter().zip(priced.iter()).all(|(r, original)| {
-                    used.insert(r.source())
-                        && (price.x_resources.contains(r)
-                            || (matches!(
-                                (r, original),
-                                (
-                                    PlayerCastResource::ExtraCost { .. },
-                                    PlayerCastResource::ExtraCost { .. }
-                                )
-                            ) && price.candidates.contains(r.source()))
-                            || r == original)
-                })
-            {
-                return None;
-            }
-            priced.clone_from(resources);
-        }
-        let verified = compare(sample)?;
-        let picks = slot_targets.iter().flatten().cloned().collect::<Vec<_>>();
-        let first = &slots[0];
-        if picks.iter().enumerate().any(|(i, t)| {
-            !slots[i].targets.contains(t) || (first.distinct_slots && picks[..i].contains(t))
-        }) || first
-            .require_each_of
-            .iter()
-            .any(|set| !picks.iter().any(|t| set.contains(t)))
-            || (!first.tuples.is_empty() && !first.tuples.contains(&picks))
-        {
-            return None;
-        }
-        if !first.third_target_masks.is_empty() {
-            let [_, second, third] = slots else {
-                return None;
-            };
-            let i = first.targets.iter().position(|t| t == &picks[0])?;
-            let j = second.targets.iter().position(|t| t == &picks[1])?;
-            let k = third.targets.iter().position(|t| t == &picks[2])?;
-            let offset = (i * second.targets.len() + j) * third.targets.len().div_ceil(32);
-            if first.second_target_masks.get(i)?.get(j / 32)? & (1 << (j % 32)) == 0
-                || first.third_target_masks.get(offset + k / 32)? & (1 << (k % 32)) == 0
-            {
-                return None;
-            }
-        } else if !first.second_target_masks.is_empty() {
-            for (link, selected) in slots.windows(2).zip(picks.windows(2)) {
-                let i = link[0].targets.iter().position(|t| t == &selected[0])?;
-                let j = link[1].targets.iter().position(|t| t == &selected[1])?;
-                if link[0].second_target_masks.get(i)?.get(j / 32)? & (1 << (j % 32)) == 0 {
-                    return None;
-                }
-            }
-        }
-        Some((verified, price.taps))
-    }) {
-        return Some(found);
+    for k in spell.kicker_options.iter().flatten() {
+        candidates.push((k.taps.as_slice(), k.payment.as_ref(), true));
     }
-    if let Some(options) = spell.cost_options.as_deref() {
-        let PlayerAction::CastWithResources { target, .. } = action else {
-            return None;
-        };
-        if let Some(found) = options.iter().find_map(|price| {
-            if price.slots.is_some()
-                || !price.target_plans.is_empty()
-                || !price.mode_slots.is_empty()
-                || !price.candidates.is_empty()
-            {
-                return None;
-            }
-            let valid_target = match (&price.targets, target) {
-                (Some(allowed), Some(chosen)) => allowed.contains(chosen),
-                (None, None) => true,
-                _ => false,
-            };
-            if !valid_target {
-                return None;
-            }
-            let sample = PlayerAction::CastWithResources {
-                source: spell.source.clone(),
-                target: target.clone(),
-                face: price.face,
-                adventure: price.adventure,
-                payment: price.payment.clone(),
-                additional: price.additional.clone(),
-                intent: price.intent.clone(),
-                chosen_x: price
-                    .x
-                    .and_then(|x| RulesCount::try_from(x.to_string()).ok()),
-                resources: price.resources.clone(),
-                hybrid_choices: price.hybrid_choices.clone(),
-                fixed_targets: vec![],
-                permanent_targets: vec![],
-                slot_targets: vec![],
-                target_division: vec![],
-                modes: vec![],
-                use_alternative: price.use_alternative,
-                gift_recipient_seat_id: price.gift_recipient_seat_id,
-                sticker_kicker: false,
-            };
-            compare(sample).map(|verified| (verified, price.taps.as_slice()))
-        }) {
-            return Some(found);
-        }
-    }
-    compare(spell.sample_action.clone()?).map(|a| (a, spell.taps.as_slice()))
+    candidates.push((spell.taps.as_slice(), spell.payment.as_ref(), true));
+    verifier.verify(action, &candidates)
 }
 
 /// Automatically tap lands/mana sources and populate `PlayerPayment` when the AI emits
@@ -875,7 +693,7 @@ pub fn diagnose_rejection(
         && affordances
             .castable_spells
             .iter()
-            .any(|s| &s.source == source && !s.ordered_prices().is_empty())
+            .any(|s| &s.source == source && super::compact::has_ordered_prices(s))
     {
         return "Use cast-with-resources. Choose one ordered_targets price and set slotTargets in printed order using its own continuations.".to_owned();
     }
@@ -1268,11 +1086,37 @@ pub(crate) fn fallback_choice_for_domain(
                         std::array::from_fn(|_| std::array::from_fn(|_| 0.into()));
                     let mut flow: [[RulesInteger; N]; N] =
                         std::array::from_fn(|_| std::array::from_fn(|_| 0.into()));
+                    let can_pay = |src: ManaColor, dst: ManaColor| -> bool {
+                        if policy
+                            .conversions
+                            .iter()
+                            .any(|r| r.colorless_only && r.from.contains(&src))
+                        {
+                            return dst == ManaColor::Colourless;
+                        }
+                        if src == dst {
+                            return true;
+                        }
+                        if let Some(include_colorless) = policy.any_color
+                            && (src != ManaColor::Colourless || include_colorless)
+                        {
+                            return dst != ManaColor::Colourless;
+                        }
+                        policy.conversions.iter().any(|r| {
+                            !r.colorless_only
+                                && r.from.contains(&src)
+                                && if r.to.is_empty() {
+                                    dst != ManaColor::Colourless
+                                } else {
+                                    r.to.contains(&dst)
+                                }
+                        })
+                    };
                     for i in 0..6 {
                         cap[SRC][1 + i] = supply[i].clone();
                         cap[7 + i][SINK] = demand[i].clone();
                         for j in 0..6 {
-                            if policy.can_pay_pip(ALL[i], ALL[j]) {
+                            if can_pay(ALL[i], ALL[j]) {
                                 cap[1 + i][7 + j] = supply[i].clone().min(demand[j].clone());
                             }
                         }
@@ -1414,7 +1258,7 @@ pub(crate) fn fallback_choice_for_domain(
             prices,
             ..
         } => {
-            if !staged_plan.is_empty() && domain.permits_attacks(staged_plan) {
+            if !staged_plan.is_empty() {
                 return Some(PlayerChoice::Attackers {
                     assignments: staged_plan.clone(),
                 });
@@ -1515,7 +1359,7 @@ pub(crate) fn fallback_choice_for_domain(
             } else {
                 choices.len()
             });
-            if !staged_plan.is_empty() && domain.permits_blocks(staged_plan) {
+            if !staged_plan.is_empty() {
                 return Some(PlayerChoice::Blockers {
                     assignments: staged_plan.clone(),
                 });
@@ -1531,8 +1375,7 @@ pub(crate) fn fallback_choice_for_domain(
                         blocker: c.blocker.clone(),
                         attackers: vec![c.free_single_block.clone()?],
                     })
-                }) && domain.permits_blocks(std::slice::from_ref(&row))
-                {
+                }) {
                     return Some(PlayerChoice::Blockers {
                         assignments: vec![row],
                     });
@@ -1664,7 +1507,7 @@ pub(crate) fn fallback_choice_for_domain(
                 }
             }
             assignments.retain(|row| !row.attackers.is_empty());
-            if domain.permits_blocks(&assignments) {
+            if !assignments.is_empty() || !requires_block {
                 Some(PlayerChoice::Blockers { assignments })
             } else {
                 allow_restart.then_some(PlayerChoice::Decline {})
@@ -1681,16 +1524,17 @@ pub(crate) fn fallback_choice_for_domain(
                     || src.single_recipient_only
                     || src.alternative.is_some()
                 {
-                    let allocation = src
-                        .targets
-                        .iter()
-                        .map(|target| CombatAllocation {
-                            source: src.source.clone(),
-                            target: target.clone(),
-                            amount: src.total.clone(),
-                        })
-                        .find(|row| src.permits_trample(std::slice::from_ref(row)))?;
-                    assignments.push(allocation);
+                    let target = src
+                        .alternative
+                        .as_ref()
+                        .and_then(|r| r.ordinary.first().or_else(|| r.unblocked.first()))
+                        .or_else(|| src.targets.first())?
+                        .clone();
+                    assignments.push(CombatAllocation {
+                        source: src.source.clone(),
+                        target,
+                        amount: src.total.clone(),
+                    });
                     continue;
                 }
                 let mut remaining = src.total.as_rules_integer().clone();

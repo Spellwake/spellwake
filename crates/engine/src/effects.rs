@@ -20,6 +20,8 @@ pub struct SpellRestrictedSpendFlags {
     pub flashback: bool,
     pub kicked: bool,
     pub paid_alternative: bool,
+    pub face_down: Option<crate::face_down::FaceDownKind>,
+    pub chosen_x: Option<u32>,
 }
 
 struct SpellSpendContext<'a> {
@@ -31,6 +33,8 @@ struct SpellSpendContext<'a> {
     cast_with_flashback: bool,
     kicked: bool,
     paid_alternative: bool,
+    face_down: Option<crate::face_down::FaceDownKind>,
+    chosen_x: Option<RulesInteger>,
 }
 mod attachments;
 mod casting_resources;
@@ -13874,15 +13878,53 @@ impl EffectWindow {
     ) -> Result<Vec<crate::mana::RestrictedManaSpend>, EffectError> {
         let current = self.evaluated_characteristics_shared()?;
         let zone = self.window.cards().get(object).map(GameObject::zone);
+        let prospective_face_down = flags.face_down.and_then(|kind| {
+            let mut base = current.get(object)?.clone();
+            let def = kind.definition();
+            base.is_face_down = true;
+            base.attachment_kind = None;
+            base.current_supertypes.clear();
+            base.current_types = def.card_types.clone();
+            base.current_creature_subtypes.clear();
+            base.current_land_subtypes.clear();
+            base.current_planeswalker_subtypes.clear();
+            base.current_planar_subtypes.clear();
+            base.current_spell_subtypes.clear();
+            base.current_artifact_subtypes.clear();
+            base.current_enchantment_subtypes.clear();
+            base.current_colors.clear();
+            base.current_extra_colors.clear();
+            base.keywords.clear();
+            base.abilities.activated.clear();
+            base.abilities.mana.clear();
+            base.abilities.triggered = def.triggered.iter().map(|t| t.id).collect();
+            base.abilities.continuous = None;
+            base.abilities.additional_battlefield_abilities.clear();
+            base.abilities.zone_replacements.clear();
+            base.abilities.attack_requirement = None;
+            base.abilities.additional_attack_requirements.clear();
+            base.abilities.entry_tap = None;
+            base.abilities.entry_counter_abilities = false;
+            base.abilities.face_up.clear();
+            base.printed_text.printed_keywords.clear();
+            base.printed_text.exile_action = None;
+            base.printing_metadata = None;
+            base.extended_printing_metadata = None;
+            Some(base)
+        });
         let ctx = SpellSpendContext {
             object: Some(object),
-            view: current.get(object),
+            view: prospective_face_down
+                .as_ref()
+                .or_else(|| current.get(object)),
             from_graveyard: matches!(zone, Some(ObjectZone::Graveyard(_))),
             from_exile: matches!(zone, Some(ObjectZone::Exile)),
             from_own_hand: zone == Some(ObjectZone::Hand(actor)),
             cast_with_flashback: flags.flashback,
             kicked: flags.kicked,
             paid_alternative: flags.paid_alternative,
+            face_down: flags.face_down,
+            chosen_x: flags.chosen_x.map(|x| i64::from(x).into()),
         };
         let mut out = Vec::new();
         for ((seat, color, rule), amount) in &self.restricted_mana {
@@ -13900,6 +13942,37 @@ impl EffectWindow {
             }
         }
         Ok(out)
+    }
+
+    fn spell_context_mana_value(&self, ctx: &SpellSpendContext<'_>) -> Option<RulesInteger> {
+        if ctx.face_down.is_some() {
+            return Some(0.into());
+        }
+        let object = ctx.object?;
+        let card = self.window.cards().get(object)?;
+        if card.zone() == ObjectZone::Stack {
+            return self.stack_spell_mana_value(object).ok();
+        }
+        if card.face_down().is_some() {
+            return Some(0.into());
+        }
+        let program = self.copiable_program(object)?;
+        let fixed = if card.transformed()
+            && card
+                .front_program(&self.programs)
+                .is_some_and(|front| front.modal_back.is_none())
+        {
+            card.front_program(&self.programs)
+                .map(Program::mana_value)?
+        } else {
+            program.mana_value()
+        };
+        if program.x_mana_symbols == 0 {
+            return Some(fixed);
+        }
+        Some(ctx.chosen_x.as_ref().map_or(fixed.clone(), |x| {
+            fixed.plus(&x.times(&i64::from(program.x_mana_symbols).into()))
+        }))
     }
 
     fn prepare_cast_mana_payment(
@@ -13949,6 +14022,10 @@ impl EffectWindow {
             cast_with_flashback: spell.cast_with_flashback(),
             kicked: !spell.kicker_choices().is_empty(),
             paid_alternative: spell.cast_summary().paid_alternative,
+            face_down: object
+                .and_then(|id| self.window.cards().get(id))
+                .and_then(GameObject::face_down),
+            chosen_x: spell.chosen_x().cloned(),
         };
         self.prepare_restricted_mana_payment_with_policy(
             cost,
@@ -14038,10 +14115,13 @@ impl EffectWindow {
             | crate::mana::ManaRestriction::SpellSharingWatermarkWithSource => false,
             crate::mana::ManaRestriction::CastSpell => true,
             crate::mana::ManaRestriction::NotSpellFromHand => !ctx.from_own_hand,
-            crate::mana::ManaRestriction::CostContainingX => ctx.object.is_some_and(|object| {
-                self.copiable_program(object)
-                    .is_some_and(|p| p.x_mana_symbols > 0)
-            }),
+            crate::mana::ManaRestriction::CostContainingX => {
+                ctx.face_down.is_none()
+                    && ctx.object.is_some_and(|object| {
+                        self.copiable_program(object)
+                            .is_some_and(|p| p.x_mana_symbols > 0)
+                    })
+            }
             crate::mana::ManaRestriction::LegendarySpell => spell_view.is_some_and(|value| {
                 value
                     .current_supertypes
@@ -14063,18 +14143,14 @@ impl EffectWindow {
                             .is_some_and(|p| p.x_mana_symbols == 0)
                     })
             }
-            crate::mana::ManaRestriction::SpellWithMinManaValue(min) => {
-                ctx.object.is_some_and(|object| {
-                    self.stack_spell_mana_value(object)
-                        .is_ok_and(|mv| mv >= i64::from(*min).into())
-                })
-            }
+            crate::mana::ManaRestriction::SpellWithMinManaValue(min) => self
+                .spell_context_mana_value(ctx)
+                .is_some_and(|mv| mv >= i64::from(*min).into()),
             crate::mana::ManaRestriction::CreatureSpellWithMinManaValue(min) => {
                 spell_view.is_some_and(|value| value.has_type(CardType::Creature))
-                    && ctx.object.is_some_and(|object| {
-                        self.stack_spell_mana_value(object)
-                            .is_ok_and(|mv| mv >= i64::from(*min).into())
-                    })
+                    && self
+                        .spell_context_mana_value(ctx)
+                        .is_some_and(|mv| mv >= i64::from(*min).into())
             }
             crate::mana::ManaRestriction::HistoricSpell => spell_view.is_some_and(|value| {
                 value.has_type(CardType::Artifact)
@@ -14108,23 +14184,24 @@ impl EffectWindow {
                 })
             }
             crate::mana::ManaRestriction::SpellWithMinManaValueOrX(min) => {
-                ctx.object.is_some_and(|object| {
-                    self.stack_spell_mana_value(object)
-                        .is_ok_and(|mv| mv >= i64::from(*min).into())
-                        || self
-                            .copiable_program(object)
-                            .is_some_and(|p| p.x_mana_symbols > 0)
-                })
+                self.spell_context_mana_value(ctx)
+                    .is_some_and(|mv| mv >= i64::from(*min).into())
+                    || (ctx.face_down.is_none()
+                        && ctx.object.is_some_and(|object| {
+                            self.copiable_program(object)
+                                .is_some_and(|p| p.x_mana_symbols > 0)
+                        }))
             }
             crate::mana::ManaRestriction::CreatureSpellWithMinManaValueOrX(min) => {
                 spell_view.is_some_and(|value| value.has_type(CardType::Creature))
-                    && ctx.object.is_some_and(|object| {
-                        self.stack_spell_mana_value(object)
-                            .is_ok_and(|mv| mv >= i64::from(*min).into())
-                            || self
-                                .copiable_program(object)
-                                .is_some_and(|p| p.x_mana_symbols > 0)
-                    })
+                    && (self
+                        .spell_context_mana_value(ctx)
+                        .is_some_and(|mv| mv >= i64::from(*min).into())
+                        || (ctx.face_down.is_none()
+                            && ctx.object.is_some_and(|object| {
+                                self.copiable_program(object)
+                                    .is_some_and(|p| p.x_mana_symbols > 0)
+                            })))
             }
             crate::mana::ManaRestriction::CreatureOrEnchantmentSpell => {
                 spell_view.is_some_and(|value| {
@@ -14187,6 +14264,7 @@ impl EffectWindow {
             return true;
         }
         if pred.allow_cost_containing_x
+            && ctx.face_down.is_none()
             && ctx.object.is_some_and(|object| {
                 self.copiable_program(object)
                     .is_some_and(|p| p.x_mana_symbols > 0)
@@ -14317,12 +14395,15 @@ impl EffectWindow {
         }
         if let Some(mode) = clause.cast_mode {
             let mode_ok = match mode {
-                SpellCastMode::FaceDown => ctx.object.is_some_and(|obj| {
-                    self.window
-                        .cards()
-                        .get(obj)
-                        .is_some_and(|c| c.face_down().is_some())
-                }),
+                SpellCastMode::FaceDown => {
+                    ctx.face_down.is_some()
+                        || ctx.object.is_some_and(|obj| {
+                            self.window
+                                .cards()
+                                .get(obj)
+                                .is_some_and(|c| c.face_down().is_some())
+                        })
+                }
                 SpellCastMode::Kicked => ctx.kicked,
                 SpellCastMode::Disturb => {
                     ctx.from_graveyard
@@ -14374,19 +14455,17 @@ impl EffectWindow {
             }
         }
         if let Some(min_mv) = clause.min_mana_value {
-            let mv_ok = ctx.object.is_some_and(|obj| {
-                self.stack_spell_mana_value(obj)
-                    .is_ok_and(|mv| mv >= i64::from(min_mv).into())
-            });
+            let mv_ok = self
+                .spell_context_mana_value(ctx)
+                .is_some_and(|mv| mv >= i64::from(min_mv).into());
             if !mv_ok {
                 return false;
             }
         }
         if let Some(max_mv) = clause.max_mana_value {
-            let mv_ok = ctx.object.is_some_and(|obj| {
-                self.stack_spell_mana_value(obj)
-                    .is_ok_and(|mv| mv <= i64::from(max_mv).into())
-            });
+            let mv_ok = self
+                .spell_context_mana_value(ctx)
+                .is_some_and(|mv| mv <= i64::from(max_mv).into());
             if !mv_ok {
                 return false;
             }

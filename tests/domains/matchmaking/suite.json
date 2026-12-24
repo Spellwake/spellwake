@@ -72,7 +72,8 @@
           "--manifest-path",
           "{APP_MANIFEST}",
           "--test",
-          "qualified_intent_contracts"
+          "integration",
+          "qualified_intent_contracts::"
         ],
         "cwd": ".",
         "envExtra": {}
