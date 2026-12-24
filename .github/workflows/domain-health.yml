@@ -97,7 +97,7 @@ jobs:
         run: bun run --cwd apps/play prepare-assets
       - name: Cache the locked Playwright browser
         if: matrix.part != 'rules'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc9830
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-ubuntu24-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
@@ -210,7 +210,7 @@ jobs:
           SPELLWAKE_RELEASE_ASSETS: "true"
         run: bun run --cwd apps/play prepare-assets
       - name: Cache the locked Playwright browser
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc9830
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-ubuntu24-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
