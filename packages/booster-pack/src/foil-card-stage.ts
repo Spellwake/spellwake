@@ -1,5 +1,9 @@
 import { acquireFoil } from "./foil-fields";
 import { FOIL_FRAGMENT_SHADER, SERIAL_TOP } from "./foil-material";
+import {
+  recordFoilStageCreated,
+  recordFoilStageDisposed,
+} from "./foil-stage-diagnostics";
 import * as THREE from "three";
 import { cleanCardCornerWedges, sharedWebGLStudio } from "@spellwake/stage-3d";
 
@@ -836,6 +840,7 @@ export function mountFoilCardStage(
   const sharedRenderer = sharedWebGLStudio.getRenderer();
   if (!sharedRenderer) return null;
 
+  recordFoilStageCreated();
   let disposed = false;
   let currentFinish: FoilFinishId = options.finish;
   let currentNeon: NeonInkColor = options.neonColor ?? "pink";
@@ -1134,7 +1139,9 @@ export function mountFoilCardStage(
       }
     },
     dispose: () => {
+      if (disposed) return;
       disposed = true;
+      recordFoilStageDisposed();
       unregisterLive();
       resizeObserver?.disconnect();
       resizeObserver = null;
