@@ -491,12 +491,18 @@ describe("fixed mat geometry", () => {
     expect(at(animated).y).toBeLessThan(at(vial).y);
   });
 
-  test("48 lands occupy two counted stacks with all handles available for inspection", () => {
+  test("48 matching lands keep one stable counted stack independent of tapped state", () => {
     const cards = Array.from({ length: 48 }, (_, i) => ({
       ...viewer.lands[0]!,
       handle: "land-" + i,
       tapped: i % 3 === 0,
     }));
+    const untapped = cards.map((card) => ({ ...card, tapped: false }));
+    const { placements: restPlacements } = layoutTable(
+      battlefield(untapped),
+      view,
+      stage,
+    );
     const { placements, playmats } = layoutTable(
       battlefield(cards),
       view,
@@ -504,12 +510,17 @@ describe("fixed mat geometry", () => {
     );
     const mat = playmats[0]!;
     const lands = placements.filter((p) => p.zone === "battlefield");
-    expect(lands).toHaveLength(6);
-    const stacks = lands.filter(p => p.landStack);
-    expect(stacks.map(p => p.landStack!.count)).toEqual([32, 16]);
-    expect(stacks.map(p => p.landStack!.folded.length)).toEqual([29, 13]);
-    expect(new Set(stacks.flatMap(p => p.group))).toEqual(new Set(cards));
+    const restLands = restPlacements.filter((p) => p.zone === "battlefield");
+    expect(lands).toHaveLength(3);
+    const stacks = lands.filter((p) => p.landStack);
+    expect(stacks.map((p) => p.landStack!.count)).toEqual([48]);
+    expect(stacks.map((p) => p.landStack!.folded.length)).toEqual([45]);
+    expect(new Set(stacks.flatMap((p) => p.group))).toEqual(new Set(cards));
     expect(lands.reduce((depth, p) => depth + (p.thickness ?? 1), 0)).toBeLessThanOrEqual(6);
+    // Every visible land keeps the exact same physical (x, y) pivot independent of tapped state.
+    expect(lands.map((p) => [p.key, p.x, p.y])).toEqual(
+      restLands.map((p) => [p.key, p.x, p.y]),
+    );
     const library = placements.find(
       (p) => p.seatId === seat && p.kind === "library",
     )!;
@@ -517,9 +528,7 @@ describe("fixed mat geometry", () => {
     for (const p of lands) {
       expect(p.group).toContain(p.object!);
       if (p.landStack) expect(p.landStack.count).toBe(p.group!.length);
-      expect(p.group!.every((card) => card.tapped === p.object!.tapped)).toBe(
-        true,
-      );
+      expect(p.rotate).toBe(p.object!.tapped ? 90 : 0);
       const half = (p.width * (p.rotate === 90 ? CARD_RATIO : 1)) / 2;
       // Each later card sits above the previous card, so it must leave
       // some of the previous card's leading edge available to click.
@@ -528,7 +537,57 @@ describe("fixed mat geometry", () => {
       expect(p.x - half).toBeGreaterThan(library.x + library.width / 2);
       expect(p.x + half).toBeLessThan(mat.x + mat.width / 2);
     }
-    expect(lands.every(p => p.x < mat.x + mat.width * 0.1)).toBeTrue();
+    expect(lands.every((p) => p.x < mat.x + mat.width * 0.1)).toBeTrue();
+  });
+
+  test("tapping lands in a crowded mixed mana row preserves group membership and every pivot", () => {
+    const mountain = viewer.lands[0]!;
+    if (mountain.identity.kind !== "known") throw new Error("Missing land face");
+    const island: PlayerObject = {
+      ...mountain,
+      identity: {
+        ...mountain.identity,
+        definitionId: "def-island",
+        printingId: "print-island",
+        characteristics: {
+          ...mountain.identity.characteristics,
+          name: "Island",
+          typeLine: "Basic Land — Island",
+        },
+        currentNames: ["Island"],
+      },
+    };
+    const build = (tappedHandles: ReadonlySet<string>) => {
+      const cards = [
+        ...Array.from({ length: 6 }, (_, i) => ({
+          ...mountain,
+          handle: `m-${i}`,
+          tapped: tappedHandles.has(`m-${i}`),
+        })),
+        ...Array.from({ length: 6 }, (_, i) => ({
+          ...island,
+          handle: `u-${i}`,
+          tapped: tappedHandles.has(`u-${i}`),
+        })),
+      ];
+      return layoutTable(battlefield(cards), view, stage)
+        .placements.filter((p) => p.zone === "battlefield")
+        .map((p) => ({
+          key: p.key,
+          x: p.x,
+          y: p.y,
+          rotate: p.rotate,
+          groupSize: p.group?.length ?? 1,
+        }));
+    };
+    const untouched = build(new Set());
+    const tappedSubset = build(new Set(["m-0", "m-2", "u-1", "u-4"]));
+    expect(tappedSubset.map(({ key, x, y, groupSize }) => ({ key, x, y, groupSize }))).toEqual(
+      untouched.map(({ key, x, y, groupSize }) => ({ key, x, y, groupSize })),
+    );
+    expect(tappedSubset.find((p) => p.key === "m-0")?.rotate).toBe(90);
+    expect(tappedSubset.find((p) => p.key === "m-1")?.rotate).toBe(0);
+    expect(tappedSubset.find((p) => p.key === "u-1")?.rotate).toBe(90);
   });
 
   test("committed targets stay distinct until the stack clears", () => {

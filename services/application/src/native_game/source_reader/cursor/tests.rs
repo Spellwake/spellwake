@@ -250,6 +250,7 @@ fn cursor_cuts() -> Vec<CursorCut> {
                     has_priority_action: None,
                     planechase: None,
                     archenemy: None,
+                    movements: None,
                     through_event_sequence: Amount::from(sequence),
                 },
                 receipt: id(100 + u128::try_from(index).unwrap()),

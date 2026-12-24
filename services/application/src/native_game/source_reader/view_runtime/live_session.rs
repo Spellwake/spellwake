@@ -300,6 +300,7 @@ impl NativeGameRuntime {
         actor: &RequestActor,
         game_id: Uuid,
         context_id: Uuid,
+        allow_forward_movements: bool,
     ) -> Result<Option<RamLiveView>, NativeSourceError> {
         if !self.ram_mode {
             return Ok(None);
@@ -332,11 +333,29 @@ impl NativeGameRuntime {
         let match_id = session.match_id;
         let roster = session.roster.clone();
         let through_event_sequence = session.last_event_sequence.clone();
-        let snapshot = session
+        let cached = session
             .get_or_build_view(&self.programs, viewer_seat_id)?
-            .projection
-            .snapshot()
             .clone();
+        let binding = session
+            .checkpoint
+            .binding(viewer_seat_id)
+            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        let restored = crate::native_game::input_codec::RestoredNativeView::from_cached(
+            session.checkpoint.state(),
+            binding,
+            cached.reference.clone(),
+            cached,
+        )
+        .map_err(|error| NativeSourceError(Failure::View(error)))?;
+        let mut snapshot = restored.snapshot().clone();
+        self.attach_movements_for_scope(
+            restored.scope(),
+            &mut snapshot,
+            NativeDisclosure::LiveParticipant,
+            None,
+            allow_forward_movements,
+            crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+        );
         Ok(Some(RamLiveView {
             match_id,
             viewer_seat_id,
@@ -552,6 +571,7 @@ impl NativeGameRuntime {
             };
 
             let prior_checkpoint = session.checkpoint.clone();
+            let prior_seq = session.last_event_sequence.clone();
             let (input_ref, next_checkpoint) = prior_checkpoint
                 .append_in_memory(&encoded, NativeCheckpointInput::Player, seat_id)
                 .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
@@ -562,6 +582,14 @@ impl NativeGameRuntime {
                 .last_event_sequence
                 .checked_add(&Amount::from(1))
                 .map_err(|_| invalid())?;
+            self.record_movement_step(
+                original.basis.game_id,
+                original.basis.context_id,
+                prior_seq,
+                session.last_event_sequence.clone(),
+                &prior_checkpoint,
+                &next_checkpoint,
+            );
             session.views.clear();
             session.views_revision = next_rev;
             session.last_activity_at = Instant::now();
@@ -586,7 +614,28 @@ impl NativeGameRuntime {
                 session
                     .get_or_build_view(&self.programs, seat_id)
                     .ok()
-                    .map(|v| Box::new(v.projection.snapshot().clone()))
+                    .cloned()
+                    .and_then(|cached| {
+                        let binding = session.checkpoint.binding(seat_id).ok()?;
+                        let restored =
+                            crate::native_game::input_codec::RestoredNativeView::from_cached(
+                                session.checkpoint.state(),
+                                binding,
+                                cached.reference.clone(),
+                                cached,
+                            )
+                            .ok()?;
+                        let mut snap = restored.snapshot().clone();
+                        self.attach_movements_for_scope(
+                            restored.scope(),
+                            &mut snap,
+                            NativeDisclosure::LiveParticipant,
+                            None,
+                            true,
+                            crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+                        );
+                        Some(Box::new(snap))
+                    })
             } else {
                 None
             };
@@ -769,7 +818,20 @@ impl NativeGameRuntime {
                     .entropy()
                     .is_some_and(|tape| tape.remaining() < ENTROPY_REFILL_THRESHOLD);
 
+            let mut step_seq = session.last_event_sequence.clone();
             for step in &staged_steps {
+                let next_step_seq = step_seq
+                    .checked_add(&Amount::from(1))
+                    .map_err(|_| invalid())?;
+                self.record_movement_step(
+                    first.basis.game_id,
+                    first.basis.context_id,
+                    step_seq,
+                    next_step_seq.clone(),
+                    &step.prior_checkpoint,
+                    &step.next_checkpoint,
+                );
+                step_seq = next_step_seq;
                 let ack = PlayerCommandAck {
                     request_id: step.original.request_id,
                     actor_seat_id: seat_id,
@@ -799,7 +861,28 @@ impl NativeGameRuntime {
                 session
                     .get_or_build_view(&self.programs, seat_id)
                     .ok()
-                    .map(|v| Box::new(v.projection.snapshot().clone()))
+                    .cloned()
+                    .and_then(|cached| {
+                        let binding = session.checkpoint.binding(seat_id).ok()?;
+                        let restored =
+                            crate::native_game::input_codec::RestoredNativeView::from_cached(
+                                session.checkpoint.state(),
+                                binding,
+                                cached.reference.clone(),
+                                cached,
+                            )
+                            .ok()?;
+                        let mut snap = restored.snapshot().clone();
+                        self.attach_movements_for_scope(
+                            restored.scope(),
+                            &mut snap,
+                            NativeDisclosure::LiveParticipant,
+                            None,
+                            true,
+                            crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+                        );
+                        Some(Box::new(snap))
+                    })
             } else {
                 None
             };

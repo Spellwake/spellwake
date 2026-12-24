@@ -429,19 +429,45 @@ pub(super) enum SpectatorHands {
 
 impl NativeScope<'_> {
     /// One ephemeral, non-interactive projection. Never publish it as a seat receipt.
+    #[cfg(test)]
     pub(super) fn project_spectator(
-        mut self,
+        self,
         through: Amount,
         display: &dyn NativeDisplaySource,
         hands: SpectatorHands,
     ) -> Result<PlayerSnapshot, NativeProjectionError> {
+        self.project_spectator_with_handles(through, display, hands)
+            .map(|(snapshot, _)| snapshot)
+    }
+
+    /// Ephemeral spectator projection returning both the public snapshot and its
+    /// server-side viewer handle table for live spectator movement continuity.
+    pub(super) fn project_spectator_with_handles(
+        mut self,
+        through: Amount,
+        display: &dyn NativeDisplaySource,
+        hands: SpectatorHands,
+    ) -> Result<
+        (
+            PlayerSnapshot,
+            crate::native_game::movements::ViewerHandleSnapshot,
+        ),
+        NativeProjectionError,
+    > {
         let metadata = NativeProjectionMetadata {
             through_event_sequence: through,
             deadline_at: None,
             disclosure: NativeDisclosure::LiveParticipant,
         };
-        self.project_checked(&metadata, display, None, Some(hands), false)
-            .map(NativeProjectedSnapshot::into_snapshot)
+        let projected = self.project_checked(&metadata, display, None, Some(hands), false)?;
+        let snapshot = projected.into_snapshot();
+        let handles = crate::native_game::movements::ViewerHandleSnapshot::from_scope(
+            &self,
+            &snapshot,
+            NativeDisclosure::LiveParticipant,
+            Some(hands == SpectatorHands::Revealed),
+        );
+        Ok((snapshot, handles))
     }
 
     /// Build a participant snapshot and atomically retain its typed handle registry.
@@ -1317,6 +1343,7 @@ impl Projection<'_, '_> {
             .flatten();
         let snapshot = PlayerSnapshot {
             archenemy,
+            movements: None,
             basis: self.scope.basis().clone(),
             viewer_seat_id: self.scope.viewer_seat_id(),
             players,

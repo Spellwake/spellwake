@@ -416,17 +416,37 @@ fn reply_ram_command(
     snapshot: Option<Box<PlayerSnapshot>>,
 ) -> Response {
     if let (ApiResponse::Success { data: ack }, Some(snapshot)) = (&response, snapshot) {
-        let payload = ApiResponse::Success {
+        let mut snap = native_view_routes::participant_snapshot(*snapshot);
+        let mut payload = ApiResponse::Success {
             data: PlayerCommandWithView {
                 request_id: ack.request_id,
                 actor_seat_id: ack.actor_seat_id,
                 basis: ack.basis.clone(),
-                snapshot: Box::new(native_view_routes::participant_snapshot(*snapshot)),
+                snapshot: Box::new(snap.clone()),
             },
         };
-        if let Ok(body) = serde_json::to_vec(&payload)
-            && body.len() <= MAX_PLAYER_WIRE_BYTES
-        {
+        let encoded = serde_json::to_vec(&payload).ok().and_then(|body| {
+            if body.len() <= MAX_PLAYER_WIRE_BYTES {
+                Some(body)
+            } else {
+                snap.movements = Some(crate::native_game::movements::reset_movement_batch(
+                    snap.through_event_sequence.clone(),
+                    crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+                ));
+                payload = ApiResponse::Success {
+                    data: PlayerCommandWithView {
+                        request_id: ack.request_id,
+                        actor_seat_id: ack.actor_seat_id,
+                        basis: ack.basis.clone(),
+                        snapshot: Box::new(snap),
+                    },
+                };
+                serde_json::to_vec(&payload)
+                    .ok()
+                    .filter(|fallback| fallback.len() <= MAX_PLAYER_WIRE_BYTES)
+            }
+        });
+        if let Some(body) = encoded {
             return (
                 StatusCode::ACCEPTED,
                 [(header::CONTENT_TYPE, "application/json")],
@@ -468,25 +488,53 @@ fn reply_with_optional_view(
         &query,
         read_cache.is_enabled(),
         |access, _, issued| {
-            let snapshot = native_view_routes::participant_snapshot(issued.into_snapshot());
+            let mut snapshot =
+                native_view_routes::participant_snapshot(issued.view().snapshot().clone());
+            runtime.attach_movements_for_scope_deferred(
+                issued.view().scope(),
+                &mut snapshot,
+                crate::native_game::NativeDisclosure::LiveParticipant,
+                None,
+                true,
+                crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+            );
             let fresh = read_cache.resolve_actor_result(config, token);
             Ok((snapshot, fresh, access.pending_archive()))
         },
     );
-    if let Ok(NativeReadOutcome::Ready((snapshot, fresh, pending))) = outcome
+    if let Ok(NativeReadOutcome::Ready((mut snapshot, fresh, pending))) = outcome
         && let Ok(verified) = native_delivery_routes::verified_actor(actor, fresh)
     {
-        let payload = ApiResponse::Success {
+        let mut payload = ApiResponse::Success {
             data: PlayerCommandWithView {
                 request_id: ack.request_id,
                 actor_seat_id: ack.actor_seat_id,
                 basis: ack.basis.clone(),
-                snapshot: Box::new(snapshot),
+                snapshot: Box::new(snapshot.clone()),
             },
         };
-        if let Ok(body) = serde_json::to_vec(&payload)
-            && body.len() <= MAX_PLAYER_WIRE_BYTES
-        {
+        let encoded = serde_json::to_vec(&payload).ok().and_then(|body| {
+            if body.len() <= MAX_PLAYER_WIRE_BYTES {
+                Some(body)
+            } else {
+                snapshot.movements = Some(crate::native_game::movements::reset_movement_batch(
+                    snapshot.through_event_sequence.clone(),
+                    crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+                ));
+                payload = ApiResponse::Success {
+                    data: PlayerCommandWithView {
+                        request_id: ack.request_id,
+                        actor_seat_id: ack.actor_seat_id,
+                        basis: ack.basis.clone(),
+                        snapshot: Box::new(snapshot),
+                    },
+                };
+                serde_json::to_vec(&payload)
+                    .ok()
+                    .filter(|fallback| fallback.len() <= MAX_PLAYER_WIRE_BYTES)
+            }
+        });
+        if let Some(body) = encoded {
             runtime.archive_after_delivery(repository, verified, pending);
             return (
                 StatusCode::ACCEPTED,
