@@ -1365,11 +1365,13 @@ mod tests {
             revision: NativeRevision::from(1_u64),
             ..basis_0.clone()
         };
-        let c0 = IssuedNativeCursor::from_ram(basis_0, seat_id, Amount::from(0));
+        let c0 = IssuedNativeCursor::from_ram(basis_0.clone(), seat_id, Amount::from(0));
+        let c0_again = IssuedNativeCursor::from_ram(basis_0, seat_id, Amount::from(0));
         let c1 = IssuedNativeCursor::from_ram(basis_1, seat_id, Amount::from(1));
 
         assert!(c0.cursor().token.as_str().starts_with("n1."));
         assert!(c1.cursor().token.as_str().starts_with("n1."));
+        assert_eq!(c0.cursor().token.as_str(), c0_again.cursor().token.as_str());
         assert_ne!(c0.cursor().token.as_str(), c1.cursor().token.as_str());
         assert!(c1.cursor().validate_progress_from(&c0.cursor()).is_ok());
         assert!(c0.cursor().validate_progress_from(&c1.cursor()).is_err());
