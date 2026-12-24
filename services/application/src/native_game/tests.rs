@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod concession;
 pub(super) mod fixture;
 mod input_codec;
+mod movements;
 pub(in crate::native_game) mod projection;
 mod replies;
 mod wire_audit;
