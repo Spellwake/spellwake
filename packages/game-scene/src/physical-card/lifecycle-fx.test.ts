@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import { MovementLifecycleBus } from "../physical-zone-travel";
 import { SceneVfxManager, type ImpactSeam, type SceneEffectEvent } from "../vfx";
-import { createPhysicalCardRuntime } from "./index";
+import {
+  CARD_MOTION_PROFILES,
+  createCardSpaceRig,
+  reparentCardPreservingWorldPose,
+  springOmegaForProfile,
+  stepCriticallyDampedSpringVec3,
+} from "./index";
 import {
   MAX_BATCH_DEPARTURE_VFX,
   MAX_BATCH_DEPARTURE_VOICES,
@@ -615,41 +621,63 @@ describe("MovementLifecycleFxCoordinator", () => {
     const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 100);
     camera.position.set(0, 14, 14);
     camera.lookAt(0, 0, 0);
+    scene.add(camera);
 
-    const runtime = createPhysicalCardRuntime({ scene, camera });
+    const spaces = createCardSpaceRig({ scene, camera });
+    const bus = new MovementLifecycleBus();
     const coordinator = new MovementLifecycleFxCoordinator({
       vfx: null,
       vfxEnabled: false,
       audioEnabled: false,
     });
-    coordinator.attach(runtime.motion);
+    coordinator.attach(bus);
     // Also attach a throwing listener to prove physics isolation.
-    runtime.motion.onLifecycle(() => {
+    bus.onLifecycle(() => {
       throw new Error("Simulated FX subscriber failure");
     });
 
-    const actor = runtime.registry.acquireActor({
+    const cardGroup = new THREE.Group();
+    cardGroup.position.set(0, -1, -3);
+    spaces.camera.add(cardGroup);
+    const posVel = new THREE.Vector3();
+
+    spaces.updateMatrices();
+    reparentCardPreservingWorldPose(cardGroup, "camera", "world", spaces);
+    bus.emitQuick({
+      phase: "pickup",
       visualId: "vc.independent",
-      space: "camera",
-      pose: { position: new THREE.Vector3(0, -1, -3) },
-    });
-    const started = runtime.motion.moveActorTo({
-      visualId: "vc.independent",
-      toSpace: "world",
-      toPose: { position: new THREE.Vector3(3, 0.2, 1) },
-      profile: "stackToDestination",
+      actorInstanceId: 1,
       reason: "resolve-permanent",
+      fromSpace: "camera",
+      toSpace: "world",
+      progress: 0,
     });
-    expect(started).toBe(true);
+
+    const target = new THREE.Vector3(3, 0.2, 1);
+    const omega = springOmegaForProfile(CARD_MOTION_PROFILES.stackToDestination);
+    let settled = false;
     for (let i = 0; i < 120; i++) {
-      runtime.step(1 / 60);
+      if (stepCriticallyDampedSpringVec3(cardGroup.position, target, posVel, omega, 1 / 60).settled) {
+        settled = true;
+        break;
+      }
     }
-    expect(runtime.motion.activeMotionCount).toBe(0);
-    expect(actor.physical.space).toBe("world");
-    expect(actor.physical.pose.position.distanceTo(new THREE.Vector3(3, 0.2, 1))).toBeLessThan(0.01);
+    bus.emitQuick({
+      phase: "settle",
+      visualId: "vc.independent",
+      actorInstanceId: 1,
+      reason: "resolve-permanent",
+      fromSpace: "camera",
+      toSpace: "world",
+      progress: 1,
+    });
+    expect(settled).toBe(true);
+    expect(cardGroup.parent).toBe(spaces.world);
+    expect(cardGroup.position.distanceTo(target)).toBeLessThan(0.01);
 
     coordinator.dispose();
-    runtime.dispose();
+    bus.clear();
+    spaces.dispose();
   });
 
   test("50-cycle VFX & lifecycle soak leaks zero WebGL geometries, materials, or textures", () => {

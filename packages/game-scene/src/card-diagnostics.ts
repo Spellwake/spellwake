@@ -34,6 +34,8 @@ export type CardActorDiagnosticSnapshot = {
 export type LiveSceneDiagnosticsSnapshot = {
   actorsCreated: number;
   actorsDisposed: number;
+  actorsPooled: number;
+  poolReuses: number;
   activeActorCount: number;
   leavingActorCount: number;
   fullSceneRebuilds: number;

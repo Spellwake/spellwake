@@ -99,17 +99,6 @@ export {
   type LoadingShapeProps,
 } from "./feedback/LoadingState";
 export {
-  OriginalCardFace,
-  type OriginalCardFaceProps,
-  type CardImage,
-  type PrintedRegion,
-} from "./cards/OriginalCardFace";
-export {
-  CompactSpellStack,
-  type StackEntry,
-  type CompactSpellStackProps,
-} from "./stack/CompactSpellStack";
-export {
   ManaCost,
   type ManaCostProps,
   type ManaSymbol,

@@ -12,6 +12,7 @@ import {
 } from "react";
 import type { PlayerObject } from "@spellwake/application-contracts";
 import {
+  CardInteractionController,
   clampPhysicalPileScroll,
   computePhysicalPileLayout,
   exposedPhysicalPileIndex,
@@ -21,14 +22,15 @@ import {
   type PhysicalPileSlotPose,
 } from "@spellwake/game-scene";
 import type { StackBrowserCard } from "../../match/browsed-pile";
+import { usePhysicalDecisionHost } from "./PhysicalDecisionHost";
 import * as s from "./card-overlays.css";
 
 type DragState = {
   pointerId: number;
   startX: number;
-  startY: number;
   originScroll: number;
   pressedIndex: number | null;
+  lastMoveMs: number;
   moved: boolean;
 };
 
@@ -67,6 +69,7 @@ export function PhysicalPileChrome({
   onInspectCard,
   onInspectHistoryCard,
   onClose,
+  interaction: interactionProp,
 }: {
   kind: LivePhysicalPileKind;
   seatId: string;
@@ -82,7 +85,15 @@ export function PhysicalPileChrome({
   onInspectCard: (object: PlayerObject, rect?: DOMRect) => void;
   onInspectHistoryCard?: ((card: StackBrowserCard, rect?: DOMRect) => void) | undefined;
   onClose: () => void;
+  interaction?: CardInteractionController | undefined;
 }): ReactElement {
+  const decisionHost = usePhysicalDecisionHost();
+  const localInteractionRef = useRef<CardInteractionController | null>(null);
+  if (!interactionProp && !decisionHost && !localInteractionRef.current) {
+    localInteractionRef.current = new CardInteractionController();
+  }
+  const interaction =
+    interactionProp ?? decisionHost?.interaction ?? localInteractionRef.current!;
   const layerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
   const lastPressRef = useRef<{ pressedIndex: number | null; moved: boolean } | null>(null);
@@ -273,18 +284,32 @@ export function PhysicalPileChrome({
       const hitIndex = leaf
         ? Number(leaf.dataset.pileIndex)
         : exposedPhysicalPileIndex(layout, stageX, stageY);
+      const pressedIndex =
+        hitIndex !== null && Number.isFinite(hitIndex) ? hitIndex : null;
+      const visualId =
+        (pressedIndex !== null ? cards[pressedIndex]?.id : undefined) ??
+        `${seatId}:${kind}`;
+      interaction.beginPointerDown({
+        targetKind: pressedIndex !== null ? "card" : "pile",
+        visualId,
+        pointerId: event.pointerId,
+        pointerType: event.pointerType,
+        clientX: event.clientX,
+        clientY: event.clientY,
+        thresholdPx: 6,
+        holdDelayMs: Number.POSITIVE_INFINITY,
+      });
       lastPressRef.current = null;
       dragRef.current = {
         pointerId: event.pointerId,
         startX: event.clientX,
-        startY: event.clientY,
         originScroll: clampedScroll,
-        pressedIndex:
-          hitIndex !== null && Number.isFinite(hitIndex) ? hitIndex : null,
+        pressedIndex,
+        lastMoveMs: performance.now(),
         moved: false,
       };
     },
-    [clampedScroll, inspecting, layout],
+    [cards, clampedScroll, inspecting, interaction, kind, layout, seatId],
   );
 
   const handlePointerMove = useCallback(
@@ -292,9 +317,18 @@ export function PhysicalPileChrome({
       if (inspecting) return;
       const drag = dragRef.current;
       if (drag && event.buttons && drag.pointerId === event.pointerId) {
+        const nowMs = performance.now();
+        const dtSec = Math.min(0.05, Math.max(1 / 120, (nowMs - drag.lastMoveMs) / 1000));
+        drag.lastMoveMs = nowMs;
+        const dragStep = interaction.handlePointerMove({
+          pointerId: event.pointerId,
+          clientX: event.clientX,
+          clientY: event.clientY,
+          dtSec,
+          cardHalfWidthPx: Math.max(40, layout.stridePx * 0.6),
+        });
+        if (!dragStep?.held) return;
         const dx = event.clientX - drag.startX;
-        const dy = event.clientY - drag.startY;
-        if (!drag.moved && Math.hypot(dx, dy) < 6) return;
         if (!drag.moved) {
           drag.moved = true;
           try {
@@ -331,13 +365,14 @@ export function PhysicalPileChrome({
         }
       }
     },
-    [cards, inspecting, layout, maxScroll, onHoverIndexChange, scrollTo],
+    [cards, inspecting, interaction, layout, maxScroll, onHoverIndexChange, scrollTo],
   );
 
   const handlePointerUp = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       const drag = dragRef.current;
       if (!drag || drag.pointerId !== event.pointerId) return;
+      const release = interaction.endPointer(event.pointerId, false);
       if (drag.moved) {
         try {
           event.currentTarget.releasePointerCapture(event.pointerId);
@@ -347,23 +382,52 @@ export function PhysicalPileChrome({
       }
       lastPressRef.current = {
         pressedIndex: drag.pressedIndex,
-        moved: drag.moved,
+        moved: drag.moved || Boolean(release?.wasHeld),
       };
       dragRef.current = null;
     },
-    [],
+    [interaction],
   );
 
   const handlePointerCancel = useCallback(() => {
+    const drag = dragRef.current;
+    if (drag) {
+      interaction.endPointer(drag.pointerId, true);
+    }
     dragRef.current = null;
     lastPressRef.current = null;
-  }, []);
+  }, [interaction]);
+
+  // Ensure a press that ends outside the pile layer or while unmounting never
+  // leaves an active pointer wedged inside the shared CardInteractionController.
+  useEffect(() => {
+    const releaseIfActive = (event?: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      if (event && event.pointerId !== drag.pointerId) return;
+      interaction.endPointer(drag.pointerId, true);
+      dragRef.current = null;
+    };
+    const onBlur = () => releaseIfActive();
+    window.addEventListener("pointerup", releaseIfActive);
+    window.addEventListener("pointercancel", releaseIfActive);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      releaseIfActive();
+      window.removeEventListener("pointerup", releaseIfActive);
+      window.removeEventListener("pointercancel", releaseIfActive);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [interaction]);
 
   const handleContextMenu = useCallback(
     (event: ReactPointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>) => {
       if (inspecting) return;
       event.preventDefault();
       event.stopPropagation();
+      if (dragRef.current) {
+        interaction.endPointer(dragRef.current.pointerId, true);
+      }
       dragRef.current = null;
       const bounds = event.currentTarget.getBoundingClientRect();
       const hit = exposedPhysicalPileIndex(
@@ -376,7 +440,7 @@ export function PhysicalPileChrome({
         activateCardAt(hit, true, el);
       }
     },
-    [activateCardAt, inspecting, layout],
+    [activateCardAt, inspecting, interaction, layout],
   );
 
   const showLibraryScrubber = kind === "library" && maxScroll > 0;
@@ -429,6 +493,13 @@ export function PhysicalPileChrome({
               : null;
         if (index === null || !Number.isFinite(index)) {
           onClose();
+          return;
+        }
+        const clickedCard = cards[index];
+        if (
+          clickedCard &&
+          !interaction.shouldAcceptCardClick(clickedCard.id, event.detail === 0)
+        ) {
           return;
         }
         const el =

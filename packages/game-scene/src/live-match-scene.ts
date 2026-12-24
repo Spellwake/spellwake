@@ -41,6 +41,7 @@ import {
   type CardActorDiagnosticSnapshot,
   type LiveSceneDiagnosticsSnapshot,
 } from "./card-diagnostics";
+import { CardActorPool } from "./physical-card/actor-pool";
 import {
   createCardPose,
   createCardSpaceRig,
@@ -52,9 +53,14 @@ import {
 import {
   computePhysicalCardTilt,
   computePhysicalFlipPose,
+  createCardDragGripState,
+  updateCardDragGrip,
+  type CardDragGripState,
 } from "./physical-card/interaction-controller";
 import {
   CARD_MOTION_PROFILES,
+  springOmegaForProfile,
+  stepCriticallyDampedSpringVec3,
   type MovementLifecycleListener,
   type MovementLifecycleMetadata,
   type MovementLifecyclePhase,
@@ -1029,6 +1035,7 @@ type CardActor = {
   tappingReason?: "tap" | "untap" | undefined;
   group: THREE.Group;
   surfaceId: string;
+  poolBucketKey: string;
   layers: THREE.Mesh[];
   shadowMesh: THREE.Mesh;
   backLayer: THREE.Mesh | null;
@@ -1122,8 +1129,6 @@ export function mountLiveMatchScene(
   const ownedTextures = new Set<THREE.Texture>();
   let nextActorInstanceId = 0;
   let nextMaterialInstanceId = 0;
-  let diagActorsCreated = 0;
-  let diagActorsDisposed = 0;
   let diagFullSceneRebuilds = 0;
   let diagHoverFastPathUpdates = 0;
 
@@ -1344,6 +1349,15 @@ export function mountLiveMatchScene(
   let activeOpeningHand: LivePhysicalOpeningHandState | null = null;
   let activeOpeningHoverKey: string | null = null;
   let activeOpeningDrag: LivePhysicalOpeningHandDrag | null = null;
+  let handDragGrip: CardDragGripState | null = null;
+  let openingDragGrip: CardDragGripState | null = null;
+  let decisionDragGrip: CardDragGripState | null = null;
+  const _dragSwayEuler = new THREE.Euler(0, 0, 0, "ZYX");
+  const _dragSwayQuat = new THREE.Quaternion();
+  const _dragForwardPitchQuat = new THREE.Quaternion().setFromAxisAngle(
+    new THREE.Vector3(1, 0, 0),
+    -0.12,
+  );
   const openingActors = new Map<string, CardActor>();
   const openingCardsByKey = new Map<string, LivePhysicalOpeningHandCard>();
   let openingAnimateRims = false;
@@ -2539,12 +2553,139 @@ export function mountLiveMatchScene(
     castingFallbackName = undefined;
   }
 
-  function disposeActor(actor: CardActor) {
-    if (isCardDiagnosticsEnabled()) {
-      diagActorsDisposed += 1;
+  function syncDragGripState(
+    current: CardDragGripState | null,
+    key: string | null,
+    x: number,
+    y: number,
+  ): CardDragGripState | null {
+    if (!key) return null;
+    if (current && current.visualId === key) {
+      return current;
     }
+    const created = createCardDragGripState({
+      visualId: key,
+      pointerId: 0,
+      clientX: x,
+      clientY: y,
+    });
+    created.held = true;
+    return created;
+  }
+
+  function applyDragGripOrientation(
+    targetQuat: THREE.Quaternion,
+    baseQuat: THREE.Quaternion,
+    grip: CardDragGripState | null,
+    overPlayZone = false,
+  ): void {
+    targetQuat.copy(baseQuat);
+    if (!reducedMotion && grip) {
+      _dragSwayEuler.set(grip.pitchRad, grip.yawRad, grip.rollRad, "ZYX");
+      _dragSwayQuat.setFromEuler(_dragSwayEuler);
+      targetQuat.multiply(_dragSwayQuat);
+    }
+    if (overPlayZone) {
+      targetQuat.multiply(_dragForwardPitchQuat);
+    }
+    targetQuat.normalize();
+  }
+
+  function actorHasLiveInspectEffect(actor: CardActor): boolean {
+    return Boolean(
+      actor.releaseFoil ||
+        actor.releaseBackFoil ||
+        (animateRims && actor.rimMesh.visible),
+    );
+  }
+
+  function resetActorForPool(actor: CardActor): void {
+    actor.group.removeFromParent();
+    actor.group.visible = false;
+    actor.group.position.set(0, 0, 0);
+    actor.group.quaternion.identity();
+    actor.group.scale.set(1, 1, 1);
+    if (actor.stackMesh) {
+      actor.stackMesh.removeFromParent();
+      actor.stackMesh.dispose();
+      actor.stackMesh = null;
+    }
+    actor.stackCount = 0;
+    actor.stackFaceDown = false;
+    actor.releaseFoil?.();
+    actor.releaseFoil = undefined;
+    actor.releaseBackFoil?.();
+    actor.releaseBackFoil = undefined;
+    if (actor.backFaceMaterial) {
+      actor.backFaceMaterial.map = null;
+      ownedMaterials.delete(actor.backFaceMaterial);
+      actor.backFaceMaterial.dispose();
+      actor.backFaceMaterial = null;
+    }
+    if (actor.backFaceMesh) {
+      actor.backFaceMesh.removeFromParent();
+      actor.backFaceMesh = null;
+    }
+    actor.backFaceSourceKey = "";
+    if (actor.faceDownOverlayMaterial) {
+      actor.faceDownOverlayMaterial.map = null;
+      ownedMaterials.delete(actor.faceDownOverlayMaterial);
+      actor.faceDownOverlayMaterial.dispose();
+      actor.faceDownOverlayMaterial = null;
+    }
+    if (actor.faceDownOverlayMesh) {
+      actor.faceDownOverlayMesh.removeFromParent();
+      actor.faceDownOverlayMesh = null;
+    }
+    actor.faceDownOverlayUrl = "";
+    actor.faceMaterial.map = null;
+    actor.faceMaterial.color.setHex(0xd8d0be);
+    actor.faceMaterial.needsUpdate = true;
+    actor.faceMesh.visible = true;
+    actor.faceSourceKey = "";
+    actor.rimMesh.visible = false;
+    actor.sourceGlow.visible = false;
+    if (actor.frontFilmLayer) actor.frontFilmLayer.visible = true;
+    if (actor.backLayer) actor.backLayer.visible = true;
+    if (actor.backingLayer) actor.backingLayer.visible = true;
+    actor.key = "";
+    actor.visualId = undefined;
+    actor.stackSourceHandle = undefined;
+    actor.motionMode = "normal";
+    actor.travelLifecycle = undefined;
+    actor.tappingReason = undefined;
+    actor.raised = false;
+    actor.hoverAge = 1;
+    actor.inspected = false;
+    actor.inspectReturning = false;
+    actor.inspectAge = 0;
+    actor.flipTarget = false;
+    actor.flipProgress = 0;
+    actor.tapping = false;
+    actor.lastRotateDeg = null;
+    actor.emergeDelaySec = undefined;
+    actor.pileIndex = undefined;
+    actor.strike = undefined;
+    actor.recoil = undefined;
+    actor.targetPosition.set(0, 0, 0);
+    actor.posVel.set(0, 0, 0);
+    actor.targetQuaternion.identity();
+    actor.targetScale = 1;
+    actor.currentScale = 1;
+    actor.thickness = 1;
+    actor.faceDown = false;
+    actor.initialized = false;
+    actor.baseBoardY = BOARD_Y;
+    actor.baseBoardPos.set(0, 0, 0);
+    actor.baseBoardQuat.identity();
+    actor.baseBoardScale = 1;
+    pruneUnusedBlobTextures();
+  }
+
+  function permanentlyDisposeActor(actor: CardActor): void {
     actor.group.removeFromParent();
     if (actor.stackMesh) {
+      actor.stackMesh.removeFromParent();
       actor.stackMesh.dispose();
       actor.stackMesh = null;
     }
@@ -2572,9 +2713,34 @@ export function mountLiveMatchScene(
     pruneUnusedBlobTextures();
   }
 
-  function createActor(
+  const actorPool = new CardActorPool<CardActor>({
+    maxPoolSize: 48,
+    getSurfaceKey: (actor) => actor.poolBucketKey,
+    resetForPool: resetActorForPool,
+    disposeActor: permanentlyDisposeActor,
+  });
+
+  function disposeActor(actor: CardActor): void {
+    actorPool.release(actor);
+  }
+
+  function rehydratePooledActor(actor: CardActor, card: LiveSceneCard): void {
+    actor.actorInstanceId = ++nextActorInstanceId;
+    actor.key = card.key;
+    actor.visualId = card.visualId;
+    actor.zone = card.zone;
+    actor.currentSpace = card.zone === "hand" ? "camera" : "world";
+    actor.homeSpace = actor.currentSpace;
+    actor.faceDown = card.kind === "back" || card.kind === "library";
+    actor.shadowMesh.castShadow = card.zone !== "hand";
+    actor.shadowMesh.receiveShadow = card.zone !== "hand";
+    actor.group.visible = true;
+  }
+
+  function allocateFreshActor(
     card: LiveSceneCard,
     surfaceId: string,
+    poolBucketKey: string,
     surface: DeckSurface,
   ): CardActor {
     const {
@@ -2709,9 +2875,6 @@ export function mountLiveMatchScene(
     group.add(sourceGlow);
     const actorInstanceId = ++nextActorInstanceId;
     const materialInstanceId = ++nextMaterialInstanceId;
-    if (isCardDiagnosticsEnabled()) {
-      diagActorsCreated += 1;
-    }
     return {
       actorInstanceId,
       materialInstanceId,
@@ -2727,6 +2890,7 @@ export function mountLiveMatchScene(
       motionMode: "normal",
       group,
       surfaceId,
+      poolBucketKey,
       faceMesh,
       faceMaterial,
       backFaceMesh: null,
@@ -2766,6 +2930,22 @@ export function mountLiveMatchScene(
       baseBoardQuat: new THREE.Quaternion(),
       baseBoardScale: 1,
     };
+  }
+
+  function createActor(
+    card: LiveSceneCard,
+    surfaceId: string,
+    surface: DeckSurface,
+  ): CardActor {
+    const poolBucketKey =
+      card.kind === "library" && surface.wornDeckSleeveGeos
+        ? `${surfaceId}:worn-library`
+        : surfaceId;
+    return actorPool.acquire(
+      poolBucketKey,
+      () => allocateFreshActor(card, surfaceId, poolBucketKey, surface),
+      (recycled) => rehydratePooledActor(recycled, card),
+    );
   }
 
   function syncStack(
@@ -2966,22 +3146,73 @@ export function mountLiveMatchScene(
     );
   }
 
+  function sameCardFallback(
+    a: LiveCardFallback | undefined,
+    b: LiveCardFallback | undefined,
+  ): boolean {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    return (
+      a.name === b.name &&
+      a.typeLine === b.typeLine &&
+      a.rulesText === b.rulesText &&
+      a.stats === b.stats
+    );
+  }
+
+  function sameTablePrint(
+    a: TablePrint | undefined,
+    b: TablePrint | undefined,
+  ): boolean {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    return (
+      a.finish === b.finish &&
+      a.originalFrame === b.originalFrame &&
+      a.neonColor === b.neonColor &&
+      a.patternKind === b.patternKind &&
+      a.borderColor === b.borderColor
+    );
+  }
+
   function samePileState(
     a: LivePhysicalPileState | null | undefined,
     b: LivePhysicalPileState | null | undefined,
   ): boolean {
     if (!a && !b) return true;
     if (!a || !b) return false;
-    return (
-      a.pileKey === b.pileKey &&
-      a.kind === b.kind &&
-      a.seatId === b.seatId &&
-      a.originKey === b.originKey &&
-      a.cards === b.cards &&
-      a.scrollPosition === b.scrollPosition &&
-      a.hoveredIndex === b.hoveredIndex &&
-      a.inspectedKey === b.inspectedKey
-    );
+    if (
+      a.pileKey !== b.pileKey ||
+      a.kind !== b.kind ||
+      a.seatId !== b.seatId ||
+      a.originKey !== b.originKey ||
+      a.scrollPosition !== b.scrollPosition ||
+      a.hoveredIndex !== b.hoveredIndex ||
+      a.inspectedKey !== b.inspectedKey
+    ) {
+      return false;
+    }
+    if (a.cards === b.cards) return true;
+    if (a.cards.length !== b.cards.length) return false;
+    for (let i = 0; i < a.cards.length; i += 1) {
+      const ca = a.cards[i]!;
+      const cb = b.cards[i]!;
+      if (
+        ca.key !== cb.key ||
+        ca.index !== cb.index ||
+        ca.faceDown !== cb.faceDown ||
+        ca.faceUrl !== cb.faceUrl ||
+        ca.backFaceUrl !== cb.backFaceUrl ||
+        ca.landscape !== cb.landscape ||
+        ca.playable !== cb.playable ||
+        ca.deck !== cb.deck ||
+        !sameTablePrint(ca.print, cb.print) ||
+        !sameCardFallback(ca.fallback, cb.fallback)
+      ) {
+        return false;
+      }
+    }
+    return true;
   }
 
   function sameCastingState(
@@ -3001,7 +3232,13 @@ export function mountLiveMatchScene(
       a.stageHeight === b.stageHeight &&
       a.faceUrl === b.faceUrl &&
       a.backFaceUrl === b.backFaceUrl &&
-      a.originPileKey === b.originPileKey
+      a.originPileKey === b.originPileKey &&
+      a.originStagePos?.x === b.originStagePos?.x &&
+      a.originStagePos?.y === b.originStagePos?.y &&
+      a.originStagePos?.width === b.originStagePos?.width &&
+      a.deck === b.deck &&
+      sameTablePrint(a.print, b.print) &&
+      sameCardFallback(a.fallback, b.fallback)
     );
   }
 
@@ -3011,21 +3248,137 @@ export function mountLiveMatchScene(
   ): boolean {
     if (!a && !b) return true;
     if (!a || !b) return false;
-    return (
-      a.items === b.items &&
-      a.anchorX === b.anchorX &&
-      a.anchorY === b.anchorY &&
-      a.scale === b.scale &&
-      a.cardWidthPx === b.cardWidthPx &&
-      a.cardHeightPx === b.cardHeightPx &&
-      a.titleStepPx === b.titleStepPx &&
-      a.visibleTitles === b.visibleTitles &&
-      a.scrollOffset === b.scrollOffset &&
-      a.folded === b.folded &&
-      a.hoveredStackHandle === b.hoveredStackHandle &&
-      a.selectedStackHandle === b.selectedStackHandle &&
-      a.inspectedStackHandle === b.inspectedStackHandle
-    );
+    if (
+      a.anchorX !== b.anchorX ||
+      a.anchorY !== b.anchorY ||
+      a.scale !== b.scale ||
+      a.cardWidthPx !== b.cardWidthPx ||
+      a.cardHeightPx !== b.cardHeightPx ||
+      a.titleStepPx !== b.titleStepPx ||
+      a.visibleTitles !== b.visibleTitles ||
+      a.scrollOffset !== b.scrollOffset ||
+      a.folded !== b.folded ||
+      a.hoveredStackHandle !== b.hoveredStackHandle ||
+      a.selectedStackHandle !== b.selectedStackHandle ||
+      a.inspectedStackHandle !== b.inspectedStackHandle
+    ) {
+      return false;
+    }
+    if (a.items === b.items) return true;
+    if (a.items.length !== b.items.length) return false;
+    for (let i = 0; i < a.items.length; i += 1) {
+      const ia = a.items[i]!;
+      const ib = b.items[i]!;
+      if (
+        ia.stackHandle !== ib.stackHandle ||
+        ia.sourceObjectHandle !== ib.sourceObjectHandle ||
+        ia.visualId !== ib.visualId ||
+        ia.kind !== ib.kind ||
+        ia.isCopy !== ib.isCopy ||
+        ia.originKey !== ib.originKey ||
+        ia.rim !== ib.rim ||
+        ia.faceUrl !== ib.faceUrl ||
+        ia.backFaceUrl !== ib.backFaceUrl ||
+        ia.deck !== ib.deck ||
+        !sameTablePrint(ia.print, ib.print) ||
+        !sameCardFallback(ia.fallback, ib.fallback)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function sameOpeningHandState(
+    a: LivePhysicalOpeningHandState | null | undefined,
+    b: LivePhysicalOpeningHandState | null | undefined,
+  ): boolean {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    if (
+      a.seatId !== b.seatId ||
+      a.mode !== b.mode ||
+      a.dealFromLibrary !== b.dealFromLibrary ||
+      a.peeking !== b.peeking ||
+      a.hoveredKey !== b.hoveredKey ||
+      a.draggedCard !== b.draggedCard
+    ) {
+      return false;
+    }
+    if (a.cards === b.cards) return true;
+    if (a.cards.length !== b.cards.length) return false;
+    for (let i = 0; i < a.cards.length; i += 1) {
+      const ca = a.cards[i]!;
+      const cb = b.cards[i]!;
+      if (
+        ca.key !== cb.key ||
+        ca.visualId !== cb.visualId ||
+        ca.faceUrl !== cb.faceUrl ||
+        ca.backFaceUrl !== cb.backFaceUrl ||
+        ca.selectable !== cb.selectable ||
+        ca.selected !== cb.selected ||
+        ca.orderIndex !== cb.orderIndex ||
+        ca.deck !== cb.deck ||
+        !sameTablePrint(ca.print, cb.print) ||
+        !sameCardFallback(ca.fallback, cb.fallback)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function sameDecisionTrayState(
+    a: LivePhysicalDecisionTrayState | null | undefined,
+    b: LivePhysicalDecisionTrayState | null | undefined,
+  ): boolean {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    if (
+      a.decisionId !== b.decisionId ||
+      a.peeking !== b.peeking ||
+      a.originPileKey !== b.originPileKey ||
+      a.hoveredKey !== b.hoveredKey ||
+      a.draggedCard !== b.draggedCard
+    ) {
+      return false;
+    }
+    if (a.zones === b.zones) return true;
+    if (a.zones.length !== b.zones.length) return false;
+    for (let zi = 0; zi < a.zones.length; zi += 1) {
+      const za = a.zones[zi]!;
+      const zb = b.zones[zi]!;
+      if (
+        za.id !== zb.id ||
+        za.label !== zb.label ||
+        za.scrollOffset !== zb.scrollOffset
+      ) {
+        return false;
+      }
+      if (za.cards === zb.cards) continue;
+      if (za.cards.length !== zb.cards.length) return false;
+      for (let ci = 0; ci < za.cards.length; ci += 1) {
+        const ca = za.cards[ci]!;
+        const cb = zb.cards[ci]!;
+        if (
+          ca.key !== cb.key ||
+          ca.visualId !== cb.visualId ||
+          ca.faceUrl !== cb.faceUrl ||
+          ca.backFaceUrl !== cb.backFaceUrl ||
+          ca.faceDown !== cb.faceDown ||
+          ca.selected !== cb.selected ||
+          ca.disabled !== cb.disabled ||
+          ca.rim !== cb.rim ||
+          ca.orderIndex !== cb.orderIndex ||
+          ca.deck !== cb.deck ||
+          !sameTablePrint(ca.print, cb.print) ||
+          !sameCardFallback(ca.fallback, cb.fallback)
+        ) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   function computeHoverPayingSet(state: LiveMatchSceneState): Set<string> {
@@ -3467,7 +3820,13 @@ export function mountLiveMatchScene(
     if (syncActorInspectFaces(actor, card)) dirtyLayers = true;
     actor.sourceGlow.visible = false;
     actor.rimMesh.visible = false;
-    applyForegroundInspectPose(actor, card, inspection, state, performance.now() * 0.001);
+    applyForegroundInspectPose(
+      actor,
+      card,
+      inspection,
+      state,
+      !reducedMotion && actorHasLiveInspectEffect(actor) ? performance.now() * 0.001 : 0,
+    );
     if (reducedMotion) {
       actor.posVel.set(0, 0, 0);
       actor.group.position.copy(actor.targetPosition);
@@ -4203,7 +4562,13 @@ export function mountLiveMatchScene(
       }
 
       if (isInspected && nextInspect) {
-        applyPileInspectPose(actor, card, nextInspect, state, nowSec);
+        applyPileInspectPose(
+          actor,
+          card,
+          nextInspect,
+          state,
+          !reducedMotion && actorHasLiveInspectEffect(actor) ? nowSec : 0,
+        );
       } else {
         applyPileSlotTargetPose(
           actor,
@@ -5120,7 +5485,13 @@ export function mountLiveMatchScene(
         }
 
         if (isInspected && nextInspect) {
-          applyStackInspectPose(actor, item, nextInspect, state, nowSec);
+          applyStackInspectPose(
+            actor,
+            item,
+            nextInspect,
+            state,
+            !reducedMotion && actorHasLiveInspectEffect(actor) ? nowSec : 0,
+          );
         } else {
           applyStackSlotPose(actor, slot, state.stage);
         }
@@ -6160,7 +6531,12 @@ export function mountLiveMatchScene(
     actor.targetScale = mapped.scale;
     _pileFaceQuat.copy(cardTargetQuaternion("hand", false, 0));
     _pileZQuat.setFromAxisAngle(AXIS_Z, -slot.angleRad);
-    actor.targetQuaternion.copy(_pileZQuat).multiply(_pileFaceQuat).normalize();
+    _pileFaceQuat.premultiply(_pileZQuat).normalize();
+    if (slot.dragged && openingDragGrip) {
+      applyDragGripOrientation(actor.targetQuaternion, _pileFaceQuat, openingDragGrip);
+    } else {
+      actor.targetQuaternion.copy(_pileFaceQuat);
+    }
   }
 
   function applyOpeningInspectPose(
@@ -6218,6 +6594,14 @@ export function mountLiveMatchScene(
       activeOpeningHoverKey = nextOpening?.hoveredKey ?? null;
       activeOpeningDrag = nextOpening?.draggedCard ?? null;
     }
+    openingDragGrip = activeOpeningDrag
+      ? syncDragGripState(
+          openingDragGrip,
+          activeOpeningDrag.key,
+          activeOpeningDrag.stageX,
+          activeOpeningDrag.stageY,
+        )
+      : null;
     openingAnimateRims = false;
 
     if (!nextOpening || nextOpening.cards.length === 0) {
@@ -6491,7 +6875,13 @@ export function mountLiveMatchScene(
       }
 
       if (isInspected && nextInspect) {
-        applyOpeningInspectPose(actor, card, nextInspect, state, nowSec);
+        applyOpeningInspectPose(
+          actor,
+          card,
+          nextInspect,
+          state,
+          !reducedMotion && actorHasLiveInspectEffect(actor) ? nowSec : 0,
+        );
       } else {
         applyOpeningSlotPose(actor, slot, state.stage, hasInspect);
       }
@@ -6579,7 +6969,12 @@ export function mountLiveMatchScene(
     );
     actor.targetPosition.set(mapped.x, mapped.y, zOffset);
     actor.targetScale = mapped.scale;
-    actor.targetQuaternion.copy(cardTargetQuaternion("hand", faceDown, 0));
+    const baseDecisionQuat = cardTargetQuaternion("hand", faceDown, 0);
+    if (slot.dragged && decisionDragGrip) {
+      applyDragGripOrientation(actor.targetQuaternion, baseDecisionQuat, decisionDragGrip);
+    } else {
+      actor.targetQuaternion.copy(baseDecisionQuat);
+    }
   }
 
   function applyDecisionInspectPose(
@@ -6635,6 +7030,14 @@ export function mountLiveMatchScene(
       activeDecisionHoverKey = nextTray?.hoveredKey ?? null;
       activeDecisionDrag = nextTray?.draggedCard ?? null;
     }
+    decisionDragGrip = activeDecisionDrag
+      ? syncDragGripState(
+          decisionDragGrip,
+          activeDecisionDrag.key,
+          activeDecisionDrag.stageX,
+          activeDecisionDrag.stageY,
+        )
+      : null;
     decisionAnimateRims = false;
 
     if (!nextTray || nextTray.zones.every((z) => z.cards.length === 0)) {
@@ -6840,7 +7243,13 @@ export function mountLiveMatchScene(
       }
 
       if (isInspected && nextInspect) {
-        applyDecisionInspectPose(actor, card, nextInspect, state, nowSec);
+        applyDecisionInspectPose(
+          actor,
+          card,
+          nextInspect,
+          state,
+          !reducedMotion && actorHasLiveInspectEffect(actor) ? nowSec : 0,
+        );
       } else {
         applyDecisionSlotPose(
           actor,
@@ -6904,8 +7313,8 @@ export function mountLiveMatchScene(
       prev.seatPets === next.seatPets &&
       prev.combat === next.combat &&
       prev.movementFrame === next.movementFrame &&
-      prev.openingHand === next.openingHand &&
-      prev.decisionTray === next.decisionTray &&
+      sameOpeningHandState(prev.openingHand, next.openingHand) &&
+      sameDecisionTrayState(prev.decisionTray, next.decisionTray) &&
       prev.stage.width === next.stage.width &&
       prev.stage.height === next.stage.height &&
       prev.tilted === next.tilted &&
@@ -7163,7 +7572,14 @@ export function mountLiveMatchScene(
       return;
     }
 
-    if (isSameCardSceneState(prevState, state) && prevState?.seatSeals !== state.seatSeals) {
+    if (
+      isSameCardSceneState(prevState, state) &&
+      prevState?.seatSeals !== state.seatSeals &&
+      sameInspection(prevState?.inspection, state.inspection) &&
+      samePileState(prevState?.pile, state.pile) &&
+      sameCastingState(prevState?.casting, state.casting) &&
+      sameStackState(prevState?.stack, state.stack)
+    ) {
       if (seatSealsRig) {
         seatSealsRig.sync(matPoses, state.seatSeals ?? [], !state.tilted);
       }
@@ -7836,6 +8252,9 @@ export function mountLiveMatchScene(
     }
     lastHandCount = handCount;
     const dragged = state.draggedCard ?? null;
+    handDragGrip = dragged
+      ? syncDragGripState(handDragGrip, dragged.key, dragged.x, dragged.y)
+      : null;
     const nextInspect = state.inspection ?? null;
     const isPileOwnedInspect = Boolean(
       nextInspect && state.pile?.inspectedKey === nextInspect.key,
@@ -8097,27 +8516,29 @@ export function mountLiveMatchScene(
           if (isDragged) {
             const dragCenterX = dragged.x - (dragged.gripOffsetX ?? 0);
             const dragCenterY = dragged.y - (dragged.gripOffsetY ?? 0);
+            const previewW = handPreviewWidth(
+              card.width,
+              state.stage.width,
+              state.stage.height,
+              state.stage.width - (state.handRightInset ?? 0),
+            );
             const mapped = stageToHandLocal(
               dragCenterX,
               dragCenterY,
-              handPreviewWidth(card.width, state.stage.width, state.stage.height,
-                state.stage.width - (state.handRightInset ?? 0)),
+              previewW,
               state.stage,
               activeFovDeg,
               HAND_DEPTH - 0.36,
             );
-            const tiltZ = reducedMotion ? 0 : THREE.MathUtils.clamp(-dragged.velocityX * 0.24, -9, 9);
-            const baseQuat = cardTargetQuaternion("hand", faceDown, tiltZ);
-            if (dragged.overPlayZone) {
-              const forwardPitch = new THREE.Quaternion().setFromAxisAngle(
-                new THREE.Vector3(1, 0, 0),
-                -0.12,
-              );
-              baseQuat.multiply(forwardPitch);
-            }
+            const baseQuat = cardTargetQuaternion("hand", faceDown, 0);
+            applyDragGripOrientation(
+              actor.targetQuaternion,
+              baseQuat,
+              handDragGrip,
+              Boolean(dragged.overPlayZone),
+            );
             actor.targetPosition.set(mapped.x, mapped.y, -HAND_DEPTH + 0.36);
             actor.targetScale = mapped.scale;
-            actor.targetQuaternion.copy(baseQuat);
           } else {
             const handIdx = lastHandIndexByKey.get(card.key) ?? 0;
             applyHandRestPose(actor, card, handIdx, handCount, state, isHovered, hoveredHandIdx);
@@ -8276,7 +8697,13 @@ export function mountLiveMatchScene(
           if (syncActorInspectFaces(actor, card)) layersDirty = true;
           actor.sourceGlow.visible = false;
           actor.rimMesh.visible = false;
-          applyForegroundInspectPose(actor, card, nextInspect, state, performance.now() * 0.001);
+          applyForegroundInspectPose(
+            actor,
+            card,
+            nextInspect,
+            state,
+            !reducedMotion && actorHasLiveInspectEffect(actor) ? performance.now() * 0.001 : 0,
+          );
           actor.posVel.set(0, 0, 0);
           actor.group.position.copy(actor.targetPosition);
           actor.group.quaternion.copy(actor.targetQuaternion);
@@ -9135,8 +9562,96 @@ export function mountLiveMatchScene(
       decisionActors.size > 0 ||
       collapsingPileActors.size > 0;
 
-    const cardStiff = fastMode ? 220 : 120;
-    const cardDamp = fastMode ? 29.5 : 21.8;
+    const boardSpringOmega = fastMode ? 15.0 : 11.2;
+    const dragFollowOmega = springOmegaForProfile(CARD_MOTION_PROFILES.dragFollow, fastMode);
+    const handLiftOmega = springOmegaForProfile(CARD_MOTION_PROFILES.handLift, fastMode);
+    const handReturnOmega = springOmegaForProfile(CARD_MOTION_PROFILES.handReturn, fastMode);
+    const inspectEnterOmega = springOmegaForProfile(CARD_MOTION_PROFILES.inspectEnter, fastMode);
+    const inspectReturnOmega = springOmegaForProfile(CARD_MOTION_PROFILES.inspectReturn, fastMode);
+    const pileExpandOmega = springOmegaForProfile(CARD_MOTION_PROFILES.pileExpand, fastMode);
+    const castingEnterOmega = springOmegaForProfile(CARD_MOTION_PROFILES.releaseToCasting, fastMode);
+    const stackCommitOmega = springOmegaForProfile(CARD_MOTION_PROFILES.castingToStack, fastMode);
+    const zoneTravelOmega = springOmegaForProfile(CARD_MOTION_PROFILES.zoneTravel, fastMode);
+
+    // Step unified physical drag grip sway springs (exact landing-page physics).
+    if (handDragGrip && latestState?.draggedCard && !reducedMotion) {
+      const draggedNow = latestState.draggedCard;
+      const draggedCard = lastCardsByKey.get(draggedNow.key);
+      const halfWidthPx = Math.max(40, (draggedCard?.width ?? 120) * 0.5);
+      updateCardDragGrip(
+        handDragGrip,
+        draggedNow.x,
+        draggedNow.y,
+        dt,
+        halfWidthPx,
+        { reducedMotion },
+      );
+      const draggedActor = actors.get(draggedNow.key);
+      if (draggedActor && !draggedActor.inspected) {
+        const baseQuat = cardTargetQuaternion("hand", draggedActor.faceDown, 0);
+        applyDragGripOrientation(
+          draggedActor.targetQuaternion,
+          baseQuat,
+          handDragGrip,
+          Boolean(draggedNow.overPlayZone),
+        );
+      }
+      if (
+        handDragGrip.lean.lengthSq() > 1e-6 ||
+        handDragGrip.leanVelocity.lengthSq() > 1e-4
+      ) {
+        animating = true;
+      }
+    }
+    if (openingDragGrip && activeOpeningDrag && !reducedMotion) {
+      updateCardDragGrip(
+        openingDragGrip,
+        activeOpeningDrag.stageX,
+        activeOpeningDrag.stageY,
+        dt,
+        72,
+        { reducedMotion },
+      );
+      const draggedOpenActor = openingActors.get(activeOpeningDrag.key);
+      if (draggedOpenActor && !draggedOpenActor.inspected) {
+        applyDragGripOrientation(
+          draggedOpenActor.targetQuaternion,
+          cardTargetQuaternion("hand", false, 0),
+          openingDragGrip,
+        );
+      }
+      if (
+        openingDragGrip.lean.lengthSq() > 1e-6 ||
+        openingDragGrip.leanVelocity.lengthSq() > 1e-4
+      ) {
+        animating = true;
+      }
+    }
+    if (decisionDragGrip && activeDecisionDrag && !reducedMotion) {
+      updateCardDragGrip(
+        decisionDragGrip,
+        activeDecisionDrag.stageX,
+        activeDecisionDrag.stageY,
+        dt,
+        72,
+        { reducedMotion },
+      );
+      const draggedDecisionActor = decisionActors.get(activeDecisionDrag.key);
+      if (draggedDecisionActor && !draggedDecisionActor.inspected) {
+        applyDragGripOrientation(
+          draggedDecisionActor.targetQuaternion,
+          cardTargetQuaternion("hand", draggedDecisionActor.faceDown, 0),
+          decisionDragGrip,
+        );
+      }
+      if (
+        decisionDragGrip.lean.lengthSq() > 1e-6 ||
+        decisionDragGrip.leanVelocity.lengthSq() > 1e-4
+      ) {
+        animating = true;
+      }
+    }
+
     // Keep the hand's scale, rotation and travel together during fast sweeps.
     const handAlpha = reducedMotion ? 1 : 1 - Math.exp(-(fastMode ? 36 : 24) * dt);
     const inspectEnterAlpha = reducedMotion
@@ -9209,9 +9724,15 @@ export function mountLiveMatchScene(
               animating = true;
             }
           }
-          applyForegroundInspectPose(actor, card, activeInspection, latestState, now * 0.001);
-          if (!reducedMotion) {
-            // Keep subtle live pointer tilt & foil shimmer responsive while inspecting.
+          const liveInspectEffect = !reducedMotion && actorHasLiveInspectEffect(actor);
+          applyForegroundInspectPose(
+            actor,
+            card,
+            activeInspection,
+            latestState,
+            liveInspectEffect ? now * 0.001 : 0,
+          );
+          if (liveInspectEffect) {
             animating = true;
           }
         }
@@ -9281,49 +9802,35 @@ export function mountLiveMatchScene(
           animating = true;
         }
         actorMoved = true;
-      } else if (reducedMotion || isActivelyDragged || inHand || isInspecting || actor.inspectReturning || (actor.zone === "battlefield" && actor.raised)) {
-        actor.posVel.set(0, 0, 0);
-        if (actor.group.position.distanceToSquared(actor.targetPosition) > 1e-5) {
-          actor.group.position.lerp(
-            actor.targetPosition,
-            poseAlpha,
-          );
-          animating = true;
-          actorMoved = true;
-        } else if (!actor.group.position.equals(actor.targetPosition)) {
-          actor.group.position.copy(actor.targetPosition);
-          actorMoved = true;
-        }
-      } else if (
-        actor.group.position.distanceToSquared(actor.targetPosition) > 1e-5 ||
-        actor.posVel.lengthSq() > 1e-4
-      ) {
-        // Second-order momentum spring so board cards build velocity
-        // smoothly from rest and glide cleanly into place without feeling jumpy.
-        const ax =
-          (actor.targetPosition.x - actor.group.position.x) * cardStiff -
-          actor.posVel.x * cardDamp;
-        const ay =
-          (actor.targetPosition.y - actor.group.position.y) * cardStiff -
-          actor.posVel.y * cardDamp;
-        const az =
-          (actor.targetPosition.z - actor.group.position.z) * cardStiff -
-          actor.posVel.z * cardDamp;
-        actor.posVel.x += ax * dt;
-        actor.posVel.y += ay * dt;
-        actor.posVel.z += az * dt;
-        actor.group.position.x += actor.posVel.x * dt;
-        actor.group.position.y += actor.posVel.y * dt;
-        actor.group.position.z += actor.posVel.z * dt;
-        animating = true;
-        actorMoved = true;
-      } else if (
-        !actor.group.position.equals(actor.targetPosition) ||
-        actor.posVel.lengthSq() > 0
-      ) {
-        actor.group.position.copy(actor.targetPosition);
-        actor.posVel.set(0, 0, 0);
-        actorMoved = true;
+      } else {
+        // Unified critically-damped spring integration preserving `actor.posVel`
+        // across space reparenting, mid-lift reversals, hover sweeps, and drag releases.
+        const posOmega = isActivelyDragged
+          ? dragFollowOmega
+          : isInspecting
+            ? inspectEnterOmega
+            : actor.inspectReturning
+              ? inspectReturnOmega
+              : inHand
+                ? actor.raised
+                  ? handLiftOmega
+                  : handReturnOmega
+                : actor.zone === "battlefield" && actor.raised
+                  ? handLiftOmega
+                  : actor.motionMode === "zoneTravel" ||
+                      actor.motionMode === "stackToDestination"
+                    ? zoneTravelOmega
+                    : boardSpringOmega;
+        const stepResult = stepCriticallyDampedSpringVec3(
+          actor.group.position,
+          actor.targetPosition,
+          actor.posVel,
+          posOmega,
+          dt,
+          { snap: reducedMotion },
+        );
+        if (stepResult.moved) actorMoved = true;
+        if (!stepResult.settled) animating = true;
       }
 
       if (actor.group.quaternion.angleTo(actor.targetQuaternion) > 0.001) {
@@ -9498,8 +10005,15 @@ export function mountLiveMatchScene(
               animating = true;
             }
           }
-          applyPileInspectPose(actor, pileCard, activeInspection, latestState, now * 0.001);
-          if (!reducedMotion) animating = true;
+          const livePileEffect = !reducedMotion && actorHasLiveInspectEffect(actor);
+          applyPileInspectPose(
+            actor,
+            pileCard,
+            activeInspection,
+            latestState,
+            livePileEffect ? now * 0.001 : 0,
+          );
+          if (livePileEffect) animating = true;
         }
       }
       const pAlpha = isInspecting
@@ -9507,15 +10021,22 @@ export function mountLiveMatchScene(
         : actor.inspectReturning
           ? inspectReturnAlpha
           : pileExpandAlpha;
+      const pOmega = isInspecting
+        ? inspectEnterOmega
+        : actor.inspectReturning
+          ? inspectReturnOmega
+          : pileExpandOmega;
       let pileActorMoved = false;
-      if (actor.group.position.distanceToSquared(actor.targetPosition) > 1e-5) {
-        actor.group.position.lerp(actor.targetPosition, pAlpha);
-        animating = true;
-        pileActorMoved = true;
-      } else if (!actor.group.position.equals(actor.targetPosition)) {
-        actor.group.position.copy(actor.targetPosition);
-        pileActorMoved = true;
-      }
+      const pileSpring = stepCriticallyDampedSpringVec3(
+        actor.group.position,
+        actor.targetPosition,
+        actor.posVel,
+        pOmega,
+        dt,
+        { snap: reducedMotion },
+      );
+      if (pileSpring.moved) pileActorMoved = true;
+      if (!pileSpring.settled) animating = true;
       if (actor.group.quaternion.angleTo(actor.targetQuaternion) > 0.001) {
         actor.group.quaternion.slerp(actor.targetQuaternion, pAlpha);
         animating = true;
@@ -9557,15 +10078,16 @@ export function mountLiveMatchScene(
     // Step active physical 3D Casting actor (continuous release/inspect -> Casting glide).
     if (castingActor) {
       let castMoved = false;
-      castingActor.posVel.set(0, 0, 0);
-      if (castingActor.group.position.distanceToSquared(castingActor.targetPosition) > 1e-5) {
-        castingActor.group.position.lerp(castingActor.targetPosition, castingEnterAlpha);
-        animating = true;
-        castMoved = true;
-      } else if (!castingActor.group.position.equals(castingActor.targetPosition)) {
-        castingActor.group.position.copy(castingActor.targetPosition);
-        castMoved = true;
-      }
+      const castSpring = stepCriticallyDampedSpringVec3(
+        castingActor.group.position,
+        castingActor.targetPosition,
+        castingActor.posVel,
+        castingEnterOmega,
+        dt,
+        { snap: reducedMotion },
+      );
+      if (castSpring.moved) castMoved = true;
+      if (!castSpring.settled) animating = true;
       if (castingActor.group.quaternion.angleTo(castingActor.targetQuaternion) > 0.001) {
         castingActor.group.quaternion.slerp(castingActor.targetQuaternion, castingEnterAlpha);
         animating = true;
@@ -9611,8 +10133,15 @@ export function mountLiveMatchScene(
               animating = true;
             }
           }
-          applyStackInspectPose(actor, stackItem, activeInspection, latestState, now * 0.001);
-          if (!reducedMotion) animating = true;
+          const liveStackEffect = !reducedMotion && actorHasLiveInspectEffect(actor);
+          applyStackInspectPose(
+            actor,
+            stackItem,
+            activeInspection,
+            latestState,
+            liveStackEffect ? now * 0.001 : 0,
+          );
+          if (liveStackEffect) animating = true;
         }
       }
       const sAlpha = isInspecting
@@ -9620,16 +10149,22 @@ export function mountLiveMatchScene(
         : actor.inspectReturning
           ? inspectReturnAlpha
           : stackCommitAlpha;
+      const sOmega = isInspecting
+        ? inspectEnterOmega
+        : actor.inspectReturning
+          ? inspectReturnOmega
+          : stackCommitOmega;
       let stackActorMoved = false;
-      actor.posVel.set(0, 0, 0);
-      if (actor.group.position.distanceToSquared(actor.targetPosition) > 1e-5) {
-        actor.group.position.lerp(actor.targetPosition, sAlpha);
-        animating = true;
-        stackActorMoved = true;
-      } else if (!actor.group.position.equals(actor.targetPosition)) {
-        actor.group.position.copy(actor.targetPosition);
-        stackActorMoved = true;
-      }
+      const stackSpring = stepCriticallyDampedSpringVec3(
+        actor.group.position,
+        actor.targetPosition,
+        actor.posVel,
+        sOmega,
+        dt,
+        { snap: reducedMotion },
+      );
+      if (stackSpring.moved) stackActorMoved = true;
+      if (!stackSpring.settled) animating = true;
       if (actor.group.quaternion.angleTo(actor.targetQuaternion) > 0.001) {
         actor.group.quaternion.slerp(actor.targetQuaternion, sAlpha);
         animating = true;
@@ -9736,8 +10271,15 @@ export function mountLiveMatchScene(
               animating = true;
             }
           }
-          applyOpeningInspectPose(actor, oCard, activeInspection, latestState, now * 0.001);
-          if (!reducedMotion) animating = true;
+          const liveOpenEffect = !reducedMotion && actorHasLiveInspectEffect(actor);
+          applyOpeningInspectPose(
+            actor,
+            oCard,
+            activeInspection,
+            latestState,
+            liveOpenEffect ? now * 0.001 : 0,
+          );
+          if (liveOpenEffect) animating = true;
         }
       }
       const oAlpha = isInspecting
@@ -9747,15 +10289,24 @@ export function mountLiveMatchScene(
           : activeOpeningDrag?.key === actor.key
             ? (reducedMotion ? 1 : 1 - Math.exp(-48 * dt))
             : pileExpandAlpha;
+      const oOmega = isInspecting
+        ? inspectEnterOmega
+        : actor.inspectReturning
+          ? inspectReturnOmega
+          : activeOpeningDrag?.key === actor.key
+            ? dragFollowOmega
+            : pileExpandOmega;
       let oMoved = false;
-      if (actor.group.position.distanceToSquared(actor.targetPosition) > 1e-5) {
-        actor.group.position.lerp(actor.targetPosition, oAlpha);
-        animating = true;
-        oMoved = true;
-      } else if (!actor.group.position.equals(actor.targetPosition)) {
-        actor.group.position.copy(actor.targetPosition);
-        oMoved = true;
-      }
+      const openSpring = stepCriticallyDampedSpringVec3(
+        actor.group.position,
+        actor.targetPosition,
+        actor.posVel,
+        oOmega,
+        dt,
+        { snap: reducedMotion },
+      );
+      if (openSpring.moved) oMoved = true;
+      if (!openSpring.settled) animating = true;
       if (actor.group.quaternion.angleTo(actor.targetQuaternion) > 0.001) {
         actor.group.quaternion.slerp(actor.targetQuaternion, oAlpha);
         animating = true;
@@ -9826,8 +10377,15 @@ export function mountLiveMatchScene(
               animating = true;
             }
           }
-          applyDecisionInspectPose(actor, dCard, activeInspection, latestState, now * 0.001);
-          if (!reducedMotion) animating = true;
+          const liveDecisionEffect = !reducedMotion && actorHasLiveInspectEffect(actor);
+          applyDecisionInspectPose(
+            actor,
+            dCard,
+            activeInspection,
+            latestState,
+            liveDecisionEffect ? now * 0.001 : 0,
+          );
+          if (liveDecisionEffect) animating = true;
         }
       }
       const dAlpha = isInspecting
@@ -9837,15 +10395,24 @@ export function mountLiveMatchScene(
           : activeDecisionDrag?.key === actor.key
             ? (reducedMotion ? 1 : 1 - Math.exp(-48 * dt))
             : pileExpandAlpha;
+      const dOmega = isInspecting
+        ? inspectEnterOmega
+        : actor.inspectReturning
+          ? inspectReturnOmega
+          : activeDecisionDrag?.key === actor.key
+            ? dragFollowOmega
+            : pileExpandOmega;
       let dMoved = false;
-      if (actor.group.position.distanceToSquared(actor.targetPosition) > 1e-5) {
-        actor.group.position.lerp(actor.targetPosition, dAlpha);
-        animating = true;
-        dMoved = true;
-      } else if (!actor.group.position.equals(actor.targetPosition)) {
-        actor.group.position.copy(actor.targetPosition);
-        dMoved = true;
-      }
+      const decisionSpring = stepCriticallyDampedSpringVec3(
+        actor.group.position,
+        actor.targetPosition,
+        actor.posVel,
+        dOmega,
+        dt,
+        { snap: reducedMotion },
+      );
+      if (decisionSpring.moved) dMoved = true;
+      if (!decisionSpring.settled) animating = true;
       if (actor.group.quaternion.angleTo(actor.targetQuaternion) > 0.001) {
         actor.group.quaternion.slerp(actor.targetQuaternion, dAlpha);
         animating = true;
@@ -11021,9 +11588,12 @@ export function mountLiveMatchScene(
       for (const [id, entry] of transientTravelActors) {
         recordActor(id, entry.actor, entry.visualId);
       }
+      const poolMetrics = actorPool.getMetrics();
       return {
-        actorsCreated: diagActorsCreated,
-        actorsDisposed: diagActorsDisposed,
+        actorsCreated: poolMetrics.actorsCreated,
+        actorsDisposed: poolMetrics.actorsDisposed,
+        actorsPooled: poolMetrics.pooledCount,
+        poolReuses: poolMetrics.poolReuses,
         activeActorCount:
           actors.size +
           pileActors.size +
@@ -11052,8 +11622,7 @@ export function mountLiveMatchScene(
       };
     },
     resetCounters(): void {
-      diagActorsCreated = 0;
-      diagActorsDisposed = 0;
+      actorPool.resetCounters();
       diagFullSceneRebuilds = 0;
       diagHoverFastPathUpdates = 0;
     },
@@ -11176,6 +11745,10 @@ export function mountLiveMatchScene(
     leaving.clear();
     heldDepartures.length = 0;
     cardLayers.dispose();
+    actorPool.dispose();
+    handDragGrip = null;
+    openingDragGrip = null;
+    decisionDragGrip = null;
     spaceRig.dispose();
     inspectScrimMesh.removeFromParent();
     actors.clear();
@@ -11240,6 +11813,7 @@ export function mountLiveMatchScene(
       }
     }
     if (playmatDirty) playmatCosmeticVersion += 1;
+    if (sleeveDirty) actorPool.clear();
     if ((playmatDirty || sleeveDirty) && latestState) {
       const current = latestState;
       latestState = null;
@@ -11495,6 +12069,9 @@ export function mountLiveMatchScene(
     setOpeningHandDrag(drag: LivePhysicalOpeningHandDrag | null): void {
       if (lifetime.disposed || !activeOpeningHand || !latestState) return;
       activeOpeningDrag = drag;
+      openingDragGrip = drag
+        ? syncDragGripState(openingDragGrip, drag.key, drag.stageX, drag.stageY)
+        : null;
       if (
         syncPhysicalOpeningHand(
           activeOpeningHand,
@@ -11531,6 +12108,9 @@ export function mountLiveMatchScene(
     setDecisionDrag(drag: LivePhysicalDecisionDrag | null): void {
       if (lifetime.disposed || !activeDecisionTray || !latestState) return;
       activeDecisionDrag = drag;
+      decisionDragGrip = drag
+        ? syncDragGripState(decisionDragGrip, drag.key, drag.stageX, drag.stageY)
+        : null;
       if (
         syncPhysicalDecisionTray(
           activeDecisionTray,

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { CardActiveFace, VisualCardId } from "./actor-registry";
+import type { CardActiveFace, VisualCardId } from "./actor-pool";
 
 /**
  * Exact 6-level input priority hierarchy (highest to lowest):
@@ -395,6 +395,7 @@ export function createCardDragGripState(options: {
   clientY: number;
   gripLocal?: THREE.Vector3 | undefined;
   nowMs?: number | undefined;
+  thresholdPx?: number | undefined;
   holdDelayMs?: number | undefined;
 }): CardDragGripState {
   const pointerType = options.pointerType ?? "mouse";
@@ -407,7 +408,7 @@ export function createCardDragGripState(options: {
     x: options.clientX,
     y: options.clientY,
     held: false,
-    thresholdPx: pointerType === "touch" ? 8 : 5,
+    thresholdPx: options.thresholdPx ?? (pointerType === "touch" ? 8 : 5),
     holdDelayMs: options.holdDelayMs ?? 180,
     startedAtMs: options.nowMs ?? null,
     gripLocal: options.gripLocal ? options.gripLocal.clone() : new THREE.Vector3(),
@@ -586,6 +587,8 @@ export class CardInteractionController {
     clientY: number;
     gripLocal?: THREE.Vector3 | undefined;
     nowMs?: number | undefined;
+    thresholdPx?: number | undefined;
+    holdDelayMs?: number | undefined;
     draggable?: boolean | undefined;
   }): InputArbitrationDecision {
     // Ignore secondary concurrent pointers while an active pointer owns a press or gesture.
@@ -597,7 +600,7 @@ export class CardInteractionController {
     }
 
     this.suppressClickVisualId = null;
-    this.activePointerId = options.pointerId;
+    const prevStartedOnCard = this.pointerDownStartedOnCard;
     this.pointerDownStartedOnCard =
       options.targetKind === "card" || options.targetKind === "pile";
 
@@ -607,13 +610,17 @@ export class CardInteractionController {
       options.visualId ?? null,
     );
 
-    if (
-      options.targetKind === "card" &&
-      options.visualId &&
+    const canStartDrag =
+      (options.targetKind === "card" || options.targetKind === "pile") &&
+      Boolean(options.visualId) &&
       options.draggable !== false &&
       (decision.owner === "ordinary-card" ||
-        decision.owner === "inspection-expanded-pile")
-    ) {
+        decision.owner === "inspection-expanded-pile" ||
+        decision.owner === "mandatory-decision" ||
+        (decision.owner === "targeting-combat" && decision.allowCardClick));
+
+    if (canStartDrag && options.visualId) {
+      this.activePointerId = options.pointerId;
       this.activeDrag = createCardDragGripState({
         visualId: options.visualId,
         pointerId: options.pointerId,
@@ -622,10 +629,16 @@ export class CardInteractionController {
         clientY: options.clientY,
         gripLocal: options.gripLocal,
         nowMs: options.nowMs,
+        thresholdPx: options.thresholdPx,
+        holdDelayMs: options.holdDelayMs,
       });
     } else if (decision.allowTableCamera && options.targetKind === "table") {
+      this.activePointerId = options.pointerId;
       this.capturedGestureOwner = "table-camera";
       this.cameraPointerId = options.pointerId;
+    } else {
+      // Do not wedge activePointerId when no drag or camera gesture was claimed.
+      this.pointerDownStartedOnCard = prevStartedOnCard;
     }
 
     return decision;
