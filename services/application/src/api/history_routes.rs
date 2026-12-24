@@ -59,16 +59,34 @@ async fn own(state: ApiState, request: Request, kind: OwnKind) -> Response {
     {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let cache_key = match kind {
+        OwnKind::Matches => format!("matches:{after:?}:{limit}"),
+        OwnKind::Competitive => {
+            format!("competitive:{after:?}:{limit}:{format:?}:{season:?}")
+        }
+        OwnKind::DailyWins => format!("daily_wins:{after:?}:{limit}"),
+    };
     let cache = state.read_cache.clone();
+    if let Some(account_id) = cache.cached_account_id(&token)
+        && let Some(cached) = cache.get_account_json(account_id, &cache_key)
+    {
+        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+    }
+    let lobby_permit = match cache.acquire_lobby_read_permit().await {
+        Ok(permit) => permit,
+        Err(()) => {
+            if let Some(account_id) = cache.cached_account_id(&token)
+                && let Some(cached) = cache.get_account_json_any(account_id, &cache_key)
+            {
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            return unavailable();
+        }
+    };
     state
         .blocking(move |config| {
-            let cache_key = match kind {
-                OwnKind::Matches => format!("matches:{after:?}:{limit}"),
-                OwnKind::Competitive => {
-                    format!("competitive:{after:?}:{limit}:{format:?}:{season:?}")
-                }
-                OwnKind::DailyWins => format!("daily_wins:{after:?}:{limit}"),
-            };
+            let _lobby_permit = lobby_permit;
             let cached_account = if cache.is_enabled() {
                 match cache.verify_active_caller_account(config, &token) {
                     Ok(account_id) => {
@@ -83,7 +101,6 @@ async fn own(state: ApiState, request: Request, kind: OwnKind) -> Response {
             } else {
                 None
             };
-            let _lobby_permit = cache.try_acquire_lobby_read_permit();
             match kind {
                 OwnKind::Matches => {
                     let result = config

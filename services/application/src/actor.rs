@@ -234,6 +234,22 @@ impl RequestActor {
     pub(crate) fn test_verified_bearer_expiry(&self) -> u64 {
         self.verified_bearer_expiry
     }
+    /// Construct a fixture `RequestActor` strictly for unit tests of in-process caches.
+    #[cfg(test)]
+    pub(crate) fn for_test(account: Option<Uuid>, verified_bearer_expiry: u64) -> Self {
+        Self {
+            subject: Uuid::new_v4(),
+            session: Uuid::new_v4(),
+            method: SignInMethod::EmailCode,
+            state: if account.is_some() {
+                ActorState::Active
+            } else {
+                ActorState::NeedsRegistration
+            },
+            account,
+            verified_bearer_expiry,
+        }
+    }
     /// Check the original verified bearer's deadline immediately before publication.
     /// This is only an additional refusal guard, never authentication or a revocation check.
     /// # Errors
