@@ -19,7 +19,6 @@ import {
   PenNib,
   Play,
   Plus,
-  RefreshCw,
   Trash2,
   Upload,
 } from "@spellwake/ui/icons";
@@ -67,7 +66,11 @@ import { TaskHeader } from "../../components/shell/TaskHeader";
 import { UnsavedChangesDialog } from "../../components/UnsavedChangesDialog";
 import { exportPrintingPng } from "../../custom-cards/export-printing";
 import { supportsOriginalFoil, updatePrintingStyle } from "../../custom-cards/card-printing";
-import { ORIGINAL_FRAME_FOIL, visibleFinishLabel } from "../../cosmetics/card-foils";
+import {
+  ORIGINAL_FRAME_FOIL,
+  parseBorderColor,
+  visibleFinishLabel,
+} from "../../cosmetics/card-foils";
 import { embedMetadataInPng } from "../../custom-cards/codec";
 import {
   hasActiveSetRulesPlugin,
@@ -233,6 +236,10 @@ export function CustomCardBuilderPage({
     existingCard?.id ?? navState?.cardId ?? null,
   );
   const [faceIndex, setFaceIndex] = useState<0 | 1>(0);
+  const [manualPreviewRotation, setManualPreviewRotation] = useState<{
+    key: string;
+    rotation: 0 | 90 | 180 | 270;
+  } | null>(null);
 
   const [printings, setPrintings] = useState<CustomCardPrinting[]>(() => {
     const initialCardId = existingCard?.id ?? navState?.cardId ?? null;
@@ -586,20 +593,45 @@ export function CustomCardBuilderPage({
     [activePrinting, derivedSetTotal],
   );
 
-  const frameInput = useMemo(
+  const frontFrameInput = useMemo(
     () =>
       buildCustomCardFrameInput({
         layout,
         rarity,
         faces: resolvedFaces,
-        faceIndex,
+        faceIndex: 0,
         printing: effectiveActivePrinting,
         setCode: activeSet?.code ?? null,
         customSet: activeSet,
       }),
-    [layout, rarity, resolvedFaces, faceIndex, effectiveActivePrinting, activeSet],
+    [layout, rarity, resolvedFaces, effectiveActivePrinting, activeSet],
   );
-  const previewUrl = useCustomCardPreviewUrl(frameInput, 150);
+  const backFrameInput = useMemo(
+    () =>
+      isFlippable
+        ? buildCustomCardFrameInput({
+            layout,
+            rarity,
+            faces: resolvedFaces,
+            faceIndex: 1,
+            printing: effectiveActivePrinting,
+            setCode: activeSet?.code ?? null,
+            customSet: activeSet,
+          })
+        : null,
+    [
+      isFlippable,
+      layout,
+      rarity,
+      resolvedFaces,
+      effectiveActivePrinting,
+      activeSet,
+    ],
+  );
+  const frameInput =
+    faceIndex === 1 && backFrameInput ? backFrameInput : frontFrameInput;
+  const frontPreviewUrl = useCustomCardPreviewUrl(frontFrameInput, 150);
+  const backPreviewUrl = useCustomCardPreviewUrl(backFrameInput, 150);
   const nyxAvailable = supportsNyxFrame(frameInput);
   const frameTreatments = CUSTOM_FRAME_EFFECTS.filter(
     (effect) => effect.value !== "nyxtouched" || nyxAvailable,
@@ -1634,7 +1666,17 @@ export function CustomCardBuilderPage({
     () => getLayoutFaceGuide(layout, faceIndex),
     [layout, faceIndex],
   );
-  const previewRotation = getPreviewRotation(layout, faceIndex, activeFace.typeLine);
+  const previewRotation = getPreviewRotation(
+    layout,
+    faceIndex,
+    activeFace.typeLine,
+  );
+  const rotationKey = `${layout}:${faceIndex}:${activeFace.typeLine}`;
+  const isFaceCoupledRotation = layout === "flip" || layout === "aftermath";
+  const effectivePreviewRotation: 0 | 90 | 180 | 270 =
+    !isFaceCoupledRotation && manualPreviewRotation?.key === rotationKey
+      ? manualPreviewRotation.rotation
+      : previewRotation;
   const activeFaceOracleEmpty =
     stripCardRichMarkup(activeFace.oracleText).trim().length === 0;
   const activeFaceAccent = resolvePrintingFaceAccent(
@@ -1800,29 +1842,50 @@ export function CustomCardBuilderPage({
             <div className={builderCss.inspector}>
               <div className={builderCss.inspectorCardMotion}>
                 <CardPreviewStage
-                  url={previewUrl}
-                  name={activeFace.name || "Untitled Card"}
+                  url={frontPreviewUrl}
+                  backUrl={isFlippable ? backPreviewUrl : null}
+                  name={faces[0]?.name || "Untitled Card"}
+                  backName={
+                    isFlippable
+                      ? faces[1]?.name || "Untitled Back Face"
+                      : null
+                  }
                   finish={activePrinting.finish}
+                  setCode={activeSet?.code ?? null}
                   layout={layout}
-                  typeLine={faces.map((f) => f.typeLine).filter(Boolean).join(" // ") || activeFace.typeLine}
-                  rotation={previewRotation}
+                  typeLine={
+                    faces
+                      .map((f) => f.typeLine)
+                      .filter(Boolean)
+                      .join(" // ") || activeFace.typeLine
+                  }
+                  collectorNumber={activePrinting.collectorNumber}
+                  borderColor={parseBorderColor(activePrinting.borderColor)}
+                  pending={
+                    isFlippable && faceIndex === 1
+                      ? !backPreviewUrl
+                      : !frontPreviewUrl
+                  }
+                  rotation={effectivePreviewRotation}
                   flipped={isFlippable && faceIndex === 1}
                   onFlippedChange={
                     isFlippable
                       ? (next) => setFaceIndex(next ? 1 : 0)
                       : undefined
                   }
+                  onRotationChange={(next) => {
+                    if (isFaceCoupledRotation) {
+                      setFaceIndex(next === 0 ? 0 : 1);
+                    } else {
+                      setManualPreviewRotation({
+                        key: rotationKey,
+                        rotation: next,
+                      });
+                    }
+                  }}
+                  showControls
                   size="builder"
                 />
-                {isFlippable && (
-                  <ActionButton
-                    treatment="compact-form"
-                    icon={<RefreshCw />}
-                    onClick={() => setFaceIndex((idx) => (idx === 0 ? 1 : 0))}
-                  >
-                    Flip card
-                  </ActionButton>
-                )}
                 <div className={s.printingPickerWrap}>
                   <SelectMenu
                     label="Printing"
