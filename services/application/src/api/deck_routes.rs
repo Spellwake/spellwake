@@ -27,11 +27,16 @@ pub(super) async fn create(State(state): State<ApiState>, request: Request) -> R
     if input.validate().is_err() {
         return fail(StatusCode::BAD_REQUEST, "deck", "invalid");
     }
+    let cache = state.read_cache.clone();
     state.blocking(move |config| {
         let actor = match config.actor().and_then(|client|client.resolve(&token)) { Ok(actor)=>actor, Err(error)=>return actor_error(error) };
-        if actor.account().is_none() { return fail(StatusCode::CONFLICT,"account","unavailable"); }
+        let Some(account_id) = actor.account() else { return fail(StatusCode::CONFLICT,"account","unavailable"); };
         let backend = match backend(config) { Ok(client)=>client, Err(_)=>return unavailable() };
-        command_response(backend.rpc("create_deck_command", &json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":input.request_id,"p_name":input.name,"p_mode":input.mode,"p_format":input.format_id})))
+        let result: Result<ApiResponse<CommandAck>, _> = backend.rpc("create_deck_command", &json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":input.request_id,"p_name":input.name,"p_mode":input.mode,"p_format":input.format_id}));
+        if matches!(&result, Ok(ApiResponse::Success { .. })) {
+            cache.invalidate_account_prefix(account_id, "decks:");
+        }
+        command_response(result)
     }).await
 }
 pub(super) async fn save(
@@ -64,11 +69,16 @@ pub(super) async fn save(
     if input.deck_id != deck || input.validate().is_err() {
         return fail(StatusCode::BAD_REQUEST, "deck", "invalid");
     }
+    let cache = state.read_cache.clone();
     state.blocking(move |config| {
         let actor = match config.actor().and_then(|client|client.resolve(&token)) { Ok(actor)=>actor, Err(error)=>return actor_error(error) };
-        if actor.account().is_none() { return fail(StatusCode::CONFLICT,"account","unavailable"); }
+        let Some(account_id) = actor.account() else { return fail(StatusCode::CONFLICT,"account","unavailable"); };
         let backend = match backend(config) { Ok(client)=>client, Err(_)=>return unavailable() };
-        command_response(backend.rpc("save_deck_command", &json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":input.request_id,"p_deck":input.deck_id,"p_expected_revision":input.expected_revision_id,"p_entries":input.entries,"p_custom_entries":input.custom_entries})))
+        let result: Result<ApiResponse<CommandAck>, _> = backend.rpc("save_deck_command", &json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":input.request_id,"p_deck":input.deck_id,"p_expected_revision":input.expected_revision_id,"p_entries":input.entries,"p_custom_entries":input.custom_entries}));
+        if matches!(&result, Ok(ApiResponse::Success { .. })) {
+            cache.invalidate_account_prefix(account_id, "decks:");
+        }
+        command_response(result)
     }).await
 }
 /// One settings command updates metadata and entitled appearance atomically.
@@ -102,12 +112,16 @@ pub(super) async fn settings(
     if input.deck_id != deck || input.validate().is_err() {
         return fail(StatusCode::BAD_REQUEST, "deck", "invalid");
     }
+    let cache = state.read_cache.clone();
     state.blocking(move |config| {
         let actor = match config.actor().and_then(|client|client.resolve(&token)) { Ok(actor)=>actor, Err(error)=>return actor_error(error) };
-        if actor.account().is_none() { return fail(StatusCode::CONFLICT,"account","unavailable"); }
+        let Some(account_id) = actor.account() else { return fail(StatusCode::CONFLICT,"account","unavailable"); };
         let backend = match backend(config) { Ok(client)=>client, Err(_)=>return unavailable() };
         let result: Result<ApiResponse<CommandAck>,_> = backend.rpc("change_deck_settings_command", &json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":input.request_id,"p_deck":input.deck_id,"p_expected":input.expected,"p_settings":input.settings}));
         if matches!(&result, Ok(ApiResponse::Success{data}) if data.resource_id != deck) { return unavailable(); }
+        if matches!(&result, Ok(ApiResponse::Success { .. })) {
+            cache.invalidate_account_prefix(account_id, "decks:");
+        }
         command_response(result)
     }).await
 }

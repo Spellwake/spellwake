@@ -10,13 +10,16 @@ const SUPPLY_SHOP_STALE_TTL: Duration = Duration::from_secs(600);
 const CARD_ITEM_CAPACITY: usize = 32_768;
 const CARD_ITEM_TTL: Duration = Duration::from_secs(600);
 const SHARED_JSON_CAPACITY: usize = 512;
+const ACCOUNT_JSON_CAPACITY: usize = 32_768;
 const PRESENCE_DEDUP_CAPACITY: usize = 32_768;
-const PRESENCE_DEDUP_TTL: Duration = Duration::from_secs(45);
+const PRESENCE_DEDUP_TTL: Duration = Duration::from_secs(60);
+const PRESENCE_MAX_CONCURRENT_WRITES: usize = 4;
 const PRESENTATION_CACHE_CAPACITY: usize = 8_192;
 const PRESENTATION_CACHE_TTL: Duration = Duration::from_secs(120);
 
 type JsonItemCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, Value)>>>;
 type SharedJsonCache = Arc<Mutex<lru::LruCache<String, (Instant, Value)>>>;
+type AccountJsonCache = Arc<Mutex<lru::LruCache<(Uuid, String), (Instant, Value)>>>;
 type PresenceDedupCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, crate::social::PresenceStatus)>>>;
 type PresentationCache =
     Arc<Mutex<lru::LruCache<Uuid, (Instant, Vec<Uuid>, crate::player_wire::PlayerPresentation)>>>;
@@ -46,7 +49,9 @@ pub(super) struct SharedReadCache {
     catalogue_cards: CardSummaryCache,
     catalogue_printings: PrintingSummaryCache,
     shared_json: SharedJsonCache,
+    account_json: AccountJsonCache,
     presence_writes: PresenceDedupCache,
+    presence_write_permits: Arc<tokio::sync::Semaphore>,
     match_presentations: PresentationCache,
 }
 
@@ -57,6 +62,8 @@ impl SharedReadCache {
     ) -> Self {
         let item_cap = NonZeroUsize::new(CARD_ITEM_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         let json_cap = NonZeroUsize::new(SHARED_JSON_CAPACITY).unwrap_or(NonZeroUsize::MIN);
+        let account_json_cap =
+            NonZeroUsize::new(ACCOUNT_JSON_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         let presence_cap = NonZeroUsize::new(PRESENCE_DEDUP_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         let presentation_cap =
             NonZeroUsize::new(PRESENTATION_CACHE_CAPACITY).unwrap_or(NonZeroUsize::MIN);
@@ -74,7 +81,11 @@ impl SharedReadCache {
             catalogue_cards: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             catalogue_printings: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             shared_json: Arc::new(Mutex::new(lru::LruCache::new(json_cap))),
+            account_json: Arc::new(Mutex::new(lru::LruCache::new(account_json_cap))),
             presence_writes: Arc::new(Mutex::new(lru::LruCache::new(presence_cap))),
+            presence_write_permits: Arc::new(tokio::sync::Semaphore::new(
+                PRESENCE_MAX_CONCURRENT_WRITES,
+            )),
             match_presentations: Arc::new(Mutex::new(lru::LruCache::new(presentation_cap))),
         }
     }
@@ -274,6 +285,64 @@ impl SharedReadCache {
         if let Ok(mut guard) = self.shared_json.lock() {
             guard.put(key, (Instant::now() + ttl, value));
         }
+    }
+
+    pub(super) fn get_account_json(&self, account_id: Uuid, key: &str) -> Option<Value> {
+        if !self.enabled {
+            return None;
+        }
+        let now = Instant::now();
+        let Ok(mut guard) = self.account_json.lock() else {
+            return None;
+        };
+        let lookup = (account_id, key.to_owned());
+        if let Some((expires_at, value)) = guard.get(&lookup) {
+            if *expires_at > now {
+                return Some(value.clone());
+            }
+            guard.pop(&lookup);
+        }
+        None
+    }
+
+    pub(super) fn put_account_json(
+        &self,
+        account_id: Uuid,
+        key: String,
+        value: Value,
+        ttl: Duration,
+    ) {
+        if !self.enabled || ttl.is_zero() {
+            return;
+        }
+        if let Ok(mut guard) = self.account_json.lock() {
+            guard.put((account_id, key), (Instant::now() + ttl, value));
+        }
+    }
+
+    pub(super) fn invalidate_account_prefix(&self, account_id: Uuid, prefix: &str) {
+        if !self.enabled {
+            return;
+        }
+        let Ok(mut guard) = self.account_json.lock() else {
+            return;
+        };
+        let keys: Vec<(Uuid, String)> = guard
+            .iter()
+            .filter(|((id, k), _)| *id == account_id && k.starts_with(prefix))
+            .map(|((id, k), _)| (*id, k.clone()))
+            .collect();
+        for key in keys {
+            guard.pop(&key);
+        }
+    }
+
+    pub(super) fn try_acquire_presence_write_permit(
+        &self,
+    ) -> Option<tokio::sync::OwnedSemaphorePermit> {
+        Arc::clone(&self.presence_write_permits)
+            .try_acquire_owned()
+            .ok()
     }
 
     /// Returns `true` if `account_id` already flushed the identical non-offline

@@ -52,6 +52,21 @@ async fn read(state: ApiState, request: Request, seasons: bool) -> Response {
                         .into_response();
                 }
             }
+            let cached_account = if !seasons && cache.is_enabled() {
+                let cache_key = format!("quests:{:?}:{limit}", query.after);
+                match cache.verify_active_caller_account(config, &token) {
+                    Ok(account_id) => {
+                        if let Some(cached) = cache.get_account_json(account_id, &cache_key) {
+                            return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                                .into_response();
+                        }
+                        Some((account_id, cache_key))
+                    }
+                    Err(resp) => return resp,
+                }
+            } else {
+                None
+            };
             let client = match config.actor() {
                 Ok(client) => client,
                 Err(error) => return actor_error(error),
@@ -66,7 +81,14 @@ async fn read(state: ApiState, request: Request, seasons: bool) -> Response {
                 }
                 economy_routes::projection(result, None)
             } else {
-                economy_routes::projection(client.quests(&token, query.after, limit), None)
+                let result = client.quests(&token, query.after, limit);
+                if let Some((account_id, cache_key)) = cached_account
+                    && let Ok(ApiResponse::Success { ref data }) = result
+                    && let Ok(value) = serde_json::to_value(data)
+                {
+                    cache.put_account_json(account_id, cache_key, value, Duration::from_secs(20));
+                }
+                economy_routes::projection(result, None)
             }
         })
         .await
@@ -89,14 +111,37 @@ pub(super) async fn ranks(State(state): State<ApiState>, request: Request) -> Re
     {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            economy_routes::projection(
-                config.actor().and_then(|client| {
-                    client.ranks(&token, query.after, limit, query.format_id, query.season_id)
-                }),
-                None,
-            )
+            let cache_key = format!(
+                "ranks:{:?}:{limit}:{:?}:{:?}",
+                query.after, query.format_id, query.season_id
+            );
+            let cached_account = if cache.is_enabled() {
+                match cache.verify_active_caller_account(config, &token) {
+                    Ok(account_id) => {
+                        if let Some(cached) = cache.get_account_json(account_id, &cache_key) {
+                            return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                                .into_response();
+                        }
+                        Some(account_id)
+                    }
+                    Err(resp) => return resp,
+                }
+            } else {
+                None
+            };
+            let result = config.actor().and_then(|client| {
+                client.ranks(&token, query.after, limit, query.format_id, query.season_id)
+            });
+            if let Some(account_id) = cached_account
+                && let Ok(ApiResponse::Success { ref data }) = result
+                && let Ok(value) = serde_json::to_value(data)
+            {
+                cache.put_account_json(account_id, cache_key, value, Duration::from_secs(30));
+            }
+            economy_routes::projection(result, None)
         })
         .await
 }

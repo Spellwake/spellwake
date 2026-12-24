@@ -2210,13 +2210,41 @@ async fn deck_library(State(state): State<ApiState>, request: Request) -> Respon
     if !(1..=100).contains(&limit) || query.after.is_some_and(|id| id.is_nil()) {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
+            let cache_key = format!("decks:{:?}:{limit}", query.after);
+            let cached_account = if cache.is_enabled() {
+                match cache.verify_active_caller_account(config, &token) {
+                    Ok(account_id) => {
+                        if let Some(cached) = cache.get_account_json(account_id, &cache_key) {
+                            return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                                .into_response();
+                        }
+                        Some(account_id)
+                    }
+                    Err(resp) => return resp,
+                }
+            } else {
+                None
+            };
             match config
                 .actor()
                 .and_then(|client| client.deck_library(&token, query.after, limit))
             {
-                Ok(ApiResponse::Success { data }) => success(data),
+                Ok(ApiResponse::Success { data }) => {
+                    if let Some(account_id) = cached_account
+                        && let Ok(value) = serde_json::to_value(&data)
+                    {
+                        cache.put_account_json(
+                            account_id,
+                            cache_key,
+                            value,
+                            Duration::from_secs(30),
+                        );
+                    }
+                    success(data)
+                }
                 Ok(ApiResponse::Fail { .. }) => {
                     fail(StatusCode::CONFLICT, "account", "unavailable")
                 }
