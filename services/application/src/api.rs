@@ -2228,6 +2228,7 @@ async fn deck_library(State(state): State<ApiState>, request: Request) -> Respon
             } else {
                 None
             };
+            let _lobby_permit = cache.try_acquire_lobby_read_permit();
             match config
                 .actor()
                 .and_then(|client| client.deck_library(&token, query.after, limit))
@@ -2240,7 +2241,7 @@ async fn deck_library(State(state): State<ApiState>, request: Request) -> Respon
                             account_id,
                             cache_key,
                             value,
-                            Duration::from_secs(30),
+                            Duration::from_secs(120),
                         );
                     }
                     success(data)

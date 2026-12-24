@@ -10,7 +10,9 @@ const SUPPLY_SHOP_STALE_TTL: Duration = Duration::from_secs(600);
 const CARD_ITEM_CAPACITY: usize = 32_768;
 const CARD_ITEM_TTL: Duration = Duration::from_secs(600);
 const SHARED_JSON_CAPACITY: usize = 512;
-const ACCOUNT_JSON_CAPACITY: usize = 32_768;
+const ACCOUNT_JSON_CAPACITY: usize = 65_536;
+const ACCOUNT_JSON_STALE_GRACE: Duration = Duration::from_secs(300);
+const LOBBY_READ_MAX_CONCURRENT: usize = 6;
 const PRESENCE_DEDUP_CAPACITY: usize = 32_768;
 const PRESENCE_DEDUP_TTL: Duration = Duration::from_secs(60);
 const PRESENCE_MAX_CONCURRENT_WRITES: usize = 4;
@@ -19,7 +21,13 @@ const PRESENTATION_CACHE_TTL: Duration = Duration::from_secs(120);
 
 type JsonItemCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, Value)>>>;
 type SharedJsonCache = Arc<Mutex<lru::LruCache<String, (Instant, Value)>>>;
-type AccountJsonCache = Arc<Mutex<lru::LruCache<(Uuid, String), (Instant, Value)>>>;
+type AccountJsonCache = Arc<Mutex<lru::LruCache<(Uuid, String), (Instant, Instant, Value)>>>;
+
+pub(super) enum AccountJsonLookup {
+    Fresh(Value),
+    Stale(Value),
+    Miss,
+}
 type PresenceDedupCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, crate::social::PresenceStatus)>>>;
 type PresentationCache =
     Arc<Mutex<lru::LruCache<Uuid, (Instant, Vec<Uuid>, crate::player_wire::PlayerPresentation)>>>;
@@ -50,6 +58,7 @@ pub(super) struct SharedReadCache {
     catalogue_printings: PrintingSummaryCache,
     shared_json: SharedJsonCache,
     account_json: AccountJsonCache,
+    lobby_read_permits: Arc<tokio::sync::Semaphore>,
     presence_writes: PresenceDedupCache,
     presence_write_permits: Arc<tokio::sync::Semaphore>,
     match_presentations: PresentationCache,
@@ -82,6 +91,7 @@ impl SharedReadCache {
             catalogue_printings: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             shared_json: Arc::new(Mutex::new(lru::LruCache::new(json_cap))),
             account_json: Arc::new(Mutex::new(lru::LruCache::new(account_json_cap))),
+            lobby_read_permits: Arc::new(tokio::sync::Semaphore::new(LOBBY_READ_MAX_CONCURRENT)),
             presence_writes: Arc::new(Mutex::new(lru::LruCache::new(presence_cap))),
             presence_write_permits: Arc::new(tokio::sync::Semaphore::new(
                 PRESENCE_MAX_CONCURRENT_WRITES,
@@ -287,22 +297,49 @@ impl SharedReadCache {
         }
     }
 
-    pub(super) fn get_account_json(&self, account_id: Uuid, key: &str) -> Option<Value> {
+    pub(super) fn lookup_account_json(&self, account_id: Uuid, key: &str) -> AccountJsonLookup {
         if !self.enabled {
-            return None;
+            return AccountJsonLookup::Miss;
         }
         let now = Instant::now();
         let Ok(mut guard) = self.account_json.lock() else {
-            return None;
+            return AccountJsonLookup::Miss;
         };
         let lookup = (account_id, key.to_owned());
-        if let Some((expires_at, value)) = guard.get(&lookup) {
-            if *expires_at > now {
-                return Some(value.clone());
+        if let Some((fresh_until, stale_until, value)) = guard.get(&lookup) {
+            if *fresh_until > now {
+                return AccountJsonLookup::Fresh(value.clone());
+            }
+            if *stale_until > now {
+                return AccountJsonLookup::Stale(value.clone());
             }
             guard.pop(&lookup);
         }
-        None
+        AccountJsonLookup::Miss
+    }
+
+    pub(super) fn get_account_json(&self, account_id: Uuid, key: &str) -> Option<Value> {
+        match self.lookup_account_json(account_id, key) {
+            AccountJsonLookup::Fresh(value) => Some(value),
+            AccountJsonLookup::Stale(value) => {
+                // If all concurrent lobby DB refresh slots are saturated, serve the
+                // recently verified stale snapshot immediately instead of queueing.
+                if self.lobby_read_permits.available_permits() == 0 {
+                    Some(value)
+                } else {
+                    None
+                }
+            }
+            AccountJsonLookup::Miss => None,
+        }
+    }
+
+    pub(super) fn try_acquire_lobby_read_permit(
+        &self,
+    ) -> Option<tokio::sync::OwnedSemaphorePermit> {
+        Arc::clone(&self.lobby_read_permits)
+            .try_acquire_owned()
+            .ok()
     }
 
     pub(super) fn put_account_json(
@@ -315,8 +352,12 @@ impl SharedReadCache {
         if !self.enabled || ttl.is_zero() {
             return;
         }
+        let now = Instant::now();
         if let Ok(mut guard) = self.account_json.lock() {
-            guard.put((account_id, key), (Instant::now() + ttl, value));
+            guard.put(
+                (account_id, key),
+                (now + ttl, now + ttl + ACCOUNT_JSON_STALE_GRACE, value),
+            );
         }
     }
 

@@ -81,12 +81,13 @@ async fn read(state: ApiState, request: Request, seasons: bool) -> Response {
                 }
                 economy_routes::projection(result, None)
             } else {
+                let _lobby_permit = cache.try_acquire_lobby_read_permit();
                 let result = client.quests(&token, query.after, limit);
                 if let Some((account_id, cache_key)) = cached_account
                     && let Ok(ApiResponse::Success { ref data }) = result
                     && let Ok(value) = serde_json::to_value(data)
                 {
-                    cache.put_account_json(account_id, cache_key, value, Duration::from_secs(20));
+                    cache.put_account_json(account_id, cache_key, value, Duration::from_secs(120));
                 }
                 economy_routes::projection(result, None)
             }
@@ -132,6 +133,7 @@ pub(super) async fn ranks(State(state): State<ApiState>, request: Request) -> Re
             } else {
                 None
             };
+            let _lobby_permit = cache.try_acquire_lobby_read_permit();
             let result = config.actor().and_then(|client| {
                 client.ranks(&token, query.after, limit, query.format_id, query.season_id)
             });
@@ -139,7 +141,7 @@ pub(super) async fn ranks(State(state): State<ApiState>, request: Request) -> Re
                 && let Ok(ApiResponse::Success { ref data }) = result
                 && let Ok(value) = serde_json::to_value(data)
             {
-                cache.put_account_json(account_id, cache_key, value, Duration::from_secs(30));
+                cache.put_account_json(account_id, cache_key, value, Duration::from_secs(120));
             }
             economy_routes::projection(result, None)
         })
