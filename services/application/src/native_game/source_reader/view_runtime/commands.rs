@@ -158,6 +158,8 @@ impl NativeGameRuntime {
         let mut prior_checkpoint = recovered.checkpoint().clone();
         let mut prior_paused: Option<std::collections::BTreeMap<Uuid, bool>> = None;
         let mut step_payloads: Vec<serde_json::Value> = Vec::with_capacity(originals.len());
+        let mut movement_steps: Vec<(NativeCheckpoint, NativeCheckpoint)> =
+            Vec::with_capacity(originals.len());
         let mut final_command: Option<PlayerCommand> = None;
 
         for (index, (intent, step)) in originals.iter().zip(batch.steps()).enumerate() {
@@ -251,6 +253,7 @@ impl NativeGameRuntime {
             }));
             final_command = Some(step_cmd);
             prior_paused = Some(next_paused);
+            movement_steps.push((prior_checkpoint, next.clone()));
             prior_checkpoint = next;
         }
 
@@ -265,6 +268,21 @@ impl NativeGameRuntime {
                 _ => NativeHistoryEvidence::ActivityTransitionsV1,
             };
             let delta = u64::try_from(originals.len()).unwrap_or(1);
+            let mut running_seq = recovered.source().last_event_sequence().clone();
+            for (step_prior, step_next) in &movement_steps {
+                if let Ok(next_step_seq) = running_seq.checked_add(&crate::amount::Amount::from(1))
+                {
+                    self.record_movement_step(
+                        first.basis.game_id,
+                        first.basis.context_id,
+                        running_seq,
+                        next_step_seq.clone(),
+                        step_prior,
+                        step_next,
+                    );
+                    running_seq = next_step_seq;
+                }
+            }
             if let Ok(next_seq) = recovered
                 .source()
                 .last_event_sequence()
@@ -441,6 +459,14 @@ impl NativeGameRuntime {
                 .last_event_sequence()
                 .checked_add(&crate::amount::Amount::from(1))
             {
+                self.record_movement_step(
+                    original.basis.game_id,
+                    original.basis.context_id,
+                    recovered.source().last_event_sequence().clone(),
+                    next_seq.clone(),
+                    recovered.checkpoint(),
+                    &next,
+                );
                 self.checkpoints.record(
                     original.basis.game_id,
                     recovered.checkpoint().initial_reference().as_str(),
@@ -677,6 +703,14 @@ impl NativeGameRuntime {
                 .last_event_sequence()
                 .checked_add(&crate::amount::Amount::from(1))
             {
+                self.record_movement_step(
+                    original.basis.game_id,
+                    original.basis.context_id,
+                    recovered.source().last_event_sequence().clone(),
+                    next_seq.clone(),
+                    recovered.checkpoint(),
+                    &next,
+                );
                 self.checkpoints.record(
                     original.basis.game_id,
                     recovered.checkpoint().initial_reference().as_str(),
@@ -799,6 +833,14 @@ impl NativeGameRuntime {
             .last_event_sequence()
             .checked_add(&crate::amount::Amount::from(1))
         {
+            self.record_movement_step(
+                game_id,
+                latest.checkpoint().basis().context_id,
+                latest.source().last_event_sequence().clone(),
+                next_seq.clone(),
+                latest.checkpoint(),
+                &next,
+            );
             self.checkpoints.record(
                 game_id,
                 latest.checkpoint().initial_reference().as_str(),

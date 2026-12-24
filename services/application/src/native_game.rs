@@ -30,6 +30,7 @@ mod initial_source;
 pub(crate) use initial_source::{build_playtest_deck_plan, is_playtestable_custom_layout};
 mod input_codec;
 pub mod legal_surface;
+pub mod movements;
 pub mod preparation_source;
 mod projection;
 mod results;
