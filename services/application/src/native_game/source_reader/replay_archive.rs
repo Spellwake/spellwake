@@ -26,7 +26,10 @@ use super::historical::ArchivePerspective;
 use super::*;
 use crate::{
     native_game::projection::{ArchivedProjection, RestoredProjection},
-    player_wire::{PlayerHistoryQuery, PlayerProjectionFacts, PlayerSnapshot, PlayerTerminal},
+    player_wire::{
+        PlayerHistoryQuery, PlayerMovementBatch, PlayerMovementContinuityMode,
+        PlayerProjectionFacts, PlayerSnapshot, PlayerTerminal,
+    },
     recovery_ports::PublishReplay,
     source_protocol::SourceProof,
 };
@@ -63,6 +66,8 @@ struct EncodedCut {
     terminal: Option<PlayerTerminal>,
     #[serde(deserialize_with = "crate::provider_json::object")]
     projection: ArchivedProjection,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    forward_movements: Option<PlayerMovementBatch>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -331,6 +336,40 @@ fn budget_spent(initial: (usize, u64), remaining: (usize, u64)) -> serde_json::V
     ))
 }
 
+fn validate_archived_forward_movements(
+    batch: &PlayerMovementBatch,
+    sequence: &Amount,
+    snapshot: &PlayerSnapshot,
+    roster: &[(Uuid, u64)],
+) -> Result<(), NativeSourceError> {
+    let current_objects: std::collections::BTreeSet<_> = snapshot
+        .visible_objects
+        .iter()
+        .map(|o| o.handle.clone())
+        .collect();
+    let current_stack: std::collections::BTreeSet<_> =
+        snapshot.stack.iter().map(|s| s.handle.clone()).collect();
+    let seats: Vec<Uuid> = roster.iter().map(|(seat, _)| *seat).collect();
+    let valid_step = batch.continuity_mode == PlayerMovementContinuityMode::Forward
+        && batch.to_event_sequence == *sequence
+        && batch
+            .from_event_sequence
+            .checked_add(&Amount::from(1))
+            .ok()
+            .as_ref()
+            == Some(sequence)
+        && batch.valid(
+            &snapshot.through_event_sequence,
+            &current_objects,
+            &current_stack,
+            &seats,
+        );
+    if !valid_step {
+        return Err(fault("forward movements"));
+    }
+    Ok(())
+}
+
 /// One archived cut restored from hash-verified published bytes and validated
 /// against the archive's original vocabulary. Not native output.
 pub(in crate::native_game) struct ArchivedCut {
@@ -342,6 +381,7 @@ pub(in crate::native_game) struct ArchivedCut {
     creator_receipt_id: Uuid,
     terminal: Option<PlayerTerminal>,
     projection: RestoredProjection,
+    forward_movements: Option<PlayerMovementBatch>,
 }
 impl HistoryCut for ArchivedCut {
     fn snapshot(&self) -> &PlayerSnapshot {
@@ -367,6 +407,9 @@ impl HistoryCut for ArchivedCut {
             checkpoint_id: self.checkpoint_id,
             creator_receipt_id: self.creator_receipt_id,
         }
+    }
+    fn forward_movements(&self) -> Option<&PlayerMovementBatch> {
+        self.forward_movements.as_ref()
     }
 }
 /// Exact game/context and the manifest selected by current participant access.
@@ -693,6 +736,7 @@ fn encode_observations(history: &ArchivePerspective) -> Result<EncodedPage, Nati
                 creator_receipt_id: cut.creator_receipt_id,
                 terminal: cut.terminal.clone(),
                 projection: cut.projection.archive(),
+                forward_movements: cut.forward_movements.clone(),
             })
             .collect(),
     })
@@ -1289,6 +1333,9 @@ impl NativeSourceRepository {
                 {
                     return Err(fault("snapshot scope"));
                 }
+                if let Some(batch) = &cut.forward_movements {
+                    validate_archived_forward_movements(batch, &cut.sequence, snapshot, &roster)?;
+                }
                 previous_revision = Some(snapshot.basis.revision);
                 cuts.push(ArchivedCut {
                     view_receipt_id: cut.view_receipt_id,
@@ -1299,6 +1346,7 @@ impl NativeSourceRepository {
                     creator_receipt_id: cut.creator_receipt_id,
                     terminal: cut.terminal,
                     projection,
+                    forward_movements: cut.forward_movements,
                 });
             }
         }
@@ -1630,6 +1678,7 @@ mod tests {
                     creator_receipt_id: id(7),
                     terminal: None,
                     projection,
+                    forward_movements: None,
                 })
                 .collect(),
         };
@@ -2219,6 +2268,89 @@ mod tests {
             select_perspective(&incident.index, id(9), live, false)
                 .unwrap()
                 .is_some()
+        );
+    }
+
+    #[test]
+    fn encoded_cut_decodes_legacy_v2_without_forward_movements_and_rejects_tampered_batches() {
+        let (cuts, _) = projection_fixture::inputs(2, None);
+        let cut1 = &cuts[1];
+        let snap1 = cut1.snapshot();
+        let roster: Vec<(Uuid, u64)> = snap1
+            .players
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.seat_id, i as u64))
+            .collect();
+
+        let encoded = EncodedCut {
+            sequence: snap1.through_event_sequence.clone(),
+            view_receipt_id: cut1.view_receipt_id,
+            view_ref: NativeArtifactRef::for_bytes(
+                snap1.basis.game_id,
+                snap1.basis.context_id,
+                NativeArtifactRole::View,
+                b"view-1",
+            )
+            .unwrap(),
+            event_id: cut1.event_id,
+            event_ref: cut1.event_ref.clone(),
+            state_ref: cut1.state_ref.clone(),
+            checkpoint_id: cut1.checkpoint_id,
+            creator_receipt_id: cut1.creator_receipt_id,
+            terminal: None,
+            projection: {
+                let ([p0, _], _) = projection_fixture::six_decks();
+                p0
+            },
+            forward_movements: None,
+        };
+        let legacy_json = serde_json::to_value(&encoded).unwrap();
+        assert!(
+            legacy_json.get("forwardMovements").is_none(),
+            "legacy v2 encoding omits forwardMovements when None"
+        );
+        let decoded: EncodedCut = serde_json::from_value(legacy_json).unwrap();
+        assert!(decoded.forward_movements.is_none());
+
+        let valid_batch = PlayerMovementBatch {
+            from_event_sequence: Amount::from(0),
+            to_event_sequence: Amount::from(1),
+            continuity_mode: PlayerMovementContinuityMode::Forward,
+            events: Vec::new(),
+            handle_continuity: Vec::new(),
+        };
+        assert!(
+            validate_archived_forward_movements(&valid_batch, &Amount::from(1), snap1, &roster)
+                .is_ok()
+        );
+
+        // Non-forward continuity mode on archived forward_movements MUST be refused.
+        let seek_batch = PlayerMovementBatch {
+            from_event_sequence: Amount::from(1),
+            to_event_sequence: Amount::from(1),
+            continuity_mode: PlayerMovementContinuityMode::ReplaySeek,
+            events: Vec::new(),
+            handle_continuity: Vec::new(),
+        };
+        assert!(
+            validate_archived_forward_movements(&seek_batch, &Amount::from(1), snap1, &roster)
+                .is_err()
+        );
+
+        // Non-adjacent jump (0 -> 2 stored on cut 2) MUST be refused.
+        let mut jump_snap = snap1.clone();
+        jump_snap.through_event_sequence = Amount::from(2);
+        let jump_batch = PlayerMovementBatch {
+            from_event_sequence: Amount::from(0),
+            to_event_sequence: Amount::from(2),
+            continuity_mode: PlayerMovementContinuityMode::Forward,
+            events: Vec::new(),
+            handle_continuity: Vec::new(),
+        };
+        assert!(
+            validate_archived_forward_movements(&jump_batch, &Amount::from(2), &jump_snap, &roster)
+                .is_err()
         );
     }
 }

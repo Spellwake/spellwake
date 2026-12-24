@@ -260,7 +260,7 @@ export class MovementLifecycleFxCoordinator {
     }
   }
 
-  /** Attach directly to a `MovementLifecycleBus` or `CardMotionEngine`. */
+  /** Attach directly to a `MovementLifecycleBus` lifecycle source. */
   attach(source: LifecycleFxSource): () => void {
     this.detach();
     const unsub = source.onLifecycle(this.handleEvent);

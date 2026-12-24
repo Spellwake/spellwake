@@ -13,6 +13,8 @@ function mockSceneSnapshot(rebuilds: number): LiveSceneDiagnosticsSnapshot {
   return {
     actorsCreated: 12,
     actorsDisposed: 1,
+    actorsPooled: 4,
+    poolReuses: 7,
     activeActorCount: 11,
     leavingActorCount: 0,
     fullSceneRebuilds: rebuilds,

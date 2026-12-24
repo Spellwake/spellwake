@@ -12,9 +12,9 @@ import {
   type LivePhysicalPileCard,
 } from "./physical-pile-fan";
 import {
-  CardActorRegistry,
-  PhysicalCardResourceManager,
+  CardActorPool,
   createCardSpaceRig,
+  type PoolableCardActor,
 } from "./physical-card";
 
 describe("physical-pile-fan layout, privacy, windowing & 50-cycle resource soak", () => {
@@ -27,7 +27,6 @@ describe("physical-pile-fan layout, privacy, windowing & 50-cycle resource soak"
     expect(midWindow.length).toBeLessThanOrEqual(PHYSICAL_PILE_WINDOW_HALF * 2 + 1);
     expect(midWindow).toContain(45);
 
-    // Even if scrolled far away, an inspected card stays materialized in the window.
     const withInspected = computePhysicalPileWindow(100, 60, 2);
     expect(withInspected).toContain(2);
     expect(withInspected.length).toBeLessThanOrEqual(PHYSICAL_PILE_WINDOW_HALF * 2 + 2);
@@ -78,7 +77,6 @@ describe("physical-pile-fan layout, privacy, windowing & 50-cycle resource soak"
             expect(slot.depthZOffset).toBeGreaterThanOrEqual(-0.11);
             expect(slot.depthZOffset).toBeLessThanOrEqual(0.08);
           }
-          // Always strictly behind the Foreground inspection plane (+0.30).
           expect(slot.depthZOffset).toBeLessThan(0.3);
         }
       }
@@ -104,7 +102,6 @@ describe("physical-pile-fan layout, privacy, windowing & 50-cycle resource soak"
     expect(sanitized.print).toBeUndefined();
     expect(sanitized.playable).toBeUndefined();
 
-    // Authorized revealed top-of-library card retains full printing data.
     const revealedTop: LivePhysicalPileCard = {
       key: "obj-top-1",
       index: 0,
@@ -147,7 +144,6 @@ describe("physical-pile-fan layout, privacy, windowing & 50-cycle resource soak"
       expect(during.angleRad).toBeCloseTo(before.angleRad, 5);
     }
 
-    // Reserved inspected slot is skipped during fan hit-testing.
     const reservedSlot = inspectLayout.slotsByIndex.get(2)!;
     expect(
       exposedPhysicalPileIndex(
@@ -183,89 +179,96 @@ describe("physical-pile-fan layout, privacy, windowing & 50-cycle resource soak"
     expect(lib.stageCenterY).toBeLessThan(gy.stageCenterY);
   });
 
-  it("survives 50 pile open/inspect/close cycles with zero leaked actors, geometries, materials, textures, or foil leases", async () => {
+  it("survives 50 pile open/inspect/close cycles via production CardActorPool with zero leaked actors, materials, or foil leases", () => {
+    interface PileActor extends PoolableCardActor {
+      readonly material: THREE.MeshStandardMaterial;
+      inspected: boolean;
+      releaseFoil?: (() => void) | undefined;
+    }
+
+    let materialsAlive = 0;
     let foilCreated = 0;
     let foilReleased = 0;
-    const texCache = new Map<string, THREE.Texture>();
-    const resources = new PhysicalCardResourceManager({
-      loadTexture: async (url) => {
-        let tex = texCache.get(url);
-        if (!tex) {
-          tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-          texCache.set(url, tex);
-        }
-        return tex;
+
+    const pool = new CardActorPool<PileActor>({
+      maxPoolSize: 24,
+      resetForPool(actor) {
+        actor.group.removeFromParent();
+        actor.group.visible = false;
+        actor.inspected = false;
+        actor.releaseFoil?.();
+        actor.releaseFoil = undefined;
       },
-      bindFoil: () => {
-        foilCreated += 1;
-        return () => {
-          foilReleased += 1;
-        };
+      disposeActor(actor) {
+        actor.group.removeFromParent();
+        actor.releaseFoil?.();
+        actor.releaseFoil = undefined;
+        actor.material.dispose();
+        materialsAlive -= 1;
       },
     });
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(24, 16 / 9, 0.1, 200);
     const spaces = createCardSpaceRig({ scene, camera });
-    const registry = new CardActorRegistry({ resources, roots: spaces });
 
-    let warmupDiag: ReturnType<PhysicalCardResourceManager["getDiagnosticsSnapshot"]> | null =
-      null;
-
+    let warmupMaterials = 0;
     for (let cycle = 1; cycle <= 50; cycle += 1) {
-      const pileKeys: string[] = [];
+      const live: PileActor[] = [];
       for (let i = 0; i < 12; i += 1) {
-        const key = `gy-${cycle}-${i}`;
-        const actor = registry.acquireActor({
-          visualId: key,
-          actionHandle: key,
-          ownerSeatId: "seat-1",
-          controllerSeatId: "seat-1",
-          zone: "graveyard",
-          visibility: "known",
-          space: "foreground",
-          appearance: {
-            frontFaceUrl: `https://example.invalid/gy-${i % 6}.jpg`,
-            finish: i % 2 === 0 ? "foil" : "nonfoil",
-            foilParams: i % 2 === 0 ? { finish: "foil" } : null,
+        const actor = pool.acquire(
+          "seat-1:gy",
+          () => {
+            materialsAlive += 1;
+            return {
+              surfaceId: "seat-1:gy",
+              group: new THREE.Group(),
+              material: new THREE.MeshStandardMaterial(),
+              inspected: false,
+            };
           },
-        });
-        pileKeys.push(actor.identity.visualId);
+          (recycled) => {
+            recycled.group.visible = true;
+          },
+        );
+        if (i % 2 === 0) {
+          foilCreated += 1;
+          let released = false;
+          actor.releaseFoil = () => {
+            if (!released) {
+              released = true;
+              foilReleased += 1;
+            }
+          };
+        }
+        spaces.foreground.add(actor.group);
+        live.push(actor);
       }
-      await new Promise((resolve) => setTimeout(resolve, 0));
 
-      // Simulate inspecting card 0 inside the still-visible fan and returning it.
-      const inspected = registry.getByVisualId(pileKeys[0]!)!;
-      inspected.interaction.inspected = true;
-      expect(registry.listActive().length).toBe(12);
-      inspected.interaction.inspected = false;
-      expect(registry.listActive().length).toBe(12);
+      // Inspect card 0 in place while keeping all 12 fan cards mounted.
+      live[0]!.inspected = true;
+      expect(spaces.foreground.children.length).toBe(12);
+      live[0]!.inspected = false;
 
-      // Close pile: pool/release every pile actor cleanly.
-      for (const visualId of pileKeys) {
-        registry.poolActor(visualId);
+      // Close pile: pool every pile actor cleanly.
+      for (const actor of live) {
+        pool.release(actor);
       }
-      expect(registry.listActive().length).toBe(0);
+      expect(spaces.foreground.children.length).toBe(0);
 
       if (cycle === 5) {
-        warmupDiag = resources.getDiagnosticsSnapshot();
+        warmupMaterials = materialsAlive;
       }
     }
 
-    const endDiag = resources.getDiagnosticsSnapshot();
-    expect(registry.listActive().length).toBe(0);
-    expect(foilCreated).toBeGreaterThan(0);
+    expect(foilCreated).toBe(50 * 6);
     expect(foilReleased).toBe(foilCreated);
-    expect(endDiag.activeLeases.foil).toBe(0);
-    expect(endDiag.counters.gpuReadbacks).toBe(0);
-    expect(endDiag.ownedResources.materials).toBe(warmupDiag!.ownedResources.materials);
-    expect(endDiag.ownedResources.geometries).toBe(warmupDiag!.ownedResources.geometries);
-    expect(endDiag.ownedResources.textures).toBeLessThanOrEqual(
-      warmupDiag!.ownedResources.textures,
-    );
+    expect(materialsAlive).toBe(warmupMaterials);
+    expect(pool.getMetrics().actorsCreated).toBe(12);
+    expect(pool.getMetrics().poolReuses).toBe(49 * 12);
 
-    registry.dispose();
+    pool.dispose();
     spaces.dispose();
-    resources.dispose();
-    for (const tex of texCache.values()) tex.dispose();
+    expect(materialsAlive).toBe(0);
+    expect(pool.pooledCount).toBe(0);
   });
 });

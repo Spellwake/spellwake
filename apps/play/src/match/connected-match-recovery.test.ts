@@ -6,8 +6,11 @@ import {
 } from "@spellwake/application-contracts";
 import { ApplicationApi } from "../data/application-api";
 import {
+  COMMAND_SYNC_SSE_GRACE_MS,
   checkConnectedView,
   recoverConnectedMatch,
+  syncAcceptedCommandView,
+  type AwaitingViewHandle,
 } from "./connected-match-recovery";
 import { previewSnapshot } from "./preview-table";
 
@@ -181,4 +184,155 @@ test("stream frames may refresh an equal revision but never cross viewers or rew
       null,
     ),
   ).toBe("stale");
+});
+
+test("command-view inline snapshot short-circuits with zero grace wait and zero fallback POST /view", async () => {
+  let latest: PlayerSnapshot = current;
+  let awaiting: AwaitingViewHandle | null = null;
+  let gameViewCalls = 0;
+  let receivedDelivery: string | undefined;
+  const started = performance.now();
+  const result = await syncAcceptedCommandView({
+    api: {
+      gameView: async () => {
+        gameViewCalls += 1;
+        return { status: "success", data: next };
+      },
+    },
+    bearer: "owner",
+    target: { gameId, contextId },
+    current,
+    accepted: next.basis,
+    inlineSnapshot: next,
+    isLive: () => true,
+    latestSnapshot: () => latest,
+    receiveSnapshot: (snap, delivery) => {
+      receivedDelivery = delivery;
+      latest = snap;
+      return snap;
+    },
+    setAwaitingView: (h) => {
+      awaiting = h;
+    },
+    getAwaitingView: () => awaiting,
+    graceMs: 500,
+  });
+  const elapsed = performance.now() - started;
+  expect(result.synced).toBe(true);
+  expect(result.snapshot).toBe(next);
+  expect(receivedDelivery).toBe("command");
+  expect(gameViewCalls).toBe(0);
+  expect(awaiting).toBeNull();
+  expect(elapsed).toBeLessThan(100);
+});
+
+test("missing inline snapshot wakes immediately on SSE push without firing POST /view", async () => {
+  let latest: PlayerSnapshot = current;
+  let awaiting: AwaitingViewHandle | null = null;
+  let gameViewCalls = 0;
+  const started = performance.now();
+  const syncPromise = syncAcceptedCommandView({
+    api: {
+      gameView: async () => {
+        gameViewCalls += 1;
+        return { status: "success", data: next };
+      },
+    },
+    bearer: "owner",
+    target: { gameId, contextId },
+    current,
+    accepted: next.basis,
+    inlineSnapshot: undefined,
+    isLive: () => true,
+    latestSnapshot: () => latest,
+    receiveSnapshot: (snap) => {
+      latest = snap;
+      return snap;
+    },
+    setAwaitingView: (h) => {
+      awaiting = h;
+    },
+    getAwaitingView: () => awaiting,
+    graceMs: 400,
+  });
+  // Simulate live SSE frame arriving after 15ms.
+  await new Promise((r) => setTimeout(r, 15));
+  latest = next;
+  const activeHandle = awaiting as AwaitingViewHandle | null;
+  activeHandle?.onCovered?.();
+  const result = await syncPromise;
+  const elapsed = performance.now() - started;
+  expect(result.synced).toBe(true);
+  expect(result.snapshot).toBe(next);
+  expect(gameViewCalls).toBe(0);
+  expect(awaiting).toBeNull();
+  expect(elapsed).toBeLessThan(200);
+});
+
+test("missing inline snapshot falls back crisply to POST /view after grace window and cleans up on abort", async () => {
+  expect(COMMAND_SYNC_SSE_GRACE_MS).toBeLessThanOrEqual(150);
+  let latest: PlayerSnapshot = current;
+  let awaiting: AwaitingViewHandle | null = null;
+  let gameViewCalls = 0;
+  const fallback = await syncAcceptedCommandView({
+    api: {
+      gameView: async () => {
+        gameViewCalls += 1;
+        return { status: "success", data: next };
+      },
+    },
+    bearer: "owner",
+    target: { gameId, contextId },
+    current,
+    accepted: next.basis,
+    inlineSnapshot: undefined,
+    isLive: () => true,
+    latestSnapshot: () => latest,
+    receiveSnapshot: (snap) => {
+      latest = snap;
+      return snap;
+    },
+    setAwaitingView: (h) => {
+      awaiting = h;
+    },
+    getAwaitingView: () => awaiting,
+    graceMs: 25,
+  });
+  expect(fallback.synced).toBe(true);
+  expect(fallback.snapshot).toBe(next);
+  expect(gameViewCalls).toBe(1);
+  expect(awaiting).toBeNull();
+
+  // Aborting during the grace wait cancels immediately and skips POST /view.
+  latest = current;
+  let abortedCalls = 0;
+  const abortController = new AbortController();
+  const abortedPromise = syncAcceptedCommandView({
+    api: {
+      gameView: async () => {
+        abortedCalls += 1;
+        return { status: "success", data: next };
+      },
+    },
+    bearer: "owner",
+    target: { gameId, contextId },
+    current,
+    accepted: next.basis,
+    inlineSnapshot: undefined,
+    isLive: () => true,
+    latestSnapshot: () => latest,
+    receiveSnapshot: (snap) => snap,
+    setAwaitingView: (h) => {
+      awaiting = h;
+    },
+    getAwaitingView: () => awaiting,
+    signal: abortController.signal,
+    graceMs: 500,
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  abortController.abort();
+  const aborted = await abortedPromise;
+  expect(aborted.synced).toBe(false);
+  expect(abortedCalls).toBe(0);
+  expect(awaiting).toBeNull();
 });

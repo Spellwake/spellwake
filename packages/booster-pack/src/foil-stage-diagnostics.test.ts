@@ -4,6 +4,7 @@ import {
   isCardDiagnosticsEnabled,
   recordFoilStageCreated,
   recordFoilStageDisposed,
+  recordFoilStagePoolReuse,
   resetFoilStageDiagnostics,
   setCardDiagnosticsEnabled,
 } from "./foil-stage-diagnostics";
@@ -18,16 +19,19 @@ describe("foil-stage-diagnostics", () => {
     expect(isCardDiagnosticsEnabled()).toBe(false);
     recordFoilStageCreated();
     recordFoilStageCreated();
+    recordFoilStagePoolReuse();
     recordFoilStageDisposed();
-    expect(getFoilStageDiagnostics()).toEqual({
+    const diag = getFoilStageDiagnostics();
+    expect(diag).toEqual({
       foilStageCreated: 0,
       foilStageDisposed: 0,
       foilStageActive: 0,
       foilStagePeakActive: 0,
     });
+    expect(diag.foilStagePoolReuses).toBe(0);
   });
 
-  it("tracks created, disposed, active, and peak counts when enabled", () => {
+  it("tracks created, reused, disposed, active, and peak counts when enabled", () => {
     setCardDiagnosticsEnabled(true);
     expect(isCardDiagnosticsEnabled()).toBe(true);
 
@@ -48,21 +52,35 @@ describe("foil-stage-diagnostics", () => {
       foilStagePeakActive: 2,
     });
 
+    recordFoilStagePoolReuse();
+    recordFoilStagePoolReuse();
+    expect(getFoilStageDiagnostics()).toEqual({
+      foilStageCreated: 2,
+      foilStageDisposed: 1,
+      foilStageActive: 3,
+      foilStagePeakActive: 3,
+      foilStagePoolReuses: 2,
+    });
+
+    recordFoilStageDisposed();
     recordFoilStageDisposed();
     recordFoilStageDisposed();
     expect(getFoilStageDiagnostics()).toEqual({
       foilStageCreated: 2,
-      foilStageDisposed: 3,
+      foilStageDisposed: 4,
       foilStageActive: 0,
-      foilStagePeakActive: 2,
+      foilStagePeakActive: 3,
+      foilStagePoolReuses: 2,
     });
 
     resetFoilStageDiagnostics();
-    expect(getFoilStageDiagnostics()).toEqual({
+    const resetDiag = getFoilStageDiagnostics();
+    expect(resetDiag).toEqual({
       foilStageCreated: 0,
       foilStageDisposed: 0,
       foilStageActive: 0,
       foilStagePeakActive: 0,
     });
+    expect(resetDiag.foilStagePoolReuses).toBe(0);
   });
 });

@@ -51,6 +51,8 @@ pub struct PlayerReplayRequest {
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub context_id: Uuid,
     pub at_event_sequence: Amount,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_event_sequence: Option<Amount>,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub perspective_seat_id: Uuid,
     pub mode: PlayerReplayMode,

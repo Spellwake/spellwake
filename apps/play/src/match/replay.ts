@@ -31,6 +31,7 @@ export function replayRequest(input: {
   gameId: string;
   contextId: string;
   atEventSequence: string;
+  fromEventSequence?: string | null;
   perspectiveSeatId: string;
   everyHand: boolean;
 }): PlayerReplayRequest | null {
@@ -38,6 +39,7 @@ export function replayRequest(input: {
     gameId: input.gameId,
     contextId: input.contextId,
     atEventSequence: input.atEventSequence,
+    ...(input.fromEventSequence ? { fromEventSequence: input.fromEventSequence } : {}),
     perspectiveSeatId: input.perspectiveSeatId,
     mode: input.everyHand ? "completed-full-information" : "historical-seat",
     history: {
@@ -50,6 +52,27 @@ export function replayRequest(input: {
   return request.success ? request.data : null;
 }
 
+/**
+ * Resolve the prior event sequence for a strict forward single-step replay
+ * transition (`N -> N+1`). Returns `null` for initial loads, backward seeks,
+ * non-adjacent jumps, or silent-event gaps so the server emits `replay-seek`.
+ */
+export function replayForwardFromSequence(
+  steps: readonly string[],
+  fromStep: number | null,
+  toStep: number,
+): string | null {
+  if (fromStep === null || toStep !== fromStep + 1) return null;
+  const fromSeq = steps[fromStep];
+  const toSeq = steps[toStep];
+  if (!fromSeq || !toSeq) return null;
+  try {
+    return BigInt(fromSeq) + 1n === BigInt(toSeq) ? fromSeq : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Keep cached snapshots and in-flight placeholders within one disclosure scope. */
 export function replayFrameKey(
   account: string | undefined,
@@ -58,8 +81,11 @@ export function replayFrameKey(
   seat: string | null,
   sequence: string | null,
   full: boolean,
+  fromSequence?: string | null,
 ) {
-  return ["replay-frame", account, game, context, seat, full, sequence] as const;
+  return fromSequence
+    ? (["replay-frame", account, game, context, seat, full, sequence, fromSequence] as const)
+    : (["replay-frame", account, game, context, seat, full, sequence] as const);
 }
 
 export function mayKeepReplayFrame(
@@ -67,8 +93,9 @@ export function mayKeepReplayFrame(
   next: ReturnType<typeof replayFrameKey>,
 ): boolean {
   return !!previous && next[6] !== null &&
-    previous.length === next.length &&
-    next.slice(0, -1).every((part, i) => previous[i] === part);
+    previous.length >= 7 &&
+    next.length >= 7 &&
+    next.slice(0, 6).every((part, i) => previous[i] === part);
 }
 
 /** Bind the decoded response to this query before caching. Only the archive

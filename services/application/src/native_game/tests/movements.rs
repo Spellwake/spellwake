@@ -1750,3 +1750,190 @@ fn replay_seek_spectator_disclosure_change_and_tracker_gap_produce_clean_resets(
     );
     assert!(reconnect.events.is_empty());
 }
+
+#[test]
+fn replay_forward_single_step_projects_viewer_safe_movements_and_seeks_emit_replay_seek() {
+    use crate::native_game::source_reader::select_replay_movement_batch;
+
+    let v = vocab();
+    let s0 = make_state(
+        vec![
+            SeedCard {
+                card: CardId(50),
+                owner: SEAT_A,
+                destination: ObjectDestination::Hand,
+                program: named_wind_drake(),
+            },
+            SeedCard {
+                card: CardId(51),
+                owner: SEAT_A,
+                destination: ObjectDestination::Battlefield { controller: SEAT_A },
+                program: named_island(),
+            },
+        ],
+        Arc::clone(&v),
+    );
+    let drake_obj0 = s0
+        .execution()
+        .window()
+        .cards()
+        .current_identity(CardId(50))
+        .unwrap();
+    let cand1 = s0
+        .advance(GameInput {
+            basis: s0.basis().clone(),
+            actor: SEAT_A,
+            command: GameCommand::CastUntargeted {
+                spell: drake_obj0,
+                payment: None,
+            },
+        })
+        .unwrap();
+    let s1 = cand1.state().clone();
+
+    // Project under historical-seat (LiveParticipant) for both Seat A (actor/owner)
+    // and Seat B (opponent whose view must conceal Seat A's hand).
+    let (_snap0_a, h0_a_live) =
+        project_with_handles(&s0, uuid_a(), 0, &v, NativeDisclosure::LiveParticipant);
+    let (mut snap1_a_live, h1_a_live) =
+        project_with_handles(&s1, uuid_a(), 1, &v, NativeDisclosure::LiveParticipant);
+    let (_snap0_b, h0_b_live) =
+        project_with_handles(&s0, uuid_b(), 0, &v, NativeDisclosure::LiveParticipant);
+    let (mut snap1_b_live, h1_b_live) =
+        project_with_handles(&s1, uuid_b(), 1, &v, NativeDisclosure::LiveParticipant);
+
+    let step1 = [MovementTransitionStep {
+        event_sequence: Amount::from(1),
+        before: &s0,
+        journal: cand1.rules_journal(),
+        after: &s1,
+    }];
+    let forward_a_live = project_movement_batch(
+        &roster(),
+        Some(&h0_a_live),
+        &h1_a_live,
+        &step1,
+        PlayerMovementContinuityMode::ReplaySeek,
+    );
+    let forward_b_live = project_movement_batch(
+        &roster(),
+        Some(&h0_b_live),
+        &h1_b_live,
+        &step1,
+        PlayerMovementContinuityMode::ReplaySeek,
+    );
+
+    // 1. Clean forward single-step 0 -> 1 for opponent Seat B under LiveParticipant
+    //    disclosure emits Forward while keeping Seat A's hand strictly Anonymous.
+    let selected_b =
+        select_replay_movement_batch(&snap1_b_live, Some(&Amount::from(0)), Some(&forward_b_live));
+    assert_eq!(
+        selected_b.continuity_mode,
+        PlayerMovementContinuityMode::Forward
+    );
+    assert_eq!(selected_b.from_event_sequence, Amount::from(0));
+    assert_eq!(selected_b.to_event_sequence, Amount::from(1));
+    let cast_b = selected_b
+        .events
+        .iter()
+        .find(|e| e.reason == PlayerMovementReason::CastAnnounce)
+        .expect("forward replay cast event for opponent seat");
+    assert!(cast_b.breaks_continuity);
+    assert_eq!(
+        cast_b.sources[0].visibility,
+        PlayerMovementVisibility::Anonymous
+    );
+    assert!(cast_b.sources[0].handle.is_none());
+    assert!(cast_b.destinations[0].handle.is_some());
+    snap1_b_live.movements = Some(selected_b);
+    assert_movement_batch_valid(&snap1_b_live);
+
+    // 2. Clean forward single-step 0 -> 1 for owner Seat A preserves continuous
+    //    Known Hand -> Stack continuity!
+    let selected_a =
+        select_replay_movement_batch(&snap1_a_live, Some(&Amount::from(0)), Some(&forward_a_live));
+    assert_eq!(
+        selected_a.continuity_mode,
+        PlayerMovementContinuityMode::Forward
+    );
+    let cast_a = selected_a
+        .events
+        .iter()
+        .find(|e| e.reason == PlayerMovementReason::CastAnnounce)
+        .expect("forward replay cast event for owner seat");
+    assert!(!cast_a.breaks_continuity);
+    assert_eq!(
+        cast_a.sources[0].visibility,
+        PlayerMovementVisibility::Known
+    );
+    assert!(cast_a.sources[0].handle.is_some());
+    snap1_a_live.movements = Some(selected_a);
+    assert_movement_batch_valid(&snap1_a_live);
+
+    // 3. Initial load (from = None), backward seek (2 -> 1), same-step seek (1 -> 1),
+    //    and non-adjacent jump (5 -> 1) MUST emit ReplaySeek with empty events.
+    for (label, from_seq) in [
+        ("initial-load", None),
+        ("backward-seek", Some(Amount::from(2))),
+        ("same-step", Some(Amount::from(1))),
+        ("forward-jump-mismatch", Some(Amount::from(5))),
+    ] {
+        let seek =
+            select_replay_movement_batch(&snap1_b_live, from_seq.as_ref(), Some(&forward_b_live));
+        assert_eq!(
+            seek.continuity_mode,
+            PlayerMovementContinuityMode::ReplaySeek,
+            "{label} must emit replay-seek"
+        );
+        assert!(seek.events.is_empty(), "{label} must emit zero events");
+        assert!(
+            seek.handle_continuity.is_empty(),
+            "{label} must emit zero handle continuity links"
+        );
+        assert_eq!(seek.from_event_sequence, Amount::from(1));
+        assert_eq!(seek.to_event_sequence, Amount::from(1));
+    }
+
+    // 4. Non-adjacent forward jump N -> N+5 (e.g. cut 5 requested with from = 0)
+    //    MUST emit ReplaySeek even if cut 5 has a valid 4 -> 5 forward batch.
+    let (_snap5, h5_b) =
+        project_with_handles(&s1, uuid_b(), 5, &v, NativeDisclosure::LiveParticipant);
+    let (_snap4, h4_b) =
+        project_with_handles(&s0, uuid_b(), 4, &v, NativeDisclosure::LiveParticipant);
+    let forward_4_to_5 = project_movement_batch(
+        &roster(),
+        Some(&h4_b),
+        &h5_b,
+        &[MovementTransitionStep {
+            event_sequence: Amount::from(5),
+            before: &s0,
+            journal: cand1.rules_journal(),
+            after: &s1,
+        }],
+        PlayerMovementContinuityMode::ReplaySeek,
+    );
+    let jump_0_to_5 =
+        select_replay_movement_batch(&_snap5, Some(&Amount::from(0)), Some(&forward_4_to_5));
+    assert_eq!(
+        jump_0_to_5.continuity_mode,
+        PlayerMovementContinuityMode::ReplaySeek
+    );
+    assert!(jump_0_to_5.events.is_empty());
+
+    // 5. Disclosure change (LiveParticipant -> CompletedParticipant) MUST emit ReplaySeek!
+    let mut h1_b_full_disclosure = h1_b_live.clone();
+    h1_b_full_disclosure.disclosure = NativeDisclosure::CompletedParticipant;
+    let disclosure_change = project_movement_batch(
+        &roster(),
+        Some(&h0_b_live),
+        &h1_b_full_disclosure,
+        &step1,
+        PlayerMovementContinuityMode::ReplaySeek,
+    );
+    assert_eq!(
+        disclosure_change.continuity_mode,
+        PlayerMovementContinuityMode::ReplaySeek
+    );
+    assert!(disclosure_change.events.is_empty());
+    assert!(disclosure_change.handle_continuity.is_empty());
+}

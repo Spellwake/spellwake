@@ -144,6 +144,7 @@ fn state(base: &str, workers: usize, streams: usize) -> ApiState {
         match_presence: match_presence::MatchPresenceTracker::new(),
         sealed_stills: SealedStillCache::new(32),
         read_cache: crate::api::shared_read_cache::SharedReadCache::disabled(),
+        shutdown: tokio::sync::watch::channel(false).1,
     }
 }
 async fn direct(state: ApiState, token: &str) -> Response {

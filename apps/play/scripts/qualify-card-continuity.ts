@@ -55,6 +55,9 @@ const ACCOUNT = makeUuid(102);
 const SESSION_ID = makeUuid(103);
 const STANDARD = { id: makeUuid(110), key: "standard", name: "Standard" };
 const MATCH_ID = makeUuid(2005);
+const REPLAY_MATCH_ID = makeUuid(2006);
+const REPLAY_GAME_ID = makeUuid(2007);
+const REPLAY_CONTEXT_ID = makeUuid(2008);
 const OWNER_TOKEN = "stand-in-card-continuity-token";
 const APPEARANCE = {
   backId: "00000000-0000-4000-8000-000000000001",
@@ -68,6 +71,12 @@ const CAST_SOURCE_HANDLE = "obj-hand-6";
 const STACK_ROTATED_HANDLE = "obj-stack-piledriver-1";
 const RESOLVED_BF_HANDLE = "obj-bf-piledriver-1";
 const BF_HOVER_HANDLE = "obj-s1-goblin-guide-0";
+const IDENTICAL_GUIDE_SECOND_HANDLE = "obj-s1-goblin-guide-dup";
+const TAPPED_BF_HANDLE = "obj-s1-mogg-war-marshal-2";
+const TARGETED_CANCEL_HANDLE = "obj-hand-0";
+const IMMEDIATE_CAST_HANDLE = "obj-hand-3";
+const STACK_SECOND_INSTANT_HANDLE = "obj-hand-4";
+const MID_LIFT_HAND_HANDLE = "obj-hand-2";
 
 type FixturePrinting = {
   cardName: string;
@@ -221,22 +230,33 @@ function buildContinuityFixture(): {
     },
   ];
 
-  const allObjects = [...base.visibleObjects, ...extraGyCards].map((obj) => {
-    if (obj.identity.kind !== "known") return obj;
-    const name = obj.identity.characteristics.name;
+  // Add a second identical Goblin Guide on the viewer's battlefield for Scenario 14,
+  // and mark Mogg War Marshal as tapped on the viewer's battlefield for Scenario 4.
+  const guideTemplate = base.visibleObjects.find((o) => o.handle === BF_HOVER_HANDLE)!;
+  const duplicateGuide: PlayerObject = {
+    ...guideTemplate,
+    handle: IDENTICAL_GUIDE_SECOND_HANDLE,
+    tapped: false,
+  };
+
+  const allObjects = [...base.visibleObjects, duplicateGuide, ...extraGyCards].map((obj) => {
+    const withTapped =
+      obj.handle === TAPPED_BF_HANDLE ? { ...obj, tapped: true } : obj;
+    if (withTapped.identity.kind !== "known") return withTapped;
+    const name = withTapped.identity.characteristics.name;
     const isFoilCard =
       name === "Goblin Piledriver" ||
       name === "Goblin Guide" ||
       name === "Krenko, Mob Boss";
     const print = ensurePrinting(
       name,
-      obj.identity.characteristics.typeLine,
+      withTapped.identity.characteristics.typeLine,
       isFoilCard,
     );
     return {
-      ...obj,
+      ...withTapped,
       identity: {
-        ...obj.identity,
+        ...withTapped.identity,
         definitionId: print.definitionId,
         printingId: print.printingId,
       },
@@ -250,9 +270,16 @@ function buildContinuityFixture(): {
         objects: [...zone.objects, "obj-s1-gy-1", "obj-s1-gy-2"],
       };
     }
+    if (zone.zoneType === "battlefield" && zone.visibility === "visible") {
+      return {
+        ...zone,
+        objects: [...zone.objects, IDENTICAL_GUIDE_SECOND_HANDLE],
+      };
+    }
     return zone;
   });
 
+  const opponentSeat = base.players.find((p) => p.seatId !== viewerSeat)!.seatId;
   const paySources = ["obj-s1-mountain-0", "obj-s1-mountain-1"];
   const snapshot: PlayerSnapshot = {
     ...base,
@@ -264,6 +291,28 @@ function buildContinuityFixture(): {
         cost: "{1}{R}",
         paySources,
         payment: { spend: [{ color: "red", amount: "2" }] },
+      },
+      {
+        source: TARGETED_CANCEL_HANDLE,
+        cost: "{R}",
+        targets: [
+          { kind: "object", handle: "obj-s2-krenko-mob-boss-0" },
+          { kind: "seat", seatId: opponentSeat },
+        ],
+        paySources: ["obj-s1-mountain-0"],
+        payment: { spend: [{ color: "red", amount: "1" }] },
+      },
+      {
+        source: IMMEDIATE_CAST_HANDLE,
+        cost: "{2}{R}",
+        paySources: ["obj-s1-mountain-0", "obj-s1-mountain-1", "obj-s1-mountain-2"],
+        payment: { spend: [{ color: "red", amount: "3" }] },
+      },
+      {
+        source: STACK_SECOND_INSTANT_HANDLE,
+        cost: "{R}",
+        paySources: ["obj-s1-mountain-3"],
+        payment: { spend: [{ color: "red", amount: "1" }] },
       },
     ],
     players: base.players.map((p) =>
@@ -282,6 +331,140 @@ const BASE_SNAPSHOT = FIXTURE.snapshot;
 let currentView: PlayerSnapshot = BASE_SNAPSHOT;
 const GAME_ID = BASE_SNAPSHOT.basis.gameId;
 const CONTEXT_ID = BASE_SNAPSHOT.basis.contextId;
+const VIEWER_SEAT = BASE_SNAPSHOT.viewerSeatId;
+const OPPONENT_SEAT = BASE_SNAPSHOT.players.find((p) => p.seatId !== VIEWER_SEAT)!.seatId;
+
+let reconnectRequestsObserved = 0;
+const replayRequestsObserved: Array<{
+  atEventSequence: string;
+  fromEventSequence: string | null;
+  mode: string;
+}> = [];
+
+function buildReplaySnapshot(
+  seq: "1" | "2" | "3",
+  fromSeq: string | null,
+): PlayerSnapshot {
+  const replayBasis = {
+    gameId: REPLAY_GAME_ID,
+    contextId: REPLAY_CONTEXT_ID,
+    epoch: "1",
+    revision: seq,
+  };
+  const guideObj = BASE_SNAPSHOT.visibleObjects.find((o) => o.handle === BF_HOVER_HANDLE)!;
+  const chiefObj = BASE_SNAPSHOT.visibleObjects.find(
+    (o) => o.handle === "obj-s1-goblin-chieftain-1",
+  )!;
+  if (seq === "1") {
+    return {
+      ...BASE_SNAPSHOT,
+      basis: replayBasis,
+      throughEventSequence: "1",
+      castOffers: [],
+      movements: {
+        fromEventSequence: "1",
+        toEventSequence: "1",
+        continuityMode: "replay-seek",
+        events: [],
+        handleContinuity: [],
+      },
+    };
+  }
+  const removedHandles =
+    seq === "2"
+      ? new Set([BF_HOVER_HANDLE])
+      : new Set([BF_HOVER_HANDLE, "obj-s1-goblin-chieftain-1"]);
+  const gyAdditions: PlayerObject[] = [
+    {
+      ...guideObj,
+      handle: "obj-replay-gy-guide",
+      zone: "zone-graveyard-s1",
+      controllerSeatId: null,
+      tapped: false,
+    },
+    ...(seq === "3"
+      ? [
+          {
+            ...chiefObj,
+            handle: "obj-replay-gy-chief",
+            zone: "zone-graveyard-s1",
+            controllerSeatId: null,
+            tapped: false,
+          },
+        ]
+      : []),
+  ];
+  const isAdjacentForward =
+    (seq === "2" && fromSeq === "1") || (seq === "3" && fromSeq === "2");
+  const movedHandle = seq === "2" ? BF_HOVER_HANDLE : "obj-s1-goblin-chieftain-1";
+  const destHandle = seq === "2" ? "obj-replay-gy-guide" : "obj-replay-gy-chief";
+  return {
+    ...BASE_SNAPSHOT,
+    basis: replayBasis,
+    throughEventSequence: seq,
+    castOffers: [],
+    visibleObjects: [
+      ...BASE_SNAPSHOT.visibleObjects.filter((o) => !removedHandles.has(o.handle)),
+      ...gyAdditions,
+    ],
+    zones: BASE_SNAPSHOT.zones.map((z) => {
+      if (z.visibility !== "visible") return z;
+      if (z.zoneType === "battlefield") {
+        return {
+          ...z,
+          objects: z.objects.filter((h) => !removedHandles.has(h)),
+        };
+      }
+      if (z.handle === "zone-graveyard-s1") {
+        return {
+          ...z,
+          objects: [...z.objects, ...gyAdditions.map((o) => o.handle)],
+        };
+      }
+      return z;
+    }),
+    movements: isAdjacentForward
+      ? {
+          fromEventSequence: fromSeq!,
+          toEventSequence: seq,
+          continuityMode: "forward",
+          events: [
+            {
+              eventSequence: seq,
+              batchId: `batch-replay-destroy-${seq}`,
+              category: "zone",
+              reason: "destroy",
+              breaksContinuity: false,
+              sources: [
+                {
+                  handle: movedHandle,
+                  zone: "battlefield",
+                  ownerSeatId: VIEWER_SEAT,
+                  controllerSeatId: VIEWER_SEAT,
+                  visibility: "known",
+                },
+              ],
+              destinations: [
+                {
+                  handle: destHandle,
+                  zone: "graveyard",
+                  ownerSeatId: VIEWER_SEAT,
+                  visibility: "known",
+                },
+              ],
+            },
+          ],
+          handleContinuity: [],
+        }
+      : {
+          fromEventSequence: seq,
+          toEventSequence: seq,
+          continuityMode: "replay-seek",
+          events: [],
+          handleContinuity: [],
+        },
+  };
+}
 
 const cursorPayload = {
   basis: BASE_SNAPSHOT.basis,
@@ -434,15 +617,197 @@ const answer = (
     return apiSuccess({ snapshot: currentView });
   }
   if (method === "POST" && path === `/v1/games/${GAME_ID}/reconnect`) {
+    reconnectRequestsObserved += 1;
     return apiSuccess({
-      kind: "snapshot",
       snapshot: currentView,
       cursor: {
         ...cursorPayload,
         basis: currentView.basis,
         throughEventSequence: currentView.throughEventSequence,
+        token: `qualify-card-continuity-cursor-${currentView.throughEventSequence}`,
       },
-      presentation: presentationPayload,
+      receipts: [],
+    });
+  }
+  if (method === "GET" && path === `/v1/matches/${REPLAY_MATCH_ID}`) {
+    return apiSuccess({
+      accountId: ACCOUNT,
+      ownSeatId: VIEWER_SEAT,
+      match: {
+        id: REPLAY_MATCH_ID,
+        formatId: STANDARD.id,
+        profileId: makeUuid(111),
+        mode: "open",
+        competitive: false,
+        structure: "bo1",
+        state: "completed",
+        revision: "3",
+        startedAt: "2026-01-01T00:00:00Z",
+        currentGameId: null,
+        reservedGameId: null,
+        availability: "available",
+        availabilityRevision: "1",
+      },
+      result: {
+        id: makeUuid(2009),
+        outcome: "win",
+        committedAt: "2026-01-01T00:05:00Z",
+        rankingFormatId: null,
+        rankSequence: null,
+        winnerSeatIds: [VIEWER_SEAT],
+        terminalKind: "game_outcome",
+      },
+    });
+  }
+  if (method === "GET" && path === `/v1/matches/${REPLAY_MATCH_ID}/games`) {
+    return apiSuccess({
+      accountId: ACCOUNT,
+      matchId: REPLAY_MATCH_ID,
+      items: [
+        {
+          id: REPLAY_GAME_ID,
+          contextId: REPLAY_CONTEXT_ID,
+          gameIndex: "0",
+          state: "completed",
+          acceptedRevision: "3",
+          result: {
+            id: makeUuid(2010),
+            outcome: "win",
+            winnerSeatIds: [VIEWER_SEAT],
+            endReason: "life",
+          },
+        },
+      ],
+      nextCursor: null,
+    });
+  }
+  if (method === "GET" && path === `/v1/matches/${REPLAY_MATCH_ID}/seats`) {
+    return apiSuccess({
+      accountId: ACCOUNT,
+      matchId: REPLAY_MATCH_ID,
+      items: [
+        {
+          id: VIEWER_SEAT,
+          seatIndex: "0",
+          controllerKind: "human",
+          person: { accountId: ACCOUNT, username: "Planeswalker" },
+          clock: null,
+        },
+        {
+          id: OPPONENT_SEAT,
+          seatIndex: "1",
+          controllerKind: "human",
+          person: { accountId: makeUuid(299), username: "Opponent" },
+          clock: null,
+        },
+      ],
+      nextCursor: null,
+    });
+  }
+  if (method === "POST" && path === `/v1/games/${REPLAY_GAME_ID}/history`) {
+    const query = (body ?? {}) as Record<string, unknown>;
+    const basis3 = {
+      gameId: REPLAY_GAME_ID,
+      contextId: REPLAY_CONTEXT_ID,
+      epoch: "1",
+      revision: "3",
+    };
+    return apiSuccess({
+      query,
+      viewerSeatId: VIEWER_SEAT,
+      hasMore: false,
+      scannedThrough: {
+        basis: basis3,
+        viewerSeatId: VIEWER_SEAT,
+        throughEventSequence: "3",
+        token: "replay-scan-3",
+      },
+      events: [
+        {
+          basis: { ...basis3, revision: "1" },
+          viewerSeatId: VIEWER_SEAT,
+          eventSequence: "1",
+          changes: [
+            {
+              kind: "turn",
+              turn: {
+                number: "1",
+                activeSeatIds: [VIEWER_SEAT],
+                prioritySeatIds: [VIEWER_SEAT],
+                phase: "precombat-main",
+                step: "precombat-main",
+              },
+            },
+          ],
+        },
+        {
+          basis: { ...basis3, revision: "2" },
+          viewerSeatId: VIEWER_SEAT,
+          eventSequence: "2",
+          changes: [{ kind: "life", seatId: OPPONENT_SEAT, before: "17", after: "16" }],
+        },
+        {
+          basis: basis3,
+          viewerSeatId: VIEWER_SEAT,
+          eventSequence: "3",
+          changes: [{ kind: "life", seatId: OPPONENT_SEAT, before: "16", after: "15" }],
+        },
+      ],
+    });
+  }
+  if (method === "POST" && path === `/v1/games/${REPLAY_GAME_ID}/replay`) {
+    const req = (body ?? {}) as {
+      atEventSequence?: string;
+      fromEventSequence?: string;
+      mode?: string;
+      history?: Record<string, unknown>;
+    };
+    const atSeq = (req.atEventSequence === "2" || req.atEventSequence === "3"
+      ? req.atEventSequence
+      : "1") as "1" | "2" | "3";
+    const fromSeq =
+      typeof req.fromEventSequence === "string" ? req.fromEventSequence : null;
+    replayRequestsObserved.push({
+      atEventSequence: atSeq,
+      fromEventSequence: fromSeq,
+      mode: String(req.mode ?? "completed-full-information"),
+    });
+    const snapshot = buildReplaySnapshot(atSeq, fromSeq);
+    const basis1 = {
+      gameId: REPLAY_GAME_ID,
+      contextId: REPLAY_CONTEXT_ID,
+      epoch: "1",
+      revision: "1",
+    };
+    return apiSuccess({
+      request: req,
+      releaseId: makeUuid(4040),
+      schemaRevision: "spellwake-replay-v2",
+      snapshot,
+      history: {
+        query: req.history ?? {
+          gameId: REPLAY_GAME_ID,
+          contextId: REPLAY_CONTEXT_ID,
+          cursor: null,
+          limit: "1",
+        },
+        viewerSeatId: VIEWER_SEAT,
+        hasMore: atSeq !== "1",
+        scannedThrough: {
+          basis: basis1,
+          viewerSeatId: VIEWER_SEAT,
+          throughEventSequence: "1",
+          token: "replay-frame-scan-1",
+        },
+        events: [
+          {
+            basis: basis1,
+            viewerSeatId: VIEWER_SEAT,
+            eventSequence: "1",
+            changes: [{ kind: "life", seatId: VIEWER_SEAT, before: "20", after: "20" }],
+          },
+        ],
+      },
     });
   }
   if (method === "GET" && path === `/v1/matches/${MATCH_ID}`) {
@@ -690,7 +1055,12 @@ await withPlayE2eRuntime(
                 controller.enqueue(
                   encoder.encode((event as CustomEvent<string>).detail),
                 );
+              const disconnect = () => {
+                cleanup();
+                if (controller.desiredSize !== null) controller.close();
+              };
               window.addEventListener("fixture-snapshot", push);
+              window.addEventListener("fixture-disconnect", disconnect);
               const timer = window.setInterval(
                 () => controller.enqueue(encoder.encode(": keepalive\n\n")),
                 5000,
@@ -698,6 +1068,7 @@ await withPlayE2eRuntime(
               cleanup = () => {
                 window.clearInterval(timer);
                 window.removeEventListener("fixture-snapshot", push);
+                window.removeEventListener("fixture-disconnect", disconnect);
               };
               init?.signal?.addEventListener(
                 "abort",
@@ -885,7 +1256,270 @@ await withPlayE2eRuntime(
           };
         })();
 
-        // ── Scenario 2: Battlefield hover ───────────────────────────────────
+        // ── Scenario 2: Mid-lift interruption (hand hover + foreground inspect) ──
+        const midLiftInterruption = await (async () => {
+          const waitFrames = (count = 2) =>
+            page.evaluate(
+              (n: number) =>
+                new Promise<void>((resolve) => {
+                  let left = n;
+                  const tick = () => {
+                    left -= 1;
+                    if (left <= 0) resolve();
+                    else requestAnimationFrame(tick);
+                  };
+                  requestAnimationFrame(tick);
+                }),
+              count,
+            );
+          const speedOf = (
+            vel?: { x: number; y: number; z: number } | undefined,
+          ): number =>
+            vel ? Number(Math.hypot(vel.x, vel.y, vel.z).toFixed(4)) : 0;
+
+          // 2A. Hand hover mid-lift reversal
+          await page.mouse.move(40, 120);
+          await waitFrames(6);
+          const handBeforeDiag = await readDiagnostics(page);
+          const handBefore =
+            handBeforeDiag.scene!.actorsByKey[MID_LIFT_HAND_HANDLE] ?? null;
+          assertCondition(
+            handBefore !== null,
+            `Expected hand actor for ${MID_LIFT_HAND_HANDLE}`,
+          );
+          const restingY = handBefore.position.y;
+          const handBtn = page
+            .locator(`[data-anchor="card:${MID_LIFT_HAND_HANDLE}"] > button`)
+            .first();
+          const handBox = await handBtn.boundingBox();
+          assertCondition(
+            handBox !== null,
+            `Missing bounding box for ${MID_LIFT_HAND_HANDLE}`,
+          );
+
+          await page.mouse.move(
+            handBox.x + handBox.width / 2,
+            Math.min(CI_VIEWPORT.height - 10, handBox.y + handBox.height - 10),
+          );
+          // Capture live mid-air pose & non-zero spring velocity before settle.
+          const handMidHandle = await page.waitForFunction(
+            ({ handle, restY }: { handle: string; restY: number }) => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              const a = diag?.scene?.actorsByKey[handle];
+              if (!a || !a.raised) return null;
+              const spd = a.velocity
+                ? Math.hypot(a.velocity.x, a.velocity.y, a.velocity.z)
+                : 0;
+              if (a.position.y > restY + 0.004 && spd > 0.005) {
+                return {
+                  actorInstanceId: a.actorInstanceId,
+                  y: a.position.y,
+                  speed: Number(spd.toFixed(4)),
+                };
+              }
+              return null;
+            },
+            { handle: MID_LIFT_HAND_HANDLE, restY: restingY },
+            { timeout: 10_000, polling: "raf" },
+          );
+          const handMid = (await handMidHandle.jsonValue()) as {
+            actorInstanceId: number;
+            y: number;
+            speed: number;
+          };
+
+          // Interrupt immediately mid-lift!
+          await page.mouse.move(40, 120);
+          await waitFrames(1);
+          const firstReverseDiag = await readDiagnostics(page);
+          const handFirstRev =
+            firstReverseDiag.scene!.actorsByKey[MID_LIFT_HAND_HANDLE] ?? null;
+          const firstReverseY = handFirstRev?.position.y ?? restingY;
+          const handFirstReverseSpeed = speedOf(handFirstRev?.velocity);
+
+          // Wait for smooth return to resting Y.
+          await page.waitForFunction(
+            ({ handle, restY }: { handle: string; restY: number }) => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              const a = diag?.scene?.actorsByKey[handle];
+              return Boolean(
+                a && !a.raised && Math.abs(a.position.y - restY) < 0.02,
+              );
+            },
+            { handle: MID_LIFT_HAND_HANDLE, restY: restingY },
+            { timeout: 10_000 },
+          );
+          const handAfterDiag = await readDiagnostics(page);
+          const handAfter =
+            handAfterDiag.scene!.actorsByKey[MID_LIFT_HAND_HANDLE] ?? null;
+          const settledY = handAfter?.position.y ?? restingY;
+          const handReversedSmoothly =
+            handMid.y > restingY + 0.004 &&
+            handMid.speed > 0 &&
+            firstReverseY > restingY + 0.002 &&
+            handFirstReverseSpeed > 0 &&
+            Math.abs(settledY - restingY) < 0.02;
+
+          // 2B. Foreground inspection mid-lift reversal
+          await page.mouse.move(40, 120);
+          await waitFrames(4);
+          const inspectBeforeDiag = await readDiagnostics(page);
+          const inspectBefore =
+            inspectBeforeDiag.scene!.actorsByKey[CAST_SOURCE_HANDLE] ?? null;
+          assertCondition(
+            inspectBefore !== null,
+            `Expected hand actor for ${CAST_SOURCE_HANDLE}`,
+          );
+          const inspectTarget = page
+            .locator(`[data-anchor="card:${CAST_SOURCE_HANDLE}"] > button`)
+            .first();
+          await inspectTarget.click({ timeout: 15_000 });
+          const inspectMidHandle = await page.waitForFunction(
+            (handle: string) => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              const a = diag?.scene?.actorsByKey[handle];
+              if (!a || !a.inspected || a.currentSpace !== "foreground") {
+                return null;
+              }
+              const spd = a.velocity
+                ? Math.hypot(a.velocity.x, a.velocity.y, a.velocity.z)
+                : 0;
+              if (spd > 0.01) {
+                return {
+                  actorInstanceId: a.actorInstanceId,
+                  scale: a.scale,
+                  visible: a.visible,
+                  speed: Number(spd.toFixed(4)),
+                };
+              }
+              return null;
+            },
+            CAST_SOURCE_HANDLE,
+            { timeout: 10_000, polling: "raf" },
+          );
+          const inspectMid = (await inspectMidHandle.jsonValue()) as {
+            actorInstanceId: number;
+            scale: number;
+            visible: boolean;
+            speed: number;
+          };
+
+          // Interrupt inspection mid-lift via Escape!
+          await page.keyboard.press("Escape");
+          await waitFrames(1);
+          const inspectRevDiag = await readDiagnostics(page);
+          const inspectRev =
+            inspectRevDiag.scene!.actorsByKey[CAST_SOURCE_HANDLE] ?? null;
+          const firstReverseScale = inspectRev?.scale ?? 0;
+          const inspectFirstReverseSpeed = speedOf(inspectRev?.velocity);
+          const inspectReturningOnFirstReverse = Boolean(
+            inspectRev?.inspectReturning,
+          );
+
+          await page.waitForFunction(
+            (handle: string) => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              const a = diag?.scene?.actorsByKey[handle];
+              return Boolean(
+                a &&
+                  a.visible &&
+                  !a.inspected &&
+                  !a.inspectReturning &&
+                  a.currentSpace === "camera",
+              );
+            },
+            CAST_SOURCE_HANDLE,
+            { timeout: 10_000 },
+          );
+          const inspectAfterDiag = await readDiagnostics(page);
+          const inspectAfter =
+            inspectAfterDiag.scene!.actorsByKey[CAST_SOURCE_HANDLE] ?? null;
+          const inspectVisibleThroughout = Boolean(
+            inspectMid.visible &&
+              (inspectRev?.visible ?? false) &&
+              (inspectAfter?.visible ?? false),
+          );
+          const inspectReversedSmoothly =
+            inspectMid.speed > 0 &&
+            inspectReturningOnFirstReverse &&
+            inspectFirstReverseSpeed > 0 &&
+            firstReverseScale > (inspectAfter?.scale ?? 0) + 0.01;
+
+          return {
+            handHover: {
+              targetHandle: MID_LIFT_HAND_HANDLE,
+              actorInstanceIdBefore: handBefore.actorInstanceId,
+              actorInstanceIdDuring: handMid.actorInstanceId,
+              actorInstanceIdAfter: handAfter?.actorInstanceId ?? null,
+              materialInstanceIdBefore: handBefore.materialInstanceId,
+              materialInstanceIdAfter: handAfter?.materialInstanceId ?? null,
+              restingY,
+              midAirY: handMid.y,
+              firstReverseY,
+              firstReverseSpeed: handFirstReverseSpeed,
+              settledY,
+              midAirSpeed: handMid.speed,
+              reversedFromLivePoseWithoutSnap: handReversedSmoothly,
+              fullSceneRebuildsDelta:
+                handAfterDiag.scene!.fullSceneRebuilds -
+                handBeforeDiag.scene!.fullSceneRebuilds,
+              actorsCreatedDelta:
+                handAfterDiag.scene!.actorsCreated -
+                handBeforeDiag.scene!.actorsCreated,
+              actorsDisposedDelta:
+                handAfterDiag.scene!.actorsDisposed -
+                handBeforeDiag.scene!.actorsDisposed,
+            },
+            foregroundInspect: {
+              targetHandle: CAST_SOURCE_HANDLE,
+              actorInstanceIdBefore: inspectBefore.actorInstanceId,
+              actorInstanceIdDuring: inspectMid.actorInstanceId,
+              actorInstanceIdAfter: inspectAfter?.actorInstanceId ?? null,
+              materialInstanceIdBefore: inspectBefore.materialInstanceId,
+              materialInstanceIdAfter: inspectAfter?.materialInstanceId ?? null,
+              midAirScale: inspectMid.scale,
+              firstReverseScale,
+              firstReverseSpeed: inspectFirstReverseSpeed,
+              inspectReturningOnFirstReverse,
+              settledScale: inspectAfter?.scale ?? 0,
+              midAirSpeed: inspectMid.speed,
+              visibleThroughout: inspectVisibleThroughout,
+              reversedFromLivePoseWithoutSnap: inspectReversedSmoothly,
+              actorsCreatedDelta:
+                inspectAfterDiag.scene!.actorsCreated -
+                inspectBeforeDiag.scene!.actorsCreated,
+              actorsDisposedDelta:
+                inspectAfterDiag.scene!.actorsDisposed -
+                inspectBeforeDiag.scene!.actorsDisposed,
+            },
+          };
+        })();
+
+        // ── Scenario 2B: Battlefield hover ──────────────────────────────────
         const battlefieldHover = await (async () => {
           await page.mouse.move(40, 120);
           const before = await readDiagnostics(page);
@@ -1048,6 +1682,189 @@ await withPlayE2eRuntime(
             foilStageActiveDuringInspect: duringClick.foilStages.foilStageActive,
             clickToInspectLatencyMs,
             closeToRestoreLatencyMs,
+          };
+
+          // 3A-2: Inspect a foil battlefield permanent
+          await page.mouse.move(40, 120);
+          const bfFoilLocator = page
+            .locator(`[data-anchor="card:${BF_HOVER_HANDLE}"] > button`)
+            .first();
+          const beforeBfFoil = await readDiagnostics(page);
+          const actorBeforeBfFoil =
+            beforeBfFoil.scene!.actorsByKey[BF_HOVER_HANDLE] ?? null;
+          assertCondition(
+            actorBeforeBfFoil !== null,
+            `Expected foil battlefield actor for ${BF_HOVER_HANDLE}`,
+          );
+          await bfFoilLocator.click({ timeout: 15_000 });
+          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+          await page.waitForFunction(
+            (handle: string) => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              const a = diag?.scene?.actorsByKey[handle];
+              return Boolean(a && a.inspected && a.currentSpace === "foreground");
+            },
+            BF_HOVER_HANDLE,
+            { timeout: 10_000 },
+          );
+          const duringBfFoil = await readDiagnostics(page);
+          const actorDuringBfFoil =
+            duringBfFoil.scene!.actorsByKey[BF_HOVER_HANDLE] ?? null;
+          const bfFoilZoomMounted = await page.evaluate(
+            () => document.querySelector("[data-zoom-card]") !== null,
+          );
+          await page.keyboard.press("Escape");
+          await inspectLocator.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
+          await page.waitForFunction(
+            (handle: string) => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              const a = diag?.scene?.actorsByKey[handle];
+              return Boolean(a && a.visible && !a.inspected && a.currentSpace === "world");
+            },
+            BF_HOVER_HANDLE,
+            { timeout: 10_000 },
+          );
+          const afterBfFoil = await readDiagnostics(page);
+          const actorAfterBfFoil =
+            afterBfFoil.scene!.actorsByKey[BF_HOVER_HANDLE] ?? null;
+
+          const foilBattlefieldInspect = {
+            targetHandle: BF_HOVER_HANDLE,
+            actorInstanceIdBefore: actorBeforeBfFoil.actorInstanceId,
+            actorInstanceIdDuring: actorDuringBfFoil?.actorInstanceId ?? null,
+            actorInstanceIdAfterClose: actorAfterBfFoil?.actorInstanceId ?? null,
+            actorMaterialIdBefore: actorBeforeBfFoil.materialInstanceId,
+            actorMaterialIdDuring: actorDuringBfFoil?.materialInstanceId ?? null,
+            actorMaterialIdAfterClose: actorAfterBfFoil?.materialInstanceId ?? null,
+            faceSourceKeyBefore: actorBeforeBfFoil.faceSourceKey,
+            faceSourceKeyDuring: actorDuringBfFoil?.faceSourceKey ?? "",
+            hasFoilLeaseBefore: actorBeforeBfFoil.hasFoilLease,
+            hasFoilLeaseDuring: actorDuringBfFoil?.hasFoilLease ?? false,
+            hasFoilLeaseAfterClose: actorAfterBfFoil?.hasFoilLease ?? false,
+            actorVisibleDuringInspect: actorDuringBfFoil?.visible ?? false,
+            enteredForegroundSpace: actorDuringBfFoil?.currentSpace === "foreground",
+            zoomCardMounted: bfFoilZoomMounted,
+            foilStageCreatedDelta:
+              duringBfFoil.foilStages.foilStageCreated -
+              beforeBfFoil.foilStages.foilStageCreated,
+            actorsCreatedDelta:
+              afterBfFoil.scene!.actorsCreated - beforeBfFoil.scene!.actorsCreated,
+            actorsDisposedDelta:
+              afterBfFoil.scene!.actorsDisposed - beforeBfFoil.scene!.actorsDisposed,
+          };
+
+          // 3A-3: Inspect a tapped battlefield permanent
+          await page.mouse.move(40, 120);
+          const tappedLocator = page
+            .locator(`[data-anchor="card:${TAPPED_BF_HANDLE}"] > button`)
+            .first();
+          const beforeTapped = await readDiagnostics(page);
+          const actorBeforeTapped =
+            beforeTapped.scene!.actorsByKey[TAPPED_BF_HANDLE] ?? null;
+          assertCondition(
+            actorBeforeTapped !== null,
+            `Expected tapped battlefield actor for ${TAPPED_BF_HANDLE}`,
+          );
+          await tappedLocator.click({ timeout: 15_000 });
+          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+          // Wait until foreground inspection rotates the tapped card cleanly upright.
+          await page.waitForFunction(
+            (handle: string) => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              const a = diag?.scene?.actorsByKey[handle];
+              return Boolean(
+                a &&
+                  a.inspected &&
+                  a.currentSpace === "foreground" &&
+                  Math.abs(a.rotation?.z ?? 99) < 0.35,
+              );
+            },
+            TAPPED_BF_HANDLE,
+            { timeout: 10_000 },
+          );
+          const duringTapped = await readDiagnostics(page);
+          const actorDuringTapped =
+            duringTapped.scene!.actorsByKey[TAPPED_BF_HANDLE] ?? null;
+          const tappedZoomMounted = await page.evaluate(
+            () => document.querySelector("[data-zoom-card]") !== null,
+          );
+
+          await page.keyboard.press("Escape");
+          await inspectLocator.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
+          // Wait until the actor returns to battlefield world space and restores tapped orientation.
+          await page.waitForFunction(
+            (handle: string) => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              const a = diag?.scene?.actorsByKey[handle];
+              return Boolean(
+                a &&
+                  a.visible &&
+                  !a.inspected &&
+                  !a.inspectReturning &&
+                  a.currentSpace === "world" &&
+                  Math.abs(a.rotation?.z ?? 0) > 1.0,
+              );
+            },
+            TAPPED_BF_HANDLE,
+            { timeout: 10_000 },
+          );
+          const afterTapped = await readDiagnostics(page);
+          const actorAfterTapped =
+            afterTapped.scene!.actorsByKey[TAPPED_BF_HANDLE] ?? null;
+
+          const tappedPermanentInspect = {
+            targetHandle: TAPPED_BF_HANDLE,
+            actorInstanceIdBefore: actorBeforeTapped.actorInstanceId,
+            actorInstanceIdDuring: actorDuringTapped?.actorInstanceId ?? null,
+            actorInstanceIdAfterClose: actorAfterTapped?.actorInstanceId ?? null,
+            actorMaterialIdBefore: actorBeforeTapped.materialInstanceId,
+            actorMaterialIdDuring: actorDuringTapped?.materialInstanceId ?? null,
+            actorMaterialIdAfterClose: actorAfterTapped?.materialInstanceId ?? null,
+            restingRotateDegBefore: actorBeforeTapped.rotateDeg ?? null,
+            restingAbsRotationZBefore: Number(
+              Math.abs(actorBeforeTapped.rotation?.z ?? 0).toFixed(4),
+            ),
+            inspectAbsRotationZDuring: Number(
+              Math.abs(actorDuringTapped?.rotation?.z ?? 0).toFixed(4),
+            ),
+            restoredAbsRotationZAfterClose: Number(
+              Math.abs(actorAfterTapped?.rotation?.z ?? 0).toFixed(4),
+            ),
+            enteredForegroundSpace: actorDuringTapped?.currentSpace === "foreground",
+            returnedToWorldSpace: actorAfterTapped?.currentSpace === "world",
+            actorVisibleDuringInspect: actorDuringTapped?.visible ?? false,
+            zoomCardMounted: tappedZoomMounted,
+            foilStageCreatedDelta:
+              duringTapped.foilStages.foilStageCreated -
+              beforeTapped.foilStages.foilStageCreated,
+            actorsCreatedDelta:
+              afterTapped.scene!.actorsCreated - beforeTapped.scene!.actorsCreated,
+            actorsDisposedDelta:
+              afterTapped.scene!.actorsDisposed - beforeTapped.scene!.actorsDisposed,
           };
 
           // 3B. Keyboard inspection (focus button + Enter)
@@ -1241,7 +2058,13 @@ await withPlayE2eRuntime(
             cycleCloseLatencyMs: summarizeDistributionMs(closeLatencies),
           };
 
-          return { clickInspect, keyboardInspect, soak50Cycles };
+          return {
+            clickInspect,
+            foilBattlefieldInspect,
+            tappedPermanentInspect,
+            keyboardInspect,
+            soak50Cycles,
+          };
         })();
 
         // ── Scenario 4: Graveyard open -> inspect -> dismiss ────────────────
@@ -1315,14 +2138,21 @@ await withPlayE2eRuntime(
             },
             { dialogSel: pileDialogSelector, physicalSel: physicalGySelector },
           );
+          let inspectedActorPreserved = false;
+          const graveyardActorCount = beforeInspectDiag.scene?.actors.filter(
+            (a) => a.zone === "pile",
+          ).length ?? 0;
           if (openState.physicalPileMounted && pileActorBefore && openState.cardKey) {
             const duringInspectDiag = await readDiagnostics(page);
             const pileActorDuring =
               duringInspectDiag.scene?.actorsByKey[openState.cardKey] ?? null;
-            assertCondition(
+            inspectedActorPreserved = Boolean(
               pileActorDuring !== null &&
                 pileActorDuring.visible &&
                 pileActorDuring.actorInstanceId === pileActorBefore.actorInstanceId,
+            );
+            assertCondition(
+              inspectedActorPreserved,
               `Graveyard inspected card must preserve the exact live 3D pile actor (${pileActorBefore.actorInstanceId} -> ${pileActorDuring?.actorInstanceId ?? "missing"})`,
             );
           }
@@ -1362,6 +2192,8 @@ await withPlayE2eRuntime(
             openToFanLatencyMs,
             fanToInspectLatencyMs,
             inspectDismissToFanLatencyMs,
+            graveyardActorCount,
+            inspectedActorPreserved,
           };
         })();
 
@@ -1404,6 +2236,16 @@ await withPlayE2eRuntime(
               `Physical library spread must render ONLY the scrub slider (found ${libDom.zeroChromeViolations} title/tab/close elements)`,
             );
           }
+
+          const sliderValueText =
+            (await scrubSlider.getAttribute("aria-valuetext")) ?? "";
+          const countMatch = /\bof\s+(\d+)\b/.exec(sliderValueText);
+          const sliderMax = Number(await scrubSlider.getAttribute("max"));
+          const libraryCardCount = countMatch
+            ? Number(countMatch[1])
+            : Number.isFinite(sliderMax)
+              ? Math.round(sliderMax) + 1
+              : 0;
 
           // Scrub through the library with keyboard arrows on the slider.
           await scrubSlider.focus();
@@ -1472,10 +2314,648 @@ await withPlayE2eRuntime(
             scrubCompleted,
             scrubSteps,
             hiddenCardsConcealed,
+            libraryCardCount,
           };
         })();
 
-        // ── Scenario 6: Drag & cast -> stack -> resolve ─────────────────────
+        // Helper for monotonically advancing authoritative live snapshots across Scenarios 8–17.
+        let liveSeqCounter = Number(BASE_SNAPSHOT.throughEventSequence);
+        const allocLiveSeq = () => String(++liveSeqCounter);
+        const pushSseSnapshot = async (next: PlayerSnapshot) => {
+          currentView = next;
+          const detail = streamPayload();
+          await page.evaluate((payload: string) => {
+            window.dispatchEvent(
+              new CustomEvent("fixture-snapshot", { detail: payload }),
+            );
+          }, detail);
+        };
+        const waitTravelSettled = async () => {
+          await page.waitForFunction(
+            () => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              return (
+                (diag?.scene?.activeTransientTravelCount ?? 0) === 0 &&
+                (diag?.scene?.leavingActorCount ?? 0) === 0
+              );
+            },
+            undefined,
+            { timeout: 15_000 },
+          );
+        };
+        const dragHandCard = async (handle: string) => {
+          await page.mouse.move(40, 120);
+          const cardBtn = page
+            .locator(
+              `[data-anchor="card:${handle}"] > button[data-playable="true"]`,
+            )
+            .first();
+          const slot = await cardBtn.boundingBox();
+          assertCondition(slot !== null, `Missing hand card bounding box for ${handle}`);
+          await page.mouse.move(
+            slot.x + slot.width / 2,
+            Math.min(CI_VIEWPORT.height - 14, slot.y + slot.height - 10),
+          );
+          await page.mouse.down();
+          await page.mouse.move(
+            CI_VIEWPORT.width / 2,
+            CI_VIEWPORT.height * 0.42,
+            { steps: 8 },
+          );
+          await page.mouse.up();
+        };
+
+        // ── Scenario 11: Cancel a targeted spell ────────────────────────────
+        const cancelTargetedSpell = await (async () => {
+          const before = await readDiagnostics(page);
+          const handActor =
+            before.scene!.actorsByKey[TARGETED_CANCEL_HANDLE] ?? null;
+          assertCondition(
+            handActor !== null,
+            `Expected hand actor for targeted spell ${TARGETED_CANCEL_HANDLE}`,
+          );
+          await dragHandCard(TARGETED_CANCEL_HANDLE);
+          const castEl = page
+            .locator(
+              `[data-physical-cast="${TARGETED_CANCEL_HANDLE}"], [data-cast-handle="${TARGETED_CANCEL_HANDLE}"]`,
+            )
+            .first();
+          await castEl.waitFor({ state: "visible", timeout: 15_000 });
+          const domCastSourceMounted = await page.evaluate(
+            () =>
+              document.querySelector("[data-cast-handle]") !== null ||
+              document.querySelector("[data-physical-cast] img") !== null,
+          );
+          const during = await readDiagnostics(page);
+          const castingActor =
+            during.scene!.actors.find(
+              (a) =>
+                a.actorInstanceId === handActor.actorInstanceId && a.visible,
+            ) ?? null;
+
+          // Cancel via Escape and confirm exact same actor returns smoothly to hand slot.
+          await page.keyboard.press("Escape");
+          await castEl.waitFor({ state: "hidden", timeout: 10_000 });
+          await page.waitForFunction(
+            (handle: string) => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              const a = diag?.scene?.actorsByKey[handle];
+              return Boolean(
+                a && a.visible && a.zone === "hand" && a.currentSpace === "camera",
+              );
+            },
+            TARGETED_CANCEL_HANDLE,
+            { timeout: 10_000 },
+          );
+          const after = await readDiagnostics(page);
+          const restored =
+            after.scene!.actorsByKey[TARGETED_CANCEL_HANDLE] ?? null;
+          return {
+            sourceHandHandle: TARGETED_CANCEL_HANDLE,
+            handActorInstanceIdBefore: handActor.actorInstanceId,
+            handActorMaterialIdBefore: handActor.materialInstanceId,
+            castingActorInstanceId: castingActor?.actorInstanceId ?? null,
+            castingActorMaterialId: castingActor?.materialInstanceId ?? null,
+            castingEnteredForeground: castingActor?.currentSpace === "foreground",
+            domCastSourceMounted,
+            restoredActorInstanceId: restored?.actorInstanceId ?? null,
+            restoredActorMaterialId: restored?.materialInstanceId ?? null,
+            restoredToHandZone:
+              restored?.zone === "hand" && restored.currentSpace === "camera",
+            actorsDisposedDelta:
+              after.scene!.actorsDisposed - before.scene!.actorsDisposed,
+          };
+        })();
+
+        // ── Scenarios 9, 8 & 13: Immediate cast -> Cast on occupied stack -> Resolve instant ──
+        const { immediateServerCast, castWhileStackOccupied, resolveInstant } =
+          await (async () => {
+            const batchUrl = `${runtime.apiOrigin}/v1/games/${GAME_ID}/cast-batch`;
+            const matronObj = BASE_SNAPSHOT.visibleObjects.find(
+              (o) => o.handle === IMMEDIATE_CAST_HANDLE,
+            )!;
+            const shockObj = BASE_SNAPSHOT.visibleObjects.find(
+              (o) => o.handle === STACK_SECOND_INSTANT_HANDLE,
+            )!;
+            let activeMode: "immediate" | "second" = "immediate";
+
+            const buildImmediateStackSnap = (): PlayerSnapshot => {
+              const prevSeq = currentView.throughEventSequence;
+              const seq = allocLiveSeq();
+              return {
+                ...currentView,
+                basis: { ...currentView.basis, revision: seq },
+                throughEventSequence: seq,
+                castOffers: currentView.castOffers?.filter(
+                  (o) => o.source !== IMMEDIATE_CAST_HANDLE,
+                ),
+                movements: {
+                  fromEventSequence: prevSeq,
+                  toEventSequence: seq,
+                  continuityMode: "forward",
+                  events: [
+                    {
+                      eventSequence: seq,
+                      batchId: `batch-imm-cast-${seq}`,
+                      category: "stack",
+                      reason: "cast-commit",
+                      breaksContinuity: false,
+                      sources: [
+                        {
+                          handle: IMMEDIATE_CAST_HANDLE,
+                          zone: "hand",
+                          ownerSeatId: VIEWER_SEAT,
+                          controllerSeatId: VIEWER_SEAT,
+                          visibility: "known",
+                        },
+                      ],
+                      destinations: [
+                        {
+                          handle: "obj-stack-matron-1",
+                          stackHandle: "stack-matron-1",
+                          zone: "stack",
+                          ownerSeatId: VIEWER_SEAT,
+                          controllerSeatId: VIEWER_SEAT,
+                          visibility: "known",
+                        },
+                      ],
+                    },
+                  ],
+                  handleContinuity: [],
+                },
+                visibleObjects: [
+                  ...currentView.visibleObjects.filter(
+                    (o) => o.handle !== IMMEDIATE_CAST_HANDLE,
+                  ),
+                  {
+                    ...matronObj,
+                    handle: "obj-stack-matron-1",
+                    zone: "zone-stack",
+                    controllerSeatId: VIEWER_SEAT,
+                  },
+                ],
+                zones: currentView.zones.map((z) =>
+                  z.visibility !== "visible"
+                    ? z
+                    : z.zoneType === "stack"
+                      ? { ...z, objects: [...z.objects, "obj-stack-matron-1"] }
+                      : {
+                          ...z,
+                          objects: z.objects.filter(
+                            (id) => id !== IMMEDIATE_CAST_HANDLE,
+                          ),
+                        },
+                ),
+                players: currentView.players.map((p) =>
+                  p.seatId !== VIEWER_SEAT
+                    ? p
+                    : { ...p, handCount: String(Number(p.handCount) - 1) },
+                ),
+                stack: [
+                  {
+                    handle: "stack-matron-1",
+                    controllerSeatId: VIEWER_SEAT,
+                    sourceObject: "obj-stack-matron-1",
+                    label: "Goblin Matron",
+                    targets: [],
+                    unavailableTargets: "0",
+                  },
+                ],
+              };
+            };
+
+            const buildSecondStackSnap = (): PlayerSnapshot => {
+              const prevSeq = currentView.throughEventSequence;
+              const seq = allocLiveSeq();
+              return {
+                ...currentView,
+                basis: { ...currentView.basis, revision: seq },
+                throughEventSequence: seq,
+                castOffers: currentView.castOffers?.filter(
+                  (o) => o.source !== STACK_SECOND_INSTANT_HANDLE,
+                ),
+                movements: {
+                  fromEventSequence: prevSeq,
+                  toEventSequence: seq,
+                  continuityMode: "forward",
+                  events: [
+                    {
+                      eventSequence: seq,
+                      batchId: `batch-stack-2nd-${seq}`,
+                      category: "stack",
+                      reason: "cast-commit",
+                      breaksContinuity: false,
+                      sources: [
+                        {
+                          handle: STACK_SECOND_INSTANT_HANDLE,
+                          zone: "hand",
+                          ownerSeatId: VIEWER_SEAT,
+                          controllerSeatId: VIEWER_SEAT,
+                          visibility: "known",
+                        },
+                      ],
+                      destinations: [
+                        {
+                          handle: "obj-stack-shock-1",
+                          stackHandle: "stack-shock-1",
+                          zone: "stack",
+                          ownerSeatId: VIEWER_SEAT,
+                          controllerSeatId: VIEWER_SEAT,
+                          visibility: "known",
+                        },
+                      ],
+                    },
+                  ],
+                  // Rotate existing stack spell handles to verify continuity across rotation!
+                  handleContinuity: [
+                    {
+                      previousHandle: "stack-matron-1",
+                      currentHandle: "stack-matron-2",
+                    },
+                    {
+                      previousHandle: "obj-stack-matron-1",
+                      currentHandle: "obj-stack-matron-2",
+                    },
+                  ],
+                },
+                visibleObjects: [
+                  ...currentView.visibleObjects
+                    .filter(
+                      (o) =>
+                        o.handle !== STACK_SECOND_INSTANT_HANDLE &&
+                        o.handle !== "obj-stack-matron-1",
+                    ),
+                  {
+                    ...matronObj,
+                    handle: "obj-stack-matron-2",
+                    zone: "zone-stack",
+                    controllerSeatId: VIEWER_SEAT,
+                  },
+                  {
+                    ...shockObj,
+                    handle: "obj-stack-shock-1",
+                    zone: "zone-stack",
+                    controllerSeatId: VIEWER_SEAT,
+                  },
+                ],
+                zones: currentView.zones.map((z) =>
+                  z.visibility !== "visible"
+                    ? z
+                    : z.zoneType === "stack"
+                      ? {
+                          ...z,
+                          objects: ["obj-stack-matron-2", "obj-stack-shock-1"],
+                        }
+                      : {
+                          ...z,
+                          objects: z.objects.filter(
+                            (id) => id !== STACK_SECOND_INSTANT_HANDLE,
+                          ),
+                        },
+                ),
+                players: currentView.players.map((p) =>
+                  p.seatId !== VIEWER_SEAT
+                    ? p
+                    : { ...p, handCount: String(Number(p.handCount) - 1) },
+                ),
+                stack: [
+                  {
+                    handle: "stack-matron-2",
+                    controllerSeatId: VIEWER_SEAT,
+                    sourceObject: "obj-stack-matron-2",
+                    label: "Goblin Matron",
+                    targets: [],
+                    unavailableTargets: "0",
+                  },
+                  {
+                    handle: "stack-shock-1",
+                    controllerSeatId: VIEWER_SEAT,
+                    sourceObject: "obj-stack-shock-1",
+                    label: "Shock",
+                    targets: [],
+                    unavailableTargets: "0",
+                  },
+                ],
+              };
+            };
+
+            await page.route(batchUrl, async (route) => {
+              if (route.request().method() !== "POST") return route.fallback();
+              const { requestId } = route.request().postDataJSON().commands.at(-1);
+              // Immediate (0ms hold!) authoritative command-view response!
+              const snapshot =
+                activeMode === "immediate"
+                  ? buildImmediateStackSnap()
+                  : buildSecondStackSnap();
+              currentView = snapshot;
+              await route.fulfill({
+                headers: CORS_HEADERS,
+                json: {
+                  status: "success",
+                  data: {
+                    requestId,
+                    basis: snapshot.basis,
+                    actorSeatId: snapshot.viewerSeatId,
+                    snapshot,
+                  },
+                },
+              });
+            });
+
+            try {
+              // ── Scenario 9: Immediate server response ──
+              const beforeImm = await readDiagnostics(page);
+              const immHandActor =
+                beforeImm.scene!.actorsByKey[IMMEDIATE_CAST_HANDLE] ?? null;
+              assertCondition(
+                immHandActor !== null,
+                `Expected hand actor for ${IMMEDIATE_CAST_HANDLE}`,
+              );
+              await dragHandCard(IMMEDIATE_CAST_HANDLE);
+              await page
+                .locator('[data-physical-stack="1"]')
+                .waitFor({ state: "visible", timeout: 15_000 });
+              const afterImm = await readDiagnostics(page);
+              const immStackActor =
+                afterImm.scene!.actorsByKey["stack-matron-1"] ?? null;
+              const matchingOnStack = afterImm.scene!.actors.filter(
+                (a) => a.actorInstanceId === immHandActor.actorInstanceId,
+              ).length;
+              const immDom = await page.evaluate(() => ({
+                domCastSourceMounted:
+                  document.querySelector("[data-cast-handle]") !== null ||
+                  document.querySelector("[data-physical-cast] img") !== null,
+                domCompactSpellStackMounted:
+                  document.querySelector("[data-match-stack]") !== null ||
+                  document.querySelector("[data-physical-stack] img") !== null,
+              }));
+              const immediateServerCast = {
+                sourceHandHandle: IMMEDIATE_CAST_HANDLE,
+                stackHandle: "stack-matron-1",
+                handActorInstanceId: immHandActor.actorInstanceId,
+                handActorMaterialId: immHandActor.materialInstanceId,
+                stackActorInstanceId: immStackActor?.actorInstanceId ?? null,
+                stackActorMaterialId: immStackActor?.materialInstanceId ?? null,
+                matchingActorCountOnStack: matchingOnStack,
+                domCastSourceMounted: immDom.domCastSourceMounted,
+                domCompactSpellStackMounted: immDom.domCompactSpellStackMounted,
+                actorsDisposedDelta:
+                  afterImm.scene!.actorsDisposed -
+                  beforeImm.scene!.actorsDisposed,
+              };
+
+              // ── Scenario 8: Cast while another spell is already on the stack ──
+              activeMode = "second";
+              const beforeSecond = await readDiagnostics(page);
+              const existingStackBefore =
+                beforeSecond.scene!.actorsByKey["stack-matron-1"] ?? null;
+              const shockHandBefore =
+                beforeSecond.scene!.actorsByKey[STACK_SECOND_INSTANT_HANDLE] ??
+                null;
+              assertCondition(
+                existingStackBefore !== null && shockHandBefore !== null,
+                "Expected both existing stack actor and Shock hand actor before Scenario 8",
+              );
+              await dragHandCard(STACK_SECOND_INSTANT_HANDLE);
+              await page
+                .locator('[data-physical-stack="2"]')
+                .waitFor({ state: "visible", timeout: 15_000 });
+              const afterSecond = await readDiagnostics(page);
+              const existingStackAfter =
+                afterSecond.scene!.actorsByKey["stack-matron-2"] ?? null;
+              const shockStackAfter =
+                afterSecond.scene!.actorsByKey["stack-shock-1"] ?? null;
+              const domStackMounted = await page.evaluate(
+                () =>
+                  document.querySelector("[data-match-stack]") !== null ||
+                  document.querySelector("[data-physical-stack] img") !== null,
+              );
+              const castWhileStackOccupied = {
+                existingStackBeforeHandle: "stack-matron-1",
+                existingStackAfterHandle: "stack-matron-2",
+                newSpellHandHandle: STACK_SECOND_INSTANT_HANDLE,
+                newSpellStackHandle: "stack-shock-1",
+                existingActorInstanceIdBefore:
+                  existingStackBefore.actorInstanceId,
+                existingActorInstanceIdAfter:
+                  existingStackAfter?.actorInstanceId ?? null,
+                existingMaterialIdBefore:
+                  existingStackBefore.materialInstanceId,
+                existingMaterialIdAfter:
+                  existingStackAfter?.materialInstanceId ?? null,
+                newSpellActorInstanceIdBefore: shockHandBefore.actorInstanceId,
+                newSpellActorInstanceIdOnStack:
+                  shockStackAfter?.actorInstanceId ?? null,
+                newSpellMaterialIdBefore: shockHandBefore.materialInstanceId,
+                newSpellMaterialIdOnStack:
+                  shockStackAfter?.materialInstanceId ?? null,
+                physicalStackCountAfter: await page
+                  .locator('[data-physical-stack="2"]')
+                  .count()
+                  .then((n) => (n > 0 ? 2 : 0)),
+                domCompactSpellStackMounted: domStackMounted,
+                actorsDisposedDelta:
+                  afterSecond.scene!.actorsDisposed -
+                  beforeSecond.scene!.actorsDisposed,
+              };
+
+              // ── Scenario 13: Resolve an instant (Stack -> owner's Graveyard) ──
+              const shockOriginActorId = shockHandBefore.actorInstanceId;
+              const shockOriginMaterialId = shockHandBefore.materialInstanceId;
+              const prevSeqResolveInst = currentView.throughEventSequence;
+              const resolveInstSeq = allocLiveSeq();
+              await pushSseSnapshot({
+                ...currentView,
+                basis: { ...currentView.basis, revision: resolveInstSeq },
+                throughEventSequence: resolveInstSeq,
+                movements: {
+                  fromEventSequence: prevSeqResolveInst,
+                  toEventSequence: resolveInstSeq,
+                  continuityMode: "forward",
+                  events: [
+                    {
+                      eventSequence: resolveInstSeq,
+                      batchId: `batch-resolve-instant-${resolveInstSeq}`,
+                      category: "zone",
+                      reason: "resolve-spell",
+                      breaksContinuity: false,
+                      sources: [
+                        {
+                          handle: "obj-stack-shock-1",
+                          stackHandle: "stack-shock-1",
+                          zone: "stack",
+                          ownerSeatId: VIEWER_SEAT,
+                          controllerSeatId: VIEWER_SEAT,
+                          visibility: "known",
+                        },
+                      ],
+                      destinations: [
+                        {
+                          handle: "obj-gy-shock-1",
+                          zone: "graveyard",
+                          ownerSeatId: VIEWER_SEAT,
+                          visibility: "known",
+                        },
+                      ],
+                    },
+                  ],
+                  handleContinuity: [],
+                },
+                visibleObjects: [
+                  ...currentView.visibleObjects.filter(
+                    (o) => o.handle !== "obj-stack-shock-1",
+                  ),
+                  {
+                    ...shockObj,
+                    handle: "obj-gy-shock-1",
+                    zone: "zone-graveyard-s1",
+                    controllerSeatId: null,
+                  },
+                ],
+                zones: currentView.zones.map((z) =>
+                  z.visibility !== "visible"
+                    ? z
+                    : z.zoneType === "stack"
+                      ? { ...z, objects: ["obj-stack-matron-2"] }
+                      : z.handle === "zone-graveyard-s1"
+                        ? { ...z, objects: [...z.objects, "obj-gy-shock-1"] }
+                        : z,
+                ),
+                stack: currentView.stack.filter(
+                  (s) => s.handle !== "stack-shock-1",
+                ),
+              });
+              await page
+                .locator('[data-physical-stack="1"]')
+                .waitFor({ state: "visible", timeout: 15_000 });
+              await waitTravelSettled();
+              const afterInstant = await readDiagnostics(page);
+              const instantTravel =
+                [...(afterInstant.scene!.recentTravelEvents ?? [])]
+                  .reverse()
+                  .find((e) => e.reason === "resolve-spell") ?? null;
+              const resolveInstant = {
+                sourceHandHandle: STACK_SECOND_INSTANT_HANDLE,
+                stackHandle: "stack-shock-1",
+                resolvedGraveyardHandle: "obj-gy-shock-1",
+                originatingActorInstanceId: shockOriginActorId,
+                originatingMaterialId: shockOriginMaterialId,
+                travelEventRecorded: instantTravel !== null,
+                travelActorInstanceId: instantTravel?.actorInstanceId ?? null,
+                travelMaterialId: instantTravel?.materialInstanceId ?? null,
+                travelReason: instantTravel?.reason ?? null,
+                activeTransientTravelAfterSettle:
+                  afterInstant.scene!.activeTransientTravelCount ?? 0,
+                graveyardContainsResolvedCard: currentView.zones.some(
+                  (z) =>
+                    z.handle === "zone-graveyard-s1" &&
+                    z.visibility === "visible" &&
+                    z.objects.includes("obj-gy-shock-1"),
+                ),
+              };
+
+              // Cleanly resolve remaining Goblin Matron to battlefield so stack is empty for Scenario 10/12.
+              const prevSeqMatron = currentView.throughEventSequence;
+              const matronResSeq = allocLiveSeq();
+              await pushSseSnapshot({
+                ...currentView,
+                basis: { ...currentView.basis, revision: matronResSeq },
+                throughEventSequence: matronResSeq,
+                movements: {
+                  fromEventSequence: prevSeqMatron,
+                  toEventSequence: matronResSeq,
+                  continuityMode: "forward",
+                  events: [
+                    {
+                      eventSequence: matronResSeq,
+                      batchId: `batch-resolve-matron-${matronResSeq}`,
+                      category: "zone",
+                      reason: "resolve-permanent",
+                      breaksContinuity: false,
+                      sources: [
+                        {
+                          handle: "obj-stack-matron-2",
+                          stackHandle: "stack-matron-2",
+                          zone: "stack",
+                          ownerSeatId: VIEWER_SEAT,
+                          controllerSeatId: VIEWER_SEAT,
+                          visibility: "known",
+                        },
+                      ],
+                      destinations: [
+                        {
+                          handle: "obj-bf-matron-1",
+                          zone: "battlefield",
+                          ownerSeatId: VIEWER_SEAT,
+                          controllerSeatId: VIEWER_SEAT,
+                          visibility: "known",
+                        },
+                      ],
+                    },
+                  ],
+                  handleContinuity: [],
+                },
+                visibleObjects: [
+                  ...currentView.visibleObjects.filter(
+                    (o) => o.handle !== "obj-stack-matron-2",
+                  ),
+                  {
+                    ...matronObj,
+                    handle: "obj-bf-matron-1",
+                    zone: "zone-battlefield",
+                    controllerSeatId: VIEWER_SEAT,
+                    tapped: false,
+                  },
+                ],
+                zones: currentView.zones.map((z) =>
+                  z.visibility !== "visible"
+                    ? z
+                    : z.zoneType === "stack"
+                      ? { ...z, objects: [] }
+                      : z.zoneType === "battlefield"
+                        ? { ...z, objects: [...z.objects, "obj-bf-matron-1"] }
+                        : z,
+                ),
+                stack: [],
+              });
+              await page.waitForFunction(
+                () => {
+                  const diag = (
+                    window as unknown as {
+                      __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                        getSnapshot: () => CardDiagnosticsSnapshot;
+                      };
+                    }
+                  ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+                  return Boolean(diag?.scene?.actorsByKey["obj-bf-matron-1"]);
+                },
+                undefined,
+                { timeout: 15_000 },
+              );
+
+              return {
+                immediateServerCast,
+                castWhileStackOccupied,
+                resolveInstant,
+              };
+            } finally {
+              await page.unroute(batchUrl);
+            }
+          })();
+
+        // ── Scenarios 10 & 12: Delayed server cast -> stack -> resolve creature ──
         const dragCastStackResolve = await (async () => {
           const paySources = ["obj-s1-mountain-0", "obj-s1-mountain-1"];
           const batchUrl = `${runtime.apiOrigin}/v1/games/${GAME_ID}/cast-batch`;
@@ -1492,100 +2972,107 @@ await withPlayE2eRuntime(
             `Missing fixture card ${CAST_SOURCE_HANDLE}`,
           );
 
-          const buildStackSnapshot = (): PlayerSnapshot => ({
-            ...BASE_SNAPSHOT,
-            basis: { ...BASE_SNAPSHOT.basis, revision: "15" },
-            throughEventSequence: "15",
-            castOffers: [],
-            movements: {
-              fromEventSequence: BASE_SNAPSHOT.throughEventSequence,
-              toEventSequence: "15",
-              continuityMode: "forward",
-              events: [
-                {
-                  eventSequence: "15",
-                  batchId: "batch-cast-15",
-                  category: "stack",
-                  reason: "cast-commit",
-                  breaksContinuity: false,
-                  sources: [
-                    {
-                      handle: CAST_SOURCE_HANDLE,
-                      zone: "hand",
-                      ownerSeatId: BASE_SNAPSHOT.viewerSeatId,
-                      controllerSeatId: BASE_SNAPSHOT.viewerSeatId,
-                      visibility: "known",
-                    },
-                  ],
-                  destinations: [
-                    {
-                      handle: STACK_ROTATED_HANDLE,
-                      stackHandle: "stack-piledriver-1",
-                      zone: "stack",
-                      ownerSeatId: BASE_SNAPSHOT.viewerSeatId,
-                      controllerSeatId: BASE_SNAPSHOT.viewerSeatId,
-                      visibility: "known",
-                    },
-                  ],
-                },
-              ],
-            },
-            visibleObjects: [
-              ...BASE_SNAPSHOT.visibleObjects
-                .filter((o) => o.handle !== CAST_SOURCE_HANDLE)
-                .map((o) =>
-                  paySources.includes(o.handle) ? { ...o, tapped: true } : o,
-                ),
-              {
-                ...handCardObj,
-                handle: STACK_ROTATED_HANDLE,
-                zone: "zone-stack",
-                controllerSeatId: BASE_SNAPSHOT.viewerSeatId,
-              },
-            ],
-            zones: BASE_SNAPSHOT.zones.map((z) =>
-              z.visibility === "hidden"
-                ? z
-                : z.zoneType === "stack"
-                  ? { ...z, objects: [...z.objects, STACK_ROTATED_HANDLE] }
-                  : {
-                      ...z,
-                      objects: z.objects.filter(
-                        (id) => id !== CAST_SOURCE_HANDLE,
-                      ),
-                    },
-            ),
-            players: BASE_SNAPSHOT.players.map((p) =>
-              p.seatId !== BASE_SNAPSHOT.viewerSeatId
-                ? p
-                : { ...p, handCount: String(Number(p.handCount) - 1) },
-            ),
-            stack: [
-              {
-                handle: "stack-piledriver-1",
-                controllerSeatId: BASE_SNAPSHOT.viewerSeatId,
-                sourceObject: STACK_ROTATED_HANDLE,
-                label: "Goblin Piledriver",
-                targets: [],
-                unavailableTargets: "0",
-              },
-            ],
-          });
-
-          const buildResolvedSnapshot = (): PlayerSnapshot => {
-            const stackSnap = buildStackSnapshot();
+          const buildStackSnapshot = (): PlayerSnapshot => {
+            const prevSeq = currentView.throughEventSequence;
+            const seq = allocLiveSeq();
             return {
-              ...stackSnap,
-              basis: { ...stackSnap.basis, revision: "16" },
-              throughEventSequence: "16",
+              ...currentView,
+              basis: { ...currentView.basis, revision: seq },
+              throughEventSequence: seq,
+              castOffers: [],
               movements: {
-                fromEventSequence: "15",
-                toEventSequence: "16",
+                fromEventSequence: prevSeq,
+                toEventSequence: seq,
                 continuityMode: "forward",
                 events: [
                   {
-                    eventSequence: "16",
-                    batchId: "batch-resolve-16",
+                    eventSequence: seq,
+                    batchId: `batch-cast-${seq}`,
+                    category: "stack",
+                    reason: "cast-commit",
+                    breaksContinuity: false,
+                    sources: [
+                      {
+                        handle: CAST_SOURCE_HANDLE,
+                        zone: "hand",
+                        ownerSeatId: BASE_SNAPSHOT.viewerSeatId,
+                        controllerSeatId: BASE_SNAPSHOT.viewerSeatId,
+                        visibility: "known",
+                      },
+                    ],
+                    destinations: [
+                      {
+                        handle: STACK_ROTATED_HANDLE,
+                        stackHandle: "stack-piledriver-1",
+                        zone: "stack",
+                        ownerSeatId: BASE_SNAPSHOT.viewerSeatId,
+                        controllerSeatId: BASE_SNAPSHOT.viewerSeatId,
+                        visibility: "known",
+                      },
+                    ],
+                  },
+                ],
+                handleContinuity: [],
+              },
+              visibleObjects: [
+                ...currentView.visibleObjects
+                  .filter((o) => o.handle !== CAST_SOURCE_HANDLE)
+                  .map((o) =>
+                    paySources.includes(o.handle) ? { ...o, tapped: true } : o,
+                  ),
+                {
+                  ...handCardObj,
+                  handle: STACK_ROTATED_HANDLE,
+                  zone: "zone-stack",
+                  controllerSeatId: BASE_SNAPSHOT.viewerSeatId,
+                },
+              ],
+              zones: currentView.zones.map((z) =>
+                z.visibility === "hidden"
+                  ? z
+                  : z.zoneType === "stack"
+                    ? { ...z, objects: [...z.objects, STACK_ROTATED_HANDLE] }
+                    : {
+                        ...z,
+                        objects: z.objects.filter(
+                          (id) => id !== CAST_SOURCE_HANDLE,
+                        ),
+                      },
+              ),
+              players: currentView.players.map((p) =>
+                p.seatId !== BASE_SNAPSHOT.viewerSeatId
+                  ? p
+                  : { ...p, handCount: String(Number(p.handCount) - 1) },
+              ),
+              stack: [
+                {
+                  handle: "stack-piledriver-1",
+                  controllerSeatId: BASE_SNAPSHOT.viewerSeatId,
+                  sourceObject: STACK_ROTATED_HANDLE,
+                  label: "Goblin Piledriver",
+                  targets: [],
+                  unavailableTargets: "0",
+                },
+              ],
+            };
+          };
+
+          const buildResolvedSnapshot = (): PlayerSnapshot => {
+            const stackSnap = currentView;
+            const prevSeq = stackSnap.throughEventSequence;
+            const seq = allocLiveSeq();
+            return {
+              ...stackSnap,
+              basis: { ...stackSnap.basis, revision: seq },
+              throughEventSequence: seq,
+              movements: {
+                fromEventSequence: prevSeq,
+                toEventSequence: seq,
+                continuityMode: "forward",
+                events: [
+                  {
+                    eventSequence: seq,
+                    batchId: `batch-resolve-${seq}`,
                     category: "zone",
                     reason: "resolve-permanent",
                     breaksContinuity: false,
@@ -1610,6 +3097,7 @@ await withPlayE2eRuntime(
                     ],
                   },
                 ],
+                handleContinuity: [],
               },
               visibleObjects: [
                 ...stackSnap.visibleObjects.filter(
@@ -1817,20 +3305,654 @@ await withPlayE2eRuntime(
           } finally {
             finishCast();
             await page.unroute(batchUrl);
-            currentView = BASE_SNAPSHOT;
           }
         })();
+
+        // ── Scenario 14: Destroy several identical creatures ────────────────
+        const destroyIdenticalCreatures = await (async () => {
+          const secondRotatedHandle = "obj-s1-goblin-guide-surv";
+          const before = await readDiagnostics(page);
+          const firstActor = before.scene!.actorsByKey[BF_HOVER_HANDLE] ?? null;
+          const secondActor =
+            before.scene!.actorsByKey[IDENTICAL_GUIDE_SECOND_HANDLE] ?? null;
+          assertCondition(
+            firstActor !== null && secondActor !== null,
+            "Expected two identical Goblin Guide battlefield actors for Scenario 14",
+          );
+          const guideObj = currentView.visibleObjects.find(
+            (o) => o.handle === BF_HOVER_HANDLE,
+          )!;
+          const guide2Obj = currentView.visibleObjects.find(
+            (o) => o.handle === IDENTICAL_GUIDE_SECOND_HANDLE,
+          )!;
+
+          // Step 14a: Destroy ONLY the first Goblin Guide while rotating the survivor's handle.
+          const prevSeq1 = currentView.throughEventSequence;
+          const seq1 = allocLiveSeq();
+          await pushSseSnapshot({
+            ...currentView,
+            basis: { ...currentView.basis, revision: seq1 },
+            throughEventSequence: seq1,
+            movements: {
+              fromEventSequence: prevSeq1,
+              toEventSequence: seq1,
+              continuityMode: "forward",
+              events: [
+                {
+                  eventSequence: seq1,
+                  batchId: `batch-destroy-dup-1-${seq1}`,
+                  category: "zone",
+                  reason: "destroy",
+                  breaksContinuity: false,
+                  sources: [
+                    {
+                      handle: BF_HOVER_HANDLE,
+                      zone: "battlefield",
+                      ownerSeatId: VIEWER_SEAT,
+                      controllerSeatId: VIEWER_SEAT,
+                      visibility: "known",
+                    },
+                  ],
+                  destinations: [
+                    {
+                      handle: "obj-gy-guide-1",
+                      zone: "graveyard",
+                      ownerSeatId: VIEWER_SEAT,
+                      visibility: "known",
+                    },
+                  ],
+                },
+              ],
+              handleContinuity: [
+                {
+                  previousHandle: IDENTICAL_GUIDE_SECOND_HANDLE,
+                  currentHandle: secondRotatedHandle,
+                },
+              ],
+            },
+            visibleObjects: [
+              ...currentView.visibleObjects.filter(
+                (o) =>
+                  o.handle !== BF_HOVER_HANDLE &&
+                  o.handle !== IDENTICAL_GUIDE_SECOND_HANDLE,
+              ),
+              { ...guide2Obj, handle: secondRotatedHandle },
+              {
+                ...guideObj,
+                handle: "obj-gy-guide-1",
+                zone: "zone-graveyard-s1",
+                controllerSeatId: null,
+                tapped: false,
+              },
+            ],
+            zones: currentView.zones.map((z) =>
+              z.visibility !== "visible"
+                ? z
+                : z.zoneType === "battlefield"
+                  ? {
+                      ...z,
+                      objects: [
+                        ...z.objects.filter(
+                          (h) =>
+                            h !== BF_HOVER_HANDLE &&
+                            h !== IDENTICAL_GUIDE_SECOND_HANDLE,
+                        ),
+                        secondRotatedHandle,
+                      ],
+                    }
+                  : z.handle === "zone-graveyard-s1"
+                    ? { ...z, objects: [...z.objects, "obj-gy-guide-1"] }
+                    : z,
+            ),
+          });
+          await page.waitForFunction(
+            (handle: string) => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              return Boolean(diag?.scene?.actorsByKey[handle]);
+            },
+            secondRotatedHandle,
+            { timeout: 15_000 },
+          );
+          await waitTravelSettled();
+          const afterFirst = await readDiagnostics(page);
+          const firstTravel =
+            [...(afterFirst.scene!.recentTravelEvents ?? [])]
+              .reverse()
+              .find((e) => e.batchId === `batch-destroy-dup-1-${seq1}`) ?? null;
+          const survivor =
+            afterFirst.scene!.actorsByKey[secondRotatedHandle] ?? null;
+
+          // Step 14b: Destroy the surviving second Goblin Guide!
+          const prevSeq2 = currentView.throughEventSequence;
+          const seq2 = allocLiveSeq();
+          await pushSseSnapshot({
+            ...currentView,
+            basis: { ...currentView.basis, revision: seq2 },
+            throughEventSequence: seq2,
+            movements: {
+              fromEventSequence: prevSeq2,
+              toEventSequence: seq2,
+              continuityMode: "forward",
+              events: [
+                {
+                  eventSequence: seq2,
+                  batchId: `batch-destroy-dup-2-${seq2}`,
+                  category: "zone",
+                  reason: "destroy",
+                  breaksContinuity: false,
+                  sources: [
+                    {
+                      handle: secondRotatedHandle,
+                      zone: "battlefield",
+                      ownerSeatId: VIEWER_SEAT,
+                      controllerSeatId: VIEWER_SEAT,
+                      visibility: "known",
+                    },
+                  ],
+                  destinations: [
+                    {
+                      handle: "obj-gy-guide-2",
+                      zone: "graveyard",
+                      ownerSeatId: VIEWER_SEAT,
+                      visibility: "known",
+                    },
+                  ],
+                },
+              ],
+              handleContinuity: [],
+            },
+            visibleObjects: [
+              ...currentView.visibleObjects.filter(
+                (o) => o.handle !== secondRotatedHandle,
+              ),
+              {
+                ...guide2Obj,
+                handle: "obj-gy-guide-2",
+                zone: "zone-graveyard-s1",
+                controllerSeatId: null,
+                tapped: false,
+              },
+            ],
+            zones: currentView.zones.map((z) =>
+              z.visibility !== "visible"
+                ? z
+                : z.zoneType === "battlefield"
+                  ? {
+                      ...z,
+                      objects: z.objects.filter((h) => h !== secondRotatedHandle),
+                    }
+                  : z.handle === "zone-graveyard-s1"
+                    ? { ...z, objects: [...z.objects, "obj-gy-guide-2"] }
+                    : z,
+            ),
+          });
+          await waitTravelSettled();
+          const afterSecond = await readDiagnostics(page);
+          const secondTravel =
+            [...(afterSecond.scene!.recentTravelEvents ?? [])]
+              .reverse()
+              .find((e) => e.batchId === `batch-destroy-dup-2-${seq2}`) ?? null;
+
+          const zeroIdentitySwaps =
+            firstActor.actorInstanceId !== secondActor.actorInstanceId &&
+            firstActor.visualId !== secondActor.visualId &&
+            firstTravel?.actorInstanceId === firstActor.actorInstanceId &&
+            firstTravel?.visualId === firstActor.visualId &&
+            survivor?.actorInstanceId === secondActor.actorInstanceId &&
+            survivor?.visualId === secondActor.visualId &&
+            secondTravel?.actorInstanceId === secondActor.actorInstanceId &&
+            secondTravel?.visualId === secondActor.visualId;
+
+          return {
+            firstHandle: BF_HOVER_HANDLE,
+            secondHandle: IDENTICAL_GUIDE_SECOND_HANDLE,
+            secondRotatedHandle,
+            firstActorInstanceId: firstActor.actorInstanceId,
+            secondActorInstanceId: secondActor.actorInstanceId,
+            firstVisualId: firstActor.visualId ?? null,
+            secondVisualId: secondActor.visualId ?? null,
+            firstDestroyedTravelActorId: firstTravel?.actorInstanceId ?? null,
+            firstDestroyedTravelVisualId: firstTravel?.visualId ?? null,
+            survivorActorInstanceIdAfterFirst: survivor?.actorInstanceId ?? null,
+            survivorVisualIdAfterFirst: survivor?.visualId ?? null,
+            secondDestroyedTravelActorId: secondTravel?.actorInstanceId ?? null,
+            secondDestroyedTravelVisualId: secondTravel?.visualId ?? null,
+            zeroIdentitySwaps,
+          };
+        })();
+
+        // ── Scenario 15: Resolve a board wipe + Live Pool Reuse ───────────
+        const boardWipe = await (async () => {
+          const victimHandles = [
+            "obj-s1-goblin-chieftain-1",
+            TAPPED_BF_HANDLE,
+            RESOLVED_BF_HANDLE,
+            "obj-s2-krenko-mob-boss-0",
+          ];
+          const before = await readDiagnostics(page);
+          const poolReusesBefore = before.scene!.poolReuses;
+          const expectedVictimIds = new Map<string, number>();
+          for (const h of victimHandles) {
+            const actor = before.scene!.actorsByKey[h];
+            assertCondition(
+              actor !== undefined,
+              `Expected battlefield victim actor ${h} before board wipe`,
+            );
+            expectedVictimIds.set(h, actor.actorInstanceId);
+          }
+          const lifecycleBefore = before.scene!.lifecycleEventsEmitted ?? 0;
+          const prevSeq = currentView.throughEventSequence;
+          const seq = allocLiveSeq();
+          const batchId = `batch-board-wipe-${seq}`;
+          const victimSet = new Set(victimHandles);
+          const victimObjs = victimHandles.map(
+            (h) => currentView.visibleObjects.find((o) => o.handle === h)!,
+          );
+          const gyVictimObjs = victimObjs.map((obj, idx) => ({
+            ...obj,
+            handle: `obj-gy-wipe-${idx}`,
+            zone:
+              obj.ownerSeatId === VIEWER_SEAT
+                ? "zone-graveyard-s1"
+                : "zone-graveyard-s2",
+            controllerSeatId: null,
+            tapped: false,
+          }));
+          await pushSseSnapshot({
+            ...currentView,
+            basis: { ...currentView.basis, revision: seq },
+            throughEventSequence: seq,
+            movements: {
+              fromEventSequence: prevSeq,
+              toEventSequence: seq,
+              continuityMode: "forward",
+              events: victimObjs.map((obj, idx) => ({
+                eventSequence: seq,
+                batchId,
+                category: "zone" as const,
+                reason: "destroy" as const,
+                breaksContinuity: false,
+                sources: [
+                  {
+                    handle: obj.handle,
+                    zone: "battlefield" as const,
+                    ownerSeatId: obj.ownerSeatId,
+                    ...(obj.controllerSeatId
+                      ? { controllerSeatId: obj.controllerSeatId }
+                      : {}),
+                    visibility: "known" as const,
+                  },
+                ],
+                destinations: [
+                  {
+                    handle: `obj-gy-wipe-${idx}`,
+                    zone: "graveyard" as const,
+                    ownerSeatId: obj.ownerSeatId,
+                    visibility: "known" as const,
+                  },
+                ],
+              })),
+              handleContinuity: [],
+            },
+            visibleObjects: [
+              ...currentView.visibleObjects.filter(
+                (o) => !victimSet.has(o.handle),
+              ),
+              ...gyVictimObjs,
+            ],
+            zones: currentView.zones.map((z) => {
+              if (z.visibility !== "visible") return z;
+              if (z.zoneType === "battlefield") {
+                return {
+                  ...z,
+                  objects: z.objects.filter((h) => !victimSet.has(h)),
+                };
+              }
+              if (z.handle === "zone-graveyard-s1") {
+                return {
+                  ...z,
+                  objects: [
+                    ...z.objects,
+                    ...gyVictimObjs
+                      .filter((o) => o.ownerSeatId === VIEWER_SEAT)
+                      .map((o) => o.handle),
+                  ],
+                };
+              }
+              if (z.handle === "zone-graveyard-s2") {
+                return {
+                  ...z,
+                  objects: [
+                    ...z.objects,
+                    ...gyVictimObjs
+                      .filter((o) => o.ownerSeatId === OPPONENT_SEAT)
+                      .map((o) => o.handle),
+                  ],
+                };
+              }
+              return z;
+            }),
+          });
+          await waitTravelSettled();
+
+          // Open and close graveyard once more to exercise CardActorPool reuse live on the pooled actors!
+          const gyBtn = page
+            .locator(
+              `button[data-board-card="${VIEWER_SEAT}"][data-pile="graveyard"]`,
+            )
+            .first();
+          await gyBtn.click({ timeout: 15_000 });
+          await page
+            .locator('[data-pile-index="0"]')
+            .first()
+            .waitFor({ state: "visible", timeout: 15_000 });
+          await page.keyboard.press("Escape");
+          await page
+            .locator('[data-physical-pile="graveyard"]')
+            .waitFor({ state: "hidden", timeout: 10_000 })
+            .catch(() => {});
+          await waitTravelSettled();
+
+          const after = await readDiagnostics(page);
+          const wipeTravels = (after.scene!.recentTravelEvents ?? []).filter(
+            (e) => e.batchId === batchId && e.reason === "destroy",
+          );
+          const expectedIdsSet = new Set(expectedVictimIds.values());
+          const matchedActorIds = new Set(
+            wipeTravels
+              .map((e) => e.actorInstanceId)
+              .filter((id) => expectedIdsSet.has(id)),
+          );
+          const allVictimsClearedFromBoard = victimHandles.every(
+            (h) => !(h in after.scene!.actorsByKey),
+          );
+
+          return {
+            batchId,
+            victimCount: victimHandles.length,
+            matchedTravelCount: wipeTravels.length,
+            allVictimsSharedBatchId:
+              wipeTravels.length === victimHandles.length &&
+              wipeTravels.every((e) => e.batchId === batchId),
+            allVictimActorIdsPreserved:
+              matchedActorIds.size === expectedVictimIds.size,
+            allVictimsClearedFromBoard,
+            activeTransientTravelAfterSettle:
+              after.scene!.activeTransientTravelCount ?? 0,
+            leavingActorCountAfterSettle: after.scene!.leavingActorCount,
+            lifecycleEventsDelta:
+              (after.scene!.lifecycleEventsEmitted ?? 0) - lifecycleBefore,
+            actorsPooledAfter: after.scene!.actorsPooled,
+            poolReusesAfter: after.scene!.poolReuses,
+            poolReusesDelta: after.scene!.poolReuses - poolReusesBefore,
+          };
+        })();
+
+        // ── Scenario 17: Disconnect and reconnect ───────────────────────────
+        const disconnectReconnect = await (async () => {
+          const before = await readDiagnostics(page);
+          const reconnectsBefore = reconnectRequestsObserved;
+          const resetFramesBefore =
+            before.scene!.resetMovementFramesProcessed ?? 0;
+          const travelBefore = before.scene!.transientTravelLaunched ?? 0;
+          const priorActiveHandles = currentView.visibleObjects
+            .filter(
+              (o) =>
+                o.zone === "zone-battlefield" || o.zone === "zone-hand-you",
+            )
+            .map((o) => o.handle);
+
+          // Rotate all active battlefield & hand handles in the authoritative reconnect snapshot.
+          const seq = allocLiveSeq();
+          const handleMap = new Map<string, string>();
+          for (const obj of currentView.visibleObjects) {
+            if (
+              obj.zone === "zone-battlefield" ||
+              obj.zone === "zone-hand-you"
+            ) {
+              handleMap.set(obj.handle, `reconn-${obj.handle}`);
+            }
+          }
+          const remap = (h: string) => handleMap.get(h) ?? h;
+          const reconnectSnap: PlayerSnapshot = {
+            ...currentView,
+            basis: { ...currentView.basis, revision: seq },
+            throughEventSequence: seq,
+            movements: {
+              fromEventSequence: seq,
+              toEventSequence: seq,
+              continuityMode: "snapshot-reset",
+              events: [],
+              handleContinuity: [],
+            },
+            visibleObjects: currentView.visibleObjects.map((o) => ({
+              ...o,
+              handle: remap(o.handle),
+              abilities: o.abilities.map((ab) => ({
+                ...ab,
+                handle: `${remap(o.handle)}:mana`,
+              })),
+            })),
+            zones: currentView.zones.map((z) =>
+              z.visibility !== "visible"
+                ? z
+                : { ...z, objects: z.objects.map(remap) },
+            ),
+            castOffers: [],
+          };
+          currentView = reconnectSnap;
+          const expectedActiveHandles = [...handleMap.values()];
+          const probeHandle = expectedActiveHandles[0]!;
+
+          // Drop the live SSE stream to force real connected-match reconnect recovery!
+          await page.evaluate(() => {
+            window.dispatchEvent(new CustomEvent("fixture-disconnect"));
+          });
+
+          await page.waitForFunction(
+            (handle: string) => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              return Boolean(diag?.scene?.actorsByKey[handle]);
+            },
+            probeHandle,
+            { timeout: 20_000 },
+          );
+          await waitTravelSettled();
+
+          const after = await readDiagnostics(page);
+          const presentAuthoritativeHandlesCount = expectedActiveHandles.filter(
+            (h) => h in after.scene!.actorsByKey,
+          ).length;
+          const orphanedPriorHandlesCount = priorActiveHandles.filter(
+            (h) => h in after.scene!.actorsByKey,
+          ).length;
+          const activeActorIds = after.scene!.actors.map(
+            (a) => a.actorInstanceId,
+          );
+          const duplicateActorInstanceIdsCount =
+            activeActorIds.length - new Set(activeActorIds).size;
+
+          return {
+            reconnectRequestObserved:
+              reconnectRequestsObserved > reconnectsBefore,
+            reconnectContinuityMode:
+              after.scene!.lastMovementContinuityMode ?? null,
+            resetFramesDelta:
+              (after.scene!.resetMovementFramesProcessed ?? 0) -
+              resetFramesBefore,
+            transientTravelDelta:
+              (after.scene!.transientTravelLaunched ?? 0) - travelBefore,
+            expectedActiveHandlesCount: expectedActiveHandles.length,
+            presentAuthoritativeHandlesCount,
+            orphanedPriorHandlesCount,
+            duplicateActorInstanceIdsCount,
+          };
+        })();
+
+        // ── Scenario 16: Replay forward single-step & backward seek ─────────
+        const replaySeekAndStep = await (async () => {
+          replayRequestsObserved.length = 0;
+          await page.goto(
+            `${runtime.origin}/league/history/${encodeURIComponent(REPLAY_MATCH_ID)}?cardDiagnostics=1`,
+          );
+          await waitForTabletopReady(page);
+          const initDiag = await readDiagnostics(page);
+          const initialContinuityMode =
+            initDiag.scene!.lastMovementContinuityMode ?? null;
+          const guideBeforeReplay =
+            initDiag.scene!.actorsByKey[BF_HOVER_HANDLE] ?? null;
+          assertCondition(
+            guideBeforeReplay !== null,
+            `Expected ${BF_HOVER_HANDLE} on initial replay board`,
+          );
+
+          // Step 0 -> 1 (forward single-step seq "1" -> "2"): plays real forward movement!
+          const fwdFramesBefore =
+            initDiag.scene!.forwardMovementFramesProcessed ?? 0;
+          const nextBtn = page.locator('button[aria-label="Next step"]').first();
+          await nextBtn.waitFor({ state: "visible", timeout: 15_000 });
+          await nextBtn.click();
+          await page.waitForFunction(
+            (handle: string) => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              return (
+                diag?.scene?.lastMovementContinuityMode === "forward" &&
+                diag?.scene?.lastMovementSequence === "2" &&
+                !(handle in (diag?.scene?.actorsByKey ?? {}))
+              );
+            },
+            BF_HOVER_HANDLE,
+            { timeout: 15_000 },
+          );
+          await waitTravelSettled();
+          const afterFwd1 = await readDiagnostics(page);
+          const fwdReq1 =
+            replayRequestsObserved.find((r) => r.atEventSequence === "2") ??
+            null;
+          const fwdTravelMatch = (afterFwd1.scene!.recentTravelEvents ?? []).some(
+            (e) =>
+              e.batchId === "batch-replay-destroy-2" &&
+              e.actorInstanceId === guideBeforeReplay.actorInstanceId,
+          );
+
+          // Step 1 -> 2 (forward single-step seq "2" -> "3") so we can seek backward 2 -> 1
+          // onto a previously forward-visited step (verifying cache isolation!).
+          await nextBtn.click();
+          await page.waitForFunction(
+            () => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              return (
+                diag?.scene?.lastMovementContinuityMode === "forward" &&
+                diag?.scene?.lastMovementSequence === "3"
+              );
+            },
+            undefined,
+            { timeout: 15_000 },
+          );
+          await waitTravelSettled();
+
+          // Seek backward 2 -> 1 (seq "3" -> "2"): MUST emit replay-seek with ZERO invented transitions!
+          const beforeBackDiag = await readDiagnostics(page);
+          const resetBeforeBack =
+            beforeBackDiag.scene!.resetMovementFramesProcessed ?? 0;
+          const travelBeforeBack =
+            beforeBackDiag.scene!.transientTravelLaunched ?? 0;
+          const reqCountBeforeBack = replayRequestsObserved.length;
+          const prevBtn = page
+            .locator('button[aria-label="Previous step"]')
+            .first();
+          await prevBtn.click();
+          await page.waitForFunction(
+            () => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              return (
+                diag?.scene?.lastMovementContinuityMode === "replay-seek" &&
+                diag?.scene?.lastMovementSequence === "2"
+              );
+            },
+            undefined,
+            { timeout: 15_000 },
+          );
+          await waitTravelSettled();
+          const afterBackDiag = await readDiagnostics(page);
+          const backReq =
+            replayRequestsObserved.slice(reqCountBeforeBack).at(-1) ?? null;
+
+          return {
+            initialContinuityMode,
+            forwardStepSentFromSequence: fwdReq1?.fromEventSequence ?? null,
+            forwardStepContinuityMode:
+              afterFwd1.scene!.lastMovementContinuityMode ?? null,
+            forwardStepFramesDelta:
+              (afterFwd1.scene!.forwardMovementFramesProcessed ?? 0) -
+              fwdFramesBefore,
+            forwardStepTravelOrContinuityObserved: fwdTravelMatch,
+            backwardSeekRequestFired: backReq !== null,
+            backwardSeekSentFromSequence: backReq?.fromEventSequence ?? null,
+            backwardSeekContinuityMode:
+              afterBackDiag.scene!.lastMovementContinuityMode ?? null,
+            backwardSeekResetFramesDelta:
+              (afterBackDiag.scene!.resetMovementFramesProcessed ?? 0) -
+              resetBeforeBack,
+            backwardSeekTransientTravelDelta:
+              (afterBackDiag.scene!.transientTravelLaunched ?? 0) -
+              travelBeforeBack,
+            activeTransientTravelAfterBackwardSeek:
+              afterBackDiag.scene!.activeTransientTravelCount ?? 0,
+          };
+        })();
+
+        currentView = BASE_SNAPSHOT;
 
         report = {
           viewport: { ...CI_VIEWPORT },
           renderer: glInfo.renderer,
           isSoftwareRenderer: glInfo.isSoftwareRenderer,
           handHoverSweep,
+          midLiftInterruption,
           battlefieldHover,
           cardInspection,
           graveyardBrowseInspect,
           libraryOpenScrub,
           dragCastStackResolve,
+          castWhileStackOccupied,
+          immediateServerCast,
+          cancelTargetedSpell,
+          resolveInstant,
+          destroyIdenticalCreatures,
+          boardWipe,
+          replaySeekAndStep,
+          disconnectReconnect,
         };
       },
     );

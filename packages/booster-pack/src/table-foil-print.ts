@@ -44,6 +44,36 @@ export type PatternFoilKind =
 export type CardBorderColor =
   "black" | "white" | "silver" | "gold" | "borderless";
 
+export type CardWearTierId =
+  | "nm"
+  | "lp"
+  | "mp"
+  | "hp"
+  | "dmg"
+  | "unplayable";
+
+export const CARD_WEAR_LEVEL: Readonly<Record<CardWearTierId, number>> = {
+  nm: 0,
+  lp: 0.22,
+  mp: 0.48,
+  hp: 0.74,
+  dmg: 0.92,
+  unplayable: 1.0,
+};
+
+export function wearTierLevel(tier: CardWearTierId | null | undefined): number {
+  if (!tier) return 0;
+  return CARD_WEAR_LEVEL[tier] ?? 0;
+}
+
+export const STOCK_EDGE_HEX: Readonly<Record<CardBorderColor, number>> = {
+  black: 0x181b22,
+  white: 0xe5e0d3,
+  silver: 0xb2bac6,
+  gold: 0xc49c45,
+  borderless: 0x181b22,
+};
+
 const SHADER_INDEX: Readonly<Record<FoilFinishId, number>> = {
   nonfoil: 0,
   traditional: 1,
@@ -96,6 +126,9 @@ const BORDER_FILL_HEX: Readonly<Record<CardBorderColor, string>> = {
 const CARD_W = 1.0;
 export const CARD_H = 1040 / 745;
 const CORNER_R = 0.047;
+export const CARD_THICKNESS = 0.011;
+export const CARD_BEVEL_THICKNESS = 0.0018;
+export const CARD_FACE_Z_OFFSET = CARD_THICKNESS * 0.5 + CARD_BEVEL_THICKNESS + 0.0005;
 
 export const FOIL_VERTEX_SHADER = /* glsl */ `
   varying vec2 vUv;
@@ -121,9 +154,9 @@ function smoothstep(e0: number, e1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export function createCardGeometry(squareCorners = false): THREE.ShapeGeometry {
-  const hw = CARD_W * 0.5;
-  const hh = CARD_H * 0.5;
+function createCardSilhouetteShape(squareCorners = false, inset = 0): THREE.Shape {
+  const hw = CARD_W * 0.5 - inset;
+  const hh = CARD_H * 0.5 - inset;
   const shape = new THREE.Shape();
   if (squareCorners) {
     shape.moveTo(-hw, -hh);
@@ -132,7 +165,7 @@ export function createCardGeometry(squareCorners = false): THREE.ShapeGeometry {
     shape.lineTo(-hw, hh);
     shape.closePath();
   } else {
-    const r = CORNER_R;
+    const r = Math.max(0.004, CORNER_R - inset);
     shape.moveTo(-hw + r, -hh);
     shape.lineTo(hw - r, -hh);
     shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
@@ -143,6 +176,13 @@ export function createCardGeometry(squareCorners = false): THREE.ShapeGeometry {
     shape.lineTo(-hw, -hh + r);
     shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
   }
+  return shape;
+}
+
+export function createCardGeometry(squareCorners = false): THREE.ShapeGeometry {
+  const hw = CARD_W * 0.5;
+  const hh = CARD_H * 0.5;
+  const shape = createCardSilhouetteShape(squareCorners, 0);
 
   const geo = new THREE.ShapeGeometry(shape, squareCorners ? 1 : 10);
   const pos = geo.attributes.position;
@@ -154,6 +194,26 @@ export function createCardGeometry(squareCorners = false): THREE.ShapeGeometry {
     }
     geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   }
+  return geo;
+}
+
+/**
+ * Physical cardstock core with beveled edges so tilted cards and 180° DFC flips
+ * reveal real 3D thickness and corner geometry matching the match renderer.
+ */
+export function createCardStockGeometry(squareCorners = false): THREE.ExtrudeGeometry {
+  const bevelSize = 0.0014;
+  const shape = createCardSilhouetteShape(squareCorners, bevelSize);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: CARD_THICKNESS,
+    bevelEnabled: true,
+    bevelThickness: CARD_BEVEL_THICKNESS,
+    bevelSize,
+    bevelSegments: 2,
+    curveSegments: squareCorners ? 1 : 10,
+  });
+  geo.translate(0, 0, -CARD_THICKNESS * 0.5);
+  geo.computeVertexNormals();
   return geo;
 }
 
@@ -652,6 +712,17 @@ export type FoilCardHandle = {
   dispose: () => void;
 };
 
+export type PhysicalMenuCardHandle = FoilCardHandle & {
+  /** Update the optional back-face printing URL for double-faced cards. */
+  setBackUrl: (backUrl: string | null) => void;
+  /** Apply a physical 3D Y-axis flip angle (rad) and clearance lift (`liftZ`). */
+  setFlipPose: (angleRad: number, liftZ?: number) => void;
+  /** Update reduced-motion state live without remounting the pooled stage. */
+  setReducedMotion: (reducedMotion: boolean) => void;
+  /** Update physical cardstock wear tier/seed live without remounting. */
+  setWear: (wearTier?: CardWearTierId | null, wearSeed?: number) => void;
+};
+
 const BORDER_TINT_VEC: Readonly<
   Record<CardBorderColor, [number, number, number]>
 > = {
@@ -690,6 +761,8 @@ export function createUniforms() {
     uOriginalFrame: { value: 0 },
     uFrameConfidence: { value: new THREE.Vector2() },
     uFocalPoint: { value: new THREE.Vector2() },
+    uWearLevel: { value: 0 },
+    uWearSeed: { value: 0 },
   };
 }
 

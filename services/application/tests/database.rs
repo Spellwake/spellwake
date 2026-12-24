@@ -723,6 +723,18 @@ async fn native_milestone_activity_creator_frame_gate() -> TestResult {
 
 #[tokio::test]
 #[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
+async fn combine_event_match_start_rpcs_contract_and_permissions() -> TestResult {
+    let client = connection().await?;
+    client
+        .batch_execute(include_str!(
+            "../supabase/tests/combine_event_match_start.sql"
+        ))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
 async fn schema_permissions_and_exact_owned_quantities() -> TestResult {
     let client = connection().await?;
     let counts = client.query_one("SELECT (SELECT count(*) FROM pg_tables WHERE schemaname='app')::bigint,(SELECT count(*) FROM pg_views WHERE schemaname='app')::bigint", &[]).await?;

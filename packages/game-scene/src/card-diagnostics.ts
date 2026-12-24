@@ -14,6 +14,16 @@ export {
   type FoilStageDiagnostics,
 };
 
+export type CardTravelDiagnosticEvent = {
+  actorInstanceId: number;
+  materialInstanceId: number;
+  visualId: string | null;
+  reason: string;
+  batchId: string | null;
+  fromSpace: string;
+  toSpace: string;
+};
+
 export type CardActorDiagnosticSnapshot = {
   key: string;
   actorInstanceId: number;
@@ -22,22 +32,41 @@ export type CardActorDiagnosticSnapshot = {
   visible: boolean;
   raised: boolean;
   faceDown: boolean;
+  visualId?: string | null;
   visualIdentity: string | null;
   faceSourceKey: string;
   surfaceId: string;
   hasFoilLease: boolean;
   hasFaceDownOverlayMaterial: boolean;
   position: { x: number; y: number; z: number };
+  rotation?: { x: number; y: number; z: number };
+  velocity?: { x: number; y: number; z: number };
+  rotateDeg?: number | null;
+  inspected?: boolean;
+  inspectReturning?: boolean;
+  currentSpace?: "world" | "camera" | "foreground";
+  motionMode?: string;
   scale: number;
 };
 
 export type LiveSceneDiagnosticsSnapshot = {
   actorsCreated: number;
   actorsDisposed: number;
+  actorsPooled: number;
+  poolReuses: number;
   activeActorCount: number;
   leavingActorCount: number;
   fullSceneRebuilds: number;
   hoverFastPathUpdates: number;
+  lastMovementContinuityMode?: "forward" | "snapshot-reset" | "replay-seek" | null;
+  lastMovementSequence?: string | null;
+  lastMovementEventCount?: number;
+  forwardMovementFramesProcessed?: number;
+  resetMovementFramesProcessed?: number;
+  transientTravelLaunched?: number;
+  activeTransientTravelCount?: number;
+  lifecycleEventsEmitted?: number;
+  recentTravelEvents?: readonly CardTravelDiagnosticEvent[];
   memory: {
     geometries: number;
     textures: number;
