@@ -229,14 +229,18 @@ async fn participant(
                         query.context_id,
                         |view| {
                             let (targets, combat, mana, prices, probe) = resolve_view_pages(view);
-                            Ok((
-                                view.snapshot().clone(),
-                                targets,
-                                combat,
-                                mana,
-                                prices,
-                                probe,
-                            ))
+                            let mut snapshot = view.snapshot().clone();
+                            if page.is_none() {
+                                runtime.attach_movements_for_scope(
+                                    view.scope(),
+                                    &mut snapshot,
+                                    crate::native_game::NativeDisclosure::LiveParticipant,
+                                    None,
+                                    false,
+                                    crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+                                );
+                            }
+                            Ok((snapshot, targets, combat, mana, prices, probe))
                         },
                     ) {
                 let fresh = actor.ensure_unexpired().map(|()| actor.clone());
@@ -260,8 +264,19 @@ async fn participant(
                         } else {
                             config.actor().and_then(|auth| auth.resolve(&token))
                         };
+                        let mut snapshot = issued.view().snapshot().clone();
+                        if page.is_none() {
+                            runtime.attach_movements_for_scope_deferred(
+                                issued.view().scope(),
+                                &mut snapshot,
+                                crate::native_game::NativeDisclosure::LiveParticipant,
+                                None,
+                                false,
+                                crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+                            );
+                        }
                         Ok((
-                            issued.into_snapshot(),
+                            snapshot,
                             targets,
                             combat,
                             mana,

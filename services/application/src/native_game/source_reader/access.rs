@@ -288,6 +288,9 @@ impl SpectatorAccess {
             projection::SpectatorHands::Hidden
         }
     }
+    pub(super) fn account_id(&self) -> Uuid {
+        self.spectator_account_id
+    }
     pub(super) fn seat(&self) -> Uuid {
         self.orientation.actor.seat_id
     }
